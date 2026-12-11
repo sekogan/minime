@@ -1,0 +1,245 @@
+// Package model holds the sessions, the tickets, their states and the
+// rules that change them. It does no I/O.
+package model
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
+
+// SessionID is the ID of a Claude Code session.
+type SessionID string
+
+// TicketID is the ID of a Jira ticket.
+type TicketID string
+
+// InstanceID names one running Claude Code and its window.
+type InstanceID string
+
+// LogOffset is a byte offset in the bridge log of an instance.
+type LogOffset int64
+
+// NoTicket is the ticket ID of a free session.
+const NoTicket TicketID = ""
+
+// SessionState is the state of a session.
+type SessionState string
+
+// The states of a session.
+const (
+	StateStopped SessionState = "stopped"
+	StateWorking SessionState = "working"
+	StateWaiting SessionState = "waiting"
+	StateIdle    SessionState = "idle"
+	StateAsking  SessionState = "asking"
+)
+
+// Session is one Claude Code session.
+type Session struct {
+	ID       SessionID
+	TicketID TicketID
+	WorkDir  string
+	// Name is the session name from Claude Code. It is empty if the user set none.
+	Name string
+	// PromptHead is the start of the first prompt of the session.
+	PromptHead string
+	State      SessionState
+	StateSince time.Time
+	LastSeenAt time.Time
+	// InstanceID is empty for a stopped session.
+	InstanceID InstanceID
+	// LogOffset is the offset up to which the bridge log of the instance is applied.
+	LogOffset LogOffset
+}
+
+// IsFree reports whether the session is tied to no ticket.
+func (s Session) IsFree() bool {
+	return s.TicketID == NoTicket
+}
+
+// IsLive reports whether the session has an instance.
+func (s Session) IsLive() bool {
+	return s.InstanceID != ""
+}
+
+// IsUnread reports whether the session became asking or idle after the
+// user last saw it.
+func (s Session) IsUnread() bool {
+	if s.State != StateAsking && s.State != StateIdle {
+		return false
+	}
+	return s.StateSince.After(s.LastSeenAt)
+}
+
+// Label returns the session name. A session without a name returns the
+// start of its first prompt.
+func (s Session) Label() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.PromptHead
+}
+
+// TicketType is the issue type as Jira names it, for example "Bug".
+type TicketType string
+
+// Ticket holds what Jira says about a ticket.
+type Ticket struct {
+	ID    TicketID
+	Title string
+	Type  TicketType
+}
+
+// The errors of the model.
+var (
+	ErrUnknownTicket    = errors.New("unknown ticket")
+	ErrUnknownSession   = errors.New("unknown session")
+	ErrSessionExists    = errors.New("session exists")
+	ErrInstanceInUse    = errors.New("instance holds another session")
+	ErrMissingInput     = errors.New("missing input")
+	ErrInvalidSession   = errors.New("invalid session")
+	ErrDuplicateTicket  = errors.New("duplicate ticket")
+	ErrDuplicateSession = errors.New("duplicate session")
+)
+
+// Model holds the tickets and the sessions. A lookup returns a copy. Only
+// the change methods change the model.
+type Model struct {
+	tickets  map[TicketID]Ticket
+	sessions map[SessionID]Session
+}
+
+// New builds a model. It rejects a duplicate ID, a session with an unknown
+// ticket and a session whose state does not fit its instance. It also
+// rejects two sessions in one instance.
+func New(tickets []Ticket, sessions []Session) (*Model, error) {
+	m := &Model{
+		tickets:  make(map[TicketID]Ticket, len(tickets)),
+		sessions: make(map[SessionID]Session, len(sessions)),
+	}
+	for _, ticket := range tickets {
+		if ticket.ID == NoTicket {
+			return nil, fmt.Errorf("%w: ticket ID", ErrMissingInput)
+		}
+		if _, exists := m.tickets[ticket.ID]; exists {
+			return nil, fmt.Errorf("%w %q", ErrDuplicateTicket, ticket.ID)
+		}
+		m.tickets[ticket.ID] = ticket
+	}
+	instances := make(map[InstanceID]SessionID)
+	for _, session := range sessions {
+		err := m.checkSession(session)
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := m.sessions[session.ID]; exists {
+			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
+		}
+		if session.IsLive() {
+			other, isHeld := instances[session.InstanceID]
+			if isHeld {
+				return nil, fmt.Errorf("%w: %q and %q are both in instance %q",
+					ErrInstanceInUse, other, session.ID, session.InstanceID)
+			}
+			instances[session.InstanceID] = session.ID
+		}
+		m.sessions[session.ID] = session
+	}
+	return m, nil
+}
+
+func (m *Model) checkSession(session Session) error {
+	if session.ID == "" {
+		return fmt.Errorf("%w: session ID", ErrMissingInput)
+	}
+	if !session.IsFree() {
+		if _, exists := m.tickets[session.TicketID]; !exists {
+			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownTicket, session.TicketID)
+		}
+	}
+	switch session.State {
+	case StateStopped:
+		if session.IsLive() {
+			return fmt.Errorf("%w %q: stopped with instance %q", ErrInvalidSession, session.ID, session.InstanceID)
+		}
+	case StateWorking, StateWaiting, StateIdle, StateAsking:
+		if !session.IsLive() {
+			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, session.ID, session.State)
+		}
+	default:
+		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, session.ID, session.State)
+	}
+	return nil
+}
+
+// Ticket returns the ticket with this ID.
+func (m *Model) Ticket(id TicketID) (Ticket, bool) {
+	ticket, exists := m.tickets[id]
+	return ticket, exists
+}
+
+// Session returns the session with this ID.
+func (m *Model) Session(id SessionID) (Session, bool) {
+	session, exists := m.sessions[id]
+	return session, exists
+}
+
+// SessionOfInstance returns the session that the instance holds.
+func (m *Model) SessionOfInstance(id InstanceID) (Session, bool) {
+	if id == "" {
+		return Session{}, false
+	}
+	for _, session := range m.sessions {
+		if session.InstanceID == id {
+			return session, true
+		}
+	}
+	return Session{}, false
+}
+
+// Tickets returns all tickets ordered by ID.
+func (m *Model) Tickets() []Ticket {
+	return slices.SortedFunc(maps.Values(m.tickets), func(a, b Ticket) int {
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+}
+
+// Sessions returns all sessions ordered by ID.
+func (m *Model) Sessions() []Session {
+	return m.sessionsWhere(func(Session) bool { return true })
+}
+
+// FreeSessions returns the sessions tied to no ticket, ordered by ID.
+func (m *Model) FreeSessions() []Session {
+	return m.sessionsWhere(Session.IsFree)
+}
+
+// SessionsOfTicket returns the sessions tied to the ticket, ordered by ID.
+func (m *Model) SessionsOfTicket(id TicketID) []Session {
+	if id == NoTicket {
+		return nil
+	}
+	return m.sessionsWhere(func(s Session) bool { return s.TicketID == id })
+}
+
+// LiveSessions returns the sessions that have an instance, ordered by ID.
+func (m *Model) LiveSessions() []Session {
+	return m.sessionsWhere(Session.IsLive)
+}
+
+func (m *Model) sessionsWhere(isWanted func(Session) bool) []Session {
+	var found []Session
+	for _, session := range m.sessions {
+		if isWanted(session) {
+			found = append(found, session)
+		}
+	}
+	slices.SortFunc(found, func(a, b Session) int {
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+	return found
+}
