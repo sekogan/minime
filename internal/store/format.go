@@ -1,0 +1,150 @@
+package store
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+var errFileNameMismatch = errors.New("the file name does not match the ID")
+
+// ticketRecord is the content of a file in "tickets/". The sessions in it
+// are tied to the ticket. They are ordered by ID.
+type ticketRecord struct {
+	ID       model.TicketID   `json:"id"`
+	Title    string           `json:"title"`
+	Type     model.TicketType `json:"type"`
+	Sessions []sessionRecord  `json:"sessions"`
+}
+
+// sessionRecord is one session. It is the content of a file in
+// "sessions/" and an item of a ticket's file. It has no ticket ID. The
+// file that holds it gives the ticket.
+type sessionRecord struct {
+	ID         model.SessionID    `json:"id"`
+	WorkDir    string             `json:"work_dir"`
+	Name       string             `json:"name"`
+	PromptHead string             `json:"prompt_head"`
+	State      model.SessionState `json:"state"`
+	StateSince time.Time          `json:"state_since"`
+	LastSeenAt time.Time          `json:"last_seen_at"`
+	InstanceID model.InstanceID   `json:"instance_id"`
+	LogOffset  model.LogOffset    `json:"log_offset"`
+}
+
+func encodeModel(m *model.Model) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	for _, ticket := range m.Tickets() {
+		record := ticketRecord{ID: ticket.ID, Title: ticket.Title, Type: ticket.Type, Sessions: []sessionRecord{}}
+		for _, session := range m.SessionsOfTicket(ticket.ID) {
+			record.Sessions = append(record.Sessions, recordOfSession(session))
+		}
+		err := addFile(files, ticketsDirectory, string(ticket.ID), record)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, session := range m.FreeSessions() {
+		err := addFile(files, sessionsDirectory, string(session.ID), recordOfSession(session))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+func addFile(files map[string][]byte, directory, id string, record any) error {
+	name, err := fileNameOf(id)
+	if err != nil {
+		return err
+	}
+	content, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	files[filepath.Join(directory, name)] = append(content, '\n')
+	return nil
+}
+
+func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Session, error) {
+	var record ticketRecord
+	err := decodeStrictly(content, &record)
+	if err != nil {
+		return model.Ticket{}, nil, err
+	}
+	err = checkFileName(name, string(record.ID))
+	if err != nil {
+		return model.Ticket{}, nil, err
+	}
+	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type}
+	sessions := make([]model.Session, 0, len(record.Sessions))
+	for _, sessionRecord := range record.Sessions {
+		sessions = append(sessions, sessionOfRecord(sessionRecord, ticket.ID))
+	}
+	return ticket, sessions, nil
+}
+
+func decodeSessionFile(name string, content []byte) (model.Session, error) {
+	var record sessionRecord
+	err := decodeStrictly(content, &record)
+	if err != nil {
+		return model.Session{}, err
+	}
+	err = checkFileName(name, string(record.ID))
+	if err != nil {
+		return model.Session{}, err
+	}
+	return sessionOfRecord(record, model.NoTicket), nil
+}
+
+// TODO(design): what "mm" does with a stored file of an older format. Today an unknown field is an error.
+func decodeStrictly(content []byte, record any) error {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(record)
+}
+
+func checkFileName(name, id string) error {
+	wanted, err := fileNameOf(id)
+	if err != nil {
+		return err
+	}
+	if name != wanted {
+		return fmt.Errorf("%w %q", errFileNameMismatch, id)
+	}
+	return nil
+}
+
+func recordOfSession(session model.Session) sessionRecord {
+	return sessionRecord{
+		ID:         session.ID,
+		WorkDir:    session.WorkDir,
+		Name:       session.Name,
+		PromptHead: session.PromptHead,
+		State:      session.State,
+		StateSince: session.StateSince,
+		LastSeenAt: session.LastSeenAt,
+		InstanceID: session.InstanceID,
+		LogOffset:  session.LogOffset,
+	}
+}
+
+func sessionOfRecord(record sessionRecord, ticket model.TicketID) model.Session {
+	return model.Session{
+		ID:         record.ID,
+		TicketID:   ticket,
+		WorkDir:    record.WorkDir,
+		Name:       record.Name,
+		PromptHead: record.PromptHead,
+		State:      record.State,
+		StateSince: record.StateSince,
+		LastSeenAt: record.LastSeenAt,
+		InstanceID: record.InstanceID,
+		LogOffset:  record.LogOffset,
+	}
+}
