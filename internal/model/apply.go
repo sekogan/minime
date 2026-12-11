@@ -1,0 +1,150 @@
+package model
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"unicode"
+)
+
+// ErrInvalidEvent is the error for an event that the model cannot apply.
+var ErrInvalidEvent = errors.New("invalid event")
+
+// Apply changes the model by one event from the log of this instance. An
+// event changes only the session that the instance holds. A start by
+// "/clear" or "/resume" gives the instance to another session. An event
+// from an instance that holds no session changes nothing. An event about
+// another session changes nothing too. Both happen after "/resume" in
+// another instance took the session away.
+func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
+	if instance == "" {
+		return fmt.Errorf("%w: instance ID", ErrMissingInput)
+	}
+	if event == nil {
+		return fmt.Errorf("%w: no event", ErrInvalidEvent)
+	}
+	header := event.header()
+	if header.SessionID == "" {
+		return fmt.Errorf("%w: session ID", ErrMissingInput)
+	}
+	switch typed := event.(type) {
+	case SessionStartedEvent:
+		return m.applySessionStarted(instance, typed)
+	case WorkStartedEvent:
+		m.changeHolder(instance, header, func(session *Session) {
+			session.setNameIfSet(typed.SessionName)
+			if session.PromptHead == "" && !isPromptOfClaudeCode(typed.PromptHead) {
+				session.PromptHead = typed.PromptHead
+			}
+			session.setState(StateWorking, typed.Time)
+		})
+	case DialogOpenedEvent:
+		m.changeHolder(instance, header, func(session *Session) {
+			session.setState(StateAsking, typed.Time)
+		})
+	case TurnEndedEvent:
+		m.changeHolder(instance, header, func(session *Session) {
+			session.setState(stateAtEndOfTurn(typed), typed.Time)
+		})
+	case TicketTiedEvent:
+		return m.applyTicketTied(instance, typed)
+	case SessionEndedEvent:
+		m.changeHolder(instance, header, func(session *Session) {
+			session.stop(typed.Time)
+		})
+	default:
+		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
+	}
+	return nil
+}
+
+func (m *Model) changeHolder(instance InstanceID, header EventHeader, change func(*Session)) {
+	holder, isHeld := m.SessionOfInstance(instance)
+	if !isHeld || holder.ID != header.SessionID {
+		return
+	}
+	change(&holder)
+	m.sessions[holder.ID] = holder
+}
+
+var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}
+
+func isPromptOfClaudeCode(prompt string) bool {
+	for _, prefix := range claudeCodePromptPrefixes {
+		if strings.HasPrefix(prompt, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
+	if strings.HasSuffix(strings.TrimRightFunc(event.ResponseTail, unicode.IsSpace), "?") {
+		return StateAsking
+	}
+	if len(event.WaitsFor) > 0 {
+		return StateWaiting
+	}
+	return StateIdle
+}
+
+func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) error {
+	if event.Ticket.ID == NoTicket {
+		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
+	}
+	holder, isHeld := m.SessionOfInstance(instance)
+	if !isHeld || holder.ID != event.SessionID {
+		return nil
+	}
+	err := m.AddTicket(event.Ticket)
+	if err != nil {
+		return err
+	}
+	holder.TicketID = event.Ticket.ID
+	m.sessions[holder.ID] = holder
+	return nil
+}
+
+func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEvent) error {
+	holder, isHeld := m.SessionOfInstance(instance)
+	if !isHeld {
+		return nil
+	}
+	if holder.ID == event.SessionID {
+		holder.setNameIfSet(event.SessionName)
+		m.sessions[holder.ID] = holder
+		return nil
+	}
+	next, exists := m.sessions[event.SessionID]
+	switch event.Source {
+	case StartSourceClear:
+		if exists {
+			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
+		}
+		next = Session{ID: event.SessionID, TicketID: holder.TicketID, WorkDir: holder.WorkDir}
+	case StartSourceResume:
+		if !exists {
+			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: holder.WorkDir}
+		}
+	default:
+		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
+		return nil
+	}
+	next.InstanceID = instance
+	next.LogOffset = holder.LogOffset
+	if event.Time.After(next.LastSeenAt) {
+		next.LastSeenAt = event.Time
+	}
+	next.setNameIfSet(event.SessionName)
+	next.setState(initialState(), event.Time)
+	holder.stop(event.Time)
+	m.sessions[holder.ID] = holder
+	m.sessions[next.ID] = next
+	return nil
+}
+
+func (s *Session) setNameIfSet(name string) {
+	if name != "" {
+		s.Name = name
+	}
+}

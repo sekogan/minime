@@ -1,0 +1,82 @@
+package model
+
+import "time"
+
+// SessionEvent is one line of a bridge log, already parsed. It is one of
+// the six event types below. Only a type that embeds EventHeader
+// satisfies it.
+type SessionEvent interface {
+	header() EventHeader
+}
+
+// EventHeader holds the fields that every session event has.
+type EventHeader struct {
+	Time      time.Time
+	SessionID SessionID
+}
+
+func (h EventHeader) header() EventHeader {
+	return h
+}
+
+// StartSource is the source of a session start as Claude Code names it.
+type StartSource string
+
+// The sources of a session start.
+const (
+	StartSourceStartup StartSource = "startup"
+	StartSourceClear   StartSource = "clear"
+	StartSourceResume  StartSource = "resume"
+)
+
+// SessionStartedEvent says that a session started in the instance.
+type SessionStartedEvent struct {
+	EventHeader
+	Source      StartSource
+	SessionName string
+}
+
+// WorkStartedEvent says that the agent works. Either the user sent a
+// prompt, or a turn goes on after a dialog. PromptHead is empty in the
+// second case.
+type WorkStartedEvent struct {
+	EventHeader
+	SessionName string
+	PromptHead  string
+}
+
+// DialogOpenedEvent says that the agent opened a dialog for the user.
+type DialogOpenedEvent struct {
+	EventHeader
+}
+
+// WakeSource is a thing that can wake a waiting agent.
+type WakeSource string
+
+// The things that can wake a waiting agent.
+const (
+	WakeSourceCommand WakeSource = "command"
+	WakeSourceAgent   WakeSource = "agent"
+	WakeSourceWakeup  WakeSource = "wakeup"
+)
+
+// TurnEndedEvent says that the turn of the agent ended.
+type TurnEndedEvent struct {
+	EventHeader
+	// ResponseTail holds the last characters of the last response.
+	ResponseTail string
+	// WaitsFor is empty when nothing is set to wake the agent.
+	WaitsFor []WakeSource
+}
+
+// TicketTiedEvent says that the session got tied to a ticket. It carries
+// the ticket as Jira described it.
+type TicketTiedEvent struct {
+	EventHeader
+	Ticket Ticket
+}
+
+// SessionEndedEvent says that the session left its instance.
+type SessionEndedEvent struct {
+	EventHeader
+}

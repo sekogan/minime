@@ -1,0 +1,347 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestPromptMakesTheSessionWorking(t *testing.T) {
+	t.Parallel()
+	for _, before := range []SessionState{StateIdle, StateAsking, StateWaiting} {
+		t.Run(string(before), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, before, 1)
+			require.Equal(t, before, requireSession(t, m, sessionA).State)
+			apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 2), PromptHead: "go on"})
+			require.Equal(t, StateWorking, requireSession(t, m, sessionA).State)
+		})
+	}
+}
+
+func moveToState(t *testing.T, m *Model, state SessionState, minutes int) {
+	t.Helper()
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, minutes)})
+	switch state {
+	case StateWorking:
+	case StateAsking:
+		apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, minutes)})
+	case StateWaiting:
+		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), WaitsFor: []WakeSource{WakeSourceCommand}})
+	case StateIdle:
+		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), ResponseTail: "Done."})
+	default:
+		require.FailNow(t, "no way to reach state", state)
+	}
+}
+
+func TestDialogMakesTheSessionAskingWhateverRuns(t *testing.T) {
+	t.Parallel()
+	for _, before := range []SessionState{StateWorking, StateWaiting} {
+		t.Run(string(before), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, before, 1)
+			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2)})
+			require.Equal(t, StateAsking, requireSession(t, m, sessionA).State)
+		})
+	}
+}
+
+func TestTurnEndFollowsThePrecedence(t *testing.T) {
+	t.Parallel()
+	allSources := []WakeSource{WakeSourceCommand, WakeSourceAgent, WakeSourceWakeup}
+	cases := map[string]struct {
+		tail     string
+		waitsFor []WakeSource
+		want     SessionState
+	}{
+		"question":                         {tail: "Shall I go on?", want: StateAsking},
+		"question with space after it":     {tail: "Shall I go on?\n", want: StateAsking},
+		"question while a command runs":    {tail: "Shall I go on?", waitsFor: []WakeSource{WakeSourceCommand}, want: StateAsking},
+		"question with every wake source":  {tail: "Shall I go on?", waitsFor: allSources, want: StateAsking},
+		"background command":               {tail: "Started.", waitsFor: []WakeSource{WakeSourceCommand}, want: StateWaiting},
+		"background subagent":              {tail: "Started.", waitsFor: []WakeSource{WakeSourceAgent}, want: StateWaiting},
+		"scheduled wakeup":                 {tail: "Started.", waitsFor: []WakeSource{WakeSourceWakeup}, want: StateWaiting},
+		"no question and nothing to wake":  {tail: "Done.", want: StateIdle},
+		"question mark inside the message": {tail: "Why? Because.", want: StateIdle},
+		"empty response":                   {want: StateIdle},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1)})
+			apply(t, m, instanceA, TurnEndedEvent{
+				EventHeader:  header(sessionA, 2),
+				ResponseTail: testCase.tail,
+				WaitsFor:     testCase.waitsFor,
+			})
+			require.Equal(t, testCase.want, requireSession(t, m, sessionA).State)
+		})
+	}
+}
+
+func TestWaitingSessionWorksWhenTheAgentIsWoken(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateWaiting, 1)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 2)})
+	require.Equal(t, StateWorking, requireSession(t, m, sessionA).State)
+}
+
+func TestSessionWithoutInstanceIsStopped(t *testing.T) {
+	t.Parallel()
+	for _, before := range []SessionState{StateWorking, StateAsking, StateIdle, StateWaiting} {
+		t.Run(string(before)+" without a window", func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, before, 1)
+			m.StopSessionsNotIn([]InstanceID{instanceB}, at(2))
+			requireInvariants(t, m)
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, StateStopped, session.State)
+			require.Equal(t, at(2), session.StateSince)
+		})
+		t.Run(string(before)+" ended", func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, before, 1)
+			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2)})
+			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+		})
+	}
+}
+
+func TestStopKeepsSessionsWithALiveInstance(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	m.StopSessionsNotIn([]InstanceID{instanceA}, at(1))
+	require.Equal(t, StateIdle, requireSession(t, m, sessionA).State)
+}
+
+func TestSessionThatBecomesAskingOrIdleUnseenIsUnread(t *testing.T) {
+	t.Parallel()
+	for _, state := range []SessionState{StateAsking, StateIdle} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, state, 5)
+			require.True(t, requireSession(t, m, sessionA).IsUnread())
+
+			require.NoError(t, m.MarkSeen(sessionA, at(6)))
+			session := requireSession(t, m, sessionA)
+			require.False(t, session.IsUnread())
+			require.Equal(t, state, session.State, "reading does not change the state")
+		})
+	}
+}
+
+func TestSessionThatTheUserLooksAtStaysRead(t *testing.T) {
+	t.Parallel()
+	for _, state := range []SessionState{StateAsking, StateIdle} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, state, 5)
+			require.NoError(t, m.MarkSeen(sessionA, at(5)))
+			require.False(t, requireSession(t, m, sessionA).IsUnread())
+		})
+	}
+}
+
+func TestWorkingWaitingAndStoppedSessionsAreNeverUnread(t *testing.T) {
+	t.Parallel()
+	for _, state := range []SessionState{StateWorking, StateWaiting} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, state, 5)
+			require.False(t, requireSession(t, m, sessionA).IsUnread())
+		})
+	}
+	t.Run(string(StateStopped), func(t *testing.T) {
+		t.Parallel()
+		m := newModelWithLiveSession(t, NoTicket)
+		m.StopSessionsNotIn(nil, at(5))
+		require.False(t, requireSession(t, m, sessionA).IsUnread())
+	})
+}
+
+func TestSessionThatStaysAskingStaysRead(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateAsking, 5)
+	require.NoError(t, m.MarkSeen(sessionA, at(6)))
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 7)})
+	require.False(t, requireSession(t, m, sessionA).IsUnread())
+}
+
+func TestStartedOrResumedSessionIsRead(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.False(t, requireSession(t, m, sessionA).IsUnread())
+	m.StopSessionsNotIn(nil, at(1))
+	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(2)))
+	require.False(t, requireSession(t, m, sessionA).IsUnread())
+}
+
+func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
+	t.Parallel()
+	for _, ticket := range []TicketID{ticketA, NoTicket} {
+		t.Run("ticket "+string(ticket), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, ticket)
+			m.AdvanceLog(instanceA, 100)
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceClear})
+
+			previous := requireSession(t, m, sessionA)
+			require.Equal(t, StateStopped, previous.State)
+			next := requireSession(t, m, sessionB)
+			require.Equal(t, instanceA, next.InstanceID)
+			require.Equal(t, ticket, next.TicketID)
+			require.Equal(t, workDirA, next.WorkDir)
+			require.Equal(t, LogOffset(100), next.LogOffset, "the log of the instance stays applied")
+			require.False(t, next.IsUnread())
+		})
+	}
+}
+
+func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	err := m.Apply(instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceClear})
+	require.ErrorIs(t, err, ErrSessionExists)
+}
+
+func TestResumeOfAKnownSessionKeepsItsOwnTie(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
+	require.NoError(t, m.StartSession(sessionB, "/work/b", ticketB, instanceB, at(1)))
+	m.StopSessionsNotIn([]InstanceID{instanceA}, at(2))
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 3), Source: StartSourceResume})
+
+	require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+	loaded := requireSession(t, m, sessionB)
+	require.Equal(t, instanceA, loaded.InstanceID)
+	require.Equal(t, ticketB, loaded.TicketID)
+	require.Equal(t, "/work/b", loaded.WorkDir)
+}
+
+func TestResumeOfAnUnknownSessionAddsAFreeSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceResume, SessionName: "old work"})
+
+	require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+	added := requireSession(t, m, sessionB)
+	require.True(t, added.IsFree())
+	require.Equal(t, workDirA, added.WorkDir)
+	require.Equal(t, instanceA, added.InstanceID)
+	require.Equal(t, "old work", added.Label())
+}
+
+func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
+
+	moved := requireSession(t, m, sessionA)
+	require.Equal(t, instanceB, moved.InstanceID)
+	require.Equal(t, ticketA, moved.TicketID)
+	require.Equal(t, StateStopped, requireSession(t, m, sessionB).State)
+	_, isHeld := m.SessionOfInstance(instanceA)
+	require.False(t, isHeld, "the model holds no session for the other instance")
+
+	before := m.Sessions()
+	for _, event := range []SessionEvent{
+		WorkStartedEvent{EventHeader: header(sessionA, 3), PromptHead: "x"},
+		DialogOpenedEvent{EventHeader: header(sessionA, 3)},
+		TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "?"},
+		TicketTiedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
+		SessionEndedEvent{EventHeader: header(sessionA, 3)},
+		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceClear},
+		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceResume},
+	} {
+		apply(t, m, instanceA, event)
+	}
+	require.Equal(t, before, m.Sessions(), "events from the other instance change nothing")
+	_, exists := m.Ticket(ticketB)
+	require.False(t, exists)
+}
+
+func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	before := m.Sessions()
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceStartup})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: "compact"})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 2), Source: "compact"})
+	require.Equal(t, before, m.Sessions())
+}
+
+func TestStartOfTheHeldSessionChangesOnlyTheNameForAnySource(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	moveToState(t, m, StateWorking, 1)
+	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, "compact"} {
+		apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: source, SessionName: "named"})
+		session := requireSession(t, m, sessionA)
+		require.Equal(t, StateWorking, session.State)
+		require.Equal(t, instanceA, session.InstanceID)
+		require.Equal(t, "named", session.Name)
+	}
+}
+
+func TestTieAddsAnUnknownTicket(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tied := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: tied})
+	ticket, exists := m.Ticket(ticketA)
+	require.True(t, exists)
+	require.Equal(t, tied, ticket)
+	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
+	require.Empty(t, m.FreeSessions())
+}
+
+func TestTieToAKnownTicketKeepsItsFacts(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "first"}})
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 2), Ticket: Ticket{ID: ticketB, Title: "second"}})
+	ticket, _ := m.Ticket(ticketB)
+	require.Equal(t, "first", ticket.Title)
+	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
+	require.Empty(t, m.SessionsOfTicket(ticketA))
+}
+
+func TestApplyRejectsAnInvalidEvent(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		instance InstanceID
+		event    SessionEvent
+		want     error
+	}{
+		"no instance":      {event: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
+		"no event":         {instance: instanceA, want: ErrInvalidEvent},
+		"no session":       {instance: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
+		"tie without ID":   {instance: instanceA, event: TicketTiedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
+		"pointer to event": {instance: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			before := m.Sessions()
+			require.ErrorIs(t, m.Apply(testCase.instance, testCase.event), testCase.want)
+			require.Equal(t, before, m.Sessions())
+		})
+	}
+}
