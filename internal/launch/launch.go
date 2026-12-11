@@ -1,0 +1,243 @@
+// Package launch starts and resumes instances of Claude Code. Each
+// instance runs in its own tmux window and in its own container.
+package launch
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+// The paths inside the container of an instance. The launcher mounts
+// the bridge directory, the plugin directory, the "mm" binary and the
+// Jira token file there.
+//
+// TODO(design): the paths of the plugin directory and of the Jira token file inside the container.
+const (
+	ContainerBridgeDirectory = "/minime"
+	ContainerPluginDirectory = "/opt/minime/plugin"
+	ContainerBinaryPath      = "/usr/local/bin/mm"
+	ContainerJiraTokenPath   = "/opt/minime/jira-token"
+)
+
+// The arguments of the instance command line. MountOption takes one
+// mount in the form "<host path>:<container path>:<mode>". The arguments
+// after ArgumentSeparator go to Claude Code.
+const (
+	MountOption       = "--mount"
+	ArgumentSeparator = "--"
+	PluginDirOption   = "--plugin-dir"
+	SessionIDOption   = "--session-id"
+	ResumeOption      = "--resume"
+	ReadWriteMode     = "rw"
+	ReadOnlyMode      = "ro"
+	mountSeparator    = ":"
+)
+
+const instanceIDBytes = 4
+
+var errBadHostPath = errors.New("bad host path")
+
+// Store keeps the model.
+type Store interface {
+	// Update loads the model under the lock, runs change and writes the
+	// changes. If change returns an error, nothing is written.
+	Update(ctx context.Context, change func(*model.Model) error) error
+}
+
+// Bridges makes the bridge directories of new instances.
+type Bridges interface {
+	// CreateBridge creates the bridge directory of the instance with an
+	// empty log. It returns the path of the directory on the host. An
+	// existing directory is an error.
+	CreateBridge(instance model.InstanceID) (string, error)
+}
+
+// Windows opens the tmux windows of instances.
+type Windows interface {
+	// OpenWindow opens a tagged window that runs the command of the
+	// window. The window stays open if the command fails.
+	OpenWindow(ctx context.Context, window Window) error
+}
+
+// Window describes the window of a new instance.
+type Window struct {
+	Instance model.InstanceID
+	// Ticket names the tmux session of the window. NoTicket means a free
+	// session.
+	Ticket  model.TicketID
+	WorkDir string
+	// Command is the program and its arguments. It has no shell around it.
+	Command []string
+}
+
+// Config holds the values that every start of an instance needs. All
+// paths are absolute paths on the host.
+type Config struct {
+	// InstanceCommand is the program that starts the container and its
+	// first arguments, for example "curb" and "claude".
+	InstanceCommand []string
+	// BinaryPath is the "mm" binary.
+	BinaryPath string
+	// PluginDir holds the files of the Claude Code plugin.
+	PluginDir string
+	// JiraTokenPath is the file that holds the Jira token.
+	JiraTokenPath string
+	// JiraURL is the base address for Jira API calls.
+	JiraURL string
+	// JiraUser is the account email that goes with the Jira token.
+	JiraUser string
+}
+
+// Launcher starts and resumes instances.
+type Launcher struct {
+	config  Config
+	store   Store
+	bridges Bridges
+	windows Windows
+}
+
+// New returns a launcher. It rejects a config with a missing value. It
+// also rejects a host path that is not absolute or that holds a colon.
+func New(config Config, store Store, bridges Bridges, windows Windows) (*Launcher, error) {
+	switch {
+	case len(config.InstanceCommand) == 0 || config.InstanceCommand[0] == "":
+		return nil, fmt.Errorf("%w: instance command", model.ErrMissingInput)
+	case config.JiraURL == "":
+		return nil, fmt.Errorf("%w: Jira address", model.ErrMissingInput)
+	case config.JiraUser == "":
+		return nil, fmt.Errorf("%w: Jira account email", model.ErrMissingInput)
+	}
+	for _, setting := range []struct{ name, path string }{
+		{"binary path", config.BinaryPath},
+		{"plugin directory", config.PluginDir},
+		{"Jira token path", config.JiraTokenPath},
+	} {
+		err := checkHostPath(setting.name, setting.path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &Launcher{config: config, store: store, bridges: bridges, windows: windows}, nil
+}
+
+// Start starts a new session in a new instance and returns the instance.
+// The session starts in workDir. It is tied to the ticket unless the
+// ticket is NoTicket. The ticket must be in the model.
+//
+// Start adds the session, creates the bridge directory and opens the
+// window inside one Update of the store. If one of them fails, nothing is
+// written. A bridge directory that Start created then stays until the
+// next refresh removes it. If the window opens and the write of the
+// model fails, the window runs without a session in the model.
+func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
+	session := newSessionID()
+	instance := newInstanceID()
+	err := l.store.Update(ctx, func(m *model.Model) error {
+		err := m.StartSession(session, workDir, ticket, instance, now)
+		if err != nil {
+			return err
+		}
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir}, SessionIDOption, session)
+	})
+	if err != nil {
+		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
+	}
+	return instance, nil
+}
+
+// Resume gives a stopped session a new instance and returns the
+// instance. The session keeps its ID, its ticket and its directory. For
+// a session that has an instance, Resume opens no window and returns
+// that instance. Resume writes the model as Start does.
+func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {
+	var instance model.InstanceID
+	err := l.store.Update(ctx, func(m *model.Model) error {
+		stored, exists := m.Session(session)
+		if !exists {
+			return fmt.Errorf("%w %q", model.ErrUnknownSession, session)
+		}
+		if stored.IsLive() {
+			instance = stored.InstanceID
+			return nil
+		}
+		instance = newInstanceID()
+		err := m.ResumeSession(session, instance, now)
+		if err != nil {
+			return err
+		}
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir}, ResumeOption, session)
+	})
+	if err != nil {
+		return "", fmt.Errorf("resume session %q: %w", session, err)
+	}
+	return instance, nil
+}
+
+func (l *Launcher) openInstance(ctx context.Context, window Window, sessionOption string, session model.SessionID) error {
+	bridgeDir, err := l.bridges.CreateBridge(window.Instance)
+	if err != nil {
+		return err
+	}
+	err = checkHostPath("bridge directory", bridgeDir)
+	if err != nil {
+		return err
+	}
+	window.Command = l.command(bridgeDir, sessionOption, session)
+	return l.windows.OpenWindow(ctx, window)
+}
+
+func (l *Launcher) command(bridgeDir, sessionOption string, session model.SessionID) []string {
+	// TODO(design): how the Jira address and the account email reach the container.
+	command := append([]string{}, l.config.InstanceCommand...)
+	command = append(command,
+		MountOption, mount(bridgeDir, ContainerBridgeDirectory, ReadWriteMode),
+		MountOption, mount(l.config.PluginDir, ContainerPluginDirectory, ReadOnlyMode),
+		MountOption, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
+		MountOption, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
+		ArgumentSeparator,
+		PluginDirOption, ContainerPluginDirectory,
+		sessionOption, string(session),
+	)
+	return command
+}
+
+func mount(hostPath, containerPath, mode string) string {
+	return strings.Join([]string{hostPath, containerPath, mode}, mountSeparator)
+}
+
+func checkHostPath(name, path string) error {
+	switch {
+	case path == "":
+		return fmt.Errorf("%w: %s", model.ErrMissingInput, name)
+	case !filepath.IsAbs(path):
+		return fmt.Errorf("%w: %s %q is not absolute", errBadHostPath, name, path)
+	case strings.Contains(path, mountSeparator):
+		return fmt.Errorf("%w: %s %q holds %q", errBadHostPath, name, path, mountSeparator)
+	}
+	return nil
+}
+
+// newSessionID returns a random UUID of version 4. Claude Code takes only
+// a UUID as the ID of a new session.
+func newSessionID() model.SessionID {
+	var uuid [16]byte
+	_, _ = rand.Read(uuid[:])
+	uuid[6] = uuid[6]&0x0f | 0x40
+	uuid[8] = uuid[8]&0x3f | 0x80
+	text := hex.EncodeToString(uuid[:])
+	return model.SessionID(text[0:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:32])
+}
+
+func newInstanceID() model.InstanceID {
+	id := make([]byte, instanceIDBytes)
+	_, _ = rand.Read(id)
+	return model.InstanceID(hex.EncodeToString(id))
+}
