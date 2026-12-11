@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -56,9 +57,16 @@ func TestUnknownCommandFails(t *testing.T) {
 	}
 }
 
+var implementedCommands = []commandKey{
+	{topic: "bridge", word: "report"},
+}
+
 func TestStubCommandFailsAsNotImplemented(t *testing.T) {
 	t.Parallel()
 	for _, entry := range commandTable {
+		if slices.Contains(implementedCommands, commandKey{topic: entry.topic, word: entry.word}) {
+			continue
+		}
 		err := Run(context.Background(), []string{entry.topic, entry.word}, &bytes.Buffer{})
 		require.ErrorIs(t, err, errNotImplemented, entry.name())
 		require.ErrorContains(t, err, entry.topic+" "+entry.word)
