@@ -227,6 +227,7 @@ type launchFixture struct {
 	server          *tmux.Server
 	socket          string
 	config          launch.Config
+	dataHome        string
 	dataDirectory   string
 	recordDirectory string
 	launcher        *launch.Launcher
@@ -235,7 +236,7 @@ type launchFixture struct {
 
 func newLaunchFixture(t *testing.T) launchFixture {
 	t.Helper()
-	server, socket := startTmuxServer(t)
+	server, socket, dataHome := startTmuxServer(t)
 	standIn, err := os.Executable()
 	require.NoError(t, err)
 	hooksDirectory, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
@@ -248,7 +249,8 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	f := launchFixture{
 		server:          server,
 		socket:          socket,
-		dataDirectory:   t.TempDir(),
+		dataHome:        dataHome,
+		dataDirectory:   filepath.Join(dataHome, dataDirectoryName),
 		recordDirectory: t.TempDir(),
 	}
 	f.config = launch.Config{

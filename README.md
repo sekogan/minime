@@ -33,11 +33,13 @@ A session can be tied to a Jira ticket.
 
    | Variable | Value |
    |---|---|
-   | "MINIME_DATA_DIR" | the data directory of minime, such as "~/.local/share/minime" |
    | "MINIME_DEFAULT_DIR" | the directory where a new session starts |
    | "MINIME_JIRA_URL" | "https://api.atlassian.com/ex/jira/<cloud ID>" |
    | "MINIME_JIRA_USER" | the email of your Atlassian account |
    | "MINIME_JIRA_TOKEN_PATH" | the path of the token file |
+
+   minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
+   is unset, the data goes to "~/.local/share/minime".
 
 5. Add this line to "~/.tmux.conf". Use the path that "make install"
    printed if you set "PREFIX".
