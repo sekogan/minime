@@ -1,0 +1,66 @@
+# minime
+
+minime shows which Claude Code sessions need you. Its command is "mm".
+Each session runs in its own tmux window and in its own curb container.
+A session can be tied to a Jira ticket.
+
+## Requirements
+
+- Go, to build "mm"
+- tmux and fzf on the host
+- curb and Claude Code
+
+## Install
+
+1. Build and install "mm":
+
+   ```
+   make install
+   ```
+
+   The binary goes to "~/.local/bin/mm". Set "PREFIX" for another
+   place, as in "make install PREFIX=/usr/local". The command prints
+   the next steps.
+
+2. Create a Jira API token with scopes. The scope "read:jira-work" is
+   enough. Put the token into a file that only you can read.
+
+3. Find the cloud ID of your Jira site. The address
+   "https://<site>.atlassian.net/_edge/tenant_info" returns it.
+
+4. Set these environment variables. Set them before tmux starts. The
+   tmux hooks and the popup get the environment of the tmux server.
+
+   | Variable | Value |
+   |---|---|
+   | "MINIME_DATA_DIR" | the data directory of minime, such as "~/.local/share/minime" |
+   | "MINIME_DEFAULT_DIR" | the directory where a new session starts |
+   | "MINIME_JIRA_URL" | "https://api.atlassian.com/ex/jira/<cloud ID>" |
+   | "MINIME_JIRA_USER" | the email of your Atlassian account |
+   | "MINIME_JIRA_TOKEN_PATH" | the path of the token file |
+
+5. Add this line to "~/.tmux.conf". Use the path that "make install"
+   printed if you set "PREFIX".
+
+   ```
+   run-shell "$HOME/.local/bin/mm tmux setup"
+   ```
+
+6. Restart the tmux server.
+
+## Use
+
+- The prefix key and then "j" open the picker. "mm" in a terminal
+  opens it too.
+- Inside a session, "/minime:ticket PROJ-1234" ties the session to
+  the ticket.
+
+## Update
+
+Run "git pull" and then "make install". Running sessions keep the old
+binary until they end.
+
+## Uninstall
+
+Run "make uninstall" with the same "PREFIX". It removes the binary.
+The data directory stays. Remove the line from "~/.tmux.conf" by hand.
