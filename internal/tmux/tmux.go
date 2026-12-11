@@ -291,11 +291,15 @@ func (s *Server) hasSession(ctx context.Context, name string) (bool, error) {
 	return len(outputLines(output)) > 0, nil
 }
 
-func (s *Server) run(ctx context.Context, args ...string) (string, error) {
-	if s.socketPath != "" {
-		args = append([]string{"-S", s.socketPath}, args...)
+func (s *Server) arguments(args ...string) []string {
+	if s.socketPath == "" {
+		return args
 	}
-	command := exec.CommandContext(ctx, tmuxProgram, args...)
+	return append([]string{"-S", s.socketPath}, args...)
+}
+
+func (s *Server) run(ctx context.Context, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, tmuxProgram, s.arguments(args...)...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
