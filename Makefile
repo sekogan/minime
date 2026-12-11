@@ -23,8 +23,17 @@ test:
 lint:
 	golangci-lint run ./...
 
+export PREFIX
+
+.PHONY: check-prefix
+check-prefix:
+	@case "$$PREFIX" in ''|*[!A-Za-z0-9_./-]*) \
+		echo "PREFIX \"$$PREFIX\" is empty or holds a character outside A-Z a-z 0-9 _ . / -. \"mm tmux setup\" accepts only such paths." >&2; \
+		exit 1;; \
+	esac
+
 .PHONY: install
-install: build
+install: check-prefix build
 	install -d $(PREFIX)/bin
 	install -m 0755 $(BINARY) $(PREFIX)/bin/.mm.new
 	mv -f $(PREFIX)/bin/.mm.new $(PREFIX)/bin/mm
@@ -45,7 +54,7 @@ install: build
 	@echo '3. Restart the tmux server. The prefix key and then "j" open the picker.'
 
 .PHONY: uninstall
-uninstall:
+uninstall: check-prefix
 	rm -f $(PREFIX)/bin/mm
 
 .PHONY: clean
