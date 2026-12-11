@@ -37,10 +37,10 @@ func TestNoArgumentsRunsTheDefaultCommand(t *testing.T) {
 
 func TestCommandGetsTheArgumentsAfterItsName(t *testing.T) {
 	t.Parallel()
-	found, args, err := findCommand([]string{"picker", "accept", "query", "id"})
+	found, args, err := findCommand([]string{"picker", "rows", "PROJ-1"})
 	require.NoError(t, err)
-	require.Equal(t, "accept", found.word)
-	require.Equal(t, []string{"query", "id"}, args)
+	require.Equal(t, "rows", found.word)
+	require.Equal(t, []string{"PROJ-1"}, args)
 }
 
 func TestUnknownCommandFails(t *testing.T) {
@@ -61,6 +61,10 @@ var implementedCommands = []commandKey{
 	{topic: "bridge", word: "report"},
 	{topic: "tmux", word: "setup"},
 	{topic: "tmux", word: "mark-seen"},
+	{topic: "picker", word: "open"},
+	{topic: "picker", word: "rows"},
+	{topic: "picker", word: "preview"},
+	{topic: "picker", word: "accept"},
 }
 
 func TestStubCommandFailsAsNotImplemented(t *testing.T) {

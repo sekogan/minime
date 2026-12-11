@@ -1,0 +1,260 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/sekogan/minime/internal/fzf"
+	"github.com/sekogan/minime/internal/launch"
+	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/picker"
+	"github.com/sekogan/minime/internal/store"
+	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/internal/track"
+)
+
+// lockedTmuxTimeout is the deadline of a refresh and of a start or a
+// resume of an instance. Each holds the store lock while it calls tmux.
+// A tmux server that does not answer then cannot block the other "mm"
+// commands for longer. A healthy tmux answers in milliseconds.
+const lockedTmuxTimeout = 10 * time.Second
+
+const pluginDirectory = "plugin"
+
+// The command that starts the container of an instance with Claude Code
+// in it. The search path of the tmux server finds the program.
+const (
+	instanceProgram  = "curb"
+	instanceArgument = "claude"
+)
+
+var (
+	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
+	errUnknownKey   = errors.New("unknown key from fzf")
+)
+
+// pickerSettings are the settings of the picker and of the start of an
+// instance.
+type pickerSettings struct {
+	dataDirectory    string
+	defaultDirectory string
+	launch           launch.Config
+}
+
+// readPickerSettings reads the settings. Every variable is required. The
+// program is the path of the running "mm".
+func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
+	values := map[string]string{}
+	for _, name := range []string{
+		dataDirectoryVariable,
+		defaultDirectoryVariable,
+		jiraURLVariable,
+		jiraUserVariable,
+		jiraTokenPathVariable,
+	} {
+		value, err := requiredVariable(lookup, name)
+		if err != nil {
+			return pickerSettings{}, err
+		}
+		values[name] = value
+	}
+	return pickerSettings{
+		dataDirectory:    values[dataDirectoryVariable],
+		defaultDirectory: values[defaultDirectoryVariable],
+		launch: launch.Config{
+			InstanceCommand: []string{instanceProgram, instanceArgument},
+			BinaryPath:      program,
+			PluginDir:       filepath.Join(values[dataDirectoryVariable], pluginDirectory),
+			JiraTokenPath:   values[jiraTokenPathVariable],
+			JiraURL:         values[jiraURLVariable],
+			JiraUser:        values[jiraUserVariable],
+		},
+	}, nil
+}
+
+func runPickerOpen(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
+	}
+	program, settings, err := programAndSettings()
+	if err != nil {
+		return err
+	}
+	server := tmux.New()
+	isRunning, err := server.IsRunning(ctx)
+	if err != nil {
+		return err
+	}
+	shouldSetup, err := shouldSetupTmux(server.IsInsideTmux(), isRunning)
+	if err != nil {
+		return err
+	}
+	if shouldSetup {
+		err = server.Setup(ctx, program)
+		if err != nil {
+			return err
+		}
+	}
+	menu, err := newPicker(settings, program, server)
+	if err != nil {
+		return err
+	}
+	return menu.Open(ctx, time.Now)
+}
+
+// shouldSetupTmux decides whether the picker sets up tmux before it
+// opens. Inside tmux the server of the terminal must answer. Outside
+// tmux the default server may be missing. Then no instance lives, and
+// the first start of an instance creates the server.
+func shouldSetupTmux(isInsideTmux, isRunning bool) (bool, error) {
+	if isInsideTmux && !isRunning {
+		return false, errNoTmuxServer
+	}
+	return isRunning, nil
+}
+
+func runPickerRows(ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("%w: want at most one ticket ID, got %q", errWrongArgumentCount, args)
+	}
+	ticket := model.NoTicket
+	if len(args) == 1 {
+		ticket = model.TicketID(args[0])
+	}
+	list, err := newList()
+	if err != nil {
+		return err
+	}
+	return list.Rows(ctx, os.Stdout, ticket, time.Now())
+}
+
+func runPickerPreview(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("%w: want one row ID, got %q", errWrongArgumentCount, args)
+	}
+	list, err := newList()
+	if err != nil {
+		return err
+	}
+	return list.Preview(ctx, os.Stdout, picker.RowID(args[0]), time.Now())
+}
+
+func programAndSettings() (string, pickerSettings, error) {
+	program, err := os.Executable()
+	if err != nil {
+		return "", pickerSettings{}, fmt.Errorf("path of %q: %w", programName, err)
+	}
+	settings, err := readPickerSettings(os.LookupEnv, program)
+	return program, settings, err
+}
+
+func newList() (*picker.List, error) {
+	dataDirectory, err := requiredVariable(os.LookupEnv, dataDirectoryVariable)
+	if err != nil {
+		return nil, err
+	}
+	modelStore, err := store.New(dataDirectory)
+	if err != nil {
+		return nil, err
+	}
+	return picker.NewList(modelStore, tmux.New()), nil
+}
+
+func newPicker(settings pickerSettings, program string, server *tmux.Server) (*picker.Picker, error) {
+	modelStore, err := store.New(settings.dataDirectory)
+	if err != nil {
+		return nil, err
+	}
+	err = os.MkdirAll(settings.launch.PluginDir, 0o700)
+	if err != nil {
+		return nil, err
+	}
+	launcher, err := newLauncher(settings.dataDirectory, settings.launch, server)
+	if err != nil {
+		return nil, err
+	}
+	tracker, err := newTracker(settings.dataDirectory, server)
+	if err != nil {
+		return nil, err
+	}
+	runner, err := fzf.New(fzf.Config{
+		Commands: fzf.Commands{
+			Rows:    []string{program, "picker", "rows"},
+			Preview: []string{program, "picker", "preview"},
+		},
+		FieldSeparator: picker.FieldSeparator,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return picker.New(settings.defaultDirectory, picker.Parts{
+		Store:     modelStore,
+		Refresher: deadlineRefresher{tracker: tracker},
+		Launcher:  deadlineLauncher{launcher: launcher},
+		Tickets:   missingJiraClient{},
+		Screen:    server,
+		Chooser:   fzfChooser{runner: runner},
+	})
+}
+
+// fzfChooser shows the menus of the picker in fzf. Enter accepts. Esc
+// goes back. Ctrl-C quits.
+type fzfChooser struct {
+	runner *fzf.Runner
+}
+
+func (c fzfChooser) Run(ctx context.Context, header string, ticket model.TicketID) (picker.Choice, error) {
+	choice, err := c.runner.Run(ctx, header, ticket)
+	if err != nil {
+		return picker.Choice{}, err
+	}
+	switch choice.Key {
+	case fzf.Enter:
+		return picker.Choice{Action: picker.ActionAccept, Query: choice.Query, Row: picker.RowID(choice.RowID)}, nil
+	case fzf.Esc:
+		return picker.Choice{Action: picker.ActionBack}, nil
+	case fzf.Interrupt:
+		return picker.Choice{Action: picker.ActionQuit}, nil
+	}
+	return picker.Choice{}, fmt.Errorf("%w %d", errUnknownKey, choice.Key)
+}
+
+// deadlineRefresher gives each refresh the deadline lockedTmuxTimeout.
+type deadlineRefresher struct {
+	tracker *track.Tracker
+}
+
+func (r deadlineRefresher) Refresh(ctx context.Context, now time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	return r.tracker.Refresh(ctx, now)
+}
+
+// deadlineLauncher gives each start and resume the deadline
+// lockedTmuxTimeout.
+type deadlineLauncher struct {
+	launcher *launch.Launcher
+}
+
+func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	return l.launcher.Start(ctx, workDir, ticket, now)
+}
+
+func (l deadlineLauncher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	return l.launcher.Resume(ctx, session, now)
+}
+
+// missingJiraClient stands in for the Jira client. Every lookup fails.
+type missingJiraClient struct{}
+
+func (missingJiraClient) Fetch(_ context.Context, id model.TicketID) (model.Ticket, error) {
+	return model.Ticket{}, fmt.Errorf("look up %s in Jira: %w", id, errNotImplemented)
+}
