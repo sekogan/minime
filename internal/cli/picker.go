@@ -49,12 +49,16 @@ type pickerSettings struct {
 	launch           launch.Config
 }
 
-// readPickerSettings reads the settings. Every variable is required. The
-// program is the path of the running "mm".
+// readPickerSettings reads the settings. Every "MINIME_*" variable is
+// required. The data directory must be known. The program is the path
+// of the running "mm".
 func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
+	data, err := readDataDirectory(lookup)
+	if err != nil {
+		return pickerSettings{}, err
+	}
 	values := map[string]string{}
 	for _, name := range []string{
-		dataDirectoryVariable,
 		defaultDirectoryVariable,
 		jiraURLVariable,
 		jiraUserVariable,
@@ -67,9 +71,9 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 		values[name] = value
 	}
 	return pickerSettings{
-		dataDirectory:    values[dataDirectoryVariable],
+		dataDirectory:    data,
 		defaultDirectory: values[defaultDirectoryVariable],
-		pluginRoot:       filepath.Join(values[dataDirectoryVariable], pluginDirectory),
+		pluginRoot:       filepath.Join(data, pluginDirectory),
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      program,
@@ -157,7 +161,7 @@ func programAndSettings() (string, pickerSettings, error) {
 }
 
 func newList() (*picker.List, error) {
-	dataDirectory, err := requiredVariable(os.LookupEnv, dataDirectoryVariable)
+	dataDirectory, err := readDataDirectory(os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}

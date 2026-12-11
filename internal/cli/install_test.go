@@ -38,7 +38,7 @@ func readVariables(t *testing.T) []string {
 			}
 		}
 	}
-	require.Contains(t, names, dataDirectoryVariable)
+	require.Contains(t, names, jiraURLVariable)
 	return names
 }
 
@@ -70,7 +70,7 @@ func TestTmuxConfLineRunsTmuxSetup(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "tmux.conf")
 	line := strings.Replace(match[0], match[1], program, 1)
 	require.NoError(t, os.WriteFile(config, []byte(line+"\n"), 0o600))
-	_, socket := startTmuxServer(t)
+	_, socket, _ := startTmuxServer(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()

@@ -45,7 +45,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if instance == "" {
 		return nil
 	}
-	dataDirectory, err := requiredVariable(os.LookupEnv, dataDirectoryVariable)
+	dataDirectory, err := readDataDirectory(os.LookupEnv)
 	if err != nil {
 		return err
 	}

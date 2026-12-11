@@ -49,7 +49,7 @@ func TestPickerCommandsCheckTheirArgumentCount(t *testing.T) {
 func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{
-		dataDirectoryVariable:    "/data",
+		dataHomeVariable:         "/data",
 		defaultDirectoryVariable: "/work",
 		jiraURLVariable:          "https://api.atlassian.com/ex/jira/cloud-id",
 		jiraUserVariable:         "user@example.com",
@@ -66,7 +66,8 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, "/work", settings.defaultDirectory)
-	require.True(t, strings.HasPrefix(settings.pluginRoot, "/data/"))
+	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
+	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
 
 	for name := range environment {
 		_, err := readPickerSettings(lookupWithout(name), "/bin/mm")
@@ -101,7 +102,7 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 	command.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
-		dataDirectoryVariable + "=" + t.TempDir(),
+		dataHomeVariable + "=" + t.TempDir(),
 		defaultDirectoryVariable + "=" + t.TempDir(),
 		jiraURLVariable + "=https://api.atlassian.com/ex/jira/cloud-id",
 		jiraUserVariable + "=user@example.com",
@@ -136,7 +137,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{
-		dataDirectoryVariable:    f.dataDirectory,
+		dataHomeVariable:         f.dataHome,
 		defaultDirectoryVariable: t.TempDir(),
 		jiraURLVariable:          f.config.JiraURL,
 		jiraUserVariable:         f.config.JiraUser,
@@ -426,4 +427,24 @@ func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
 	})
 	require.Equal(t, f.homePane, f.clientPane(t))
 	require.Contains(t, f.terminal(t), noActionText, "the popup closed after the error")
+}
+
+func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f.requireAskingAfterRefresh(t, ctx, f.instance, f.session)
+	require.True(t, f.loadSession(t, ctx, f.session).IsUnread())
+	pane, isFound, err := f.server.FindPane(ctx, f.instance)
+	require.NoError(t, err)
+	require.True(t, isFound)
+
+	f.tmux(t, f.socket, "switch-client", "-t", pane.ID)
+
+	f.waitFor(t, "the hook marks the session seen", func() bool {
+		return !f.loadSession(t, ctx, f.session).IsUnread()
+	})
+	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instance))
+	require.Empty(t, f.tmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }

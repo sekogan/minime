@@ -3,13 +3,20 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 )
 
-// dataDirectoryVariable names the directory that holds the files of the
-// model and the bridge directories.
-//
-// TODO(design): the settings name no variable for this directory. The storage layout puts it at "~/.local/share/minime". Only "MINIME_*" variables may be read.
-const dataDirectoryVariable = "MINIME_DATA_DIR"
+// The variables that place the data directory. The data directory holds
+// the files of the model, the bridge directories and the plugin.
+const (
+	dataHomeVariable  = "XDG_DATA_HOME"
+	homeVariable      = "HOME"
+	dataDirectoryName = "minime"
+)
+
+// defaultDataHome is the data home under the home directory when
+// XDG_DATA_HOME is unset.
+var defaultDataHome = filepath.Join(".local", "share")
 
 // The settings that the picker and the start of an instance need.
 const (
@@ -19,7 +26,10 @@ const (
 	jiraTokenPathVariable    = "MINIME_JIRA_TOKEN_PATH"
 )
 
-var errUnsetVariable = errors.New("required environment variable is unset")
+var (
+	errUnsetVariable    = errors.New("required environment variable is unset")
+	errRelativeDataHome = errors.New("the data home is not an absolute path")
+)
 
 func requiredVariable(lookup func(string) (string, bool), name string) (string, error) {
 	value, isSet := lookup(name)
@@ -27,4 +37,24 @@ func requiredVariable(lookup func(string) (string, bool), name string) (string, 
 		return "", fmt.Errorf("%w: %s", errUnsetVariable, name)
 	}
 	return value, nil
+}
+
+// readDataDirectory returns "minime" under the data home. The data home
+// is XDG_DATA_HOME if it is set and not empty. Otherwise it is
+// ".local/share" under HOME. The data home must be absolute.
+func readDataDirectory(lookup func(string) (string, bool)) (string, error) {
+	dataHome, isSet := lookup(dataHomeVariable)
+	name := dataHomeVariable
+	if !isSet || dataHome == "" {
+		home, err := requiredVariable(lookup, homeVariable)
+		if err != nil {
+			return "", fmt.Errorf("%w. %s is unset too", err, dataHomeVariable)
+		}
+		dataHome = filepath.Join(home, defaultDataHome)
+		name = homeVariable
+	}
+	if !filepath.IsAbs(dataHome) {
+		return "", fmt.Errorf("%w: %s gives %q", errRelativeDataHome, name, dataHome)
+	}
+	return filepath.Join(dataHome, dataDirectoryName), nil
 }
