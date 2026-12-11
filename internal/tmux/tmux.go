@@ -30,6 +30,7 @@ const (
 	hookSlot              = 42
 	fieldSeparator        = " "
 	flagTrue              = "1"
+	insideTmuxVariable    = "TMUX"
 	// formatMarker starts a tmux format in the directory of "-c". tmux
 	// reads "##" as one "#".
 	formatMarker = "#"
@@ -46,6 +47,8 @@ var (
 	errSharedTag    = errors.New("several panes carry the tag")
 	errBadOutput    = errors.New("unexpected output of tmux")
 	errNotDirectory = errors.New("work directory is not a directory")
+	errNoPane       = errors.New("no pane carries the tag")
+	errDeadPane     = errors.New("the command of the pane ended")
 )
 
 var (
@@ -56,16 +59,21 @@ var (
 // Server is one tmux server.
 type Server struct {
 	socketPath string
+	// isInsideTmux is true when the caller runs in a terminal of this
+	// server. Then the caller has a tmux client.
+	isInsideTmux bool
 }
 
 // New returns the tmux server that the "tmux" program finds on its own.
 // Inside tmux this is the server of the "TMUX" variable. Outside tmux it
-// is the default server of the user.
+// is the default server of the user. The "TMUX" variable also tells Show
+// and CurrentInstance whether the caller runs inside tmux.
 func New() *Server {
-	return &Server{}
+	return &Server{isInsideTmux: os.Getenv(insideTmuxVariable) != ""}
 }
 
-// NewOnSocket returns the tmux server on the socket at socketPath.
+// NewOnSocket returns the tmux server on the socket at socketPath. The
+// caller does not run inside tmux.
 func NewOnSocket(socketPath string) (*Server, error) {
 	if socketPath == "" {
 		return nil, fmt.Errorf("%w: socket path", model.ErrMissingInput)
@@ -259,6 +267,84 @@ func (s *Server) MoveToTicket(ctx context.Context, instance model.InstanceID, ti
 	args = append(args, commandSeparator, "kill-window", "-t", target+"="+placeholderWindowName)
 	_, err = s.run(ctx, args...)
 	return err
+}
+
+// IsInsideTmux reports whether the caller runs in a terminal of this
+// server.
+func (s *Server) IsInsideTmux() bool {
+	return s.isInsideTmux
+}
+
+// IsRunning reports whether the tmux server answers.
+func (s *Server) IsRunning(ctx context.Context) (bool, error) {
+	_, err := s.run(ctx, "list-sessions", "-F", "#{session_id}")
+	if errors.Is(err, errNoServer) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Show shows the window of the instance to the user and makes its pane
+// the active one. Inside tmux it switches the client of the caller.
+// Outside tmux it attaches the terminal of the caller and returns when
+// the terminal detaches. A pane that is dead is shown too.
+func (s *Server) Show(ctx context.Context, instance model.InstanceID) error {
+	pane, err := s.requirePane(ctx, instance)
+	if err != nil {
+		return err
+	}
+	if s.isInsideTmux {
+		_, err = s.run(ctx, "switch-client", "-t", pane.ID)
+		return err
+	}
+	command := exec.CommandContext(ctx, tmuxProgram, s.arguments("attach-session", "-t", pane.ID)...)
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	err = command.Run()
+	if err != nil {
+		return fmt.Errorf("tmux attach-session: %w", err)
+	}
+	return nil
+}
+
+// Capture returns the visible text of the pane of the instance, without
+// colors. A dead pane is an error. Some builds of tmux end the server
+// when a client reads a dead pane.
+func (s *Server) Capture(ctx context.Context, instance model.InstanceID) (string, error) {
+	pane, err := s.requirePane(ctx, instance)
+	if err != nil {
+		return "", err
+	}
+	if pane.IsDead {
+		return "", fmt.Errorf("%w %q", errDeadPane, instance)
+	}
+	return s.run(ctx, "capture-pane", "-p", "-t", pane.ID)
+}
+
+// CurrentInstance returns the tag of the pane that the client of the
+// caller shows. The ID is empty for a pane without a tag and for a
+// caller outside tmux.
+func (s *Server) CurrentInstance(ctx context.Context) (model.InstanceID, error) {
+	if !s.isInsideTmux {
+		return "", nil
+	}
+	output, err := s.run(ctx, "display-message", "-p", "#{"+tagOption+"}")
+	if err != nil {
+		return "", err
+	}
+	return model.InstanceID(strings.TrimSpace(output)), nil
+}
+
+func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pane, error) {
+	pane, isFound, err := s.FindPane(ctx, instance)
+	if err != nil {
+		return Pane{}, err
+	}
+	if !isFound {
+		return Pane{}, fmt.Errorf("%w %q", errNoPane, instance)
+	}
+	return pane, nil
 }
 
 // Setup binds the popup key and sets the hooks. The popup key opens the
