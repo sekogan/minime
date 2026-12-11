@@ -13,8 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
+	"github.com/sekogan/minime/plugin"
 )
 
 const (
@@ -64,7 +66,7 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, "/work", settings.defaultDirectory)
-	require.True(t, strings.HasPrefix(settings.launch.PluginDir, "/data/"))
+	require.True(t, strings.HasPrefix(settings.pluginRoot, "/data/"))
 
 	for name := range environment {
 		_, err := readPickerSettings(lookupWithout(name), "/bin/mm")
@@ -384,12 +386,13 @@ func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
 	require.True(t, started.IsFree())
 	record := f.waitForRecord(t, started.InstanceID)
 	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
-	pane, isFound, err := f.server.FindPane(ctx, started.InstanceID)
+	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
-	require.True(t, isFound)
-	f.waitFor(t, "the client shows the new instance", func() bool {
-		return f.clientPane(t) == pane.ID
-	})
+	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDirectory)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(f.dataDirectory, pluginDirectory), filepath.Dir(mountedPlugin))
+	require.FileExists(t, filepath.Join(mountedPlugin, plugin.HooksFile))
+	f.waitForClientOn(t, ctx, started.InstanceID)
 }
 
 func TestPickerInAPopupClosesOnEsc(t *testing.T) {

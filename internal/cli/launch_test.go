@@ -23,6 +23,7 @@ import (
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
+	"github.com/sekogan/minime/plugin"
 )
 
 const (
@@ -107,7 +108,7 @@ func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
 		startHook = "session-start-resume.json"
 	}
 	for _, hook := range []string{startHook, "user-prompt-submit-typed.json", "permission-request-bash.json"} {
-		err = reportHookInput(program, bridgeDirectory, filepath.Join(hooksDirectory, hook), session)
+		_, err = reportHookInput(program, bridgeDirectory, filepath.Join(hooksDirectory, hook), session)
 		if err != nil {
 			return recordName, err
 		}
@@ -115,30 +116,36 @@ func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
 	return recordName, nil
 }
 
-func reportHookInput(program, bridgeDirectory, hookPath, session string) error {
+// reportHookInput runs "mm bridge report" with the hook input in the
+// file at hookPath. The input gets the session ID. It returns the
+// standard output of "mm".
+func reportHookInput(program, bridgeDirectory, hookPath, session string) (string, error) {
 	content, err := os.ReadFile(hookPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var input map[string]any
 	err = json.Unmarshal(content, &input)
 	if err != nil {
-		return fmt.Errorf("%s: %w", hookPath, err)
+		return "", fmt.Errorf("%s: %w", hookPath, err)
 	}
 	input["session_id"] = session
 	content, err = json.Marshal(input)
 	if err != nil {
-		return err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, program, "bridge", "report", bridgeDirectory)
 	command.Stdin = bytes.NewReader(content)
-	output, err := command.CombinedOutput()
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	err = command.Run()
 	if err != nil {
-		return fmt.Errorf("%s: %w: %s", hookPath, err, output)
+		return "", fmt.Errorf("%s: %w: %s%s", hookPath, err, stdout.String(), stderr.String())
 	}
-	return nil
+	return stdout.String(), nil
 }
 
 // parseMounts returns the mounts before the argument separator. The key
@@ -235,6 +242,8 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	require.NoError(t, err)
 	tokenPath := filepath.Join(t.TempDir(), "jira-token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte("token"), 0o600))
+	installedPlugin, err := plugin.Install(t.TempDir())
+	require.NoError(t, err)
 
 	f := launchFixture{
 		server:          server,
@@ -245,7 +254,7 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	f.config = launch.Config{
 		InstanceCommand: []string{standIn, standInMarker, f.recordDirectory, hooksDirectory},
 		BinaryPath:      buildProgram(t),
-		PluginDir:       t.TempDir(),
+		PluginDir:       installedPlugin,
 		JiraTokenPath:   tokenPath,
 		JiraURL:         "https://api.atlassian.com/ex/jira/cloud-id",
 		JiraUser:        "user@example.com",
