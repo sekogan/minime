@@ -28,6 +28,21 @@ install: build
 	install -d $(PREFIX)/bin
 	install -m 0755 $(BINARY) $(PREFIX)/bin/.mm.new
 	mv -f $(PREFIX)/bin/.mm.new $(PREFIX)/bin/mm
+	@echo
+	@echo 'Next steps. Do them once.'
+	@echo
+	@echo '1. Set these environment variables before tmux starts.'
+	@echo '   The tmux hooks and the popup get the environment of the tmux server.'
+	@echo '   MINIME_DATA_DIR         the data directory of minime, such as ~/.local/share/minime'
+	@echo '   MINIME_DEFAULT_DIR      the directory where a new session starts'
+	@echo '   MINIME_JIRA_URL         https://api.atlassian.com/ex/jira/<cloud ID>'
+	@echo '   MINIME_JIRA_USER        the email of your Atlassian account'
+	@echo '   MINIME_JIRA_TOKEN_PATH  a file with a scoped Jira API token. The scope "read:jira-work" is enough.'
+	@echo
+	@echo '2. Add this line to ~/.tmux.conf:'
+	@echo '   run-shell "$(PREFIX)/bin/mm tmux setup"'
+	@echo
+	@echo '3. Restart the tmux server. The prefix key and then "j" open the picker.'
 
 .PHONY: uninstall
 uninstall:
