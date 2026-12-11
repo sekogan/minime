@@ -348,7 +348,9 @@ func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pa
 }
 
 // Setup binds the popup key and sets the hooks. The popup key opens the
-// picker in a popup over the whole terminal. The hooks run "program tmux
+// picker in a popup over the whole terminal. The popup closes when the
+// picker ends well. After an error it stays open and shows the error
+// until the user closes it. The hooks run "program tmux
 // mark-seen" with the tag of the pane that the user sees now. The tag is
 // empty for a pane without one. Setup uses one fixed slot of each hook.
 // So a second run replaces its own hooks and keeps the hooks of the user.
@@ -357,7 +359,8 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 		return fmt.Errorf("%w %q", errBadProgram, program)
 	}
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
-	args := []string{"bind-key", "j", "display-popup", "-E", "-w", "100%", "-h", "100%", program + " picker open"}
+	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
+	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", program + " picker open"}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen '#{%s}'"`, program, tagOption)
 	for _, hook := range hookNames {
 		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
