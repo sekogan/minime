@@ -230,3 +230,59 @@ func TestEventsNeedsARoot(t *testing.T) {
 	_, _, err := NewRoot("").Events(testInstance, 0)
 	require.ErrorIs(t, err, errMissingPath)
 }
+
+func TestInstancesListsTheBridgeDirectories(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := NewRoot(dir)
+	for _, name := range []string{"k3v9", "a1b2"} {
+		require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0o755))
+	}
+	instances, err := root.Instances()
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.InstanceID{"k3v9", "a1b2"}, instances)
+}
+
+func TestMissingRootHoldsNoInstance(t *testing.T) {
+	t.Parallel()
+	instances, err := NewRoot(filepath.Join(t.TempDir(), "bridges")).Instances()
+	require.NoError(t, err)
+	require.Empty(t, instances)
+}
+
+func TestFileInTheRootIsAnError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray"), nil, 0o644))
+	_, err := NewRoot(dir).Instances()
+	require.ErrorIs(t, err, errStrangeEntry)
+	require.ErrorContains(t, err, "stray")
+}
+
+func TestRemoveBridgeRemovesTheDirectoryWithItsLog(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	appendEvents(t, path, oneEventOfEachType()...)
+	require.NoError(t, root.RemoveBridge(testInstance))
+	instances, err := root.Instances()
+	require.NoError(t, err)
+	require.Empty(t, instances)
+	require.NoError(t, root.RemoveBridge(testInstance))
+}
+
+func TestRemoveBridgeRejectsAPathOutsideTheRoot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := NewRoot(filepath.Join(dir, "bridges"))
+	for _, instance := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
+		require.ErrorIs(t, root.RemoveBridge(instance), errBadInstance, "%q", instance)
+	}
+	_, err := os.Stat(dir)
+	require.NoError(t, err)
+}
+
+func TestInstancesNeedsARoot(t *testing.T) {
+	t.Parallel()
+	_, err := NewRoot("").Instances()
+	require.ErrorIs(t, err, errMissingPath)
+}
