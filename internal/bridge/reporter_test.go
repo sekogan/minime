@@ -346,6 +346,66 @@ func TestTieWritesTheTicketLine(t *testing.T) {
 	require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
 }
 
+func TestCurrentSessionIsTheSessionOfTheLastStart(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "session-start-startup", 1)
+	log.report(t, "user-prompt-submit-typed", 2)
+	session, err := log.reporter.CurrentSession()
+	require.NoError(t, err)
+	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(session))
+
+	cleared := readHookInput(t, "session-start-clear")
+	clearedSession := hookField(t, cleared, "session_id")
+	require.NotEqual(t, string(session), clearedSession)
+	log.report(t, "session-start-clear", 3)
+	log.report(t, "stop-plain", 4)
+	session, err = log.reporter.CurrentSession()
+	require.NoError(t, err)
+	require.Equal(t, clearedSession, string(session))
+}
+
+func TestCurrentSessionIgnoresALineWithoutNewline(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "session-start-startup", 1)
+	file, err := os.OpenFile(log.path, os.O_WRONLY|os.O_APPEND, 0)
+	require.NoError(t, err)
+	_, err = file.WriteString(`{"time":"2026-12-10T10:31:07Z","session":"other","event":"start","source":"clear"}`)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	session, err := log.reporter.CurrentSession()
+	require.NoError(t, err)
+	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(session))
+}
+
+func TestCurrentSessionFailsWithoutAStart(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	_, err := log.reporter.CurrentSession()
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	require.NoError(t, os.WriteFile(log.path, nil, 0o600))
+	_, err = log.reporter.CurrentSession()
+	require.ErrorIs(t, err, errNoSession)
+
+	require.NoError(t, log.reporter.Tie(testSession, model.Ticket{ID: "PROJ-1"}, at(1)))
+	_, err = log.reporter.CurrentSession()
+	require.ErrorIs(t, err, errNoSession)
+}
+
+func TestCurrentSessionFailsOnABadLine(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	require.NoError(t, os.WriteFile(log.path, []byte("not a line\n"), 0o600))
+	_, err := log.reporter.CurrentSession()
+	require.ErrorIs(t, err, errBadLine)
+	require.ErrorContains(t, err, "not a line")
+
+	_, err = NewReporter("").CurrentSession()
+	require.ErrorIs(t, err, errMissingPath)
+}
+
 func TestTieNeedsATicket(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
