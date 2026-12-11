@@ -82,7 +82,7 @@ var commandTable = []command{
 		word:       "setup",
 		summary:    "Set the popup key and the hooks of tmux.",
 		isPlumbing: true,
-		run:        notImplemented,
+		run:        runTmuxSetup,
 	},
 	{
 		topic:      "tmux",
@@ -90,7 +90,7 @@ var commandTable = []command{
 		arguments:  "INSTANCE",
 		summary:    "Record that the user sees the window of the instance now.",
 		isPlumbing: true,
-		run:        notImplemented,
+		run:        runTmuxMarkSeen,
 	},
 	{
 		topic:      "bridge",

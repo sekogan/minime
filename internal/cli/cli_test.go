@@ -59,6 +59,8 @@ func TestUnknownCommandFails(t *testing.T) {
 
 var implementedCommands = []commandKey{
 	{topic: "bridge", word: "report"},
+	{topic: "tmux", word: "setup"},
+	{topic: "tmux", word: "mark-seen"},
 }
 
 func TestStubCommandFailsAsNotImplemented(t *testing.T) {
