@@ -1,0 +1,334 @@
+// Package tmux drives a tmux server. It runs the "tmux" program.
+//
+// Each window of an instance has a tag. The tag is the pane option
+// "@minime-instance". It holds the instance ID. The windows of a ticket
+// are in the tmux session that the ticket ID names. The windows of free
+// sessions are in the tmux session "free".
+package tmux
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+const (
+	tmuxProgram           = "tmux"
+	tagOption             = "@minime-instance"
+	freeSessionName       = "free"
+	placeholderWindowName = "minime-placeholder"
+	placeholderCommand    = "cat"
+	commandSeparator      = ";"
+	hookSlot              = 42
+	fieldSeparator        = " "
+	flagTrue              = "1"
+)
+
+var hookNames = []string{"session-window-changed", "client-session-changed"}
+
+var (
+	errBadInstance = errors.New("bad instance ID")
+	errBadTicket   = errors.New("bad ticket ID")
+	errBadProgram  = errors.New("bad program path")
+	errBadCommand  = errors.New("bad window command")
+	errNoServer    = errors.New("no tmux server")
+	errSharedTag   = errors.New("several panes carry the tag")
+	errBadOutput   = errors.New("unexpected output of tmux")
+)
+
+var (
+	namePattern    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	programPattern = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+)
+
+// Server is one tmux server.
+type Server struct {
+	socketPath string
+}
+
+// New returns the tmux server that the "tmux" program finds on its own.
+// Inside tmux this is the server of the "TMUX" variable. Outside tmux it
+// is the default server of the user.
+func New() *Server {
+	return &Server{}
+}
+
+// NewOnSocket returns the tmux server on the socket at socketPath.
+func NewOnSocket(socketPath string) (*Server, error) {
+	if socketPath == "" {
+		return nil, fmt.Errorf("%w: socket path", model.ErrMissingInput)
+	}
+	return &Server{socketPath: socketPath}, nil
+}
+
+// Window describes a window to open for an instance.
+type Window struct {
+	Instance model.InstanceID
+	// Ticket names the tmux session of the window. NoTicket means the
+	// tmux session "free".
+	Ticket  model.TicketID
+	WorkDir string
+	// Command is the program and its arguments. The window has no shell
+	// around it. A command of one element runs in the shell.
+	Command []string
+}
+
+// Pane is the pane of an instance.
+type Pane struct {
+	// ID is the pane ID of tmux, for example "%3". It is valid until the
+	// tmux server ends.
+	ID          string
+	SessionName string
+	// IsDead is true when the command of the pane ended with an error.
+	IsDead bool
+	// IsVisible is true when an attached client shows the window of the pane.
+	IsVisible bool
+}
+
+// OpenWindow opens a window for the instance in the tmux session of its
+// ticket. It creates the tmux session if it does not exist. It tags the
+// pane. The window stays open as a dead pane if its command fails. A
+// tmux session that it creates switches its client to another tmux
+// session when its last window closes.
+func (s *Server) OpenWindow(ctx context.Context, window Window) error {
+	err := checkName(window.Instance, errBadInstance)
+	if err != nil {
+		return err
+	}
+	sessionName, err := sessionNameOf(window.Ticket)
+	if err != nil {
+		return err
+	}
+	switch {
+	case window.WorkDir == "":
+		return fmt.Errorf("%w: work directory", model.ErrMissingInput)
+	case len(window.Command) == 0:
+		return fmt.Errorf("%w: window command", model.ErrMissingInput)
+	}
+	for _, argument := range window.Command {
+		if strings.HasSuffix(argument, commandSeparator) {
+			return fmt.Errorf("%w: tmux takes the argument %q for the end of a command", errBadCommand, argument)
+		}
+	}
+	hasSession, err := s.hasSession(ctx, sessionName)
+	if err != nil {
+		return err
+	}
+	windowName := string(window.Instance)
+	windowTarget := sessionTarget(sessionName) + "=" + windowName
+	var args []string
+	if hasSession {
+		args = []string{"new-window", "-d", "-n", windowName, "-t", sessionTarget(sessionName), "-c", window.WorkDir, "--"}
+		args = append(args, window.Command...)
+	} else {
+		args = []string{"new-session", "-d", "-s", sessionName, "-n", windowName, "-c", window.WorkDir, "--"}
+		args = append(args, window.Command...)
+		args = append(args, commandSeparator, "set-option", "-t", sessionTarget(sessionName), "detach-on-destroy", "off")
+	}
+	args = append(args,
+		commandSeparator, "set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed",
+		commandSeparator, "set-option", "-p", "-t", windowTarget, tagOption, string(window.Instance),
+	)
+	_, err = s.run(ctx, args...)
+	return err
+}
+
+// FindPane returns the pane that carries the tag of the instance. It
+// returns false if no pane carries it or if no tmux server runs.
+func (s *Server) FindPane(ctx context.Context, instance model.InstanceID) (Pane, bool, error) {
+	err := checkName(instance, errBadInstance)
+	if err != nil {
+		return Pane{}, false, err
+	}
+	output, err := s.run(ctx, "list-panes", "-a",
+		"-f", "#{==:#{"+tagOption+"},"+string(instance)+"}",
+		"-F", "#{pane_id} #{pane_dead} #{window_active} #{session_attached} #{session_name}")
+	if errors.Is(err, errNoServer) {
+		return Pane{}, false, nil
+	}
+	if err != nil {
+		return Pane{}, false, err
+	}
+	lines := outputLines(output)
+	switch len(lines) {
+	case 0:
+		return Pane{}, false, nil
+	case 1:
+	default:
+		return Pane{}, false, fmt.Errorf("%w %q: %q", errSharedTag, instance, lines)
+	}
+	fields := strings.SplitN(lines[0], fieldSeparator, 5)
+	if len(fields) != 5 {
+		return Pane{}, false, fmt.Errorf("%w: %q", errBadOutput, lines[0])
+	}
+	return Pane{
+		ID:          fields[0],
+		IsDead:      fields[1] == flagTrue,
+		IsVisible:   fields[2] == flagTrue && fields[3] != "0",
+		SessionName: fields[4],
+	}, true, nil
+}
+
+// LiveInstances returns the instances whose tagged pane is not dead,
+// ordered by ID. It returns none if no tmux server runs.
+func (s *Server) LiveInstances(ctx context.Context) ([]model.InstanceID, error) {
+	output, err := s.run(ctx, "list-panes", "-a",
+		"-f", "#{!=:#{"+tagOption+"},}",
+		"-F", "#{pane_dead} #{"+tagOption+"}")
+	if errors.Is(err, errNoServer) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var live []model.InstanceID
+	for _, line := range outputLines(output) {
+		isDead, instance, isCut := strings.Cut(line, fieldSeparator)
+		if !isCut || instance == "" {
+			return nil, fmt.Errorf("%w: %q", errBadOutput, line)
+		}
+		if isDead != flagTrue {
+			live = append(live, model.InstanceID(instance))
+		}
+	}
+	slices.Sort(live)
+	return slices.Compact(live), nil
+}
+
+// IsVisible reports whether an attached client shows the window of the
+// instance now.
+func (s *Server) IsVisible(ctx context.Context, instance model.InstanceID) (bool, error) {
+	pane, isFound, err := s.FindPane(ctx, instance)
+	if err != nil {
+		return false, err
+	}
+	return isFound && pane.IsVisible, nil
+}
+
+// MoveToTicket moves the window of the instance into the tmux session of
+// the ticket. NoTicket means the tmux session "free". It creates the tmux
+// session if it does not exist. It does nothing if the window is there
+// already or if no pane carries the tag.
+func (s *Server) MoveToTicket(ctx context.Context, instance model.InstanceID, ticket model.TicketID) error {
+	sessionName, err := sessionNameOf(ticket)
+	if err != nil {
+		return err
+	}
+	pane, isFound, err := s.FindPane(ctx, instance)
+	if err != nil || !isFound || pane.SessionName == sessionName {
+		return err
+	}
+	hasSession, err := s.hasSession(ctx, sessionName)
+	if err != nil {
+		return err
+	}
+	target := sessionTarget(sessionName)
+	moveArgs := []string{"move-window", "-d", "-s", pane.ID, "-t", target}
+	if hasSession {
+		_, err = s.run(ctx, moveArgs...)
+		return err
+	}
+	args := []string{
+		"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand,
+		commandSeparator, "set-option", "-t", target, "detach-on-destroy", "off",
+		commandSeparator,
+	}
+	args = append(args, moveArgs...)
+	args = append(args, commandSeparator, "kill-window", "-t", target+"="+placeholderWindowName)
+	_, err = s.run(ctx, args...)
+	return err
+}
+
+// Setup binds the popup key and sets the hooks. The popup key opens the
+// picker in a popup over the whole terminal. The hooks run "program tmux
+// mark-seen" with the tag of the pane that the user sees now. The tag is
+// empty for a pane without one. Setup uses one fixed slot of each hook.
+// So a second run replaces its own hooks and keeps the hooks of the user.
+func (s *Server) Setup(ctx context.Context, program string) error {
+	if !programPattern.MatchString(program) {
+		return fmt.Errorf("%w %q", errBadProgram, program)
+	}
+	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
+	args := []string{"bind-key", "j", "display-popup", "-E", "-w", "100%", "-h", "100%", program + " picker open"}
+	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen '#{%s}'"`, program, tagOption)
+	for _, hook := range hookNames {
+		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
+	}
+	_, err := s.run(ctx, args...)
+	return err
+}
+
+func (s *Server) hasSession(ctx context.Context, name string) (bool, error) {
+	output, err := s.run(ctx, "list-sessions", "-f", "#{==:#{session_name},"+name+"}", "-F", "#{session_name}")
+	if errors.Is(err, errNoServer) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return len(outputLines(output)) > 0, nil
+}
+
+func (s *Server) run(ctx context.Context, args ...string) (string, error) {
+	if s.socketPath != "" {
+		args = append([]string{"-S", s.socketPath}, args...)
+	}
+	command := exec.CommandContext(ctx, tmuxProgram, args...)
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	err := command.Run()
+	if err != nil {
+		message := strings.TrimSpace(stderr.String())
+		if isNoServerMessage(message) {
+			return "", fmt.Errorf("%w: %s", errNoServer, message)
+		}
+		return "", fmt.Errorf("tmux %s: %w: %s", args[0], err, message)
+	}
+	return stdout.String(), nil
+}
+
+// isNoServerMessage reports whether tmux failed because no server runs.
+// tmux prints "no server running on <socket>" when the socket exists but
+// no server listens. It prints "error connecting to <socket> (No such
+// file or directory)" when the socket does not exist.
+func isNoServerMessage(message string) bool {
+	if strings.HasPrefix(message, "no server running on ") {
+		return true
+	}
+	return strings.HasPrefix(message, "error connecting to ") &&
+		strings.HasSuffix(message, "(No such file or directory)")
+}
+
+func sessionNameOf(ticket model.TicketID) (string, error) {
+	if ticket == model.NoTicket {
+		return freeSessionName, nil
+	}
+	err := checkName(ticket, errBadTicket)
+	if err != nil {
+		return "", err
+	}
+	return string(ticket), nil
+}
+
+func sessionTarget(name string) string {
+	return "=" + name + ":"
+}
+
+func checkName[Name ~string](name Name, errBad error) error {
+	if !namePattern.MatchString(string(name)) {
+		return fmt.Errorf("%w %q", errBad, name)
+	}
+	return nil
+}
+
+func outputLines(output string) []string {
+	return strings.FieldsFunc(output, func(r rune) bool { return r == '\n' })
+}
