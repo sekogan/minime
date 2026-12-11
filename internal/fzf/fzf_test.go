@@ -1,0 +1,310 @@
+package fzf
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+const (
+	runMarker      = "minime-fzf-run"
+	rowsMarker     = "minime-fzf-rows"
+	previewMarker  = "minime-fzf-preview"
+	testSeparator  = "\t"
+	testHeader     = "TEST-HEADER"
+	previewPrefix  = "PREVIEW-OF-"
+	resultFile     = "result.json"
+	commandTimeout = 10 * time.Second
+	waitTimeout    = 15 * time.Second
+	waitInterval   = 20 * time.Millisecond
+	testTicket     = model.TicketID("PROJ-7")
+)
+
+// TestMain runs the test binary as a helper when its first argument is
+// one of the markers. The helpers run fzf and print rows and previews.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case runMarker:
+			os.Exit(runHelper(os.Args[2:]))
+		case rowsMarker:
+			os.Exit(printRows(os.Args[2:]))
+		case previewMarker:
+			fmt.Println(previewPrefix + strings.Join(os.Args[2:], ""))
+			os.Exit(0)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func testConfig(program string) Config {
+	return Config{
+		Commands: Commands{
+			Rows:    []string{program, rowsMarker},
+			Preview: []string{program, previewMarker},
+		},
+		FieldSeparator: testSeparator,
+	}
+}
+
+// runResult is the result of Run that the run helper records.
+type runResult struct {
+	Choice Choice
+	Error  string
+}
+
+// runHelper takes the record directory and the ticket ID. It writes the
+// result of Run into the result file. The rename makes the file appear
+// whole.
+func runHelper(args []string) int {
+	if len(args) != 2 {
+		return 2
+	}
+	recordDirectory, ticket := args[0], model.TicketID(args[1])
+	program, err := os.Executable()
+	if err != nil {
+		return 1
+	}
+	var result runResult
+	runner, err := New(testConfig(program))
+	if err == nil {
+		result.Choice, err = runner.Run(context.Background(), testHeader, ticket)
+	}
+	if err != nil {
+		result.Error = err.Error()
+	}
+	content, err := json.Marshal(result)
+	if err != nil {
+		return 1
+	}
+	path := filepath.Join(recordDirectory, resultFile)
+	if os.WriteFile(path+".new", content, 0o600) != nil || os.Rename(path+".new", path) != nil {
+		return 1
+	}
+	return 0
+}
+
+func printRows(args []string) int {
+	rows := []string{"id-alpha" + testSeparator + "alpha row", "id-beta" + testSeparator + "beta row"}
+	if len(args) == 1 {
+		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[0]}
+	}
+	for _, row := range rows {
+		fmt.Println(row)
+	}
+	return 0
+}
+
+type menu struct {
+	t               *testing.T
+	socket          string
+	recordDirectory string
+}
+
+// openMenu runs Run in the pane of a private tmux server and waits until
+// fzf shows its rows.
+func openMenu(t *testing.T, ticket model.TicketID, shownText string) menu {
+	t.Helper()
+	for _, program := range []string{"tmux", fzfProgram} {
+		_, err := exec.LookPath(program)
+		require.NoError(t, err, "the tests need %s", program)
+	}
+	program, err := os.Executable()
+	require.NoError(t, err)
+	m := menu{t: t, socket: filepath.Join(t.TempDir(), "tmux"), recordDirectory: t.TempDir()}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "tmux", "-S", m.socket, "kill-server").Run()
+	})
+	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", "160", "-y", "30",
+		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
+		program, runMarker, m.recordDirectory, string(ticket))
+	m.waitForScreen(shownText)
+	return m
+}
+
+func (m menu) tmux(args ...string) string {
+	m.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", m.socket}, args...)...).CombinedOutput()
+	require.NoError(m.t, err, "tmux %q: %s", args, output)
+	return string(output)
+}
+
+func (m menu) screen() string {
+	m.t.Helper()
+	return m.tmux("capture-pane", "-p")
+}
+
+func (m menu) waitForScreen(text string) {
+	m.t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(m.screen(), text) {
+			return
+		}
+		time.Sleep(waitInterval)
+	}
+	require.FailNow(m.t, "the screen does not show the text", "%q in\n%s", text, m.screen())
+}
+
+func (m menu) typeText(text string) {
+	m.t.Helper()
+	m.tmux("send-keys", "-l", text)
+}
+
+func (m menu) pressKey(key string) {
+	m.t.Helper()
+	m.tmux("send-keys", key)
+}
+
+// waitForChoice waits until Run returned. It fails on an error of Run
+// and returns the choice.
+func (m menu) waitForChoice() Choice {
+	m.t.Helper()
+	path := filepath.Join(m.recordDirectory, resultFile)
+	deadline := time.Now().Add(waitTimeout)
+	for time.Now().Before(deadline) {
+		content, err := os.ReadFile(path)
+		if err == nil {
+			var result runResult
+			require.NoError(m.t, json.Unmarshal(content, &result))
+			require.Empty(m.t, result.Error)
+			return result.Choice
+		}
+		require.ErrorIs(m.t, err, os.ErrNotExist)
+		time.Sleep(waitInterval)
+	}
+	require.FailNow(m.t, "Run did not return", "screen:\n%s", m.screen())
+	return Choice{}
+}
+
+func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.waitForScreen(previewPrefix + "id-alpha")
+	screen := m.screen()
+	require.Contains(t, screen, "alpha row")
+	require.Contains(t, screen, testHeader)
+	require.NotContains(t, screen, "id-beta")
+	require.Less(t, strings.Index(screen, "alpha row"), strings.Index(screen, "beta row"), "the first row is on top")
+	m.pressKey("Escape")
+	require.Equal(t, Esc, m.waitForChoice().Key)
+}
+
+func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.typeText("beta")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
+}
+
+func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.typeText("PROJ-1 'x")
+	m.waitForScreen("0/2")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "PROJ-1 'x", RowID: ""}, m.waitForChoice())
+}
+
+func TestRowsKeepTheirOrderWhileTheUserTypes(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.typeText("row")
+	m.waitForScreen("2/2")
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-alpha", m.waitForChoice().RowID, "fzf would put the shorter row first if it sorted")
+}
+
+func TestEscReturnsEscWithAndWithoutAMatchingRow(t *testing.T) {
+	t.Parallel()
+	for _, typed := range []string{"", "nothing matches"} {
+		t.Run(typed, func(t *testing.T) {
+			t.Parallel()
+			m := openMenu(t, model.NoTicket, "beta row")
+			if typed != "" {
+				m.typeText(typed)
+				m.waitForScreen("0/2")
+			}
+			m.pressKey("Escape")
+			require.Equal(t, Esc, m.waitForChoice().Key)
+		})
+	}
+}
+
+func TestCtrlCReturnsInterrupt(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.pressKey("C-c")
+
+	require.Equal(t, Interrupt, m.waitForChoice().Key)
+}
+
+func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testTicket, "gamma row of "+string(testTicket))
+	require.NotContains(t, m.screen(), "alpha row")
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
+}
+
+func TestUnexpectedOutputIsAnError(t *testing.T) {
+	t.Parallel()
+	runner, err := New(testConfig("/bin/mm"))
+	require.NoError(t, err)
+	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\nmore\n"} {
+		_, err := runner.parseOutput(output)
+		require.ErrorIs(t, err, errBadOutput, "%q", output)
+	}
+}
+
+func TestNewRejectsABadConfig(t *testing.T) {
+	t.Parallel()
+	good := testConfig("/bin/mm")
+	_, err := New(good)
+	require.NoError(t, err)
+
+	missing := good
+	missing.Commands.Preview = nil
+	_, err = New(missing)
+	require.ErrorIs(t, err, model.ErrMissingInput)
+
+	braced := good
+	braced.Commands.Rows = []string{"/bin/mm", "{q}"}
+	_, err = New(braced)
+	require.ErrorIs(t, err, errBadCommand)
+
+	noSeparator := good
+	noSeparator.FieldSeparator = ""
+	_, err = New(noSeparator)
+	require.ErrorIs(t, err, errBadSeparator)
+}
+
+func TestShellLineKeepsEachArgumentWhole(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	args := []string{"it's", "two words", `"$HOME"`, "a;b", ""}
+	output, err := exec.CommandContext(ctx, "sh", "-c", "printf '[%s]' "+shellLine(args)).Output()
+	require.NoError(t, err)
+	require.Equal(t, `[it's][two words]["$HOME"][a;b][]`, string(output))
+}
