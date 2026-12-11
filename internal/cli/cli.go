@@ -96,7 +96,7 @@ var commandTable = []command{
 		word:       "report",
 		summary:    "Read a Claude Code hook input. Append one line to the log.",
 		isPlumbing: true,
-		run:        notImplemented,
+		run:        runBridgeReport,
 	},
 }
 
