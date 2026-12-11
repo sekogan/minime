@@ -65,6 +65,7 @@ var implementedCommands = []commandKey{
 	{topic: "picker", word: "rows"},
 	{topic: "picker", word: "preview"},
 	{topic: "picker", word: "accept"},
+	{topic: "session", word: "tie"},
 }
 
 func TestStubCommandFailsAsNotImplemented(t *testing.T) {

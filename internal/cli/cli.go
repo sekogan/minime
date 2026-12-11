@@ -50,8 +50,8 @@ var commandTable = []command{
 		topic:     "session",
 		word:      "tie",
 		arguments: "TICKET",
-		summary:   "Tie the current session to a Jira ticket.",
-		run:       notImplemented,
+		summary:   "Tie the current session to a Jira ticket. Works inside the container of an instance.",
+		run:       runSessionTie,
 	},
 	{
 		topic:      "picker",
@@ -99,7 +99,7 @@ type commandKey struct {
 	word  string
 }
 
-func notImplemented(context.Context, []string) error {
+func notImplemented(context.Context, []string) error { //nolint:unused // removed with the stub test
 	return errNotImplemented
 }
 
