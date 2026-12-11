@@ -1,0 +1,305 @@
+// Package picker builds the rows and the previews of the picker. It acts
+// on the row that the user chose or on the text that the user typed. It
+// runs no program and opens no file.
+package picker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+var (
+	errNoAction         = errors.New("no row matches and the text is not a ticket ID")
+	errBadChoice        = errors.New("bad choice from the menu")
+	errMissingPart      = errors.New("missing part of the picker")
+	ticketIDPattern     = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
+	errUnexpectedTicket = errors.New("unexpected ticket from the lookup")
+)
+
+// Refresher brings the stored model up to date with the bridge logs and
+// the windows of the instances.
+type Refresher interface {
+	Refresh(ctx context.Context, now time.Time) error
+}
+
+// Launcher starts and resumes instances.
+type Launcher interface {
+	// Start starts a new session in a new instance and returns the
+	// instance. NoTicket starts a free session.
+	Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error)
+	// Resume gives a stopped session a new instance and returns it. For a
+	// session that has an instance it returns that instance.
+	Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error)
+}
+
+// Tickets looks up tickets in Jira.
+type Tickets interface {
+	// Fetch returns the ticket. It returns an error that wraps
+	// model.ErrUnknownTicket for an ID that Jira does not show.
+	Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error)
+}
+
+// Action is what the user asks for when a menu closes.
+type Action int
+
+const (
+	// ActionAccept acts on the chosen row or on the typed text.
+	ActionAccept Action = iota + 1
+	// ActionBack leaves the menu. A ticket list goes back to the main
+	// list. The main list closes the picker.
+	ActionBack
+	// ActionQuit closes the picker from any menu.
+	ActionQuit
+)
+
+// Choice is what the user chose in a menu.
+type Choice struct {
+	Action Action
+	// Query is the typed text of ActionAccept.
+	Query string
+	// Row is the chosen row of ActionAccept. It is empty when no row
+	// matches the typed text.
+	Row RowID
+}
+
+// Chooser shows one menu to the user.
+type Chooser interface {
+	// Run shows the main list for NoTicket and the ticket list of any
+	// other ticket. The header stands above the rows. Run returns the
+	// choice of the user when the menu closes.
+	Run(ctx context.Context, header string, ticket model.TicketID) (Choice, error)
+}
+
+// Picker opens the picker and acts on the choice of the user.
+type Picker struct {
+	defaultDir string
+	store      Store
+	refresher  Refresher
+	launcher   Launcher
+	tickets    Tickets
+	screen     Screen
+	chooser    Chooser
+}
+
+// Parts are the parts that a picker works with.
+type Parts struct {
+	Store     Store
+	Refresher Refresher
+	Launcher  Launcher
+	Tickets   Tickets
+	Screen    Screen
+	Chooser   Chooser
+}
+
+// New returns a picker. A new session starts in defaultDir. An empty
+// directory or a missing part is an error.
+func New(defaultDir string, parts Parts) (*Picker, error) {
+	if defaultDir == "" {
+		return nil, fmt.Errorf("%w: default directory", model.ErrMissingInput)
+	}
+	if parts.Store == nil || parts.Refresher == nil || parts.Launcher == nil ||
+		parts.Tickets == nil || parts.Screen == nil || parts.Chooser == nil {
+		return nil, errMissingPart
+	}
+	return &Picker{
+		defaultDir: defaultDir,
+		store:      parts.Store,
+		refresher:  parts.Refresher,
+		launcher:   parts.Launcher,
+		tickets:    parts.Tickets,
+		screen:     parts.Screen,
+		chooser:    parts.Chooser,
+	}, nil
+}
+
+// Open brings the model up to date. It records that the user saw the
+// session of the current window. Then it shows the main list and acts on
+// each choice of the user. A ticket opens its ticket list. Esc in a
+// ticket list goes back to the main list. Open returns when it showed a
+// window, when the user closes the picker or after an error. now returns
+// the current time. Open calls it for each step.
+func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
+	err := p.refresher.Refresh(ctx, now())
+	if err != nil {
+		return err
+	}
+	current, err := p.screen.CurrentInstance(ctx)
+	if err != nil {
+		return err
+	}
+	if current != "" {
+		err = p.store.Update(ctx, func(m *model.Model) error {
+			session, isHeld := m.SessionOfInstance(current)
+			if !isHeld {
+				return nil
+			}
+			return m.MarkSeen(session.ID, now())
+		})
+		if err != nil {
+			return err
+		}
+	}
+	ticket := model.NoTicket
+	for {
+		header, err := p.header(ctx, ticket)
+		if err != nil {
+			return err
+		}
+		choice, err := p.chooser.Run(ctx, header, ticket)
+		if err != nil {
+			return err
+		}
+		switch choice.Action {
+		case ActionAccept:
+			ticket, err = p.accept(ctx, choice.Query, choice.Row, now())
+			if err != nil || ticket == model.NoTicket {
+				return err
+			}
+		case ActionBack:
+			if ticket == model.NoTicket {
+				return nil
+			}
+			ticket = model.NoTicket
+		case ActionQuit:
+			return nil
+		default:
+			return fmt.Errorf("%w: action %d", errBadChoice, choice.Action)
+		}
+	}
+}
+
+// header returns the header of the main list for NoTicket and of the
+// ticket list of any other ticket. A ticket that the model does not hold
+// is an error.
+func (p *Picker) header(ctx context.Context, ticket model.TicketID) (string, error) {
+	m, err := p.store.Load(ctx)
+	if err != nil {
+		return "", err
+	}
+	if ticket == model.NoTicket {
+		return mainHeader(m), nil
+	}
+	found, exists := m.Ticket(ticket)
+	if !exists {
+		return "", fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
+	}
+	return TicketHeader(found), nil
+}
+
+// accept acts on the chosen row. An empty row means that no row matched
+// the typed text. Then accept acts on the text.
+//
+// A session with an instance is shown. A stopped session is resumed and
+// shown. An action row starts a new session and shows it. accept returns
+// NoTicket after it shows a window. A ticket row returns its ticket. Typed
+// text in the form of a ticket ID adds the ticket and returns it. The
+// caller then opens the ticket list of the returned ticket.
+func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (model.TicketID, error) {
+	err := p.refresher.Refresh(ctx, now)
+	if err != nil {
+		return model.NoTicket, err
+	}
+	if row == "" {
+		return p.acceptText(ctx, query)
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil {
+		return model.NoTicket, err
+	}
+	switch kind {
+	case sessionRow:
+		return model.NoTicket, p.showSession(ctx, model.SessionID(value), now)
+	case ticketRow:
+		return model.TicketID(value), nil
+	case newFreeRow:
+		return model.NoTicket, p.startSession(ctx, model.NoTicket, now)
+	case newSessionRow:
+		return model.NoTicket, p.startSession(ctx, model.TicketID(value), now)
+	}
+	return model.NoTicket, fmt.Errorf("%w %q", errBadRow, row)
+}
+
+func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.Time) error {
+	m, err := p.store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	session, exists := m.Session(id)
+	if !exists {
+		return fmt.Errorf("%w %q", model.ErrUnknownSession, id)
+	}
+	if !session.IsLive() {
+		// TODO(design): what Enter does on a stopped session whose transcript Claude Code has deleted. The resume runs and its window shows the failure.
+		instance, err := p.launcher.Resume(ctx, id, now)
+		if err != nil {
+			return err
+		}
+		return p.screen.Show(ctx, instance)
+	}
+	err = p.screen.Show(ctx, session.InstanceID)
+	if err != nil {
+		return err
+	}
+	return p.store.Update(ctx, func(m *model.Model) error {
+		return m.MarkSeen(id, now)
+	})
+}
+
+func (p *Picker) startSession(ctx context.Context, ticket model.TicketID, now time.Time) error {
+	instance, err := p.launcher.Start(ctx, p.defaultDir, ticket, now)
+	if err != nil {
+		return err
+	}
+	return p.screen.Show(ctx, instance)
+}
+
+// acceptText acts on typed text that matches no row. Text in the form
+// of a ticket ID is looked up in the model first and in Jira second. It
+// returns the ticket.
+//
+// TODO(design): what Enter does on typed text that is not a ticket ID. It is an error for now.
+func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, error) {
+	id, isTicketID := parseTicketID(query)
+	if !isTicketID {
+		return model.NoTicket, fmt.Errorf("%w: %q", errNoAction, query)
+	}
+	m, err := p.store.Load(ctx)
+	if err != nil {
+		return model.NoTicket, err
+	}
+	ticket, exists := m.Ticket(id)
+	if exists {
+		return ticket.ID, nil
+	}
+	ticket, err = p.tickets.Fetch(ctx, id)
+	if err != nil {
+		return model.NoTicket, fmt.Errorf("look up the ticket %s: %w", id, err)
+	}
+	if _, isValid := parseTicketID(string(ticket.ID)); !isValid {
+		return model.NoTicket, fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
+	}
+	err = p.store.Update(ctx, func(m *model.Model) error {
+		return m.AddTicket(ticket)
+	})
+	if err != nil {
+		return model.NoTicket, err
+	}
+	return ticket.ID, nil
+}
+
+// parseTicketID returns the ticket ID in the text. The text has the form
+// of a Jira ticket ID, such as "PROJ-1234". Spaces around it and lower
+// case letters are allowed.
+func parseTicketID(text string) (model.TicketID, bool) {
+	id := strings.ToUpper(strings.TrimSpace(text))
+	if !ticketIDPattern.MatchString(id) {
+		return model.NoTicket, false
+	}
+	return model.TicketID(id), true
+}
