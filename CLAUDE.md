@@ -1,0 +1,104 @@
+# minime
+
+minime shows which Claude Code sessions need the user. Its CLI is "mm".
+"mm" is a thin layer over tmux, fzf, curb and Claude Code hooks. One
+static binary runs on the host and, mounted read-only, in every
+container.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| "cmd/mm" | the program entry. It calls "cli" and nothing else. |
+| "internal/model" | sessions, tickets, states and their rules |
+| "internal/store" | the JSON files of the model and the lock |
+| "internal/bridge" | the log between a container and the host |
+| "internal/track" | brings the model up to date from the logs and tmux |
+| "internal/launch" | starts and resumes an instance |
+| "internal/picker" | rows, order, preview and the accept decision |
+| "internal/tmux" | tmux driver |
+| "internal/fzf" | fzf driver |
+| "internal/jira" | Jira client |
+| "internal/cli" | the command table, the settings, the wiring of all parts |
+| "plugin" | the Claude Code plugin, embedded into "mm" |
+| "docs" | documents about the architecture |
+| ".config" | the curb configuration and the image of the development container |
+
+## Allowed imports
+
+| Package | May import, besides the standard library |
+|---|---|
+| "model" | nothing |
+| "store", "bridge", "track", "launch", "picker" | "model" |
+| "tmux", "fzf", "jira" | "model" |
+| "plugin" | nothing |
+| "cli" | every package above |
+| "cmd/mm" | "cli" |
+
+Tests may also import testify.
+
+## Rules for the code
+
+- "model" does no I/O and no formatting. Every change of the model is a
+  method of "model".
+- "track", "launch" and "picker" are logic. They run no program, open
+  no file and read no environment variable.
+- A logic package declares the interfaces it needs. The drivers return
+  concrete types. Only "cli" connects them.
+- The code that applies bridge logs stays in "track". It does not
+  depend on "picker".
+- The code holds no local path and no personal detail of a user. Such
+  values come from "MINIME_*" environment variables. Only "cli" reads
+  them. A required variable that is unset is an error.
+- A method that can block takes a "context.Context" first.
+- Logic takes the current time as an argument.
+- A required input that is missing is an error. There is no silent
+  fallback.
+
+## The CLI
+
+- A command has two words after "mm": a topic, then an action or a
+  property. An action is a verb. A property is a noun.
+- A command that only programs call is plumbing. The default help does
+  not show it.
+- The CLI uses the standard library only.
+
+## Tests
+
+- Tests sit next to the code.
+- Every test calls "t.Parallel()" first. There are no exceptions.
+- A test that needs files uses "t.TempDir()".
+- Assertions use the "require" package of testify.
+- Fakes are written by hand, in the test file of the package that
+  declares the interface.
+- Tests check rules. They do not compare whole rendered texts.
+- A test that needs tmux or fzf starts a private tmux server on a
+  socket in its own temporary directory. It fails if the program is
+  missing. It does not skip.
+- No test needs podman, curb or a container.
+
+## Privacy
+
+- No tracked file and no commit names a company, its products, its
+  projects or its Jira keys.
+- No tracked file and no commit holds a personal detail of a user.
+  Examples are names, emails, hosts and local paths.
+- Examples use neutral values such as "PROJ-1234", "user@example.com"
+  and "/home/user".
+
+## Build
+
+| Command | Effect |
+|---|---|
+| "make build" | builds the static binary "bin/mm" and checks that cgo was off |
+| "make test" | runs all tests under a timeout |
+| "make lint" | runs golangci-lint |
+| "make install" | installs "mm" into "$(PREFIX)/bin" |
+| "make uninstall" | removes the installed binary |
+| "make clean" | removes "bin/" |
+| "make dev-image" | rebuilds the image of the development container from scratch |
+
+Run "make lint" and "make test" before you report a change as done.
+
+The development container has Go, tmux, fzf and golangci-lint. It has
+no podman and no curb.
