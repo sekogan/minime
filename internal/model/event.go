@@ -48,6 +48,8 @@ type WorkStartedEvent struct {
 // DialogOpenedEvent says that the agent opened a dialog for the user.
 type DialogOpenedEvent struct {
 	EventHeader
+	// Tool is the tool that opened the dialog, as Claude Code names it.
+	Tool string
 }
 
 // WakeSource is a thing that can wake a waiting agent.
