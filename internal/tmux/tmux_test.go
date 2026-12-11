@@ -452,8 +452,9 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 		userHooks[hook] = hookLines(server, hook)[0]
 	}
 
+	missingProgram := filepath.Join(t.TempDir(), "mm")
 	for range 2 {
-		require.NoError(t, server.Setup(testContext(t), "mm"))
+		require.NoError(t, server.Setup(testContext(t), missingProgram))
 	}
 
 	for _, hook := range hookNames {
