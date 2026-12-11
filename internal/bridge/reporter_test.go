@@ -1,0 +1,412 @@
+package bridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+const rebuiltHookInputs = "testdata/rebuilt"
+
+type reportedLog struct {
+	reporter *Reporter
+	root     *Root
+	path     string
+}
+
+func newReportedLog(t *testing.T) reportedLog {
+	t.Helper()
+	root, path := newBridgeDirectory(t)
+	return reportedLog{reporter: NewReporter(path), root: root, path: path}
+}
+
+func readHookInput(t *testing.T, name string) []byte {
+	t.Helper()
+	input, err := os.ReadFile(filepath.Join(rebuiltHookInputs, name+".json"))
+	require.NoError(t, err)
+	return input
+}
+
+func hookField(t *testing.T, input []byte, field string) any {
+	t.Helper()
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(input, &fields))
+	return fields[field]
+}
+
+func (l reportedLog) report(t *testing.T, name string, minute int) {
+	t.Helper()
+	require.NoError(t, l.reporter.Report(bytes.NewReader(readHookInput(t, name)), at(minute)))
+}
+
+func (l reportedLog) rawLines(t *testing.T) []map[string]any {
+	t.Helper()
+	text, err := os.ReadFile(l.path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	var lines []map[string]any
+	for rawLine := range strings.Lines(string(text)) {
+		require.True(t, strings.HasSuffix(rawLine, "\n"))
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal([]byte(rawLine), &fields))
+		lines = append(lines, fields)
+	}
+	return lines
+}
+
+func (l reportedLog) events(t *testing.T) []model.SessionEvent {
+	t.Helper()
+	events, _, err := l.root.Events(testInstance, 0)
+	require.NoError(t, err)
+	return events
+}
+
+func (l reportedLog) onlyLine(t *testing.T, event string) (map[string]any, model.SessionEvent) {
+	t.Helper()
+	lines := l.rawLines(t)
+	require.Len(t, lines, 1)
+	require.Equal(t, event, lines[0]["event"])
+	events := l.events(t)
+	require.Len(t, events, 1)
+	return lines[0], events[0]
+}
+
+func TestStartLineForEverySource(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"session-start-startup", "session-start-clear", "session-start-resume", "session-start-compact",
+	} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		input := readHookInput(t, name)
+		line, event := log.onlyLine(t, eventStart)
+		require.Equal(t, hookField(t, input, "source"), line["source"], name)
+		require.Equal(t, hookField(t, input, "session_id"), line["session"], name)
+		require.NotContains(t, line, "name", name)
+		started, isStart := event.(model.SessionStartedEvent)
+		require.True(t, isStart, name)
+		require.Equal(t, at(1), started.Time, name)
+	}
+}
+
+func TestStartLineCarriesTheSessionTitle(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "session-start-named", 1)
+	line, _ := log.onlyLine(t, eventStart)
+	require.Equal(t, hookField(t, readHookInput(t, "session-start-named"), "session_title"), line["name"])
+}
+
+func TestWorkingLineForEveryPrompt(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"user-prompt-submit-typed",
+		"user-prompt-submit-task-notification",
+		"user-prompt-submit-agent-message",
+		"user-prompt-submit-wakeup",
+	} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		prompt := hookField(t, readHookInput(t, name), "prompt").(string)
+		line, _ := log.onlyLine(t, eventWorking)
+		head, hasPrompt := line["prompt"].(string)
+		require.True(t, hasPrompt, name)
+		require.NotEmpty(t, head, name)
+		require.True(t, strings.HasPrefix(prompt, head), "%s: %q is not the start of the prompt", name, head)
+		require.NotContains(t, line, "name", name)
+	}
+}
+
+func TestPromptHeadIsTheFirstLineCutShort(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "user-prompt-submit-long", 1)
+	prompt := hookField(t, readHookInput(t, "user-prompt-submit-long"), "prompt").(string)
+	_, event := log.onlyLine(t, eventWorking)
+	head := event.(model.WorkStartedEvent).PromptHead
+	require.NotContains(t, head, "\n")
+	require.LessOrEqual(t, utf8.RuneCountInString(head), maxPromptHeadRunes)
+	require.NotEmpty(t, head)
+	firstLine := strings.TrimSpace(strings.Split(strings.TrimSpace(prompt), "\n")[0])
+	require.Greater(t, utf8.RuneCountInString(firstLine), maxPromptHeadRunes)
+	require.True(t, strings.HasPrefix(firstLine, head))
+}
+
+func TestPromptHeadCutsWholeCharacters(t *testing.T) {
+	t.Parallel()
+	head := promptHead(strings.Repeat("ё", maxPromptHeadRunes+5))
+	require.True(t, utf8.ValidString(head))
+	require.Equal(t, maxPromptHeadRunes, utf8.RuneCountInString(head))
+}
+
+func TestWorkingLineCarriesTheSessionTitle(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "user-prompt-submit-named", 1)
+	line, _ := log.onlyLine(t, eventWorking)
+	require.Equal(t, hookField(t, readHookInput(t, "user-prompt-submit-named"), "session_title"), line["name"])
+}
+
+func TestDialogLineNamesTheTool(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{
+		"permission-request-ask-user-question", "permission-request-exit-plan-mode", "permission-request-bash",
+	} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		line, _ := log.onlyLine(t, eventDialog)
+		require.Equal(t, hookField(t, readHookInput(t, name), "tool_name"), line["tool"], name)
+	}
+}
+
+func TestToolHookRightAfterADialogWritesWorking(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"post-tool-use", "post-tool-batch"} {
+		log := newReportedLog(t)
+		log.report(t, "permission-request-bash", 1)
+		log.report(t, name, 2)
+		lines := log.rawLines(t)
+		require.Len(t, lines, 2, name)
+		require.Equal(t, eventWorking, lines[1]["event"], name)
+		require.NotContains(t, lines[1], "prompt", name)
+
+		log.report(t, name, 3)
+		require.Len(t, log.rawLines(t), 2, name)
+	}
+}
+
+func TestToolHookWithoutADialogWritesNoLine(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"post-tool-use", "post-tool-batch"} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		require.Empty(t, log.rawLines(t), name)
+
+		log.report(t, "user-prompt-submit-typed", 2)
+		log.report(t, name, 3)
+		require.Len(t, log.rawLines(t), 1, name)
+	}
+}
+
+func TestToolHookOfASubagentAfterADialogWritesNoLine(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"post-tool-use-subagent", "post-tool-batch-subagent"} {
+		require.NotEmpty(t, hookField(t, readHookInput(t, name), "agent_id"), name)
+		log := newReportedLog(t)
+		log.report(t, "permission-request-bash", 1)
+		log.report(t, name, 2)
+		lines := log.rawLines(t)
+		require.Len(t, lines, 1, name)
+		require.Equal(t, eventDialog, lines[0]["event"], name)
+	}
+}
+
+func TestToolHookAfterTheDialogOfAnotherSessionWritesNoLine(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "session-start-clear", 1)
+	appendEvents(t, log.path, model.DialogOpenedEvent{
+		EventHeader: model.EventHeader{Time: at(2), SessionID: "another"}, Tool: "Bash",
+	})
+	log.report(t, "post-tool-use", 3)
+	require.Len(t, log.rawLines(t), 2)
+}
+
+func TestToolHookFindsADialogAfterALongLine(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	appendEvents(t, log.path, model.TicketTiedEvent{
+		EventHeader: header(1),
+		Ticket:      model.Ticket{ID: "PROJ-1", Title: strings.Repeat("long title ", 2*lastLineReadSize)},
+	})
+	log.report(t, "permission-request-bash", 2)
+	log.report(t, "post-tool-use", 3)
+	events := log.events(t)
+	require.Len(t, events, 3)
+	require.IsType(t, model.WorkStartedEvent{}, events[2])
+}
+
+func TestReadLastLineSkipsALineWithoutNewline(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "permission-request-bash", 1)
+	appendText(t, log.path, []byte(strings.Repeat("x", 3*lastLineReadSize)))
+	last, err := readLastLine(log.path)
+	require.NoError(t, err)
+	event, err := decodeLine(last)
+	require.NoError(t, err)
+	require.IsType(t, model.DialogOpenedEvent{}, event)
+}
+
+func TestTurnEndLineForStopAndInterrupt(t *testing.T) {
+	t.Parallel()
+	for name, wantWaitsFor := range map[string][]model.WakeSource{
+		"stop-plain":                  {},
+		"stop-question":               {},
+		"stop-background-shell":       {model.WakeSourceCommand},
+		"stop-background-subagent":    {model.WakeSourceAgent},
+		"stop-session-cron":           {model.WakeSourceWakeup},
+		"stop-question-and-shell":     {model.WakeSourceCommand},
+		"interrupt-stop":              {},
+		"interrupt-permission-denied": {},
+	} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		line, event := log.onlyLine(t, eventTurnEnd)
+		require.Contains(t, line, "message", name)
+		require.Contains(t, line, "waits-for", name)
+		ended := event.(model.TurnEndedEvent)
+		require.Equal(t, wantWaitsFor, ended.WaitsFor, name)
+		message, _ := hookField(t, readHookInput(t, name), "last_assistant_message").(string)
+		require.True(t, strings.HasSuffix(strings.TrimSpace(message), ended.ResponseTail), name)
+		require.LessOrEqual(t, utf8.RuneCountInString(ended.ResponseTail), maxMessageTailRunes, name)
+	}
+}
+
+func TestMessageTailOfALongMessageKeepsTheQuestionMark(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "stop-question", 1)
+	message := hookField(t, readHookInput(t, "stop-question"), "last_assistant_message").(string)
+	require.Greater(t, utf8.RuneCountInString(message), maxMessageTailRunes)
+	require.False(t, strings.HasSuffix(message, "?"))
+	_, event := log.onlyLine(t, eventTurnEnd)
+	require.True(t, strings.HasSuffix(event.(model.TurnEndedEvent).ResponseTail, "?"))
+}
+
+func TestTurnEndNamesEachThingThatCanWakeTheAgent(t *testing.T) {
+	t.Parallel()
+	input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"ok",` +
+		`"background_tasks":[{"type":"shell"},{"type":"subagent"},{"type":"shell"}],"session_crons":[{"id":"1"},{"id":"2"}]}`
+	log := newReportedLog(t)
+	require.NoError(t, log.reporter.Report(strings.NewReader(input), at(1)))
+	_, event := log.onlyLine(t, eventTurnEnd)
+	require.ElementsMatch(t, []model.WakeSource{
+		model.WakeSourceCommand, model.WakeSourceCommand, model.WakeSourceAgent,
+		model.WakeSourceWakeup, model.WakeSourceWakeup,
+	}, event.(model.TurnEndedEvent).WaitsFor)
+}
+
+func TestTurnEndWithAnUnknownBackgroundTaskWritesTheLineAndFails(t *testing.T) {
+	t.Parallel()
+	input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Should I go on?",` +
+		`"background_tasks":[{"type":"remote"},{"type":"shell"}],"session_crons":[{"id":"1"}]}`
+	log := newReportedLog(t)
+	err := log.reporter.Report(strings.NewReader(input), at(1))
+	require.ErrorIs(t, err, errBadHookInput)
+	require.ErrorContains(t, err, "remote")
+	_, event := log.onlyLine(t, eventTurnEnd)
+	ended := event.(model.TurnEndedEvent)
+	require.Equal(t, "Should I go on?", ended.ResponseTail)
+	require.ElementsMatch(t, []model.WakeSource{model.WakeSourceCommand, model.WakeSourceWakeup}, ended.WaitsFor)
+}
+
+func TestEndLineForEveryReasonButClearAndResume(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"session-end-prompt-input-exit", "session-end-other"} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		line, _ := log.onlyLine(t, eventEnd)
+		require.Equal(t, hookField(t, readHookInput(t, name), "session_id"), line["session"], name)
+	}
+	for _, name := range []string{"session-end-clear", "session-end-resume"} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		require.Empty(t, log.rawLines(t), name)
+	}
+}
+
+func TestHookWithoutEventWritesNoLine(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"pre-tool-use", "notification", "subagent-stop"} {
+		log := newReportedLog(t)
+		log.report(t, name, 1)
+		require.Empty(t, log.rawLines(t), name)
+	}
+}
+
+func TestTieWritesTheTicketLine(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug"}
+	require.NoError(t, log.reporter.Tie(testSession, ticket, at(1)))
+	line, event := log.onlyLine(t, eventTicket)
+	require.Equal(t, string(ticket.ID), line["ticket"])
+	require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
+}
+
+func TestTieNeedsATicket(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	require.ErrorIs(t, log.reporter.Tie(testSession, model.Ticket{}, at(1)), model.ErrMissingInput)
+	require.Empty(t, log.rawLines(t))
+}
+
+func TestBadHookInputIsAnErrorAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	for name, input := range map[string]string{
+		"not JSON":                `SessionStart`,
+		"no hook name":            `{"session_id":"s","source":"startup"}`,
+		"no session":              `{"hook_event_name":"SessionStart","source":"startup"}`,
+		"start without source":    `{"hook_event_name":"SessionStart","session_id":"s"}`,
+		"prompt without prompt":   `{"hook_event_name":"UserPromptSubmit","session_id":"s"}`,
+		"permission without tool": `{"hook_event_name":"PermissionRequest","session_id":"s"}`,
+		"end without reason":      `{"hook_event_name":"SessionEnd","session_id":"s"}`,
+	} {
+		log := newReportedLog(t)
+		err := log.reporter.Report(strings.NewReader(input), at(1))
+		require.ErrorIs(t, err, errBadHookInput, name)
+		require.Empty(t, log.rawLines(t), name)
+	}
+}
+
+func TestReporterNeedsALogPath(t *testing.T) {
+	t.Parallel()
+	input := readHookInput(t, "session-start-startup")
+	require.ErrorIs(t, NewReporter("").Report(bytes.NewReader(input), at(1)), errMissingPath)
+	require.ErrorIs(t, NewReporter("").Tie(testSession, model.Ticket{ID: "PROJ-1"}, at(1)), errMissingPath)
+}
+
+func TestReporterNeedsTheBridgeDirectory(t *testing.T) {
+	t.Parallel()
+	reporter := NewReporter(filepath.Join(t.TempDir(), "missing", LogFileName))
+	err := reporter.Report(bytes.NewReader(readHookInput(t, "session-start-startup")), at(1))
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestConcurrentReportsLoseNoLine(t *testing.T) {
+	t.Parallel()
+	const writers = 16
+	const linesPerWriter = 20
+	log := newReportedLog(t)
+	input := readHookInput(t, "user-prompt-submit-long")
+	errs := make(chan error, writers*linesPerWriter)
+	var group sync.WaitGroup
+	for range writers {
+		group.Go(func() {
+			for range linesPerWriter {
+				errs <- NewReporter(log.path).Report(bytes.NewReader(input), at(1))
+			}
+		})
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	events, next, err := log.root.Events(testInstance, 0)
+	require.NoError(t, err)
+	require.Len(t, events, writers*linesPerWriter)
+	require.Equal(t, logSize(t, log.path), next)
+}
