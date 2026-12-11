@@ -95,7 +95,8 @@ var commandTable = []command{
 	{
 		topic:      "bridge",
 		word:       "report",
-		summary:    "Read a Claude Code hook input. Append one line to the log.",
+		arguments:  "DIRECTORY",
+		summary:    "Read a Claude Code hook input. Append one line to the log of the bridge directory.",
 		isPlumbing: true,
 		run:        runBridgeReport,
 	},

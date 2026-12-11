@@ -12,15 +12,20 @@ import (
 	"github.com/sekogan/minime/internal/bridge"
 )
 
-const containerBridgeDirectory = "/minime"
-
-var errUnexpectedArguments = errors.New("unexpected arguments")
+var (
+	errUnexpectedArguments = errors.New("unexpected arguments")
+	errRelativeDirectory   = errors.New("the bridge directory is not an absolute path")
+)
 
 func runBridgeReport(_ context.Context, args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
+	if len(args) != 1 {
+		return fmt.Errorf("%w: want the bridge directory, got %q", errWrongArgumentCount, args)
 	}
-	return reportHook(containerBridgeDirectory, os.Stdin, time.Now())
+	bridgeDirectory := args[0]
+	if !filepath.IsAbs(bridgeDirectory) {
+		return fmt.Errorf("%w: %q", errRelativeDirectory, bridgeDirectory)
+	}
+	return reportHook(bridgeDirectory, os.Stdin, time.Now())
 }
 
 func reportHook(bridgeDirectory string, hook io.Reader, now time.Time) error {

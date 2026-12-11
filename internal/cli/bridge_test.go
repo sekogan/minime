@@ -15,11 +15,24 @@ import (
 	"github.com/sekogan/minime/internal/bridge"
 )
 
-func TestBridgeReportTakesNoArguments(t *testing.T) {
+func TestBridgeReportTakesExactlyOneDirectory(t *testing.T) {
 	t.Parallel()
-	err := Run(context.Background(), []string{"bridge", "report", "Stop"}, &bytes.Buffer{})
-	require.ErrorIs(t, err, errUnexpectedArguments)
-	require.ErrorContains(t, err, "bridge report")
+	for _, args := range [][]string{
+		{"bridge", "report"},
+		{"bridge", "report", "/minime", "Stop"},
+	} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
+		require.ErrorContains(t, err, "bridge report")
+	}
+}
+
+func TestBridgeReportRejectsARelativeDirectory(t *testing.T) {
+	t.Parallel()
+	for _, directory := range []string{"", "minime", "./minime"} {
+		err := Run(context.Background(), []string{"bridge", "report", directory}, &bytes.Buffer{})
+		require.ErrorIs(t, err, errRelativeDirectory, "%q", directory)
+	}
 }
 
 func TestReportHookAppendsTheLineOfTheHookInput(t *testing.T) {
