@@ -1,0 +1,195 @@
+// Package bridge carries session events from a container to the host.
+//
+// Each instance has a bridge directory with one file named "log". The
+// container appends lines to it. The host only reads it.
+//
+// The format of the log:
+//
+//   - Each line is one JSON object and ends with a newline.
+//   - Every line has "time" (RFC 3339), "session" (the session ID) and
+//     "event" (the kind of the line).
+//   - "start" has "source" as Claude Code names it, and "name" if set.
+//   - "working" has "prompt" and "name", each only if set.
+//   - "dialog" has "tool", the tool that opened the dialog.
+//   - "turn-end" has "message", the end of the last message of the
+//     agent. It also has "waits-for", a list of "command", "agent" and
+//     "wakeup". The list is empty when nothing is set to wake the agent.
+//   - "ticket" has "ticket", "title" and "type" as Jira names them.
+//   - "end" has no other field.
+//
+// Example:
+//
+//	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","source":"startup"}
+//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waits-for":[]}
+package bridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+const (
+	eventStart    = "start"
+	eventWorking  = "working"
+	eventDialog   = "dialog"
+	eventTurnEnd  = "turn-end"
+	eventTicket   = "ticket"
+	eventEnd      = "end"
+	lineSeparator = '\n'
+)
+
+var (
+	errBadLine     = errors.New("bad log line")
+	errMissingPath = errors.New("missing path")
+)
+
+var wakeSources = []model.WakeSource{model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup}
+
+type line struct {
+	Time     time.Time           `json:"time"`
+	Session  model.SessionID     `json:"session"`
+	Event    string              `json:"event"`
+	Source   model.StartSource   `json:"source,omitempty"`
+	Name     string              `json:"name,omitempty"`
+	Prompt   string              `json:"prompt,omitempty"`
+	Tool     string              `json:"tool,omitempty"`
+	Message  *string             `json:"message,omitempty"`
+	WaitsFor *[]model.WakeSource `json:"waits-for,omitempty"`
+	Ticket   model.TicketID      `json:"ticket,omitempty"`
+	Title    string              `json:"title,omitempty"`
+	Type     model.TicketType    `json:"type,omitempty"`
+}
+
+func encodeLine(event model.SessionEvent) ([]byte, error) {
+	encoded, err := lineOfEvent(event)
+	if err != nil {
+		return nil, err
+	}
+	text, err := json.Marshal(encoded)
+	if err != nil {
+		return nil, err
+	}
+	return append(text, lineSeparator), nil
+}
+
+func lineOfEvent(event model.SessionEvent) (line, error) {
+	switch typed := event.(type) {
+	case model.SessionStartedEvent:
+		if typed.Source == "" {
+			return line{}, fmt.Errorf("%w: start source", model.ErrMissingInput)
+		}
+		return newLine(typed.EventHeader, eventStart, func(encoded *line) {
+			encoded.Source = typed.Source
+			encoded.Name = typed.SessionName
+		})
+	case model.WorkStartedEvent:
+		return newLine(typed.EventHeader, eventWorking, func(encoded *line) {
+			encoded.Name = typed.SessionName
+			encoded.Prompt = typed.PromptHead
+		})
+	case model.DialogOpenedEvent:
+		if typed.Tool == "" {
+			return line{}, fmt.Errorf("%w: dialog tool", model.ErrMissingInput)
+		}
+		return newLine(typed.EventHeader, eventDialog, func(encoded *line) {
+			encoded.Tool = typed.Tool
+		})
+	case model.TurnEndedEvent:
+		return newLine(typed.EventHeader, eventTurnEnd, func(encoded *line) {
+			message := typed.ResponseTail
+			waitsFor := append([]model.WakeSource{}, typed.WaitsFor...)
+			encoded.Message = &message
+			encoded.WaitsFor = &waitsFor
+		})
+	case model.TicketTiedEvent:
+		if typed.Ticket.ID == model.NoTicket {
+			return line{}, fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
+		}
+		return newLine(typed.EventHeader, eventTicket, func(encoded *line) {
+			encoded.Ticket = typed.Ticket.ID
+			encoded.Title = typed.Ticket.Title
+			encoded.Type = typed.Ticket.Type
+		})
+	case model.SessionEndedEvent:
+		return newLine(typed.EventHeader, eventEnd, func(*line) {})
+	default:
+		return line{}, fmt.Errorf("%w: unknown type %T", model.ErrInvalidEvent, event)
+	}
+}
+
+func newLine(header model.EventHeader, event string, setFields func(*line)) (line, error) {
+	if header.Time.IsZero() {
+		return line{}, fmt.Errorf("%w: event time", model.ErrMissingInput)
+	}
+	if header.SessionID == "" {
+		return line{}, fmt.Errorf("%w: session ID", model.ErrMissingInput)
+	}
+	encoded := line{Time: header.Time.UTC(), Session: header.SessionID, Event: event}
+	setFields(&encoded)
+	return encoded, nil
+}
+
+func decodeLine(text []byte) (model.SessionEvent, error) {
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.DisallowUnknownFields()
+	var decoded line
+	err := decoder.Decode(&decoded)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errBadLine, err)
+	}
+	if decoder.Decode(&json.RawMessage{}) != io.EOF {
+		return nil, fmt.Errorf("%w: text after the JSON object", errBadLine)
+	}
+	if decoded.Time.IsZero() {
+		return nil, fmt.Errorf("%w: no time", errBadLine)
+	}
+	if decoded.Session == "" {
+		return nil, fmt.Errorf("%w: no session", errBadLine)
+	}
+	return eventOfLine(decoded)
+}
+
+func eventOfLine(decoded line) (model.SessionEvent, error) {
+	header := model.EventHeader{Time: decoded.Time, SessionID: decoded.Session}
+	switch decoded.Event {
+	case eventStart:
+		if decoded.Source == "" {
+			return nil, fmt.Errorf("%w: no source in a %q line", errBadLine, decoded.Event)
+		}
+		return model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}, nil
+	case eventWorking:
+		return model.WorkStartedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
+	case eventDialog:
+		if decoded.Tool == "" {
+			return nil, fmt.Errorf("%w: no tool in a %q line", errBadLine, decoded.Event)
+		}
+		return model.DialogOpenedEvent{EventHeader: header, Tool: decoded.Tool}, nil
+	case eventTurnEnd:
+		if decoded.Message == nil || decoded.WaitsFor == nil {
+			return nil, fmt.Errorf("%w: no message or no waits-for in a %q line", errBadLine, decoded.Event)
+		}
+		for _, source := range *decoded.WaitsFor {
+			if !slices.Contains(wakeSources, source) {
+				return nil, fmt.Errorf("%w: unknown waits-for value %q", errBadLine, source)
+			}
+		}
+		return model.TurnEndedEvent{EventHeader: header, ResponseTail: *decoded.Message, WaitsFor: *decoded.WaitsFor}, nil
+	case eventTicket:
+		if decoded.Ticket == model.NoTicket {
+			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
+		}
+		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type}
+		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
+	case eventEnd:
+		return model.SessionEndedEvent{EventHeader: header}, nil
+	default:
+		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
+	}
+}

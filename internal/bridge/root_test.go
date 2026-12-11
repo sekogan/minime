@@ -1,0 +1,232 @@
+package bridge
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/model"
+)
+
+const (
+	testInstance model.InstanceID = "k3v9"
+	testSession  model.SessionID  = "2ab00538-0000-4000-8000-000000000001"
+)
+
+func at(minute int) time.Time {
+	return time.Date(2026, 12, 10, 10, minute, 7, 500, time.UTC)
+}
+
+func header(minute int) model.EventHeader {
+	return model.EventHeader{Time: at(minute), SessionID: testSession}
+}
+
+func oneEventOfEachType() []model.SessionEvent {
+	return []model.SessionEvent{
+		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
+		model.WorkStartedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
+		model.DialogOpenedEvent{EventHeader: header(3), Tool: "AskUserQuestion"},
+		model.TurnEndedEvent{EventHeader: header(4), ResponseTail: "Should I file it?", WaitsFor: []model.WakeSource{
+			model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup,
+		}},
+		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "", WaitsFor: []model.WakeSource{}},
+		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug"}},
+		model.SessionEndedEvent{EventHeader: header(7)},
+	}
+}
+
+func newBridgeDirectory(t *testing.T) (*Root, string) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, string(testInstance)), 0o755))
+	return NewRoot(dir), filepath.Join(dir, string(testInstance), LogFileName)
+}
+
+func appendText(t *testing.T, path string, text []byte) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	require.NoError(t, err)
+	_, err = file.Write(text)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+}
+
+func appendEvents(t *testing.T, path string, events ...model.SessionEvent) {
+	t.Helper()
+	for _, event := range events {
+		text, err := encodeLine(event)
+		require.NoError(t, err)
+		appendText(t, path, text)
+	}
+}
+
+func logSize(t *testing.T, path string) model.LogOffset {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	return model.LogOffset(info.Size())
+}
+
+func TestEveryEventTypeSurvivesItsLogLine(t *testing.T) {
+	t.Parallel()
+	for _, event := range oneEventOfEachType() {
+		text, err := encodeLine(event)
+		require.NoError(t, err)
+		require.Equal(t, byte(lineSeparator), text[len(text)-1])
+		require.Equal(t, 1, bytes.Count(text, []byte{lineSeparator}))
+		decoded, err := decodeLine(text[:len(text)-1])
+		require.NoError(t, err)
+		require.Equal(t, event, decoded)
+	}
+}
+
+func TestLineKeepsTheMomentOfTheEvent(t *testing.T) {
+	t.Parallel()
+	local := at(1).In(time.FixedZone("UTC+3", 3*60*60))
+	text, err := encodeLine(model.SessionEndedEvent{EventHeader: model.EventHeader{Time: local, SessionID: testSession}})
+	require.NoError(t, err)
+	decoded, err := decodeLine(text[:len(text)-1])
+	require.NoError(t, err)
+	require.True(t, decoded.(model.SessionEndedEvent).Time.Equal(local))
+}
+
+func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
+	t.Parallel()
+	for name, event := range map[string]model.SessionEvent{
+		"no time":    model.SessionEndedEvent{EventHeader: model.EventHeader{SessionID: testSession}},
+		"no session": model.SessionEndedEvent{EventHeader: model.EventHeader{Time: at(1)}},
+		"no source":  model.SessionStartedEvent{EventHeader: header(1)},
+		"no tool":    model.DialogOpenedEvent{EventHeader: header(1)},
+		"no ticket":  model.TicketTiedEvent{EventHeader: header(1)},
+	} {
+		_, err := encodeLine(event)
+		require.ErrorIs(t, err, model.ErrMissingInput, name)
+	}
+}
+
+func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
+	t.Parallel()
+	for name, text := range map[string]string{
+		"empty":             ``,
+		"not JSON":          `start`,
+		"two objects":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end"}{}`,
+		"no time":           `{"session":"s","event":"end"}`,
+		"no session":        `{"time":"2026-12-10T10:31:07Z","event":"end"}`,
+		"no event":          `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
+		"unknown event":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
+		"unknown field":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
+		"start, no source":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
+		"dialog, no tool":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog"}`,
+		"turn-end, no list": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
+		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waits-for":[]}`,
+		"turn-end, strange": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":["user"]}`,
+		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
+	} {
+		_, err := decodeLine([]byte(text))
+		require.ErrorIs(t, err, errBadLine, name)
+	}
+}
+
+func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	events := oneEventOfEachType()
+	appendEvents(t, path, events[:2]...)
+	middle := logSize(t, path)
+	appendEvents(t, path, events[2:]...)
+	end := logSize(t, path)
+
+	read, next, err := root.Events(testInstance, 0)
+	require.NoError(t, err)
+	require.Equal(t, events, read)
+	require.Equal(t, end, next)
+
+	read, next, err = root.Events(testInstance, middle)
+	require.NoError(t, err)
+	require.Equal(t, events[2:], read)
+	require.Equal(t, end, next)
+
+	read, next, err = root.Events(testInstance, end)
+	require.NoError(t, err)
+	require.Empty(t, read)
+	require.Equal(t, end, next)
+}
+
+func TestEventsLeavesALineWithoutNewlineForLater(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	events := oneEventOfEachType()
+	appendEvents(t, path, events[0])
+	complete := logSize(t, path)
+	text, err := encodeLine(events[1])
+	require.NoError(t, err)
+	appendText(t, path, text[:len(text)-1])
+
+	read, next, err := root.Events(testInstance, 0)
+	require.NoError(t, err)
+	require.Equal(t, events[:1], read)
+	require.Equal(t, complete, next)
+
+	appendText(t, path, text[len(text)-1:])
+	read, next, err = root.Events(testInstance, next)
+	require.NoError(t, err)
+	require.Equal(t, events[1:2], read)
+	require.Equal(t, logSize(t, path), next)
+}
+
+func TestEventsNamesTheLineItDoesNotUnderstand(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	events := oneEventOfEachType()
+	appendEvents(t, path, events[0])
+	badOffset := logSize(t, path)
+	badLine := `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`
+	appendText(t, path, []byte(badLine+"\n"))
+	appendEvents(t, path, events[1])
+
+	read, next, err := root.Events(testInstance, 0)
+	require.ErrorIs(t, err, errBadLine)
+	require.ErrorContains(t, err, strconv.Quote(badLine))
+	require.ErrorContains(t, err, "offset "+strconv.FormatInt(int64(badOffset), 10))
+	require.ErrorContains(t, err, path)
+	require.Empty(t, read)
+	require.Equal(t, model.LogOffset(0), next)
+}
+
+func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	appendEvents(t, path, oneEventOfEachType()[0])
+	for _, offset := range []model.LogOffset{-1, logSize(t, path) + 1} {
+		_, _, err := root.Events(testInstance, offset)
+		require.ErrorIs(t, err, errBadOffset, offset)
+	}
+}
+
+func TestEventsFailsWithoutALog(t *testing.T) {
+	t.Parallel()
+	root, _ := newBridgeDirectory(t)
+	_, _, err := root.Events(testInstance, 0)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestEventsRejectsAnInstanceThatIsNotADirectoryName(t *testing.T) {
+	t.Parallel()
+	root, _ := newBridgeDirectory(t)
+	for _, instance := range []model.InstanceID{"", ".", "..", "a/b", "../k3v9"} {
+		_, _, err := root.Events(instance, 0)
+		require.ErrorIs(t, err, errBadInstance, instance)
+	}
+}
+
+func TestEventsNeedsARoot(t *testing.T) {
+	t.Parallel()
+	_, _, err := NewRoot("").Events(testInstance, 0)
+	require.ErrorIs(t, err, errMissingPath)
+}
