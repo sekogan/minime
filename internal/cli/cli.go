@@ -1,0 +1,215 @@
+// Package cli holds the command table of "mm" and connects all parts.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+)
+
+var (
+	errNotImplemented = errors.New("not implemented")
+	errUnknownCommand = errors.New("unknown command")
+)
+
+const (
+	helpOption         = "--help"
+	shortHelpOption    = "-h"
+	helpPlumbingOption = "--help-plumbing"
+	versionOption      = "--version"
+)
+
+// command is one entry of the command table.
+type command struct {
+	topic      string
+	word       string
+	arguments  string
+	summary    string
+	isPlumbing bool
+	run        func(ctx context.Context, args []string) error
+}
+
+func (c command) name() string {
+	return "mm " + c.topic + " " + c.word
+}
+
+var defaultCommand = commandKey{topic: "picker", word: "open"}
+
+var commandTable = []command{
+	{
+		topic:   "picker",
+		word:    "open",
+		summary: "Show the sessions and tickets. Act on the chosen row.",
+		run:     notImplemented,
+	},
+	{
+		topic:     "session",
+		word:      "tie",
+		arguments: "TICKET",
+		summary:   "Tie the current session to a Jira ticket.",
+		run:       notImplemented,
+	},
+	{
+		topic:      "picker",
+		word:       "rows",
+		arguments:  "[TICKET]",
+		summary:    "Print the rows of the picker, or the rows of one ticket.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+	{
+		topic:      "picker",
+		word:       "preview",
+		arguments:  "ID",
+		summary:    "Print the preview of one row.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+	{
+		topic:      "picker",
+		word:       "accept",
+		arguments:  "QUERY ID",
+		summary:    "Act on the chosen row or on the typed text.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+	{
+		topic:      "tmux",
+		word:       "setup",
+		summary:    "Set the popup key and the hooks of tmux.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+	{
+		topic:      "tmux",
+		word:       "mark-seen",
+		arguments:  "INSTANCE",
+		summary:    "Record that the user sees the window of the instance now.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+	{
+		topic:      "bridge",
+		word:       "report",
+		summary:    "Read a Claude Code hook input. Append one line to the log.",
+		isPlumbing: true,
+		run:        notImplemented,
+	},
+}
+
+type commandKey struct {
+	topic string
+	word  string
+}
+
+func notImplemented(context.Context, []string) error {
+	return errNotImplemented
+}
+
+// Main runs "mm" with the arguments of the process. It exits with status 1
+// if the command fails.
+func Main() {
+	err := Run(context.Background(), os.Args[1:], os.Stdout)
+	if err != nil {
+		// TODO(design): where the error of a hook command or a plumbing command goes.
+		fmt.Fprintf(os.Stderr, "mm: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// Run runs one command of "mm". The arguments do not include the program
+// name. The help and the version go to stdout.
+func Run(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) == 1 {
+		switch args[0] {
+		case helpOption, shortHelpOption:
+			return writeHelp(stdout, false)
+		case helpPlumbingOption:
+			return writeHelp(stdout, true)
+		case versionOption:
+			_, err := fmt.Fprintf(stdout, "minime %s\n", version)
+			return err
+		}
+	}
+	found, commandArgs, err := findCommand(args)
+	if err != nil {
+		return err
+	}
+	err = found.run(ctx, commandArgs)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", found.topic, found.word, err)
+	}
+	return nil
+}
+
+func findCommand(args []string) (command, []string, error) {
+	key := defaultCommand
+	var commandArgs []string
+	if len(args) > 0 {
+		if len(args) < 2 {
+			return command{}, nil, unknownCommand(args)
+		}
+		key = commandKey{topic: args[0], word: args[1]}
+		commandArgs = args[2:]
+	}
+	for _, candidate := range commandTable {
+		if candidate.topic == key.topic && candidate.word == key.word {
+			return candidate, commandArgs, nil
+		}
+	}
+	return command{}, nil, unknownCommand(args)
+}
+
+func unknownCommand(args []string) error {
+	return fmt.Errorf("%w %q. Run \"mm %s\" for the list of commands",
+		errUnknownCommand, strings.Join(args, " "), helpOption)
+}
+
+func writeHelp(stdout io.Writer, shouldShowPlumbing bool) error {
+	lines := []string{
+		"Usage: mm [TOPIC WORD [ARGUMENTS]]",
+		"",
+		fmt.Sprintf("\"mm\" without arguments runs \"mm %s %s\".", defaultCommand.topic, defaultCommand.word),
+		"",
+		"Commands:",
+	}
+	lines = append(lines, commandLines(false)...)
+	if shouldShowPlumbing {
+		lines = append(lines, "", "Plumbing commands. Other programs call them:")
+		lines = append(lines, commandLines(true)...)
+	}
+	lines = append(lines,
+		"",
+		"Options:",
+		fmt.Sprintf("  %s, %s\tShow this help.", shortHelpOption, helpOption),
+		fmt.Sprintf("  %s\tShow the help with the plumbing commands.", helpPlumbingOption),
+		fmt.Sprintf("  %s\tShow the version.", versionOption),
+	)
+	table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	for _, line := range lines {
+		_, err := fmt.Fprintln(table, line)
+		if err != nil {
+			return err
+		}
+	}
+	return table.Flush()
+}
+
+func commandLines(isPlumbing bool) []string {
+	var lines []string
+	for _, entry := range commandTable {
+		if entry.isPlumbing != isPlumbing {
+			continue
+		}
+		synopsis := entry.name()
+		if entry.arguments != "" {
+			synopsis += " " + entry.arguments
+		}
+		lines = append(lines, "  "+synopsis+"\t"+entry.summary)
+	}
+	return lines
+}
