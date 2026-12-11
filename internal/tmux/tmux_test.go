@@ -116,6 +116,59 @@ func TestOpenWindowTagsThePaneOfTheInstance(t *testing.T) {
 	require.Equal(t, []model.InstanceID{testInstance}, live)
 }
 
+func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	for _, window := range []struct {
+		instance model.InstanceID
+		ticket   model.TicketID
+	}{
+		{instance: testInstance, ticket: model.NoTicket},
+		{instance: otherInstance, ticket: testTicket},
+		{instance: "p5w2", ticket: testTicket},
+	} {
+		instance, ticket := window.instance, window.ticket
+		workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S")
+		require.NoError(t, os.Mkdir(workDir, 0o700))
+		require.NoError(t, server.OpenWindow(testContext(t), Window{
+			Instance: instance,
+			Ticket:   ticket,
+			WorkDir:  workDir,
+			Command:  longCommand,
+		}))
+
+		pid := server.tmux("display-message", "-p", "-t", server.pane(instance).ID, "#{pane_pid}")
+		cwd, err := os.Readlink(filepath.Join("/proc", pid, "cwd"))
+		require.NoError(t, err)
+		wanted, err := filepath.EvalSymlinks(workDir)
+		require.NoError(t, err)
+		require.Equal(t, wanted, cwd, "ticket %q", ticket)
+	}
+}
+
+func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	for _, workDir := range []string{filepath.Join(t.TempDir(), "missing"), file} {
+		err := server.OpenWindow(testContext(t), Window{
+			Instance: testInstance,
+			Ticket:   model.NoTicket,
+			WorkDir:  workDir,
+			Command:  longCommand,
+		})
+		require.Error(t, err, workDir)
+		require.ErrorContains(t, err, workDir)
+		_, isFound, err := server.FindPane(testContext(t), testInstance)
+		require.NoError(t, err)
+		require.False(t, isFound, workDir)
+		hasSession, err := server.hasSession(testContext(t), freeSessionName)
+		require.NoError(t, err)
+		require.False(t, hasSession, workDir)
+	}
+}
+
 func TestWindowsOfOneTicketShareTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)

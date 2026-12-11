@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -29,18 +30,22 @@ const (
 	hookSlot              = 42
 	fieldSeparator        = " "
 	flagTrue              = "1"
+	// formatMarker starts a tmux format in the directory of "-c". tmux
+	// reads "##" as one "#".
+	formatMarker = "#"
 )
 
 var hookNames = []string{"session-window-changed", "client-session-changed"}
 
 var (
-	errBadInstance = errors.New("bad instance ID")
-	errBadTicket   = errors.New("bad ticket ID")
-	errBadProgram  = errors.New("bad program path")
-	errBadCommand  = errors.New("bad window command")
-	errNoServer    = errors.New("no tmux server")
-	errSharedTag   = errors.New("several panes carry the tag")
-	errBadOutput   = errors.New("unexpected output of tmux")
+	errBadInstance  = errors.New("bad instance ID")
+	errBadTicket    = errors.New("bad ticket ID")
+	errBadProgram   = errors.New("bad program path")
+	errBadCommand   = errors.New("bad window command")
+	errNoServer     = errors.New("no tmux server")
+	errSharedTag    = errors.New("several panes carry the tag")
+	errBadOutput    = errors.New("unexpected output of tmux")
+	errNotDirectory = errors.New("work directory is not a directory")
 )
 
 var (
@@ -94,7 +99,9 @@ type Pane struct {
 
 // OpenWindow opens a window for the instance in the tmux session of its
 // ticket. It creates the tmux session if it does not exist. It tags the
-// pane. The window stays open as a dead pane if its command fails. A
+// pane. The pane starts in the work directory. A work directory that is
+// missing or not a directory is an error. The window stays open as a
+// dead pane if its command fails. A
 // tmux session that it creates switches its client to another tmux
 // session when its last window closes.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
@@ -117,6 +124,14 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 			return fmt.Errorf("%w: tmux takes the argument %q for the end of a command", errBadCommand, argument)
 		}
 	}
+	info, err := os.Stat(window.WorkDir)
+	if err != nil {
+		return fmt.Errorf("work directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: %s", errNotDirectory, window.WorkDir)
+	}
+	workDir := strings.ReplaceAll(window.WorkDir, formatMarker, formatMarker+formatMarker)
 	hasSession, err := s.hasSession(ctx, sessionName)
 	if err != nil {
 		return err
@@ -125,10 +140,10 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	windowTarget := sessionTarget(sessionName) + "=" + windowName
 	var args []string
 	if hasSession {
-		args = []string{"new-window", "-d", "-n", windowName, "-t", sessionTarget(sessionName), "-c", window.WorkDir, "--"}
+		args = []string{"new-window", "-d", "-n", windowName, "-t", sessionTarget(sessionName), "-c", workDir, "--"}
 		args = append(args, window.Command...)
 	} else {
-		args = []string{"new-session", "-d", "-s", sessionName, "-n", windowName, "-c", window.WorkDir, "--"}
+		args = []string{"new-session", "-d", "-s", sessionName, "-n", windowName, "-c", workDir, "--"}
 		args = append(args, window.Command...)
 		args = append(args, commandSeparator, "set-option", "-t", sessionTarget(sessionName), "detach-on-destroy", "off")
 	}
