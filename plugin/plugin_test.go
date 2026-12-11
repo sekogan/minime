@@ -1,0 +1,149 @@
+package plugin
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
+)
+
+const concurrentInstalls = 8
+
+// readTree returns the content of every file under dir by its slash
+// path relative to dir.
+func readTree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(dir, name)
+		if err != nil {
+			return err
+		}
+		tree[filepath.ToSlash(relative)] = string(content)
+		return nil
+	})
+	require.NoError(t, err)
+	return tree
+}
+
+func embeddedTree(t *testing.T) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := fs.WalkDir(Files(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := fs.ReadFile(Files(), name)
+		tree[name] = string(content)
+		return err
+	})
+	require.NoError(t, err)
+	return tree
+}
+
+func TestInstallWritesEveryEmbeddedFile(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "plugin")
+	dir, err := Install(root)
+	require.NoError(t, err)
+	require.Equal(t, root, filepath.Dir(dir))
+	require.Equal(t, embeddedTree(t), readTree(t, dir))
+
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "no temporary directory stays")
+}
+
+func TestInstallWritesAVersionOnce(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir, err := Install(root)
+	require.NoError(t, err)
+	changed := filepath.Join(dir, HooksFile)
+	require.NoError(t, os.WriteFile(changed, []byte("changed"), 0o644))
+
+	again, err := Install(root)
+	require.NoError(t, err)
+	require.Equal(t, dir, again)
+	content, err := os.ReadFile(changed)
+	require.NoError(t, err)
+	require.Equal(t, "changed", string(content))
+}
+
+func TestConcurrentInstallsGiveOneComplete(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dirs := make([]string, concurrentInstalls)
+	errs := make([]error, concurrentInstalls)
+	var group sync.WaitGroup
+	for i := range concurrentInstalls {
+		group.Go(func() { dirs[i], errs[i] = Install(root) })
+	}
+	group.Wait()
+	for i := range concurrentInstalls {
+		require.NoError(t, errs[i])
+		require.Equal(t, dirs[0], dirs[i])
+	}
+	require.Equal(t, embeddedTree(t), readTree(t, dirs[0]))
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+}
+
+func TestInstallNeedsARoot(t *testing.T) {
+	t.Parallel()
+	_, err := Install("")
+	require.ErrorIs(t, err, errMissingPath)
+}
+
+func TestVersionChangesWithAnyFile(t *testing.T) {
+	t.Parallel()
+	base := fstest.MapFS{"a": {Data: []byte("1")}, "b/c": {Data: []byte("2")}}
+	variants := []fstest.MapFS{
+		base,
+		{"a": {Data: []byte("1")}, "b/c": {Data: []byte("3")}},
+		{"a": {Data: []byte("1")}, "b/d": {Data: []byte("2")}},
+		{"a": {Data: []byte("1")}, "b/c": {Data: []byte("2")}, "e": {Data: []byte{}}},
+	}
+	seen := map[string]bool{}
+	for _, files := range variants {
+		version, err := versionOf(files)
+		require.NoError(t, err)
+		require.False(t, seen[version], "two file sets share the version %q", version)
+		seen[version] = true
+	}
+	again, err := versionOf(base)
+	require.NoError(t, err)
+	require.True(t, seen[again])
+}
+
+func TestManifestNamesThePluginMinime(t *testing.T) {
+	t.Parallel()
+	content, err := fs.ReadFile(Files(), ".claude-plugin/plugin.json")
+	require.NoError(t, err)
+	var manifest map[string]any
+	require.NoError(t, json.Unmarshal(content, &manifest))
+	require.Equal(t, "minime", manifest["name"])
+}
+
+func TestTicketSkillRunsTheTieWithTheTypedArguments(t *testing.T) {
+	t.Parallel()
+	content, err := fs.ReadFile(Files(), "skills/ticket/SKILL.md")
+	require.NoError(t, err)
+	text := string(content)
+	require.True(t, strings.HasPrefix(text, "---\nname: ticket\n"))
+	require.Contains(t, text, " session tie $ARGUMENTS")
+}
