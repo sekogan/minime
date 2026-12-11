@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/fzf"
+	"github.com/sekogan/minime/internal/jira"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
@@ -191,11 +192,19 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	if err != nil {
 		return nil, err
 	}
+	tickets, err := jira.New(jira.Config{
+		URL:       settings.launch.JiraURL,
+		User:      settings.launch.JiraUser,
+		TokenPath: settings.launch.JiraTokenPath,
+	})
+	if err != nil {
+		return nil, err
+	}
 	return picker.New(settings.defaultDirectory, picker.Parts{
 		Store:     modelStore,
 		Refresher: deadlineRefresher{tracker: tracker},
 		Launcher:  deadlineLauncher{launcher: launcher},
-		Tickets:   missingJiraClient{},
+		Tickets:   tickets,
 		Screen:    server,
 		Chooser:   fzfChooser{runner: runner},
 	})
@@ -250,11 +259,4 @@ func (l deadlineLauncher) Resume(ctx context.Context, session model.SessionID, n
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
 	return l.launcher.Resume(ctx, session, now)
-}
-
-// missingJiraClient stands in for the Jira client. Every lookup fails.
-type missingJiraClient struct{}
-
-func (missingJiraClient) Fetch(_ context.Context, id model.TicketID) (model.Ticket, error) {
-	return model.Ticket{}, fmt.Errorf("look up %s in Jira: %w", id, errNotImplemented)
 }
