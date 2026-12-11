@@ -49,3 +49,19 @@ func TestReportHookAppendsTheLineOfTheHookInput(t *testing.T) {
 	require.Equal(t, "start", line["event"])
 	require.Equal(t, "2ab00538", line["session"])
 }
+
+func TestBridgeReportPrintsNothing(t *testing.T) {
+	t.Parallel()
+	program := buildProgram(t)
+	inputs, err := filepath.Glob(filepath.Join("..", "bridge", "testdata", "rebuilt", "*.json"))
+	require.NoError(t, err)
+	require.NotEmpty(t, inputs)
+	for _, input := range inputs {
+		t.Run(filepath.Base(input), func(t *testing.T) {
+			t.Parallel()
+			stdout, err := reportHookInput(program, t.TempDir(), input, "2ab00538")
+			require.NoError(t, err)
+			require.Empty(t, stdout)
+		})
+	}
+}
