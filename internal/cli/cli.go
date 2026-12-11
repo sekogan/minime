@@ -11,10 +11,7 @@ import (
 	"text/tabwriter"
 )
 
-var (
-	errNotImplemented = errors.New("not implemented")
-	errUnknownCommand = errors.New("unknown command")
-)
+var errUnknownCommand = errors.New("unknown command")
 
 const (
 	helpOption         = "--help"
@@ -97,10 +94,6 @@ var commandTable = []command{
 type commandKey struct {
 	topic string
 	word  string
-}
-
-func notImplemented(context.Context, []string) error { //nolint:unused // removed with the stub test
-	return errNotImplemented
 }
 
 // Main runs "mm" with the arguments of the process. It exits with status 1
