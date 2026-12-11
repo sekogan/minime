@@ -15,6 +15,8 @@ import (
 // LogFileName is the name of the log in a bridge directory.
 const LogFileName = "log"
 
+const bridgeDirectoryPermissions = 0o700
+
 var (
 	errBadInstance  = errors.New("bad instance ID")
 	errBadOffset    = errors.New("bad log offset")
@@ -85,6 +87,29 @@ func (r *Root) Instances() ([]model.InstanceID, error) {
 		instances = append(instances, model.InstanceID(entry.Name()))
 	}
 	return instances, nil
+}
+
+// CreateBridge creates the bridge directory of a new instance with an
+// empty log. It returns the path of the directory. It creates the root if
+// it is missing. An existing bridge directory of the instance is an error.
+func (r *Root) CreateBridge(instance model.InstanceID) (string, error) {
+	dir, err := r.bridgePath(instance)
+	if err != nil {
+		return "", err
+	}
+	err = os.MkdirAll(r.dir, bridgeDirectoryPermissions)
+	if err != nil {
+		return "", err
+	}
+	err = os.Mkdir(dir, bridgeDirectoryPermissions)
+	if err != nil {
+		return "", err
+	}
+	log, err := os.OpenFile(filepath.Join(dir, LogFileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, logFilePermissions)
+	if err != nil {
+		return "", err
+	}
+	return dir, log.Close()
 }
 
 // RemoveBridge removes the bridge directory of the instance with all its

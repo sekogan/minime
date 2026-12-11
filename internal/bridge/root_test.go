@@ -281,6 +281,49 @@ func TestRemoveBridgeRejectsAPathOutsideTheRoot(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestCreatedBridgeHasAnEmptyLogAndAMissingRootIsCreated(t *testing.T) {
+	t.Parallel()
+	root := NewRoot(filepath.Join(t.TempDir(), "data", "bridges"))
+	dir, err := root.CreateBridge(testInstance)
+	require.NoError(t, err)
+	require.Equal(t, string(testInstance), filepath.Base(dir))
+
+	instances, err := root.Instances()
+	require.NoError(t, err)
+	require.Equal(t, []model.InstanceID{testInstance}, instances)
+	events, next, err := root.Events(testInstance, 0)
+	require.NoError(t, err)
+	require.Empty(t, events)
+	require.Equal(t, model.LogOffset(0), next)
+
+	appendEvents(t, filepath.Join(dir, LogFileName), oneEventOfEachType()...)
+	events, _, err = root.Events(testInstance, 0)
+	require.NoError(t, err)
+	require.Len(t, events, len(oneEventOfEachType()))
+}
+
+func TestCreateBridgeKeepsAnExistingBridge(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDirectory(t)
+	appendEvents(t, path, oneEventOfEachType()...)
+	size := logSize(t, path)
+	_, err := root.CreateBridge(testInstance)
+	require.ErrorIs(t, err, fs.ErrExist)
+	require.Equal(t, size, logSize(t, path))
+}
+
+func TestCreateBridgeRejectsAPathOutsideTheRoot(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := NewRoot(filepath.Join(dir, "bridges"))
+	for _, instance := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
+		_, err := root.CreateBridge(instance)
+		require.ErrorIs(t, err, errBadInstance, "%q", instance)
+	}
+	_, err := NewRoot("").CreateBridge(testInstance)
+	require.ErrorIs(t, err, errMissingPath)
+}
+
 func TestInstancesNeedsARoot(t *testing.T) {
 	t.Parallel()
 	_, err := NewRoot("").Instances()
