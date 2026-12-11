@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,12 +19,15 @@ import (
 
 const (
 	popupWaitTimeout  = 30 * time.Second
-	popupStatusFile   = "picker-status"
 	attachedSession   = "0"
 	actionRowText     = "create a new free session"
-	successStatus     = "0"
+	popupBorderCorner = "┌"
+	noActionText      = "no row matches"
+	prefixKey         = "C-b"
+	popupKey          = "j"
 	outerWindowWidth  = "200"
 	outerWindowHeight = "50"
+	pickerExitText    = "picker exit status "
 )
 
 func TestPickerCommandsCheckTheirArgumentCount(t *testing.T) {
@@ -119,15 +122,15 @@ func TestJiraLookupFailsUntilTheClientExists(t *testing.T) {
 type pickerFixture struct {
 	launchFixture
 	outerSocket   string
-	client        string
 	homePane      string
 	instance      model.InstanceID
 	session       model.SessionID
-	statusPath    string
 	commandTarget string
 }
 
-func newPickerFixture(t *testing.T) pickerFixture {
+// newPickerServer returns a fixture with the tmux server and the live
+// instance. Its terminal does not run yet.
+func newPickerServer(t *testing.T) pickerFixture {
 	t.Helper()
 	for _, program := range []string{"tmux", "fzf"} {
 		_, err := exec.LookPath(program)
@@ -155,23 +158,64 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	require.NoError(t, err)
 	f.session = f.sessionOfInstance(t, ctx, f.instance).ID
 	f.waitForRecord(t, f.instance)
+	return f
+}
 
+// newPickerFixture returns a fixture whose terminal runs an attached
+// client of the tmux server. The popup key is set.
+func newPickerFixture(t *testing.T) pickerFixture {
+	t.Helper()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f.startTerminal(t, "env -u TMUX tmux -S "+f.socket+" attach-session -t ="+attachedSession+":")
+	f.waitFor(t, "a client attaches", func() bool {
+		return strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{client_session}")) == attachedSession
+	})
+	f.homePane = f.clientPane(t)
+	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath))
+	return f
+}
+
+// pickerOutsideTmux returns a shell command that runs "mm picker open"
+// outside tmux and then prints its exit status. The tmux server of the
+// fixture is the default server of that "mm".
+func (f pickerFixture) pickerOutsideTmux(t *testing.T) string {
+	t.Helper()
+	return "env -u TMUX -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE TMUX_TMPDIR=" + shellQuote(t, f.defaultSocketDirectory(t)) + " " +
+		shellQuote(t, f.config.BinaryPath) + " picker open; echo " + pickerExitText + "$?; exec cat"
+}
+
+// defaultSocketDirectory returns a directory for "TMUX_TMPDIR". tmux
+// looks for its default server at "tmux-<uid>/default" in it. That path
+// links to the socket of the fixture.
+func (f pickerFixture) defaultSocketDirectory(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	socketDirectory := filepath.Join(directory, fmt.Sprintf("tmux-%d", os.Getuid()))
+	require.NoError(t, os.Mkdir(socketDirectory, 0o700))
+	require.NoError(t, os.Symlink(f.socket, filepath.Join(socketDirectory, "default")))
+	return directory
+}
+
+// startTerminal starts the terminal of the user. It runs the shell
+// command with the environment of the tmux server of the fixture.
+func (f *pickerFixture) startTerminal(t *testing.T, command string) {
+	t.Helper()
 	f.outerSocket = filepath.Join(t.TempDir(), "outer")
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), tmuxTimeout)
 		defer cleanupCancel()
 		_ = exec.CommandContext(cleanupCtx, "tmux", "-S", f.outerSocket, "kill-server").Run()
 	})
-	attach := "env -u TMUX tmux -S " + f.socket + " attach-session -t =" + attachedSession + ":"
-	f.tmux(t, f.outerSocket, "-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight, attach)
+	args := []string{"-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight}
+	for _, line := range strings.Split(strings.TrimSpace(f.tmux(t, f.socket, "show-environment", "-g")), "\n") {
+		if strings.Contains(line, "=") {
+			args = append(args, "-e", line)
+		}
+	}
+	f.tmux(t, f.outerSocket, append(args, command)...)
 	f.commandTarget = strings.TrimSpace(f.tmux(t, f.outerSocket, "list-panes", "-F", "#{pane_id}"))
-	f.waitFor(t, "a client attaches", func() bool {
-		return strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{client_session}")) == attachedSession
-	})
-	f.client = strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{client_name}"))
-	f.homePane = f.clientPane(t)
-	f.statusPath = filepath.Join(t.TempDir(), popupStatusFile)
-	return f
 }
 
 // installStandInAsCurb writes a script named like the instance program
@@ -229,23 +273,32 @@ func (f pickerFixture) clientPane(t *testing.T) string {
 	return strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{pane_id}"))
 }
 
-// openPopup runs the command of the popup key in a popup of the client.
-// The popup writes the exit status of "mm" into the status file.
+// openPopup presses the popup key in the terminal of the user.
 func (f pickerFixture) openPopup(t *testing.T) {
 	t.Helper()
-	command := f.config.BinaryPath + " picker open; echo $? > " + f.statusPath
-	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
-	popup := exec.CommandContext(ctx, "tmux", "-S", f.socket,
-		"display-popup", "-c", f.client, "-E", "-w", "100%", "-h", "100%", command)
-	require.NoError(t, popup.Start())
-	t.Cleanup(func() {
-		cancel()
-		_ = popup.Wait()
-	})
+	f.sendKeys(t, prefixKey, popupKey)
+	f.waitForRows(t)
+}
+
+func (f pickerFixture) waitForRows(t *testing.T) {
+	t.Helper()
 	f.waitFor(t, "the picker shows its rows", func() bool {
 		screen := f.terminal(t)
 		return strings.Contains(screen, typedPrompt) && strings.Contains(screen, actionRowText)
 	})
+}
+
+// waitForClientOn waits until the client shows the pane of the instance.
+// It returns the tmux session of that pane.
+func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instance model.InstanceID) string {
+	t.Helper()
+	pane, isFound, err := f.server.FindPane(ctx, instance)
+	require.NoError(t, err)
+	require.True(t, isFound)
+	f.waitFor(t, "the client shows the instance", func() bool {
+		return f.clientPane(t) == pane.ID
+	})
+	return pane.SessionName
 }
 
 func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
@@ -253,19 +306,37 @@ func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	f.tmux(t, f.outerSocket, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
 }
 
-func (f pickerFixture) waitForStatus(t *testing.T) string {
+// waitForClosedPopup waits until the terminal shows no popup border. The
+// popup closes only when "mm" ends well. The border stays while "mm"
+// acts on the choice after fzf ends and the screen is empty.
+func (f pickerFixture) waitForClosedPopup(t *testing.T) {
 	t.Helper()
-	var status string
-	f.waitFor(t, "the picker ends", func() bool {
-		content, err := os.ReadFile(f.statusPath)
-		if errors.Is(err, os.ErrNotExist) {
-			return false
-		}
-		require.NoError(t, err)
-		status = strings.TrimSpace(string(content))
-		return status != ""
+	f.waitFor(t, "the popup closes", func() bool {
+		return !strings.Contains(f.terminal(t), popupBorderCorner)
 	})
-	return status
+}
+
+func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f.startTerminal(t, f.pickerOutsideTmux(t))
+	f.waitForRows(t)
+
+	f.sendKeys(t, "-l", "build")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
+	})
+	f.sendKeys(t, "Enter")
+
+	sessionName := f.waitForClientOn(t, ctx, f.instance)
+	f.tmux(t, f.socket, "detach-client", "-s", "="+sessionName+":")
+	f.waitFor(t, "the picker ends well after the detach", func() bool {
+		return strings.Contains(f.terminal(t), pickerExitText+"0")
+	})
+	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
 }
 
 func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
@@ -283,13 +354,8 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	})
 	f.sendKeys(t, "Enter")
 
-	require.Equal(t, successStatus, f.waitForStatus(t))
-	pane, isFound, err := f.server.FindPane(ctx, f.instance)
-	require.NoError(t, err)
-	require.True(t, isFound)
-	f.waitFor(t, "the client shows the instance", func() bool {
-		return f.clientPane(t) == pane.ID
-	})
+	f.waitForClosedPopup(t)
+	f.waitForClientOn(t, ctx, f.instance)
 	session := f.loadSession(t, ctx, f.session)
 	require.Equal(t, f.instance, session.InstanceID)
 	require.False(t, session.IsUnread())
@@ -309,7 +375,7 @@ func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
 	})
 	f.sendKeys(t, "Enter")
 
-	require.Equal(t, successStatus, f.waitForStatus(t))
+	f.waitForClosedPopup(t)
 	modelStore, err := store.New(f.dataDirectory)
 	require.NoError(t, err)
 	loaded, err := modelStore.Load(ctx)
@@ -341,10 +407,26 @@ func TestPickerInAPopupClosesOnEsc(t *testing.T) {
 
 	f.sendKeys(t, "Escape")
 
-	require.Equal(t, successStatus, f.waitForStatus(t))
-	f.waitFor(t, "the popup closes", func() bool {
-		return !strings.Contains(f.terminal(t), actionRowText)
-	})
+	f.waitForClosedPopup(t)
 	require.Equal(t, f.homePane, f.clientPane(t))
 	require.True(t, f.loadSession(t, ctx, f.session).IsLive())
+}
+
+func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	f.openPopup(t)
+
+	f.sendKeys(t, "-l", "nothing-matches-this")
+	f.waitFor(t, "no row matches the typed text", func() bool {
+		return strings.Contains(f.terminal(t), "0/2")
+	})
+	f.sendKeys(t, "Enter")
+
+	f.waitFor(t, "the popup shows the error", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, noActionText) && strings.Contains(screen, "picker open:")
+	})
+	require.Equal(t, f.homePane, f.clientPane(t))
+	require.Contains(t, f.terminal(t), noActionText, "the popup closed after the error")
 }

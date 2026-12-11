@@ -469,7 +469,9 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 		require.Len(t, ours, 1, "%q", lines)
 		require.Contains(t, ours[0], "#{"+tagOption+"}")
 	}
-	require.Contains(t, server.tmux("list-keys", "-T", "prefix", "j"), "mm picker open")
+	binding := server.tmux("list-keys", "-T", "prefix", "j")
+	require.Contains(t, binding, "mm picker open")
+	require.Contains(t, binding, "-EE", "the popup must stay open after an error")
 }
 
 func setupReportingProgram(t *testing.T, server testServer) string {
