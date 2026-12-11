@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "PermissionRequest": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "PostToolUse": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "PostToolBatch": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "Interrupt": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ],
+    "SessionEnd": [
+      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+    ]
+  }
+}

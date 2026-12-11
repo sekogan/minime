@@ -1,0 +1,4 @@
+{
+  "name": "minime",
+  "description": "Reports the state of each session to minime. Ties a session to a Jira ticket."
+}
