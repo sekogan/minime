@@ -24,9 +24,79 @@ const (
 	testTicket      = model.TicketID("PROJ-1234")
 	otherTicket     = model.TicketID("PROJ-5678")
 	baseSessionName = "base"
+	showMarker      = "minime-tmux-show"
+	showResultFile  = "show-result"
+	showResultOK    = "ok"
+	visibleMarker   = "minime-tmux-visible"
 )
 
 var longCommand = []string{"sleep", "300"}
+
+// TestMain runs the test binary as a helper when its first argument is
+// the show marker or the visible marker. The show helper calls Show
+// outside tmux in its own terminal. The visible helper stands in for
+// "mm" in the hooks.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == showMarker {
+		os.Exit(showHelper(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == visibleMarker {
+		os.Exit(visibleHelper(os.Args[2:]))
+	}
+	os.Exit(m.Run())
+}
+
+// visibleHelper takes the socket, the report path and the arguments of
+// "mm tmux mark-seen". For a non-empty tag it calls IsVisible. It
+// appends one line to the report. The line has the tag, the result and
+// the error, separated by spaces.
+func visibleHelper(args []string) int {
+	if len(args) != 5 {
+		return 2
+	}
+	socket, reportPath, instance := args[0], args[1], model.InstanceID(args[4])
+	if instance == "" {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	server, err := NewOnSocket(socket)
+	isVisibleNow := false
+	if err == nil {
+		isVisibleNow, err = server.IsVisible(ctx, instance)
+	}
+	report, openErr := os.OpenFile(reportPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if openErr != nil {
+		return 1
+	}
+	_, err = fmt.Fprintln(report, instance, isVisibleNow, err)
+	if report.Close() != nil || err != nil {
+		return 1
+	}
+	return 0
+}
+
+// showHelper takes the socket, the instance and the result path. It
+// writes the error of Show, or "ok", into the result file. The rename
+// makes the file appear whole.
+func showHelper(args []string) int {
+	if len(args) != 3 {
+		return 2
+	}
+	socket, instance, resultPath := args[0], model.InstanceID(args[1]), args[2]
+	server, err := NewOnSocket(socket)
+	if err == nil {
+		err = server.Show(context.Background(), instance)
+	}
+	result := showResultOK
+	if err != nil {
+		result = err.Error()
+	}
+	if os.WriteFile(resultPath+".new", []byte(result), 0o600) != nil || os.Rename(resultPath+".new", resultPath) != nil {
+		return 1
+	}
+	return 0
+}
 
 type testServer struct {
 	*Server
@@ -404,10 +474,18 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 
 func setupReportingProgram(t *testing.T, server testServer) string {
 	t.Helper()
+	return setupScriptProgram(t, server, "printf '[%s]' \"$@\" >> \"$report\"\necho >> \"$report\"\n")
+}
+
+// setupScriptProgram sets up the hooks with a shell script in place of
+// "mm". The script runs body with the report path in "$report". It
+// returns the report path.
+func setupScriptProgram(t *testing.T, server testServer, body string) string {
+	t.Helper()
 	dir := t.TempDir()
 	report := filepath.Join(dir, "report")
 	program := filepath.Join(dir, "mm")
-	script := "#!/bin/sh\nprintf '[%s]' \"$@\" >> " + report + "\necho >> " + report + "\n"
+	script := fmt.Sprintf("#!/bin/sh\nreport='%s'\n%s", report, body)
 	require.NoError(t, os.WriteFile(program, []byte(script), 0o755))
 	require.NoError(t, server.Setup(testContext(t), program))
 	return report
@@ -455,6 +533,164 @@ func attachClient(t *testing.T, server testServer, sessionName string) {
 	require.Eventually(t, func() bool {
 		return server.tmux("list-clients", "-F", "#{client_session}") == sessionName
 	}, waitTimeout, waitInterval)
+}
+
+// setupVisibleProgram sets up the hooks with a script in place of "mm".
+// The script runs the visible helper for a non-empty tag. It returns the
+// report path.
+func setupVisibleProgram(t *testing.T, server testServer) string {
+	t.Helper()
+	helper, err := os.Executable()
+	require.NoError(t, err)
+	body := fmt.Sprintf("[ -n \"$3\" ] || exit 0\nexec '%s' %s '%s' \"$report\" \"$@\"\n", helper, visibleMarker, server.socket)
+	return setupScriptProgram(t, server, body)
+}
+
+// waitForReportLines waits until the report has at least count lines and
+// returns its lines.
+func waitForReportLines(t *testing.T, report string, count int) []string {
+	t.Helper()
+	var lines []string
+	require.Eventually(t, func() bool {
+		text, err := os.ReadFile(report)
+		lines = outputLines(string(text))
+		return err == nil && len(lines) >= count
+	}, waitTimeout, waitInterval, "the hooks ran the helper %d times", count)
+	return lines
+}
+
+func TestHookSeesTheWindowThatBecomesCurrentAsVisible(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	report := setupVisibleProgram(t, server)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	tagged := server.pane(testInstance).ID
+	untagged := server.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", sessionTarget(freeSessionName), placeholderCommand)
+	attachClient(t, server, baseSessionName)
+
+	server.tmux("switch-client", "-t", tagged)
+	waitForReportLines(t, report, 1)
+	server.tmux("select-window", "-t", untagged)
+	server.tmux("select-window", "-t", tagged)
+
+	for _, line := range waitForReportLines(t, report, 2) {
+		require.Equal(t, string(testInstance)+" true <nil>", line)
+	}
+}
+
+func insideTmux(server testServer) *Server {
+	return &Server{socketPath: server.socket, isInsideTmux: true}
+}
+
+func TestIsRunningTellsWhetherTheServerAnswers(t *testing.T) {
+	t.Parallel()
+	running := startServer(t)
+	isRunning, err := running.IsRunning(testContext(t))
+	require.NoError(t, err)
+	require.True(t, isRunning)
+
+	isRunning, err = newStoppedServer(t).IsRunning(testContext(t))
+	require.NoError(t, err)
+	require.False(t, isRunning)
+}
+
+func TestServerOnASocketIsNotTheServerOfTheCaller(t *testing.T) {
+	t.Parallel()
+	require.False(t, newStoppedServer(t).IsInsideTmux())
+	require.True(t, insideTmux(newStoppedServer(t)).IsInsideTmux())
+}
+
+func TestShowInsideTmuxSwitchesTheClientToThePane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
+	attachClient(t, server, baseSessionName)
+
+	for _, instance := range []model.InstanceID{testInstance, otherInstance} {
+		require.NoError(t, insideTmux(server).Show(testContext(t), instance))
+		require.Equal(t, server.pane(instance).ID, server.tmux("list-clients", "-F", "#{pane_id}"))
+		require.True(t, isVisible(t, server, instance))
+	}
+}
+
+func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	program, err := os.Executable()
+	require.NoError(t, err)
+	resultPath := filepath.Join(t.TempDir(), showResultFile)
+
+	outer := newStoppedServer(t)
+	show := strings.Join([]string{"env", "-u", "TMUX", program, showMarker, server.socket, string(testInstance), resultPath}, " ")
+	outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "100", "-y", "30", show)
+	require.Eventually(t, func() bool {
+		return server.tmux("list-clients", "-F", "#{pane_id}") == server.pane(testInstance).ID
+	}, waitTimeout, waitInterval, "the terminal of the caller attaches to the pane")
+	require.True(t, isVisible(t, server, testInstance))
+
+	server.tmux("detach-client", "-s", sessionTarget(string(testTicket)))
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(resultPath)
+		return err == nil
+	}, waitTimeout, waitInterval, "Show returns after the detach")
+	result, err := os.ReadFile(resultPath)
+	require.NoError(t, err)
+	require.Equal(t, showResultOK, string(result))
+}
+
+func TestShowAndCaptureFailForAnInstanceWithoutPane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	require.ErrorIs(t, insideTmux(server).Show(testContext(t), testInstance), errNoPane)
+	_, err := server.Capture(testContext(t), testInstance)
+	require.ErrorIs(t, err, errNoPane)
+}
+
+func TestCaptureReturnsTheTextOfThePane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, "sh", "-c", "echo captured-text; exec cat")
+
+	require.Eventually(t, func() bool {
+		text, err := server.Capture(testContext(t), testInstance)
+		require.NoError(t, err)
+		return strings.Contains(text, "captured-text")
+	}, waitTimeout, waitInterval)
+}
+
+func TestCaptureRefusesADeadPane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, "sh", "-c", "echo last words; exit 3")
+	require.Eventually(t, func() bool {
+		return server.pane(testInstance).IsDead
+	}, waitTimeout, waitInterval)
+
+	_, err := server.Capture(testContext(t), testInstance)
+	require.ErrorIs(t, err, errDeadPane)
+}
+
+func TestCurrentInstanceIsTheTagOfThePaneThatTheClientShows(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	attachClient(t, server, baseSessionName)
+	inside := insideTmux(server)
+
+	current, err := inside.CurrentInstance(testContext(t))
+	require.NoError(t, err)
+	require.Empty(t, current)
+
+	require.NoError(t, inside.Show(testContext(t), testInstance))
+	current, err = inside.CurrentInstance(testContext(t))
+	require.NoError(t, err)
+	require.Equal(t, testInstance, current)
+
+	current, err = server.CurrentInstance(testContext(t))
+	require.NoError(t, err)
+	require.Empty(t, current, "a caller outside tmux has no current pane")
 }
 
 func isVisible(t *testing.T, server testServer, instance model.InstanceID) bool {
