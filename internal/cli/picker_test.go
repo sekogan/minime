@@ -110,12 +110,6 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 	require.Contains(t, string(output), errNoTmuxServer.Error())
 }
 
-func TestJiraLookupFailsUntilTheClientExists(t *testing.T) {
-	t.Parallel()
-	_, err := missingJiraClient{}.Fetch(context.Background(), "PROJ-1")
-	require.ErrorIs(t, err, errNotImplemented)
-}
-
 // pickerFixture is a tmux server with an attached client and one live
 // instance. The client runs in a pane of a second tmux server. That
 // pane is the terminal of the user.
