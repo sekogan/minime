@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -15,8 +16,9 @@ import (
 const LogFileName = "log"
 
 var (
-	errBadInstance = errors.New("bad instance ID")
-	errBadOffset   = errors.New("bad log offset")
+	errBadInstance  = errors.New("bad instance ID")
+	errBadOffset    = errors.New("bad log offset")
+	errStrangeEntry = errors.New("unexpected entry in the bridge root")
 )
 
 // Root is the host side. It is the directory that holds one bridge
@@ -61,7 +63,49 @@ func (r *Root) Events(instance model.InstanceID, from model.LogOffset) ([]model.
 	}
 }
 
+// Instances returns the instances that have a bridge directory, ordered
+// by ID. A missing root holds no bridge directory. An entry of the root
+// that is not a directory is an error.
+func (r *Root) Instances() ([]model.InstanceID, error) {
+	if r.dir == "" {
+		return nil, fmt.Errorf("%w: bridge root", errMissingPath)
+	}
+	entries, err := os.ReadDir(r.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	instances := make([]model.InstanceID, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			return nil, fmt.Errorf("%w: %s", errStrangeEntry, filepath.Join(r.dir, entry.Name()))
+		}
+		instances = append(instances, model.InstanceID(entry.Name()))
+	}
+	return instances, nil
+}
+
+// RemoveBridge removes the bridge directory of the instance with all its
+// content. A missing directory is not an error.
+func (r *Root) RemoveBridge(instance model.InstanceID) error {
+	dir, err := r.bridgePath(instance)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(dir)
+}
+
 func (r *Root) logPath(instance model.InstanceID) (string, error) {
+	dir, err := r.bridgePath(instance)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, LogFileName), nil
+}
+
+func (r *Root) bridgePath(instance model.InstanceID) (string, error) {
 	if r.dir == "" {
 		return "", fmt.Errorf("%w: bridge root", errMissingPath)
 	}
@@ -69,7 +113,7 @@ func (r *Root) logPath(instance model.InstanceID) (string, error) {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return "", fmt.Errorf("%w %q", errBadInstance, instance)
 	}
-	return filepath.Join(r.dir, name, LogFileName), nil
+	return filepath.Join(r.dir, name), nil
 }
 
 func readFrom(path string, from model.LogOffset) ([]byte, error) {
