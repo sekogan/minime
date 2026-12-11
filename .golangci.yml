@@ -1,0 +1,15 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - misspell
+    - paralleltest
+    - testifylint
+    - unconvert
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
