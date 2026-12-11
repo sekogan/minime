@@ -1,0 +1,386 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/launch"
+	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
+	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/internal/track"
+)
+
+const (
+	standInMarker     = "minime-stand-in"
+	standInErrorFile  = "error"
+	recordSuffix      = ".json"
+	buildTimeout      = 3 * time.Minute
+	recordWaitTimeout = 30 * time.Second
+	recordWaitPeriod  = 20 * time.Millisecond
+	mountFieldCount   = 3
+	typedPrompt       = "triage the build logs"
+)
+
+var (
+	errNoMount     = errors.New("no mount at the container path")
+	errBadMount    = errors.New("bad mount")
+	errNoSessionID = errors.New("no session ID in the arguments")
+)
+
+// TestMain runs the test binary as the stand-in for the program that
+// starts an instance when its first argument is the stand-in marker.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == standInMarker {
+		os.Exit(runStandIn(os.Args[2:]))
+	}
+	os.Exit(m.Run())
+}
+
+// standInRecord is what the stand-in writes after it fed the hook inputs.
+type standInRecord struct {
+	Arguments []string `json:"arguments"`
+	Error     string   `json:"error"`
+}
+
+// runStandIn acts like a container that runs Claude Code. Its arguments
+// are the record directory, the directory of the hook inputs and then
+// the arguments of the instance command. It resolves the container paths
+// through the mounts. It feeds hook inputs to "mm bridge report". It
+// records its arguments in the record directory under the instance ID.
+// Then it waits for the end of its standard input.
+func runStandIn(args []string) int {
+	if len(args) < 2 {
+		return 2
+	}
+	recordDirectory, hooksDirectory, instanceArgs := args[0], args[1], args[2:]
+	recordName, err := feedHooks(hooksDirectory, instanceArgs)
+	record := standInRecord{Arguments: instanceArgs}
+	if err != nil {
+		record.Error = err.Error()
+	}
+	if recordName == "" {
+		recordName = standInErrorFile
+	}
+	err = writeRecord(filepath.Join(recordDirectory, recordName+recordSuffix), record)
+	if err != nil {
+		return 1
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
+}
+
+func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
+	mounts, err := parseMounts(instanceArgs)
+	if err != nil {
+		return "", err
+	}
+	bridgeDirectory, err := hostPathOf(mounts, launch.ContainerBridgeDirectory)
+	if err != nil {
+		return "", err
+	}
+	recordName := filepath.Base(bridgeDirectory)
+	program, err := hostPathOf(mounts, launch.ContainerBinaryPath)
+	if err != nil {
+		return recordName, err
+	}
+	sessionOption, session, err := sessionOf(instanceArgs)
+	if err != nil {
+		return recordName, err
+	}
+	startHook := "session-start-startup.json"
+	if sessionOption == launch.ResumeOption {
+		startHook = "session-start-resume.json"
+	}
+	for _, hook := range []string{startHook, "user-prompt-submit-typed.json", "permission-request-bash.json"} {
+		err = reportHookInput(program, bridgeDirectory, filepath.Join(hooksDirectory, hook), session)
+		if err != nil {
+			return recordName, err
+		}
+	}
+	return recordName, nil
+}
+
+func reportHookInput(program, bridgeDirectory, hookPath, session string) error {
+	content, err := os.ReadFile(hookPath)
+	if err != nil {
+		return err
+	}
+	var input map[string]any
+	err = json.Unmarshal(content, &input)
+	if err != nil {
+		return fmt.Errorf("%s: %w", hookPath, err)
+	}
+	input["session_id"] = session
+	content, err = json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, program, "bridge", "report", bridgeDirectory)
+	command.Stdin = bytes.NewReader(content)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %w: %s", hookPath, err, output)
+	}
+	return nil
+}
+
+// parseMounts returns the mounts before the argument separator. The key
+// is the container path. The value is the host path and the mode.
+func parseMounts(instanceArgs []string) (map[string][2]string, error) {
+	mounts := map[string][2]string{}
+	for i := 0; i < len(instanceArgs) && instanceArgs[i] != launch.ArgumentSeparator; i++ {
+		if instanceArgs[i] != launch.MountOption {
+			continue
+		}
+		if i+1 >= len(instanceArgs) {
+			return nil, fmt.Errorf("%w: no value after %s", errBadMount, launch.MountOption)
+		}
+		i++
+		fields := strings.Split(instanceArgs[i], ":")
+		if len(fields) != mountFieldCount {
+			return nil, fmt.Errorf("%w %q", errBadMount, instanceArgs[i])
+		}
+		if _, exists := mounts[fields[1]]; exists {
+			return nil, fmt.Errorf("%w: two mounts at %q", errBadMount, fields[1])
+		}
+		mounts[fields[1]] = [2]string{fields[0], fields[2]}
+	}
+	return mounts, nil
+}
+
+func hostPathOf(mounts map[string][2]string, containerPath string) (string, error) {
+	mount, exists := mounts[containerPath]
+	if !exists {
+		return "", fmt.Errorf("%w %q", errNoMount, containerPath)
+	}
+	return mount[0], nil
+}
+
+// sessionOf returns the session option for Claude Code and its value.
+func sessionOf(instanceArgs []string) (string, string, error) {
+	separator := slices.Index(instanceArgs, launch.ArgumentSeparator)
+	if separator < 0 {
+		return "", "", errNoSessionID
+	}
+	claudeArgs := instanceArgs[separator+1:]
+	for i, argument := range claudeArgs {
+		if (argument == launch.SessionIDOption || argument == launch.ResumeOption) && i+1 < len(claudeArgs) {
+			return argument, claudeArgs[i+1], nil
+		}
+	}
+	return "", "", errNoSessionID
+}
+
+func writeRecord(path string, record standInRecord) error {
+	content, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	temporary := path + ".new"
+	err = os.WriteFile(temporary, content, 0o600)
+	if err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
+}
+
+// buildProgram builds the "mm" binary into a temporary directory and
+// returns its path.
+func buildProgram(t *testing.T) string {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), programName)
+	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, "go", "build", "-o", program, "./cmd/mm")
+	command.Dir = moduleRoot(t)
+	command.Env = append(os.Environ(), "CGO_ENABLED=0")
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "go build: %s", output)
+	return program
+}
+
+type launchFixture struct {
+	server          *tmux.Server
+	socket          string
+	config          launch.Config
+	dataDirectory   string
+	recordDirectory string
+	launcher        *launch.Launcher
+	tracker         *track.Tracker
+}
+
+func newLaunchFixture(t *testing.T) launchFixture {
+	t.Helper()
+	server, socket := startTmuxServer(t)
+	standIn, err := os.Executable()
+	require.NoError(t, err)
+	hooksDirectory, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
+	require.NoError(t, err)
+	tokenPath := filepath.Join(t.TempDir(), "jira-token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("token"), 0o600))
+
+	f := launchFixture{
+		server:          server,
+		socket:          socket,
+		dataDirectory:   t.TempDir(),
+		recordDirectory: t.TempDir(),
+	}
+	f.config = launch.Config{
+		InstanceCommand: []string{standIn, standInMarker, f.recordDirectory, hooksDirectory},
+		BinaryPath:      buildProgram(t),
+		PluginDir:       t.TempDir(),
+		JiraTokenPath:   tokenPath,
+		JiraURL:         "https://api.atlassian.com/ex/jira/cloud-id",
+		JiraUser:        "user@example.com",
+	}
+	f.launcher, err = newLauncher(f.dataDirectory, f.config, server)
+	require.NoError(t, err)
+	f.tracker, err = newTracker(f.dataDirectory, server)
+	require.NoError(t, err)
+	return f
+}
+
+func (f launchFixture) waitForRecord(t *testing.T, instance model.InstanceID) standInRecord {
+	t.Helper()
+	path := filepath.Join(f.recordDirectory, string(instance)+recordSuffix)
+	errorPath := filepath.Join(f.recordDirectory, standInErrorFile+recordSuffix)
+	deadline := time.Now().Add(recordWaitTimeout)
+	for time.Now().Before(deadline) {
+		for _, candidate := range []string{path, errorPath} {
+			content, err := os.ReadFile(candidate)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			require.NoError(t, err)
+			var record standInRecord
+			require.NoError(t, json.Unmarshal(content, &record))
+			require.Empty(t, record.Error, "the stand-in failed with the arguments %q", record.Arguments)
+			require.Equal(t, path, candidate)
+			return record
+		}
+		time.Sleep(recordWaitPeriod)
+	}
+	require.FailNow(t, "the stand-in wrote no record", "instance %q", instance)
+	return standInRecord{}
+}
+
+func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, instance model.InstanceID, sessionOption string, session model.SessionID) {
+	t.Helper()
+	mounts, err := parseMounts(record.Arguments)
+	require.NoError(t, err)
+	require.Equal(t, map[string][2]string{
+		launch.ContainerBridgeDirectory: {filepath.Join(f.dataDirectory, bridgesDirectory, string(instance)), launch.ReadWriteMode},
+		launch.ContainerPluginDirectory: {f.config.PluginDir, launch.ReadOnlyMode},
+		launch.ContainerBinaryPath:      {f.config.BinaryPath, launch.ReadOnlyMode},
+		launch.ContainerJiraTokenPath:   {f.config.JiraTokenPath, launch.ReadOnlyMode},
+	}, mounts)
+
+	separator := slices.Index(record.Arguments, launch.ArgumentSeparator)
+	require.GreaterOrEqual(t, separator, 0)
+	claudeArgs := record.Arguments[separator+1:]
+	pluginOption := slices.Index(claudeArgs, launch.PluginDirOption)
+	require.GreaterOrEqual(t, pluginOption, 0, "%q", claudeArgs)
+	require.Less(t, pluginOption+1, len(claudeArgs))
+	require.Equal(t, launch.ContainerPluginDirectory, claudeArgs[pluginOption+1])
+
+	foundOption, foundSession, err := sessionOf(record.Arguments)
+	require.NoError(t, err)
+	require.Equal(t, sessionOption, foundOption)
+	require.Equal(t, string(session), foundSession)
+	otherOption := launch.SessionIDOption
+	if sessionOption == launch.SessionIDOption {
+		otherOption = launch.ResumeOption
+	}
+	require.NotContains(t, claudeArgs, otherOption)
+}
+
+func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
+	t.Helper()
+	modelStore, err := store.New(f.dataDirectory)
+	require.NoError(t, err)
+	loaded, err := modelStore.Load(ctx)
+	require.NoError(t, err)
+	session, exists := loaded.Session(id)
+	require.True(t, exists, "session %q", id)
+	return session
+}
+
+func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instance model.InstanceID) model.Session {
+	t.Helper()
+	modelStore, err := store.New(f.dataDirectory)
+	require.NoError(t, err)
+	loaded, err := modelStore.Load(ctx)
+	require.NoError(t, err)
+	session, isHeld := loaded.SessionOfInstance(instance)
+	require.True(t, isHeld, "instance %q", instance)
+	return session
+}
+
+func (f launchFixture) requireAskingAfterRefresh(t *testing.T, ctx context.Context, instance model.InstanceID, id model.SessionID) {
+	t.Helper()
+	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
+	session := f.loadSession(t, ctx, id)
+	require.Equal(t, instance, session.InstanceID)
+	require.Equal(t, model.StateAsking, session.State)
+	require.Equal(t, typedPrompt, session.PromptHead)
+	pane, isFound, err := f.server.FindPane(ctx, instance)
+	require.NoError(t, err)
+	require.True(t, isFound)
+	require.False(t, pane.IsDead)
+}
+
+func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
+	t.Parallel()
+	f := newLaunchFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
+	defer cancel()
+
+	instance, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, time.Now())
+	require.NoError(t, err)
+	session := f.sessionOfInstance(t, ctx, instance)
+	record := f.waitForRecord(t, instance)
+	f.requireCommandLine(t, record, instance, launch.SessionIDOption, session.ID)
+	f.requireAskingAfterRefresh(t, ctx, instance, session.ID)
+}
+
+func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
+	t.Parallel()
+	f := newLaunchFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
+	defer cancel()
+
+	first, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, time.Now())
+	require.NoError(t, err)
+	session := f.sessionOfInstance(t, ctx, first)
+	f.waitForRecord(t, first)
+	pane, isFound, err := f.server.FindPane(ctx, first)
+	require.NoError(t, err)
+	require.True(t, isFound)
+	output, err := exec.CommandContext(ctx, "tmux", "-S", f.socket, "kill-pane", "-t", pane.ID).CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
+	require.Equal(t, model.StateStopped, f.loadSession(t, ctx, session.ID).State)
+
+	second, err := f.launcher.Resume(ctx, session.ID, time.Now())
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	record := f.waitForRecord(t, second)
+	f.requireCommandLine(t, record, second, launch.ResumeOption, session.ID)
+	f.requireAskingAfterRefresh(t, ctx, second, session.ID)
+}
