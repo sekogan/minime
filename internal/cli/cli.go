@@ -44,7 +44,7 @@ var commandTable = []command{
 		topic:   "picker",
 		word:    "open",
 		summary: "Show the sessions and tickets. Act on the chosen row.",
-		run:     notImplemented,
+		run:     runPickerOpen,
 	},
 	{
 		topic:     "session",
@@ -59,7 +59,7 @@ var commandTable = []command{
 		arguments:  "[TICKET]",
 		summary:    "Print the rows of the picker, or the rows of one ticket.",
 		isPlumbing: true,
-		run:        notImplemented,
+		run:        runPickerRows,
 	},
 	{
 		topic:      "picker",
@@ -67,15 +67,7 @@ var commandTable = []command{
 		arguments:  "ID",
 		summary:    "Print the preview of one row.",
 		isPlumbing: true,
-		run:        notImplemented,
-	},
-	{
-		topic:      "picker",
-		word:       "accept",
-		arguments:  "QUERY ID",
-		summary:    "Act on the chosen row or on the typed text.",
-		isPlumbing: true,
-		run:        notImplemented,
+		run:        runPickerPreview,
 	},
 	{
 		topic:      "tmux",
