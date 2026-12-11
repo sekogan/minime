@@ -55,9 +55,20 @@ type Store interface {
 // Bridges makes the bridge directories of new instances.
 type Bridges interface {
 	// CreateBridge creates the bridge directory of the instance with an
-	// empty log. It returns the path of the directory on the host. An
-	// existing directory is an error.
-	CreateBridge(instance model.InstanceID) (string, error)
+	// empty log and the settings of the container. It returns the path of
+	// the directory on the host. An existing directory is an error.
+	CreateBridge(instance model.InstanceID, settings ContainerSettings) (string, error)
+}
+
+// ContainerSettings are the values that the commands inside the
+// container of an instance read from its bridge directory.
+//
+// TODO(design): how the Jira address and the account email reach the container. A file in the bridge directory needs no change of curb. Is it the right way?
+type ContainerSettings struct {
+	// JiraURL is the base address for Jira API calls.
+	JiraURL string
+	// JiraUser is the account email that goes with the Jira token.
+	JiraUser string
 }
 
 // Windows opens the tmux windows of instances.
@@ -182,7 +193,10 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 }
 
 func (l *Launcher) openInstance(ctx context.Context, window Window, sessionOption string, session model.SessionID) error {
-	bridgeDir, err := l.bridges.CreateBridge(window.Instance)
+	bridgeDir, err := l.bridges.CreateBridge(window.Instance, ContainerSettings{
+		JiraURL:  l.config.JiraURL,
+		JiraUser: l.config.JiraUser,
+	})
 	if err != nil {
 		return err
 	}
@@ -195,7 +209,6 @@ func (l *Launcher) openInstance(ctx context.Context, window Window, sessionOptio
 }
 
 func (l *Launcher) command(bridgeDir, sessionOption string, session model.SessionID) []string {
-	// TODO(design): how the Jira address and the account email reach the container.
 	command := append([]string{}, l.config.InstanceCommand...)
 	command = append(command,
 		MountOption, mount(bridgeDir, ContainerBridgeDirectory, ReadWriteMode),

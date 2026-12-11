@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
@@ -308,6 +309,10 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 		otherOption = launch.ResumeOption
 	}
 	require.NotContains(t, claudeArgs, otherOption)
+
+	settings, err := bridge.ReadSettings(mounts[launch.ContainerBridgeDirectory][0])
+	require.NoError(t, err)
+	require.Equal(t, bridge.Settings{JiraURL: f.config.JiraURL, JiraUser: f.config.JiraUser}, settings)
 }
 
 func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {

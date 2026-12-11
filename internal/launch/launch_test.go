@@ -85,11 +85,12 @@ func (s *fakeStore) sessionOf(t *testing.T, instance model.InstanceID) model.Ses
 type fakeBridges struct {
 	store         *fakeStore
 	created       []model.InstanceID
+	settings      []ContainerSettings
 	isOutsideLock bool
 	err           error
 }
 
-func (b *fakeBridges) CreateBridge(instance model.InstanceID) (string, error) {
+func (b *fakeBridges) CreateBridge(instance model.InstanceID, settings ContainerSettings) (string, error) {
 	if !b.store.isUpdating {
 		b.isOutsideLock = true
 	}
@@ -97,6 +98,7 @@ func (b *fakeBridges) CreateBridge(instance model.InstanceID) (string, error) {
 		return "", b.err
 	}
 	b.created = append(b.created, instance)
+	b.settings = append(b.settings, settings)
 	return filepath.Join(bridgeRoot, string(instance)), nil
 }
 
@@ -184,6 +186,14 @@ func requireMounts(t *testing.T, command []string, bridgeDir string) {
 	}, mounts(t, command))
 }
 
+// requireJiraSettings checks that the one bridge directory got the Jira
+// settings of the config.
+func requireJiraSettings(t *testing.T, settings []ContainerSettings) {
+	t.Helper()
+	config := testConfig()
+	require.Equal(t, []ContainerSettings{{JiraURL: config.JiraURL, JiraUser: config.JiraUser}}, settings)
+}
+
 func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -198,6 +208,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Equal(t, testWorkDir, session.WorkDir)
 	require.Equal(t, at(5), session.LastSeenAt)
 	require.Equal(t, []model.InstanceID{instance}, f.bridges.created)
+	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
@@ -234,6 +245,7 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.True(t, session.IsLive())
 	require.NotEqual(t, liveInstance, instance)
 	require.Equal(t, []model.InstanceID{instance}, f.bridges.created)
+	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
@@ -334,6 +346,6 @@ func TestBridgeDirectoryThatCannotBeMountedOpensNoWindow(t *testing.T) {
 
 type relativeBridges struct{}
 
-func (relativeBridges) CreateBridge(instance model.InstanceID) (string, error) {
+func (relativeBridges) CreateBridge(instance model.InstanceID, _ ContainerSettings) (string, error) {
 	return filepath.Join("bridges", string(instance)), nil
 }
