@@ -44,16 +44,11 @@ var (
 // Commands are the command lines that fzf runs. Each is a program and
 // its first arguments.
 type Commands struct {
-	// Rows prints the rows. The driver appends the ticket ID if the menu
+	// Rows prints the rows. The adapter appends the ticket ID if the menu
 	// is the ticket list of a ticket.
 	Rows []string
-	// Preview prints the preview of a row. The driver appends the row ID.
+	// Preview prints the preview of a row. The adapter appends the row ID.
 	Preview []string
-	// Accept acts on Enter. The driver appends the typed text and the row
-	// ID. The row ID is empty when no row matches the typed text.
-	Accept []string
-	// MainList shows the main list. Esc in a ticket list runs it.
-	MainList []string
 }
 
 // Config describes the menus.

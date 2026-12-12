@@ -16,8 +16,8 @@ in every container.
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
-| "internal/tmux" | tmux driver |
-| "internal/fzf" | fzf driver |
+| "internal/tmux" | tmux adapter |
+| "internal/fzf" | fzf adapter |
 | "internal/jira" | Jira client |
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
@@ -41,17 +41,18 @@ Tests may also import testify.
 
 - "model" does no I/O and no formatting. Every change of the model is a
   method of "model".
-- "track", "launch" and "picker" are logic. They run no program, open
-  no file and read no environment variable.
-- A logic package declares the interfaces it needs. The drivers return
-  concrete types. Only "cli" connects them.
+- "track", "launch" and "picker" are the application layer. They run
+  no program, open no file and read no environment variable.
+- An application package declares the interfaces it needs. The
+  adapters return concrete types. Only "cli" connects them.
 - The code that applies bridge logs stays in "track". It does not
   depend on "picker".
 - The code holds no local path and no personal detail of a user. Such
   values come from "MINIME_*" environment variables. Only "cli" reads
   them. A required variable that is unset is an error.
 - A method that can block takes a "context.Context" first.
-- Logic takes the current time as an argument.
+- "model" and the application layer do not read the system clock.
+  The caller passes the current time in.
 - A required input that is missing is an error. There is no silent
   fallback.
 
