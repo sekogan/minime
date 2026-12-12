@@ -495,6 +495,110 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 	require.Contains(t, binding, "-EE", "the popup must stay open after an error")
 }
 
+func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.tmux("set-hook", "-g", titleHookName+"[0]", "display-message user")
+	userHook := hookLines(server, titleHookName)[0]
+
+	missingProgram := filepath.Join(t.TempDir(), "mm")
+	for range 2 {
+		require.NoError(t, server.Setup(testContext(t), missingProgram))
+	}
+
+	lines := hookLines(server, titleHookName)
+	require.Len(t, lines, 2, "%q", lines)
+	require.Contains(t, lines, userHook)
+}
+
+const (
+	kittyQueryStep = "query"
+	// titleWriterScript reads one step per line. The step "query" prints
+	// the Kitty graphics query. Any other step prints an OSC 0 title.
+	// After each step it prints "step N." with the number of the step.
+	titleWriterScript = `step=0
+while IFS= read -r line; do
+	if [ "$line" = query ]; then
+		printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\'
+	else
+		printf '\033]0;%s\007' "$line"
+	fi
+	step=$((step + 1))
+	printf 'step %d.\n' "$step"
+done`
+)
+
+// writeTitles opens a pane that runs titleWriterScript and sends the
+// steps to it. It waits until the pane printed each step and the title
+// hook ran for it. It returns the pane ID and the title that tmux took at
+// the last title step, or "" if no step is a title.
+func writeTitles(t *testing.T, server testServer, instance model.InstanceID, steps []string) (string, string) {
+	t.Helper()
+	server.open(instance, model.NoTicket, "sh", "-c", titleWriterScript)
+	paneID := server.pane(instance).ID
+	lastTakenTitle := ""
+	for index, step := range steps {
+		server.tmux("send-keys", "-t", paneID, "-l", step)
+		server.tmux("send-keys", "-t", paneID, "Enter")
+		marker := fmt.Sprintf("step %d.", index+1)
+		require.Eventually(t, func() bool {
+			return strings.Contains(server.tmux("capture-pane", "-p", "-t", paneID), marker)
+		}, waitTimeout, waitInterval, "the pane prints %q", marker)
+		if step == kittyQueryStep {
+			continue
+		}
+		lastTakenTitle = server.paneTitle(paneID)
+		require.Eventually(t, func() bool {
+			return server.tmux("display-message", "-p", "-t", paneID, "#{"+goodTitleOption+"}") == lastTakenTitle
+		}, waitTimeout, waitInterval, "the hook saves %q", lastTakenTitle)
+	}
+	return paneID, lastTakenTitle
+}
+
+func (s testServer) paneTitle(paneID string) string {
+	s.t.Helper()
+	return s.tmux("display-message", "-p", "-t", paneID, "#{pane_title}")
+}
+
+func TestTitleHookRestoresTheTitleThatTheKittyQueryReplaced(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm")))
+	unsafeTitle := `a"b'c #{y} $HOME ; ls`
+
+	for index, check := range []struct {
+		steps     []string
+		wantTitle string
+	}{
+		{steps: []string{"Claude Code", kittyQueryStep}, wantTitle: "Claude Code"},
+		{steps: []string{"one", kittyQueryStep, "renamed", kittyQueryStep}, wantTitle: "renamed"},
+		{steps: []string{unsafeTitle, kittyQueryStep}, wantTitle: unsafeTitle},
+		{steps: []string{kittyQueryStep}, wantTitle: ""},
+		{steps: []string{"Gi=7 is a title"}, wantTitle: "Gi=7 is a title"},
+	} {
+		paneID, _ := writeTitles(t, server, model.InstanceID(fmt.Sprintf("title%d", index)), check.steps)
+
+		require.Eventually(t, func() bool {
+			return server.paneTitle(paneID) == check.wantTitle
+		}, waitTimeout, waitInterval, "steps %q", check.steps)
+	}
+}
+
+func TestTitleHookRunsNoCommandFromTheTitle(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm")))
+	commandResult := filepath.Join(t.TempDir(), "ran")
+	commandTitle := "#(touch " + commandResult + ") $(touch " + commandResult + ")"
+
+	paneID, takenTitle := writeTitles(t, server, testInstance, []string{commandTitle, kittyQueryStep})
+
+	require.Eventually(t, func() bool {
+		return server.paneTitle(paneID) == takenTitle
+	}, waitTimeout, waitInterval)
+	require.NoFileExists(t, commandResult)
+}
+
 func setupReportingProgram(t *testing.T, server testServer) string {
 	t.Helper()
 	return setupScriptProgram(t, server, "printf '[%s]' \"$@\" >> \"$report\"\necho >> \"$report\"\n")

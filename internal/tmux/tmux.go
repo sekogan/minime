@@ -39,6 +39,19 @@ const (
 
 var hookNames = []string{"session-window-changed", "client-session-changed"}
 
+const (
+	titleHookName   = "pane-title-changed"
+	goodTitleOption = "@minime-title"
+	// kittyQueryTitlePattern matches the title that tmux takes from the
+	// Kitty graphics query "ESC _ G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \".
+	// tmux reads "#," as a comma that does not end the pattern.
+	kittyQueryTitlePattern = "Gi=*#,a=q#,*"
+)
+
+var repairTitle = fmt.Sprintf(
+	`if-shell -F "#{m:%s,#{pane_title}}" "select-pane -T \"#{%s}\"" "set-option -p -F %s \"#{pane_title}\""`,
+	kittyQueryTitlePattern, goodTitleOption, goodTitleOption)
+
 var (
 	errBadInstance  = errors.New("bad instance ID")
 	errBadTicket    = errors.New("bad ticket ID")
@@ -355,8 +368,12 @@ func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pa
 // picker ends well. After an error it stays open and shows the error
 // until the user closes it. The hooks run "program tmux
 // mark-seen" with the tag of the pane that the user sees now. The tag is
-// empty for a pane without one. Setup uses one fixed slot of each hook.
-// So a second run replaces its own hooks and keeps the hooks of the user.
+// empty for a pane without one. Another hook repairs the pane title. A
+// program that does not see tmux may send a Kitty graphics query. tmux
+// takes the text of the query as the pane title. The hook then restores
+// the last other title of the pane. Setup uses one fixed slot of each
+// hook. So a second run replaces its own hooks and keeps the hooks of
+// the user.
 func (s *Server) Setup(ctx context.Context, program string) error {
 	if !programPattern.MatchString(program) {
 		return fmt.Errorf("%w %q", errBadProgram, program)
@@ -368,6 +385,7 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 	for _, hook := range hookNames {
 		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
 	}
+	args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle)
 	_, err := s.run(ctx, args...)
 	return err
 }
