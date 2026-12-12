@@ -1,6 +1,16 @@
 # minime
 
-minime shows which Claude Code sessions need you. Its command is "mm".
+minime helps one user work with many Claude Code sessions at once. The
+goals of minime are:
+
+- to show at once which sessions need the user's attention
+- to tie sessions to tickets so the user finds them by ticket ID or title
+- to let the user find past tickets and sessions and resume them
+- to help the user manage agents, such as stopping or updating them
+- to take routine steps of a workflow off the user
+- to cut context switches and distractions
+
+Its command is "mm".
 Each session runs in its own tmux window and in its own curb container.
 A session can be tied to a Jira ticket.
 

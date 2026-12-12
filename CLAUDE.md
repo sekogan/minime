@@ -1,9 +1,9 @@
 # minime
 
-minime shows which Claude Code sessions need the user. Its CLI is "mm".
-"mm" is a thin layer over tmux, fzf, curb and Claude Code hooks. One
-static binary runs on the host and, mounted read-only, in every
-container.
+minime helps one user work with many Claude Code sessions at once.
+Its CLI is "mm". "mm" is a thin layer over tmux, fzf, curb and Claude
+Code hooks. One static binary runs on the host and, mounted read-only,
+in every container.
 
 ## Layout
 
