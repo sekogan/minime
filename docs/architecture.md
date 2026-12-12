@@ -1,0 +1,301 @@
+# The architecture of minime
+
+This document states the founding decisions of minime and the reason
+for each. It is for a developer who is about to change the code. It
+says which shape the code has and which changes would break that shape.
+The shape changes only by an explicit design decision. Such a decision
+changes this document in the same commit.
+
+## What minime is
+
+minime helps one user work with many Claude Code sessions at once.
+Its CLI is "mm". "mm" is a thin layer over tmux and fzf. It also uses
+curb and the hooks of Claude Code. "mm" adds the model of sessions and
+tickets and the rules about them.
+
+Terms:
+
+- session: one Claude Code conversation
+- instance: one running Claude Code in its own container and tmux window
+- curb: the program that starts Claude Code in a container
+- tie: the link of a session to one Jira ticket
+- free session: a session tied to no ticket
+- bridge directory: a directory on the host, mounted read-write into
+  the container of one instance
+- store: the files on the host that keep the model
+- refresh: the step that applies new log lines and tmux to the model
+- plumbing command: an "mm" command that only other programs call
+
+"mm" has no daemon. Each command starts, does its work and ends.
+
+Reason: a daemon would be one more process to start and to watch. It
+would also have to match tmux. The model needs to be current only when
+a command reads it. So a command brings it up to date when it needs
+to.
+
+This breaks the shape:
+
+- a background process or a loop that polls
+- derived state kept outside the store between commands
+- an own window list, menu or terminal handling in place of tmux or fzf
+
+## One static binary
+
+One static binary runs on the host. The same file is mounted read-only
+into every container. The binary also embeds the Claude Code plugin.
+Before a start, "mm" writes the plugin to a directory of its version.
+That directory is mounted read-only into the container as well.
+
+Reason: the container side needs "mm" for the hooks and for the tie of
+a session to a ticket. One binary means one build and one install. A
+static binary runs in any container image of the same operating
+system and CPU architecture as the host. The read-only mounts keep
+the container from changing the binary and the plugin. The embedded
+plugin always matches the binary. So the user never installs the
+plugin. A second program for the container would break this. So would
+a build with cgo. So would a plugin that the user installs apart from
+"mm".
+
+## The model holds the rules
+
+"internal/model" holds the sessions and the tickets. It also holds
+the rules about their states and the "unread" flag. Every change of
+the model is a method of it. The model does no I/O and no formatting.
+
+The model holds no object whose life cycle the user must manage by
+hand. It holds sessions and tickets. An instance is not an object of
+the model. It is the place where a session runs.
+
+Reason: three parts of the code change sessions. They are the refresh,
+the start of an instance and the picker. If each held its own
+copy of a rule, the copies would start to differ. The model keeps each
+rule in one place. The model is kept apart from its presentation. So
+the look of the picker can change without a change of a rule. A model
+without I/O is tested with plain values. minime exists to take work
+off the user. An object that the user must create, track and remove by
+hand adds work instead.
+
+This breaks the shape:
+
+- code outside "model" that sets the state of a session
+- a rule about states in the picker or in the hook code
+- a model object whose life cycle the user must manage by hand
+
+## Layers
+
+The code follows the ports and adapters architecture. The packages
+have these roles:
+
+- the domain model "model"
+- the application layer "track", "launch" and "picker"
+- the adapters "store" and "bridge" for files
+- the adapters "tmux", "fzf" and "jira" for programs and Jira
+- "plugin" with the Claude Code plugin
+- the composition root "cli" that builds every part and connects them
+- "cmd/mm" that only calls "cli"
+
+An application package declares the interfaces it needs. These
+interfaces are its ports. It imports only the model. An adapter
+implements ports and imports only the model.
+
+The application layer runs no program, opens no file and reads no
+environment variable. It does not read the system clock. Neither does
+the model. The caller passes the current time in.
+
+Reason: the rules can then be tested with fakes written by hand. Such a
+test needs no tmux, no files and no clock. Every test runs in parallel.
+A parallel test cannot set environment variables. An adapter can change
+without a change of the application layer.
+
+"track" brings the model up to date. It does not depend on "picker".
+The picker calls the refresh only through an interface that it
+declares. Reason: the refresh must work without the picker. A tmux
+hook uses "track" without the picker.
+
+This breaks the shape:
+
+- an application package that imports an adapter
+- an application package that imports another application package
+- an adapter that imports an application package
+- a call of the clock or of the environment inside the model or the
+  application layer
+- a concern of the picker inside "track"
+
+## What mm tracks
+
+"mm" tracks only the instances that it starts. Reason: an instance that
+the user starts in another way has no bridge directory. It reports
+nothing to "mm". For "mm" it is a black box.
+
+"mm" tracks every session that runs in a tracked instance. A session
+enters the model when "mm" starts it. It also enters the model when a
+tracked instance switches to it, for example by "/resume" or "/clear".
+This holds for a session that the user created outside "mm" too.
+Reason: the user switches sessions inside an instance. The picker must
+still show the session that each tracked instance runs.
+
+This breaks the shape:
+
+- the tracking of an instance that "mm" did not start
+- a session that enters the model in another way
+
+## The bridge
+
+Each instance has its own bridge directory. It is a directory on the
+host. "mm" mounts it read-write into the container of the instance.
+The container sees no other data of minime. The container side
+appends lines to one log there. The host side only reads the log.
+Only "mm" on the host reads and writes the store.
+
+A line states a fact, for example "the turn ended with this message".
+The host decides what the fact changes in the model. The host knows
+the instance from the directory, not from the line.
+
+Reason: the store is shared by all instances. A container that wrote
+it could change the sessions of other instances. It would also need the
+lock across the container boundary. An append to a file of its own
+needs neither. The rules stay on the host. So a rule can change without
+a change of the plugin or of a running container.
+
+The container reports facts about its own instance. It never reads or
+writes the store. It cannot change the binary or the plugin.
+
+No log line is applied twice. The read offset is part of the
+model. It is written in the same locked change as the effects of the
+lines. Reason: many short "mm" processes refresh at the same time. Each
+of them must see where the last one stopped.
+
+This breaks the shape:
+
+- a hook that reads or writes the store
+- a hook that computes a state instead of reporting a fact
+- a line whose content decides which instance it belongs to
+- an offset kept outside the model
+- a log read outside the locked change
+
+## tmux knows what runs
+
+tmux is the source of truth for which instances run. The model follows
+tmux and the bridge logs at each refresh. There is no background
+watcher.
+
+Reason: a hook can be missing. A killed instance fires no hook at all.
+tmux always knows which panes exist.
+
+The tmux layout follows the model. "mm" creates the tmux sessions. It
+moves windows to fit the tie of their sessions. The model stores
+nothing about tmux sessions and no ID that tmux assigns. Reason: the
+tmux layout follows from the ties of the sessions. A stored copy of it
+could differ from tmux. An ID that tmux assigns is not stable across a
+restart of the tmux server.
+
+A command that starts, resumes or shows an instance refreshes the
+model first. Reason: the stored model can be old. "mm" never starts a
+second instance for a session. It must also not show a window that is
+gone.
+
+This breaks the shape:
+
+- a start or a show of an instance without a refresh first
+- a tmux session name stored in the model
+- a pane ID stored in the model
+
+## The store
+
+The model is kept in plain files. One lock covers all model files.
+Every change of the model is one locked change. No two changes run at
+once. Each change sees the result of the change before it.
+
+Reason: many short "mm" processes run at the same time. They are the
+picker, the commands that fzf calls back and the tmux hooks. Plain
+files need no server. A server would be the daemon that "mm" avoids.
+
+This breaks the shape:
+
+- a write of the store outside a locked change
+- a second lock for a part of the files
+
+## Locked changes
+
+A start adds the session, creates the bridge directory and opens the
+window. All three happen inside one locked change. Reason: a refresh
+can run at any time. It removes a bridge directory whose instance has
+no live pane. It stops a session whose instance has no live pane. One
+locked change keeps a refresh from seeing either before the window is
+open.
+
+A locked change never waits for the user or the network. It may call
+tmux only with a deadline. Reason: every other "mm" waits for the
+lock. A user who keeps a menu open would block them all. A tmux server
+that does not answer would do the same without a deadline.
+
+A step may therefore act on a model that it loaded earlier. Its later
+locked change checks that input again or is safe to repeat. Reason:
+another "mm" may change the model between the load and the change.
+
+This breaks the shape:
+
+- a window opened outside the change that adds its session
+- a locked change that trusts an earlier load without a check
+- a Jira call or a show of a window inside a locked change
+
+## The picker
+
+The picker is one "mm" process. It shows each menu in fzf. fzf runs
+no command on Enter or Esc. It reports the choice and ends. The picker
+then acts on the choice itself and may show the next menu. Reason: a
+command that fzf starts gets the terminal of fzf as "/dev/tty". tmux
+refuses to attach a client on that terminal. The picker process keeps
+the real terminal of the user.
+
+fzf calls "mm" back through plumbing commands only for the rows and
+the preview. A call from fzf keeps no state between calls outside the
+store. Reason: without a daemon there is no other place for state.
+
+The package "picker" does not know whether it runs inside tmux. The
+tmux adapter handles the difference. Reason: the picker must work the
+same in a tmux popup and in a plain terminal.
+
+This breaks the shape:
+
+- state that one call from fzf keeps for the next outside the store
+- an fzf binding that runs "mm" to act on a choice
+- an application package that checks whether it runs inside tmux
+
+## Settings and the environment
+
+The code holds no local path and no personal detail of a user. Only
+"cli" reads settings from the environment. The application layer
+reads no environment variable. Reason: the repository is shared. The
+values differ per user. A constant in a compiled binary needs a new
+build to change.
+
+## Errors
+
+A required input that is missing is an error. There is no silent
+fallback. Reason: a fallback hides a wrong setting or a coding error.
+The user then sees strange behavior far from its cause. A warning
+followed by the old behavior is such a fallback too.
+
+## Text from outside
+
+Text from Claude Code, Jira and the window of an instance is
+untrusted. It can hold line breaks, control characters and escape
+sequences. The picker cleans such text at one place. It does so just
+before the text goes to the terminal. The model and the store do not
+clean text.
+
+Reason: a row of fzf is one line with a hidden field. Outside text
+could break a row or change the terminal. One place for the cleaning
+keeps the rule the same for every row and every preview. A new row
+that prints outside text without the cleaning breaks this.
+
+## Tests
+
+No test needs a container, the network or the tmux server of the user.
+A test that needs tmux starts a private tmux server. The application
+layer gets the command that starts an instance as a value. So a test
+can replace it with a stand-in program. Reason: the development
+container has no container runtime. A test must never disturb the real
+sessions of the user. A test that needs podman, curb or a real Claude
+Code breaks this.
