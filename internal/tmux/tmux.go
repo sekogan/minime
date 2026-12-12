@@ -26,6 +26,7 @@ const (
 	freeSessionName       = "free"
 	placeholderWindowName = "minime-placeholder"
 	placeholderCommand    = "cat"
+	windowNameFormat      = "#{pane_title}"
 	commandSeparator      = ";"
 	hookSlot              = 42
 	fieldSeparator        = " "
@@ -109,9 +110,9 @@ type Pane struct {
 // ticket. It creates the tmux session if it does not exist. It tags the
 // pane. The pane starts in the work directory. A work directory that is
 // missing or not a directory is an error. The window stays open as a
-// dead pane if its command fails. A
-// tmux session that it creates switches its client to another tmux
-// session when its last window closes.
+// dead pane if its command fails. The name of the window follows the
+// title of its pane. A tmux session that it creates switches its client
+// to another tmux session when its last window closes.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	err := checkName(window.Instance, errBadInstance)
 	if err != nil {
@@ -158,6 +159,8 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	args = append(args,
 		commandSeparator, "set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed",
 		commandSeparator, "set-option", "-p", "-t", windowTarget, tagOption, string(window.Instance),
+		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat,
+		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename", "on",
 	)
 	_, err = s.run(ctx, args...)
 	return err

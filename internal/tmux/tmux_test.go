@@ -268,6 +268,26 @@ func TestOpenWindowSetsItsOptionsOnlyOnItsOwnWindowAndSession(t *testing.T) {
 	require.Equal(t, "off", server.tmux("show-options", "-g", "-w", "-v", "remain-on-exit"))
 }
 
+func TestWindowNameFollowsThePaneTitle(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	for _, window := range []struct {
+		instance model.InstanceID
+		ticket   model.TicketID
+		title    string
+	}{
+		{instance: testInstance, ticket: model.NoTicket, title: "free title"},
+		{instance: otherInstance, ticket: testTicket, title: "ticket title"},
+	} {
+		server.open(window.instance, window.ticket, "sh", "-c", `printf '\033]2;%s\033\\' "$1"; exec sleep 300`, "sh", window.title)
+		paneID := server.pane(window.instance).ID
+
+		require.Eventually(t, func() bool {
+			return server.tmux("display-message", "-p", "-t", paneID, "#{window_name}") == window.title
+		}, waitTimeout, waitInterval, "ticket %q", window.ticket)
+	}
+}
+
 func TestCommandThatFailsAtOnceLeavesADeadPane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
