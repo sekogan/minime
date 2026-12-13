@@ -15,6 +15,10 @@
 //   - "turn-end" has "message", the end of the last message of the
 //     agent. It also has "waits-for", a list of "command", "agent" and
 //     "wakeup". The list is empty when nothing is set to wake the agent.
+//     It has "transcript-tail" when the tail holds a message. It is a
+//     list of the last messages, oldest first. Each message has "role",
+//     "user" or "assistant", and "text". The text of all messages is at
+//     most 4 KiB of UTF-8. The oldest message can miss its start.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
 //   - "untie" has no other fields. It frees the session of its ticket.
 //   - "end" has "name" if set. It has "no-transcript" set to true if
@@ -23,7 +27,7 @@
 // Example:
 //
 //	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","source":"startup"}
-//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waits-for":[]}
+//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waits-for":[],"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Should I file it?"}]}
 package bridge
 
 import (
@@ -57,20 +61,26 @@ var (
 var wakeSources = []model.WakeSource{model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup}
 
 type line struct {
-	Time         time.Time           `json:"time"`
-	Session      model.SessionID     `json:"session"`
-	Event        string              `json:"event"`
-	Source       model.StartSource   `json:"source,omitempty"`
-	Name         string              `json:"name,omitempty"`
-	Prompt       string              `json:"prompt,omitempty"`
-	Tool         string              `json:"tool,omitempty"`
-	Message      *string             `json:"message,omitempty"`
-	WaitsFor     *[]model.WakeSource `json:"waits-for,omitempty"`
-	Ticket       model.TicketID      `json:"ticket,omitempty"`
-	Title        string              `json:"title,omitempty"`
-	Type         model.TicketType    `json:"type,omitempty"`
-	Kind         model.TicketKind    `json:"kind,omitempty"`
-	NoTranscript bool                `json:"no-transcript,omitempty"`
+	Time           time.Time           `json:"time"`
+	Session        model.SessionID     `json:"session"`
+	Event          string              `json:"event"`
+	Source         model.StartSource   `json:"source,omitempty"`
+	Name           string              `json:"name,omitempty"`
+	Prompt         string              `json:"prompt,omitempty"`
+	Tool           string              `json:"tool,omitempty"`
+	Message        *string             `json:"message,omitempty"`
+	WaitsFor       *[]model.WakeSource `json:"waits-for,omitempty"`
+	Ticket         model.TicketID      `json:"ticket,omitempty"`
+	Title          string              `json:"title,omitempty"`
+	Type           model.TicketType    `json:"type,omitempty"`
+	Kind           model.TicketKind    `json:"kind,omitempty"`
+	NoTranscript   bool                `json:"no-transcript,omitempty"`
+	TranscriptTail []transcriptMessage `json:"transcript-tail,omitempty"`
+}
+
+type transcriptMessage struct {
+	Role model.MessageRole `json:"role"`
+	Text string            `json:"text"`
 }
 
 func encodeLine(event model.SessionEvent) ([]byte, error) {
@@ -113,6 +123,9 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 			waitsFor := append([]model.WakeSource{}, typed.WaitsFor...)
 			encoded.Message = &message
 			encoded.WaitsFor = &waitsFor
+			for _, tailMessage := range typed.TranscriptTail {
+				encoded.TranscriptTail = append(encoded.TranscriptTail, transcriptMessage(tailMessage))
+			}
 		})
 	case model.TicketTiedEvent:
 		if typed.Ticket.ID == model.NoTicket {
@@ -192,7 +205,19 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 				return nil, fmt.Errorf("%w: unknown waits-for value %q", errBadLine, source)
 			}
 		}
-		return model.TurnEndedEvent{EventHeader: header, ResponseTail: *decoded.Message, WaitsFor: *decoded.WaitsFor}, nil
+		var transcriptTail []model.TranscriptMessage
+		for _, tailMessage := range decoded.TranscriptTail {
+			if !slices.Contains(model.MessageRoles, tailMessage.Role) {
+				return nil, fmt.Errorf("%w: unknown transcript role %q", errBadLine, tailMessage.Role)
+			}
+			transcriptTail = append(transcriptTail, model.TranscriptMessage(tailMessage))
+		}
+		return model.TurnEndedEvent{
+			EventHeader:    header,
+			ResponseTail:   *decoded.Message,
+			WaitsFor:       *decoded.WaitsFor,
+			TranscriptTail: transcriptTail,
+		}, nil
 	case eventTicket:
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)

@@ -199,9 +199,10 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 	case hookStop, hookInterrupt:
 		waitsFor, err := wakeSourcesOf(input)
 		return model.TurnEndedEvent{
-			EventHeader:  header,
-			ResponseTail: messageTail(input.LastAssistantMessage),
-			WaitsFor:     waitsFor,
+			EventHeader:    header,
+			ResponseTail:   messageTail(input.LastAssistantMessage),
+			WaitsFor:       waitsFor,
+			TranscriptTail: transcriptTail(input.TranscriptPath, input.LastAssistantMessage),
 		}, true, err
 	case hookSessionEnd:
 		if input.Reason == "" {
