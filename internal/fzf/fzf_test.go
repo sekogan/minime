@@ -22,6 +22,7 @@ const (
 	previewMarker  = "minime-fzf-preview"
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
+	headerID       = "id-header"
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
 	resultFile     = "result.json"
@@ -79,7 +80,7 @@ func runHelper(args []string) int {
 	var result runResult
 	runner, err := New(testConfig(program))
 	if err == nil {
-		result.Choice, err = runner.Run(context.Background(), testHeader, testPrompt, ticket)
+		result.Choice, err = runner.Run(context.Background(), testPrompt, ticket)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -100,7 +101,7 @@ func printRows(args []string) int {
 	if len(args) == 1 {
 		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[0]}
 	}
-	for _, row := range rows {
+	for _, row := range append([]string{headerID + testSeparator + testHeader}, rows...) {
 		fmt.Println(row)
 	}
 	return 0
@@ -201,9 +202,31 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	require.Contains(t, screen, testHeader)
 	require.Contains(t, screen, strings.TrimSpace(testPrompt), "fzf shows the prompt as it is")
 	require.NotContains(t, screen, "id-beta")
+	require.NotContains(t, screen, headerID)
+	require.Less(t, strings.Index(screen, testHeader), strings.Index(screen, "alpha row"), "the header is above the rows")
 	require.Less(t, strings.Index(screen, "alpha row"), strings.Index(screen, "beta row"), "the first row is on top")
 	m.pressKey("Escape")
 	require.Equal(t, Esc, m.waitForChoice().Key)
+}
+
+func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.typeText("nothing matches")
+	m.waitForScreen("0/2")
+	require.Contains(t, m.screen(), testHeader, "typed text does not filter the header")
+	m.pressKey("C-u")
+	m.waitForScreen("2/2")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-beta")
+	for range 3 {
+		m.pressKey("Up")
+	}
+	m.waitForScreen(previewPrefix + "id-alpha")
+	require.NotContains(t, m.screen(), previewPrefix+headerID)
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
 func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
