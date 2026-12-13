@@ -44,8 +44,9 @@ type field struct {
 // blank line and the content. The fields hold what the row hides or
 // cuts. The content is a look at what Enter opens. For a session with an
 // instance it is the visible text of its window. For a ticket it is the
-// ticket list. A stopped session has no content.
-func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Time) error {
+// ticket list. Its table fills the width in terminal cells. A stopped
+// session has no content.
+func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width int, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
 		return err
@@ -55,7 +56,7 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Tim
 	case sessionRow:
 		lines, err = l.sessionPreview(ctx, model.SessionID(value))
 	case ticketRow:
-		lines, err = l.ticketPreview(ctx, model.TicketID(value), now)
+		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
 	case newFreeRow:
 		lines = []string{"Start a new free session in the default directory."}
 	case newSessionRow:
@@ -109,7 +110,7 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID) ([]string
 	return previewLines(fields, content), nil
 }
 
-func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Time) ([]string, error) {
+func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, now time.Time) ([]string, error) {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -122,7 +123,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	middle := ticketListColumns()
+	middle := ticketListColumns(width)
 	content := []string{paint(quietColor, headerText(middle))}
 	for _, session := range ticketSessionRows(m, middle, id, paneTitles, now) {
 		content = append(content, session.text)

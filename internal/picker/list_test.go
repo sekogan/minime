@@ -20,11 +20,15 @@ type printedRow struct {
 	text string
 }
 
-// printTable returns the header line and the rows that Rows prints.
-func printTable(t *testing.T, list *List, ticket model.TicketID) (printedRow, []printedRow) {
+// testWidth is the width of the tables in most tests.
+const testWidth = 120
+
+// printTable returns the header line and the rows that Rows prints for
+// the width.
+func printTable(t *testing.T, list *List, ticket model.TicketID, width int) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, list.Rows(context.Background(), &output, ticket, testNow))
+	require.NoError(t, list.Rows(context.Background(), &output, ticket, width, testNow))
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
 	var rows []printedRow
 	for _, line := range strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n") {
@@ -36,10 +40,25 @@ func printTable(t *testing.T, list *List, ticket model.TicketID) (printedRow, []
 	return rows[0], rows[1:]
 }
 
+// tableLines returns the header and the object rows that Rows prints for
+// the width. It leaves out the action rows and the colors.
+func tableLines(t *testing.T, list *List, ticket model.TicketID, width int) []string {
+	t.Helper()
+	header, rows := printTable(t, list, ticket, width)
+	lines := []string{header.text}
+	for _, row := range rows {
+		text := withoutColors(row.text)
+		if !strings.HasPrefix(text, actionMark) {
+			lines = append(lines, text)
+		}
+	}
+	return lines
+}
+
 // printRows returns the rows that Rows prints after the header line.
 func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
 	t.Helper()
-	_, rows := printTable(t, list, ticket)
+	_, rows := printTable(t, list, ticket, testWidth)
 	return rows
 }
 
@@ -296,7 +315,7 @@ func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheTicket(t *testing.T) 
 	plain := withoutColors(text)
 	require.Less(t, strings.Index(plain, string(model.StateIdle)), strings.Index(plain, unreadMark), "%q", plain)
 	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, string(unreadTicket)), "%q", plain)
-	header := headerText(mainColumns(f.store.model))
+	header := headerText(mainColumns(f.store.model, testWidth))
 	headerColumn := len(cells(header[:strings.Index(header, "TICKET")]))
 	rowColumn := len(cells(plain[:strings.Index(plain, string(unreadTicket))]))
 	require.Equal(t, headerColumn, rowColumn, "%q", plain)
@@ -414,18 +433,6 @@ func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 	}
 }
 
-func TestObjectRowsOfAListHaveOneWidth(t *testing.T) {
-	t.Parallel()
-	f := orderFixture(t)
-	for _, ticket := range []model.TicketID{model.NoTicket, unreadTicket} {
-		rows := printRows(t, f.list, ticket)
-		width := len(cells(withoutColors(rows[0].text)))
-		for _, row := range rows[:len(rows)-1] {
-			require.Len(t, cells(withoutColors(row.text)), width, "%q", row.text)
-		}
-	}
-}
-
 func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 	t.Parallel()
 	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: "Long key", Type: "Task"}
@@ -434,29 +441,26 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 		session("free", model.NoTicket, model.StateWorking, time.Minute, false),
 	})
 	rows := printRows(t, f.list, model.NoTicket)
-	header := headerText(mainColumns(f.store.model))
-	nameColumn := utf8.RuneCountInString(header[:strings.Index(header, "NAME")])
 	for _, id := range []RowID{sessionRowID("tied"), ticketRowID(long.ID)} {
 		require.Contains(t, findRow(t, rows, id).text, string(long.ID))
 	}
-	for _, row := range rows[:len(rows)-1] {
-		runes := cells(withoutColors(row.text))
-		require.Equal(t, ' ', runes[nameColumn-1], "%q", row.text)
-		require.NotEqual(t, ' ', runes[nameColumn], "%q", row.text)
+	lines := tableLines(t, f.list, model.NoTicket, testWidth)
+	nameStart := utf8.RuneCountInString(lines[0][:strings.Index(lines[0], nameHeader)])
+	for _, line := range lines[1:] {
+		runes := cells(line)
+		require.Equal(t, ' ', runes[nameStart-1], "%q", line)
+		require.NotEqual(t, ' ', runes[nameStart], "%q", line)
 	}
 }
 
-func TestRowsStartWithAHeaderThatNoChoiceCanName(t *testing.T) {
+func TestRowsStartWithAHeaderThatNamesTheColumns(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, list := range []model.TicketID{model.NoTicket, unreadTicket, emptyTicket} {
-		header, rows := printTable(t, f.list, list)
-		_, _, err := parseRowID(header.id)
-		require.ErrorIs(t, err, errBadRow, "%q", header.id)
-		for _, name := range []string{stateHeader, nameColumn.name, ageHeader} {
+		header, _ := printTable(t, f.list, list, testWidth)
+		for _, name := range []string{stateHeader, nameHeader, ageHeader} {
 			require.Contains(t, header.text, name, "%q", list)
 		}
-		require.NotContains(t, rowIDs(rows), header.id)
 	}
 }
 
@@ -475,7 +479,7 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	rows = printRows(t, f.list, stoppedTicket)
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
-	err := f.list.Rows(context.Background(), &bytes.Buffer{}, "PROJ-9999", testNow)
+	err := f.list.Rows(context.Background(), &bytes.Buffer{}, "PROJ-9999", testWidth, testNow)
 	require.ErrorIs(t, err, model.ErrUnknownTicket)
 }
 
@@ -504,6 +508,46 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 	require.NotContains(t, prompt, "\n")
 	require.NotContains(t, prompt, "\x1b")
 	require.NotContains(t, prompt, FieldSeparator)
+}
+
+// tableFixture holds sessions and tickets with long texts and a long
+// ticket ID. Every name is cut in a narrow table.
+func tableFixture(t *testing.T) (fixture, model.TicketID) {
+	t.Helper()
+	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: strings.Repeat("long title ", 30), Type: "Improvement of everything"}
+	named := session("named", long.ID, model.StateWaiting, time.Minute, true)
+	named.Name = strings.Repeat("long name ", 30)
+	base := orderFixture(t).store.model
+	return newFixture(t, append(base.Tickets(), long), append(base.Sessions(), named)), long.ID
+}
+
+func TestHeaderAndObjectRowsFillTheWidthAboveTheMinimum(t *testing.T) {
+	t.Parallel()
+	f, long := tableFixture(t)
+	for _, list := range []model.TicketID{model.NoTicket, long, unreadTicket} {
+		minimum := 0
+		for _, width := range []int{0, 30, 75, 100, 160, 250} {
+			lines := tableLines(t, f.list, list, width)
+			if width == 0 {
+				minimum = len(cells(lines[0]))
+			}
+			for _, line := range lines {
+				require.Len(t, cells(line), max(width, minimum), "width %d: %q", width, line)
+			}
+		}
+	}
+}
+
+func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
+	t.Parallel()
+	f, long := tableFixture(t)
+	named, _ := f.store.model.Session("named")
+	for _, list := range []model.TicketID{model.NoTicket, long} {
+		_, narrow := printTable(t, f.list, list, 0)
+		text := withoutColors(findRow(t, narrow, sessionRowID(named.ID)).text)
+		require.Contains(t, text, cut(named.Name, minimumNameWidth)+columnGap, "%q", text)
+		require.NotContains(t, text, cut(named.Name, minimumNameWidth+1), "%q", text)
+	}
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
@@ -560,15 +604,11 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 		session("long-stopped", long.ID, model.StateStopped, time.Hour, false),
 	))
 	for list, middle := range map[model.TicketID][]column{
-		model.NoTicket: mainColumns(f.store.model),
-		long.ID:        ticketListColumns(),
-		unreadTicket:   ticketListColumns(),
+		model.NoTicket: mainColumns(f.store.model, testWidth),
+		long.ID:        ticketListColumns(testWidth),
+		unreadTicket:   ticketListColumns(testWidth),
 	} {
-		headerRow, rows := printTable(t, f.list, list)
-		lines := []string{headerRow.text}
-		for _, row := range rows[:len(rows)-1] {
-			lines = append(lines, withoutColors(row.text))
-		}
+		lines := tableLines(t, f.list, list, testWidth)
 		all := tableColumns(middle)
 		starts := columnStarts(all)
 		lastColumn := len(all) - 1
@@ -579,7 +619,7 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 				require.Equal(t, columnGap, string(runes[start-len(columnGap):start]), "%q", line)
 			}
 		}
-		header := cells(headerRow.text)
+		header := cells(lines[0])
 		for i, c := range all {
 			nameStart := starts[i]
 			if c.isRightAligned {

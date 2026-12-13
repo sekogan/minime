@@ -22,7 +22,7 @@ const (
 	glyphWidth         = 2
 	stateWordWidth     = 8
 	minimumTicketWidth = 12
-	nameWidth          = 40
+	minimumNameWidth   = 20
 	ageWidth           = 4
 	columnGap          = "  "
 	unreadMark         = "●"
@@ -121,23 +121,35 @@ type column struct {
 
 const (
 	stateHeader = "STATE"
+	nameHeader  = "NAME"
 	ageHeader   = "AGE"
 )
 
-var (
-	markWidth  = utf8.RuneCountInString(unreadMark)
-	nameColumn = column{name: "NAME", width: nameWidth, text: func(cells rowCells) string { return cells.name }}
-)
+var markWidth = utf8.RuneCountInString(unreadMark)
 
-// mainColumns returns the middle columns of the main list.
-func mainColumns(m *model.Model) []column {
+// mainColumns returns the middle columns of the main list. Its lines
+// fill the width in terminal cells.
+func mainColumns(m *model.Model, width int) []column {
 	ticketColumn := column{name: "TICKET", width: ticketColumnWidth(m), text: func(cells rowCells) string { return cells.ticket }}
-	return []column{ticketColumn, nameColumn}
+	return []column{ticketColumn, nameColumn(width, ticketColumn)}
 }
 
-// ticketListColumns returns the middle columns of the ticket list.
-func ticketListColumns() []column {
-	return []column{nameColumn}
+// ticketListColumns returns the middle columns of the ticket list. Its
+// lines fill the width in terminal cells.
+func ticketListColumns(width int) []column {
+	return []column{nameColumn(width)}
+}
+
+// nameColumn returns the name column of a table of the width. The fixed
+// middle columns come before it. The name column takes the cells that
+// the rest of a line leaves. It is never narrower than minimumNameWidth.
+func nameColumn(width int, fixed ...column) column {
+	texts := make([]string, 0, len(fixed)+1)
+	for _, c := range fixed {
+		texts = append(texts, fit(c.name, c.width))
+	}
+	used := utf8.RuneCountInString(tableLine{middle: append(texts, "")}.text())
+	return column{name: nameHeader, width: max(width-used, minimumNameWidth), text: func(cells rowCells) string { return cells.name }}
 }
 
 // tableLine is one line of a table: the header or an object row. Every
@@ -246,8 +258,9 @@ type row struct {
 // Rows prints the main list. For a ticket other than NoTicket it prints
 // the ticket list of that ticket. Each line is the row ID, the field
 // separator and the text. The first line is the header that names the
-// columns. The order of the other lines is the order of the list.
-func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now time.Time) error {
+// columns. The order of the other lines is the order of the list. The
+// header and the object rows fill the width in terminal cells.
+func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err
@@ -259,10 +272,10 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now
 	var middle []column
 	var rows []row
 	if ticket == model.NoTicket {
-		middle = mainColumns(m)
+		middle = mainColumns(m, width)
 		rows = mainRows(m, middle, paneTitles, now)
 	} else {
-		middle = ticketListColumns()
+		middle = ticketListColumns(width)
 		rows, err = ticketRows(m, middle, ticket, paneTitles, now)
 		if err != nil {
 			return err
