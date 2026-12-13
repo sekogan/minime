@@ -287,7 +287,7 @@ func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T
 	require.Equal(t, 1, f.refresher.calls)
 	require.False(t, f.session(t, current.ID).IsUnread())
 	require.Equal(t, testNow, f.session(t, current.ID).LastSeenAt)
-	require.Equal(t, []chooserRun{{header: mainHeader(f.store.model), ticket: model.NoTicket}}, f.chooser.runs)
+	require.Equal(t, []chooserRun{{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket}}, f.chooser.runs)
 }
 
 func TestOpenOutsideAWindowOfAnInstanceChangesNoSession(t *testing.T) {
@@ -330,9 +330,9 @@ func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
 
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), back, back))
 	require.Equal(t, []chooserRun{
-		{header: mainHeader(f.store.model), ticket: model.NoTicket},
+		{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket},
 		{header: TicketHeader(ticket), ticket: ticket.ID},
-		{header: mainHeader(f.store.model), ticket: model.NoTicket},
+		{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket},
 	}, f.chooser.runs)
 }
 
@@ -657,7 +657,7 @@ func TestPreviewHeadHoldsTheFieldsAndTheContentFollowsIt(t *testing.T) {
 
 	lines := previewOf(t, f, ticketRowID(ticket.ID))
 	require.Len(t, lines, PreviewHeadLines+3)
-	require.Equal(t, ticketListHeader(), lines[PreviewHeadLines-1])
+	require.Equal(t, headerText(ticketListColumns()), lines[PreviewHeadLines-1])
 }
 
 func TestPreviewOfASessionDoesNotRepeatTheStateOfItsRow(t *testing.T) {

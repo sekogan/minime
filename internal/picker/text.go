@@ -96,13 +96,23 @@ func afterOperatingCommand(text string) string {
 	return ""
 }
 
+// cut returns the line cut to width characters. A cut line ends with
+// an ellipsis.
+func cut(line string, width int) string {
+	if utf8.RuneCountInString(line) <= width {
+		return line
+	}
+	return string([]rune(line)[:width-1]) + ellipsis
+}
+
+// padding returns the spaces that fill the width after the line.
+func padding(line string, width int) string {
+	return strings.Repeat(" ", max(width-utf8.RuneCountInString(line), 0))
+}
+
 // fit returns the line cut or padded with spaces to width characters. A
 // cut line ends with an ellipsis.
 func fit(line string, width int) string {
-	count := utf8.RuneCountInString(line)
-	if count <= width {
-		return line + strings.Repeat(" ", width-count)
-	}
-	runes := []rune(line)
-	return string(runes[:width-1]) + ellipsis
+	cutLine := cut(line, width)
+	return cutLine + padding(cutLine, width)
 }
