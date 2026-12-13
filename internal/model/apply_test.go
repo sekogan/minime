@@ -392,3 +392,103 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestEveryTurnEndReplacesTheTranscriptTail(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	first := []TranscriptMessage{{Role: MessageRoleUser, Text: "go"}, {Role: MessageRoleAssistant, Text: "Done."}}
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: first})
+	require.Equal(t, first, requireSession(t, m, sessionA).TranscriptTail)
+
+	second := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Next?"}}
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), TranscriptTail: second})
+	require.Equal(t, second, requireSession(t, m, sessionA).TranscriptTail)
+
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 3)})
+	require.Empty(t, requireSession(t, m, sessionA).TranscriptTail)
+}
+
+func TestTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 2)})
+	m.StopSessionsNotIn(nil, at(3))
+	require.Equal(t, tail, requireSession(t, m, sessionA).TranscriptTail)
+}
+
+func TestLookedUpTranscriptTailIsACopy(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
+	looked, _ := m.Session(sessionA)
+	looked.TranscriptTail[0].Text = "changed"
+	held, _ := m.SessionOfInstance(instanceA)
+	held.TranscriptTail[0].Text = "changed"
+	m.Sessions()[0].TranscriptTail[0].Text = "changed"
+	m.LiveSessions()[0].TranscriptTail[0].Text = "changed"
+	m.FreeSessions()[0].TranscriptTail[0].Text = "changed"
+	require.Equal(t, tail, requireSession(t, m, sessionA).TranscriptTail)
+}
+
+func TestTranscriptTailOfTheModelIsNotTheEventTail(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
+	tail[0].Text = "changed"
+	require.Equal(t, "Done.", requireSession(t, m, sessionA).TranscriptTail[0].Text)
+}
+
+func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {
+	t.Parallel()
+	for _, before := range []SessionState{StateWorking, StateAsking, StateIdle, StateWaiting} {
+		m := newModelWithLiveSession(t, NoTicket)
+		moveToState(t, m, before, 1)
+		m.StopSessionsNotIn(nil, at(2))
+		require.Equal(t, before == StateWorking, requireSession(t, m, sessionA).HasStoppedDuringTurn, before)
+	}
+}
+
+func TestCleanStopOfAWorkingSessionIsNoStopDuringATurn(t *testing.T) {
+	t.Parallel()
+	stopCleanly := map[string]func(*testing.T, *Model){
+		"end": func(t *testing.T, m *Model) {
+			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 4)})
+		},
+		"switch by /clear": func(t *testing.T, m *Model) {
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceClear})
+		},
+		"switch by /resume": func(t *testing.T, m *Model) {
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceResume})
+		},
+	}
+	for name, stop := range stopCleanly {
+		m := newModelWithLiveSession(t, NoTicket)
+		moveToState(t, m, StateWorking, 3)
+		stop(t, m)
+		session := requireSession(t, m, sessionA)
+		require.Equal(t, StateStopped, session.State, name)
+		require.False(t, session.HasStoppedDuringTurn, name)
+	}
+}
+
+func TestStartOrResumeClearsTheStopDuringATurn(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateWorking, 1)
+	m.StopSessionsNotIn(nil, at(2))
+	require.True(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+	require.NoError(t, m.ResumeSession(sessionA, instanceA, at(3)))
+	require.False(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+
+	moveToState(t, m, StateWorking, 3)
+	m.StopSessionsNotIn(nil, at(4))
+	require.True(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(5)))
+	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 6), Source: StartSourceResume})
+	require.True(t, requireSession(t, m, sessionA).IsLive())
+	require.False(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+}

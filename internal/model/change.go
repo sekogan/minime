@@ -88,8 +88,7 @@ func (m *Model) ResumeSession(id SessionID, instance InstanceID, now time.Time) 
 	if err != nil {
 		return err
 	}
-	session.InstanceID = instance
-	session.LogOffset = 0
+	session.attach(instance, 0)
 	session.LastSeenAt = now
 	session.setState(initialState(), now)
 	m.sessions[id] = session
@@ -121,6 +120,7 @@ func (m *Model) AdvanceLog(instance InstanceID, next LogOffset) {
 }
 
 // StopSessionsNotIn stops each session whose instance is not in the list.
+// A session that was working records that it stopped during a turn.
 func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 	isLive := make(map[InstanceID]bool, len(live))
 	for _, instance := range live {
@@ -128,7 +128,9 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 	}
 	for id, session := range m.sessions {
 		if session.IsLive() && !isLive[session.InstanceID] {
+			wasWorking := session.State == StateWorking
 			session.stop(now)
+			session.HasStoppedDuringTurn = wasWorking
 			m.sessions[id] = session
 		}
 	}
@@ -154,8 +156,15 @@ func (s *Session) setState(state SessionState, now time.Time) {
 	s.StateSince = now
 }
 
+func (s *Session) attach(instance InstanceID, offset LogOffset) {
+	s.InstanceID = instance
+	s.LogOffset = offset
+	s.HasStoppedDuringTurn = false
+}
+
 func (s *Session) stop(now time.Time) {
 	s.InstanceID = ""
 	s.LogOffset = 0
+	s.HasStoppedDuringTurn = false
 	s.setState(StateStopped, now)
 }

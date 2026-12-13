@@ -62,6 +62,25 @@ const (
 	WakeSourceWakeup  WakeSource = "wakeup"
 )
 
+// MessageRole is the author of a transcript message.
+type MessageRole string
+
+// The authors of transcript messages.
+const (
+	MessageRoleUser      MessageRole = "user"
+	MessageRoleAssistant MessageRole = "assistant"
+)
+
+// MessageRoles lists every author of transcript messages.
+var MessageRoles = []MessageRole{MessageRoleUser, MessageRoleAssistant}
+
+// TranscriptMessage is one message of a transcript. Text is the text as
+// Claude Code wrote it.
+type TranscriptMessage struct {
+	Role MessageRole
+	Text string
+}
+
 // TurnEndedEvent says that the turn of the agent ended.
 type TurnEndedEvent struct {
 	EventHeader
@@ -69,6 +88,9 @@ type TurnEndedEvent struct {
 	ResponseTail string
 	// WaitsFor is empty when nothing is set to wake the agent.
 	WaitsFor []WakeSource
+	// TranscriptTail holds the last messages of the transcript, oldest
+	// first. The oldest message can miss its start. It can be empty.
+	TranscriptTail []TranscriptMessage
 }
 
 // TicketTiedEvent says that the session got tied to a ticket. It carries

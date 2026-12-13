@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -16,7 +17,8 @@ var ErrInvalidEvent = errors.New("invalid event")
 // from an instance that holds no session changes nothing. An event about
 // another session changes nothing too. Both happen after "/resume" in
 // another instance took the session away. An end without a transcript
-// removes the session, because Claude Code cannot resume it.
+// removes the session, because Claude Code cannot resume it. An end of a
+// turn replaces the transcript tail of the session.
 func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	if instance == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -46,6 +48,7 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	case TurnEndedEvent:
 		m.changeHolder(instance, header, func(session *Session) {
 			session.setState(stateAtEndOfTurn(typed), typed.Time)
+			session.TranscriptTail = slices.Clone(typed.TranscriptTail)
 		})
 	case TicketTiedEvent:
 		return m.applyTicketTied(instance, typed)
@@ -148,8 +151,7 @@ func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEve
 		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
 		return nil
 	}
-	next.InstanceID = instance
-	next.LogOffset = holder.LogOffset
+	next.attach(instance, holder.LogOffset)
 	if event.Time.After(next.LastSeenAt) {
 		next.LastSeenAt = event.Time
 	}

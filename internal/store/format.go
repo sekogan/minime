@@ -36,6 +36,17 @@ type sessionRecord struct {
 	LastSeenAt time.Time          `json:"last_seen_at"`
 	InstanceID model.InstanceID   `json:"instance_id"`
 	LogOffset  model.LogOffset    `json:"log_offset"`
+	// TranscriptTail and HasStoppedDuringTurn are missing in a file
+	// written before they existed. Such a file loads with an empty tail
+	// and without a stop during a turn.
+	TranscriptTail       []messageRecord `json:"transcript_tail,omitempty"`
+	HasStoppedDuringTurn bool            `json:"has_stopped_during_turn,omitempty"`
+}
+
+// messageRecord is one message of the transcript tail of a session.
+type messageRecord struct {
+	Role model.MessageRole `json:"role"`
+	Text string            `json:"text"`
 }
 
 func encodeModel(m *model.Model) (map[string][]byte, error) {
@@ -127,29 +138,49 @@ func checkFileName(name, id string) error {
 
 func recordOfSession(session model.Session) sessionRecord {
 	return sessionRecord{
-		ID:         session.ID,
-		WorkDir:    session.WorkDir,
-		Name:       session.Name,
-		PromptHead: session.PromptHead,
-		State:      session.State,
-		StateSince: session.StateSince,
-		LastSeenAt: session.LastSeenAt,
-		InstanceID: session.InstanceID,
-		LogOffset:  session.LogOffset,
+		ID:                   session.ID,
+		WorkDir:              session.WorkDir,
+		Name:                 session.Name,
+		PromptHead:           session.PromptHead,
+		State:                session.State,
+		StateSince:           session.StateSince,
+		LastSeenAt:           session.LastSeenAt,
+		InstanceID:           session.InstanceID,
+		LogOffset:            session.LogOffset,
+		TranscriptTail:       recordsOfMessages(session.TranscriptTail),
+		HasStoppedDuringTurn: session.HasStoppedDuringTurn,
 	}
+}
+
+func recordsOfMessages(messages []model.TranscriptMessage) []messageRecord {
+	var records []messageRecord
+	for _, message := range messages {
+		records = append(records, messageRecord(message))
+	}
+	return records
+}
+
+func messagesOfRecords(records []messageRecord) []model.TranscriptMessage {
+	var messages []model.TranscriptMessage
+	for _, record := range records {
+		messages = append(messages, model.TranscriptMessage(record))
+	}
+	return messages
 }
 
 func sessionOfRecord(record sessionRecord, ticket model.TicketID) model.Session {
 	return model.Session{
-		ID:         record.ID,
-		TicketID:   ticket,
-		WorkDir:    record.WorkDir,
-		Name:       record.Name,
-		PromptHead: record.PromptHead,
-		State:      record.State,
-		StateSince: record.StateSince,
-		LastSeenAt: record.LastSeenAt,
-		InstanceID: record.InstanceID,
-		LogOffset:  record.LogOffset,
+		ID:                   record.ID,
+		TicketID:             ticket,
+		WorkDir:              record.WorkDir,
+		Name:                 record.Name,
+		PromptHead:           record.PromptHead,
+		State:                record.State,
+		StateSince:           record.StateSince,
+		LastSeenAt:           record.LastSeenAt,
+		InstanceID:           record.InstanceID,
+		LogOffset:            record.LogOffset,
+		TranscriptTail:       messagesOfRecords(record.TranscriptTail),
+		HasStoppedDuringTurn: record.HasStoppedDuringTurn,
 	}
 }
