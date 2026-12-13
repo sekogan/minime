@@ -82,4 +82,7 @@ type TicketTiedEvent struct {
 type SessionEndedEvent struct {
 	EventHeader
 	SessionName string
+	// HasNoTranscript is true when Claude Code has no transcript of the
+	// session. Claude Code cannot resume such a session.
+	HasNoTranscript bool
 }

@@ -217,6 +217,17 @@ func TestSessionWithoutLiveInstanceBecomesStopped(t *testing.T) {
 	require.True(t, f.store.session(t, firstSession).IsLive())
 }
 
+func TestSessionThatEndsWithoutTranscriptLeavesTheModel(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance, model.SessionEndedEvent{EventHeader: header(1, firstSession), HasNoTranscript: true})
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Empty(t, f.store.sessions)
+	require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
+}
+
 func TestWindowMovesToTheTmuxSessionThatFits(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance, secondInstance)

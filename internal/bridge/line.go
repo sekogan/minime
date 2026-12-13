@@ -16,7 +16,8 @@
 //     agent. It also has "waits-for", a list of "command", "agent" and
 //     "wakeup". The list is empty when nothing is set to wake the agent.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
-//   - "end" has "name" if set.
+//   - "end" has "name" if set. It has "no-transcript" set to true if
+//     Claude Code has no transcript of the session.
 //
 // Example:
 //
@@ -54,18 +55,19 @@ var (
 var wakeSources = []model.WakeSource{model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup}
 
 type line struct {
-	Time     time.Time           `json:"time"`
-	Session  model.SessionID     `json:"session"`
-	Event    string              `json:"event"`
-	Source   model.StartSource   `json:"source,omitempty"`
-	Name     string              `json:"name,omitempty"`
-	Prompt   string              `json:"prompt,omitempty"`
-	Tool     string              `json:"tool,omitempty"`
-	Message  *string             `json:"message,omitempty"`
-	WaitsFor *[]model.WakeSource `json:"waits-for,omitempty"`
-	Ticket   model.TicketID      `json:"ticket,omitempty"`
-	Title    string              `json:"title,omitempty"`
-	Type     model.TicketType    `json:"type,omitempty"`
+	Time         time.Time           `json:"time"`
+	Session      model.SessionID     `json:"session"`
+	Event        string              `json:"event"`
+	Source       model.StartSource   `json:"source,omitempty"`
+	Name         string              `json:"name,omitempty"`
+	Prompt       string              `json:"prompt,omitempty"`
+	Tool         string              `json:"tool,omitempty"`
+	Message      *string             `json:"message,omitempty"`
+	WaitsFor     *[]model.WakeSource `json:"waits-for,omitempty"`
+	Ticket       model.TicketID      `json:"ticket,omitempty"`
+	Title        string              `json:"title,omitempty"`
+	Type         model.TicketType    `json:"type,omitempty"`
+	NoTranscript bool                `json:"no-transcript,omitempty"`
 }
 
 func encodeLine(event model.SessionEvent) ([]byte, error) {
@@ -121,6 +123,7 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 	case model.SessionEndedEvent:
 		return newLine(typed.EventHeader, eventEnd, func(encoded *line) {
 			encoded.Name = typed.SessionName
+			encoded.NoTranscript = typed.HasNoTranscript
 		})
 	default:
 		return line{}, fmt.Errorf("%w: unknown type %T", model.ErrInvalidEvent, event)
@@ -191,7 +194,7 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventEnd:
-		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name}, nil
+		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:
 		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
 	}

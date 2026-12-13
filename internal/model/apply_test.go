@@ -299,6 +299,25 @@ func TestEndOfTheSessionSetsItsNameIfSet(t *testing.T) {
 	require.Equal(t, "named", requireSession(t, m, sessionA).Name)
 }
 
+func TestEndWithoutTranscriptRemovesOnlyTheHeldSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionB, 2), HasNoTranscript: true})
+	requireSession(t, m, sessionA)
+	requireSession(t, m, sessionB)
+
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
+	_, exists := m.Session(sessionA)
+	require.False(t, exists)
+	require.True(t, requireSession(t, m, sessionB).IsLive())
+	requireInvariants(t, m)
+
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 3), PromptHead: "late"})
+	_, exists = m.Session(sessionA)
+	require.False(t, exists)
+}
+
 func TestStartOfTheHeldSessionChangesOnlyTheNameForAnySource(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)

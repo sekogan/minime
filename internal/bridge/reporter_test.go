@@ -331,6 +331,11 @@ func reportEndWithTranscript(t *testing.T, transcript string) (map[string]any, m
 	t.Helper()
 	transcriptPath := filepath.Join(t.TempDir(), "transcript.jsonl")
 	require.NoError(t, os.WriteFile(transcriptPath, []byte(transcript), 0o600))
+	return reportEndWithTranscriptPath(t, transcriptPath)
+}
+
+func reportEndWithTranscriptPath(t *testing.T, transcriptPath string) (map[string]any, model.SessionEvent) {
+	t.Helper()
 	var fields map[string]any
 	require.NoError(t, json.Unmarshal(readHookInput(t, "session-end-other"), &fields))
 	fields["transcript_path"] = transcriptPath
@@ -367,6 +372,21 @@ func TestEndLineHasNoNameWithoutAReadableRename(t *testing.T) {
 	for name, transcript := range transcripts {
 		line, _ := reportEndWithTranscript(t, transcript)
 		require.NotContains(t, line, "name", name)
+	}
+}
+
+func TestEndLineSaysWhetherTheTranscriptIsMissing(t *testing.T) {
+	t.Parallel()
+	line, event := reportEndWithTranscript(t, "")
+	require.NotContains(t, line, "no-transcript")
+	require.False(t, event.(model.SessionEndedEvent).HasNoTranscript)
+
+	for name, transcriptPath := range map[string]string{
+		"missing file": filepath.Join(t.TempDir(), "transcript.jsonl"),
+		"no path":      "",
+	} {
+		_, event := reportEndWithTranscriptPath(t, transcriptPath)
+		require.Equal(t, transcriptPath != "", event.(model.SessionEndedEvent).HasNoTranscript, name)
 	}
 }
 

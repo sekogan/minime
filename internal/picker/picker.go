@@ -235,7 +235,6 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 		return fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
-		// TODO(design): what Enter does on a stopped session whose transcript Claude Code has deleted. The resume runs and its window shows the failure.
 		instance, err := p.launcher.Resume(ctx, id, now)
 		if err != nil {
 			return err
