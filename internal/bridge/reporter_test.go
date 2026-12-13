@@ -327,6 +327,57 @@ func TestEndLineForEveryReasonButClearAndResume(t *testing.T) {
 	}
 }
 
+func reportEndWithTranscript(t *testing.T, transcript string) (map[string]any, model.SessionEvent) {
+	t.Helper()
+	transcriptPath := filepath.Join(t.TempDir(), "transcript.jsonl")
+	require.NoError(t, os.WriteFile(transcriptPath, []byte(transcript), 0o600))
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(readHookInput(t, "session-end-other"), &fields))
+	fields["transcript_path"] = transcriptPath
+	input, err := json.Marshal(fields)
+	require.NoError(t, err)
+	log := newReportedLog(t)
+	require.NoError(t, log.reporter.Report(bytes.NewReader(input), at(1)))
+	return log.onlyLine(t, eventEnd)
+}
+
+func TestEndLineCarriesTheLastRenameOfTheTranscript(t *testing.T) {
+	t.Parallel()
+	line, event := reportEndWithTranscript(t, strings.Join([]string{
+		`{"type":"custom-title","customTitle":"first name","sessionId":"2ab00538"}`,
+		`{"type":"user","message":{"content":"the type is custom-title"}}`,
+		`{"type":"custom-title","customTitle":"last name","sessionId":"2ab00538"}`,
+		`{"type":"last-prompt"}`,
+		"",
+	}, "\n"))
+	require.Equal(t, "last name", line["name"])
+	ended, isEnd := event.(model.SessionEndedEvent)
+	require.True(t, isEnd)
+	require.Equal(t, "last name", ended.SessionName)
+}
+
+func TestEndLineHasNoNameWithoutAReadableRename(t *testing.T) {
+	t.Parallel()
+	transcripts := map[string]string{
+		"no rename":      `{"type":"user","message":{"content":"go on"}}` + "\n",
+		"not JSON":       "custom-title\n",
+		"empty":          "",
+		"another format": `{"type":"custom-title","title":"moved"}` + "\n",
+	}
+	for name, transcript := range transcripts {
+		line, _ := reportEndWithTranscript(t, transcript)
+		require.NotContains(t, line, "name", name)
+	}
+}
+
+func TestEndLineIsWrittenWithoutATranscript(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "session-end-other", 1)
+	line, _ := log.onlyLine(t, eventEnd)
+	require.NotContains(t, line, "name")
+}
+
 func TestHookWithoutEventWritesNoLine(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"pre-tool-use", "notification", "subagent-stop"} {

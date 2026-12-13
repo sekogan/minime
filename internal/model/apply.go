@@ -50,6 +50,7 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 		return m.applyTicketTied(instance, typed)
 	case SessionEndedEvent:
 		m.changeHolder(instance, header, func(session *Session) {
+			session.setNameIfSet(typed.SessionName)
 			session.stop(typed.Time)
 		})
 	default:

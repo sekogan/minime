@@ -37,6 +37,8 @@ const (
 	lastLineReadSize   = 4096
 	logFilePermissions = 0o644
 	logFileOpenFlags   = os.O_WRONLY | os.O_APPEND | os.O_CREATE
+
+	transcriptCustomTitle = "custom-title"
 )
 
 var (
@@ -62,6 +64,7 @@ type hookInput struct {
 	HookEventName        string            `json:"hook_event_name"`
 	SessionID            model.SessionID   `json:"session_id"`
 	SessionTitle         string            `json:"session_title"`
+	TranscriptPath       string            `json:"transcript_path"`
 	Source               string            `json:"source"`
 	Prompt               *string           `json:"prompt"`
 	ToolName             string            `json:"tool_name"`
@@ -201,7 +204,7 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		if input.Reason == endReasonClear || input.Reason == endReasonResume {
 			return nil, false, nil
 		}
-		return model.SessionEndedEvent{EventHeader: header}, true, nil
+		return model.SessionEndedEvent{EventHeader: header, SessionName: lastCustomTitle(input.TranscriptPath)}, true, nil
 	default:
 		return nil, false, nil
 	}
@@ -229,6 +232,38 @@ func wakeSourcesOf(input hookInput) ([]model.WakeSource, error) {
 		return waitsFor, fmt.Errorf("%w: background tasks of unknown types %q", errBadHookInput, unknownTypes)
 	}
 	return waitsFor, nil
+}
+
+// transcriptEntry holds the fields of a transcript entry that the bridge
+// uses. A transcript of Claude Code has one JSON object per line. Each
+// rename of the session appends an entry with "type" set to
+// "custom-title" and the new name in "customTitle".
+type transcriptEntry struct {
+	Type        string `json:"type"`
+	CustomTitle string `json:"customTitle"`
+}
+
+// lastCustomTitle returns the name that the last rename in the
+// transcript gave the session. It returns "" if the transcript has no
+// rename or cannot be read. The format of the transcript is internal to
+// Claude Code, so a transcript that the bridge cannot read costs only
+// the name.
+func lastCustomTitle(transcriptPath string) string {
+	text, err := os.ReadFile(transcriptPath)
+	if err != nil {
+		return ""
+	}
+	title := ""
+	for entryText := range bytes.Lines(text) {
+		if !bytes.Contains(entryText, []byte(transcriptCustomTitle)) {
+			continue
+		}
+		var entry transcriptEntry
+		if json.Unmarshal(entryText, &entry) == nil && entry.Type == transcriptCustomTitle {
+			title = entry.CustomTitle
+		}
+	}
+	return title
 }
 
 func promptHead(prompt string) string {
