@@ -370,13 +370,14 @@ func TestTieAddsAnUnknownTicket(t *testing.T) {
 	require.Empty(t, m.FreeSessions())
 }
 
-func TestTieToAKnownTicketKeepsItsFacts(t *testing.T) {
+func TestTieToAKnownTicketUpdatesItsData(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "first"}})
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 2), Ticket: Ticket{ID: ticketB, Title: "second"}})
+	second := Ticket{ID: ticketB, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityCritical}
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 2), Ticket: second})
 	ticket, _ := m.Ticket(ticketB)
-	require.Equal(t, "first", ticket.Title)
+	require.Equal(t, second, ticket)
 	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
 	require.Empty(t, m.SessionsOfTicket(ticketA))
 }

@@ -16,9 +16,10 @@ var ErrInvalidEvent = errors.New("invalid event")
 // "/clear" or "/resume" gives the instance to another session. An event
 // from an instance that holds no session changes nothing. An event about
 // another session changes nothing too. Both happen after "/resume" in
-// another instance took the session away. An end without a transcript
-// removes the session, because Claude Code cannot resume it. An end of a
-// turn replaces the transcript tail of the session.
+// another instance took the session away. A tie replaces the stored data
+// of its ticket. An end without a transcript removes the session, because
+// Claude Code cannot resume it. An end of a turn replaces the transcript
+// tail of the session.
 func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	if instance == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -124,8 +125,7 @@ func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) erro
 	if !isHeld || holder.ID != event.SessionID {
 		return nil
 	}
-	err := m.AddTicket(event.Ticket)
-	if err != nil {
+	if err := m.AddTicket(event.Ticket); err != nil {
 		return err
 	}
 	holder.TicketID = event.Ticket.ID

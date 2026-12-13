@@ -371,7 +371,9 @@ func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitl
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
 	sessions := ticketSessionRows(m, middle, ticket, paneTitles, now)
-	rows := append(sessions, actionRow(newSessionRowID(ticket), "create a new session"))
+	rows := append(sessions,
+		actionRow(newSessionRowID(ticket), "create a new session"),
+		actionRow(updateTicketRowID(ticket), "update from Jira"))
 	if m.CanRemoveTicket(ticket) {
 		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))
 	}
