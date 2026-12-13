@@ -290,13 +290,22 @@ func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 }
 
 // shownNumber returns the number that the screen shows right after the
-// text.
-func (m menu) shownNumber(screen, text string) int {
-	m.t.Helper()
+// text. It returns false if the screen does not show the text.
+func shownNumber(screen, text string) (int, bool) {
 	match := regexp.MustCompile(regexp.QuoteMeta(text) + `(-?\d+)`).FindStringSubmatch(screen)
-	require.NotNil(m.t, match, "%q in\n%s", text, screen)
+	if match == nil {
+		return 0, false
+	}
 	number, err := strconv.Atoi(match[1])
-	require.NoError(m.t, err)
+	return number, err == nil
+}
+
+// requireShownNumber returns the number that the screen shows right
+// after the text. It fails if the screen does not show the text.
+func (m menu) requireShownNumber(screen, text string) int {
+	m.t.Helper()
+	number, isShown := shownNumber(screen, text)
+	require.True(m.t, isShown, "%q in\n%s", text, screen)
 	return number
 }
 
@@ -305,18 +314,19 @@ func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
 	m := openMenu(t, model.NoTicket, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	screen := m.screen()
-	listWidth := m.shownNumber(screen, "alpha row "+widthMark)
-	previewWidth := m.shownNumber(screen, previewPrefix+"id-alpha "+widthMark)
+	listWidth := m.requireShownNumber(screen, "alpha row "+widthMark)
+	previewWidth := m.requireShownNumber(screen, previewPrefix+"id-alpha "+widthMark)
 	require.Positive(t, listWidth)
 	require.Positive(t, previewWidth)
 	require.Less(t, listWidth+previewWidth, menuWidth)
-	previewHeight := m.shownNumber(screen, heightMark)
+	previewHeight := m.requireShownNumber(screen, heightMark)
 	require.Positive(t, previewHeight)
 	require.Less(t, previewHeight, menuHeight)
 
 	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
 	m.waitFor("narrower rows after a resize", func(screen string) bool {
-		return m.shownNumber(screen, "alpha row "+widthMark) < listWidth
+		width, isShown := shownNumber(screen, "alpha row "+widthMark)
+		return isShown && width < listWidth
 	})
 	m.pressKey("Escape")
 	require.Equal(t, Esc, m.waitForChoice().Key)
