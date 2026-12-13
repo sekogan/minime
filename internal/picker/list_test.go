@@ -33,6 +33,40 @@ func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
 	return rows
 }
 
+var ownColors = strings.NewReplacer(
+	actionColor, "", askingColor, "", workingColor, "", waitingColor, "",
+	idleColor, "", unreadColor, "", quietColor, "", colorReset, "",
+)
+
+func withoutColors(text string) string {
+	return ownColors.Replace(text)
+}
+
+// cells returns one rune for each terminal cell of the text. A glyph of
+// a state or of a ticket fills glyphWidth cells.
+func cells(text string) []rune {
+	var result []rune
+	for _, r := range text {
+		result = append(result, r)
+		if isGlyph(r) {
+			result = append(result, slices.Repeat([]rune{r}, glyphWidth-1)...)
+		}
+	}
+	return result
+}
+
+func isGlyph(r rune) bool {
+	if string(r) == ticketStyle.glyph {
+		return true
+	}
+	for _, style := range stateStyles {
+		if string(r) == style.glyph {
+			return true
+		}
+	}
+	return false
+}
+
 func rowIDs(rows []printedRow) []RowID {
 	ids := make([]RowID, 0, len(rows))
 	for _, row := range rows {
@@ -187,6 +221,96 @@ func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
 	require.NotContains(t, freeText, unreadMark)
 }
 
+var allStates = []model.SessionState{
+	model.StateAsking, model.StateWorking, model.StateWaiting, model.StateIdle, model.StateStopped,
+}
+
+func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, 1, utf8.RuneCountInString(ticketStyle.glyph))
+	glyphs := map[string]bool{ticketStyle.glyph: true}
+	colors := map[string]bool{}
+	for _, state := range allStates {
+		style, exists := stateStyles[state]
+		require.True(t, exists, "%q", state)
+		require.Equal(t, 1, utf8.RuneCountInString(style.glyph), "%q", state)
+		require.False(t, glyphs[style.glyph], "%q shares its glyph", state)
+		glyphs[style.glyph] = true
+		if state == model.StateStopped {
+			continue
+		}
+		require.NotEmpty(t, style.color, "%q", state)
+		require.False(t, colors[style.color], "%q shares its color", state)
+		colors[style.color] = true
+	}
+}
+
+func TestSessionRowStartsWithTheGlyphAndTheWordOfItsState(t *testing.T) {
+	t.Parallel()
+	var sessions []model.Session
+	for _, state := range allStates {
+		sessions = append(sessions, session(string(state), unreadTicket, state, time.Minute, false))
+	}
+	f := newFixture(t, []model.Ticket{{ID: unreadTicket, Title: "T", Type: "Task"}}, sessions)
+	for _, list := range []model.TicketID{model.NoTicket, unreadTicket} {
+		rows := printRows(t, f.list, list)
+		for _, state := range allStates {
+			text := withoutColors(findRow(t, rows, sessionRowID(model.SessionID(state))).text)
+			require.True(t, strings.HasPrefix(text, stateStyles[state].glyph+" "+string(state)), "%q", text)
+		}
+	}
+}
+
+func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheTicket(t *testing.T) {
+	t.Parallel()
+	unread := session("unread", unreadTicket, model.StateIdle, time.Minute, true)
+	f := newFixture(t, []model.Ticket{{ID: unreadTicket, Title: "T", Type: "Task"}}, []model.Session{unread})
+	rows := printRows(t, f.list, model.NoTicket)
+	text := findRow(t, rows, sessionRowID(unread.ID)).text
+	require.Contains(t, text, unreadColor+unreadMark+colorReset)
+	plain := withoutColors(text)
+	require.Less(t, strings.Index(plain, string(model.StateIdle)), strings.Index(plain, unreadMark), "%q", plain)
+	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, string(unreadTicket)), "%q", plain)
+	header := mainHeader(f.store.model)
+	headerColumn := len(cells(header[:strings.Index(header, "TICKET")]))
+	rowColumn := len(cells(plain[:strings.Index(plain, string(unreadTicket))]))
+	require.Equal(t, headerColumn, rowColumn, "%q", plain)
+}
+
+func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
+	t.Parallel()
+	f := orderFixture(t)
+	rows := printRows(t, f.list, model.NoTicket)
+	quietRows := []RowID{sessionRowID("stopped-old"), sessionRowID("tied-stopped")}
+	for _, ticket := range f.store.model.Tickets() {
+		quietRows = append(quietRows, ticketRowID(ticket.ID))
+	}
+	for _, id := range quietRows {
+		text := findRow(t, rows, id).text
+		outside := strings.TrimSpace(textOutside(text, quietColor))
+		require.Contains(t, []string{ticketStyle.glyph, stateStyles[model.StateStopped].glyph}, outside, "%q", text)
+	}
+	for _, id := range []model.SessionID{"asking-new", "working", "read-idle"} {
+		text := findRow(t, rows, sessionRowID(id)).text
+		require.NotEmpty(t, strings.TrimSpace(withoutColors(textOutside(text, quietColor))), "%q", text)
+		live, _ := f.store.model.Session(id)
+		require.True(t, strings.HasSuffix(text, paint(quietColor, age(live.StateSince, testNow))), "%q: the age is quiet", text)
+	}
+}
+
+// textOutside returns the text without the parts painted in the color.
+func textOutside(text, color string) string {
+	var outside strings.Builder
+	for {
+		before, painted, isFound := strings.Cut(text, color)
+		outside.WriteString(before)
+		if !isFound {
+			return outside.String()
+		}
+		_, text, _ = strings.Cut(painted, colorReset)
+	}
+}
+
 func TestLiveSessionRowShowsThePaneTitleAsItIs(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
@@ -227,8 +351,8 @@ func TestTicketRowShowsTheWordTicketItsIDTitleAndType(t *testing.T) {
 	f := orderFixture(t)
 	rows := printRows(t, f.list, model.NoTicket)
 	for _, ticket := range f.store.model.Tickets() {
-		text := findRow(t, rows, ticketRowID(ticket.ID)).text
-		require.True(t, strings.HasPrefix(text, ticketState), "%q", text)
+		text := withoutColors(findRow(t, rows, ticketRowID(ticket.ID)).text)
+		require.True(t, strings.HasPrefix(text, ticketStyle.glyph+" "+ticketState), "%q", text)
 		for _, part := range []string{string(ticket.ID), ticket.Title, string(ticket.Type)} {
 			require.Contains(t, text, part)
 		}
@@ -244,7 +368,7 @@ func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 		require.True(t, strings.HasPrefix(action.text, actionColor+"+ "), "%q", action.text)
 		require.True(t, strings.HasSuffix(action.text, colorReset), "%q", action.text)
 		for _, object := range rows[:len(rows)-1] {
-			require.NotContains(t, object.text, "\x1b", "%q", object.text)
+			require.NotContains(t, withoutColors(object.text), actionMark, "%q", object.text)
 		}
 	}
 }
@@ -254,9 +378,9 @@ func TestObjectRowsOfAListHaveOneWidth(t *testing.T) {
 	f := orderFixture(t)
 	for _, ticket := range []model.TicketID{model.NoTicket, unreadTicket} {
 		rows := printRows(t, f.list, ticket)
-		width := utf8.RuneCountInString(rows[0].text)
+		width := len(cells(withoutColors(rows[0].text)))
 		for _, row := range rows[:len(rows)-1] {
-			require.Equal(t, width, utf8.RuneCountInString(row.text), "%q", row.text)
+			require.Len(t, cells(withoutColors(row.text)), width, "%q", row.text)
 		}
 	}
 }
@@ -275,7 +399,7 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 		require.Contains(t, findRow(t, rows, id).text, string(long.ID))
 	}
 	for _, row := range rows[:len(rows)-1] {
-		runes := []rune(row.text)
+		runes := cells(withoutColors(row.text))
 		require.Equal(t, ' ', runes[nameColumn-1], "%q", row.text)
 		require.NotEqual(t, ' ', runes[nameColumn], "%q", row.text)
 	}
@@ -313,7 +437,7 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
 		rows := printRows(t, f.list, list)
 		for _, row := range rows[:len(rows)-1] {
-			for _, r := range row.text {
+			for _, r := range withoutColors(row.text) {
 				require.Falsef(t, r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == '‮' || r == ' ', "%q keeps %U", row.text, r)
 			}
 		}
