@@ -511,6 +511,51 @@ func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
 	require.Contains(t, lines, userHook)
 }
 
+func TestChooserShowsThePaneTitleOnlyForWindowsWithoutTag(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	missingProgram := filepath.Join(t.TempDir(), "mm")
+	require.NoError(t, server.Setup(testContext(t), missingProgram))
+	printTitle := `printf '\033]2;%s\033\\' "$1"; exec sleep 300`
+	server.open(testInstance, model.NoTicket, "sh", "-c", printTitle, "sh", "tagged-title")
+	server.tmux("new-window", "-d", "-t", sessionTarget(freeSessionName), "-n", "untagged", "sh", "-c", printTitle, "sh", "untagged-title")
+	require.Eventually(t, func() bool {
+		return server.tmux("display-message", "-p", "-t", server.pane(testInstance).ID, "#{window_name}") == "tagged-title"
+	}, waitTimeout, waitInterval)
+
+	for key := range chooserKeys {
+		outer := newStoppedServer(t)
+		attach := strings.Join([]string{"env", "-u", "TMUX", tmuxProgram, "-S", server.socket, "attach-session", "-t", sessionTarget(freeSessionName)}, " ")
+		outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "120", "-y", "30", attach)
+		var client string
+		require.Eventually(t, func() bool {
+			client = server.tmux("list-clients", "-F", "#{client_name}")
+			return client != ""
+		}, waitTimeout, waitInterval)
+		if key == "s" {
+			server.tmux("send-keys", "-K", "-c", client, "C-b", key, "Right")
+		} else {
+			server.tmux("send-keys", "-K", "-c", client, "C-b", key)
+		}
+
+		var screen string
+		require.Eventually(t, func() bool {
+			screen = outer.tmux("capture-pane", "-p")
+			return strings.Contains(screen, "untagged-title")
+		}, waitTimeout, waitInterval, "key %q", key)
+		taggedLines := 0
+		for line := range strings.SplitSeq(screen, "\n") {
+			isWindowLine := strings.Contains(line, "→ + ") || strings.Contains(line, "→ - ")
+			if isWindowLine && strings.Contains(line, "tagged-title") && !strings.Contains(line, "untagged") {
+				taggedLines++
+				require.Equal(t, 1, strings.Count(line, "tagged-title"), "key %q: %q", key, line)
+			}
+		}
+		require.Equal(t, 1, taggedLines, "key %q: %s", key, screen)
+		server.tmux("detach-client", "-t", client)
+	}
+}
+
 const (
 	kittyQueryStep = "query"
 	// titleWriterScript reads one step per line. The step "query" prints
