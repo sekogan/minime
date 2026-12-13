@@ -19,6 +19,7 @@ type ticketRecord struct {
 	ID       model.TicketID   `json:"id"`
 	Title    string           `json:"title"`
 	Type     model.TicketType `json:"type"`
+	Kind     model.TicketKind `json:"kind"`
 	Sessions []sessionRecord  `json:"sessions"`
 }
 
@@ -40,7 +41,7 @@ type sessionRecord struct {
 func encodeModel(m *model.Model) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	for _, ticket := range m.Tickets() {
-		record := ticketRecord{ID: ticket.ID, Title: ticket.Title, Type: ticket.Type, Sessions: []sessionRecord{}}
+		record := ticketRecord{ID: ticket.ID, Title: ticket.Title, Type: ticket.Type, Kind: ticket.Kind, Sessions: []sessionRecord{}}
 		for _, session := range m.SessionsOfTicket(ticket.ID) {
 			record.Sessions = append(record.Sessions, recordOfSession(session))
 		}
@@ -81,7 +82,11 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 	if err != nil {
 		return model.Ticket{}, nil, err
 	}
-	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type}
+	kind, err := model.RecordedTicketKind(record.Kind)
+	if err != nil {
+		return model.Ticket{}, nil, err
+	}
+	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind}
 	sessions := make([]model.Session, 0, len(record.Sessions))
 	for _, sessionRecord := range record.Sessions {
 		sessions = append(sessions, sessionOfRecord(sessionRecord, ticket.ID))

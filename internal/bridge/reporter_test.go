@@ -433,7 +433,7 @@ func TestHookWithoutEventWritesNoLine(t *testing.T) {
 func TestTieWritesTheTicketLine(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
-	ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug"}
+	ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug}
 	require.NoError(t, log.reporter.Tie(testSession, ticket, at(1)))
 	line, event := log.onlyLine(t, eventTicket)
 	require.Equal(t, string(ticket.ID), line["ticket"])

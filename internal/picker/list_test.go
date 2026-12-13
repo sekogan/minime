@@ -69,7 +69,7 @@ func isGlyph(r rune) bool {
 }
 
 func isTicketGlyph(glyph string) bool {
-	return glyph == otherTicketGlyph || slices.Contains(slices.Collect(maps.Values(ticketGlyphs)), glyph)
+	return glyph == otherTicketGlyph || slices.Contains(slices.Collect(maps.Values(kindGlyphs)), glyph)
 }
 
 func rowIDs(rows []printedRow) []RowID {
@@ -97,9 +97,9 @@ const (
 func orderFixture(t *testing.T) fixture {
 	t.Helper()
 	tickets := []model.Ticket{
-		{ID: unreadTicket, Title: "Notes of the restart", Type: "Task"},
-		{ID: stoppedTicket, Title: "Add export to CSV", Type: "Task"},
-		{ID: emptyTicket, Title: "Login timeout on retry", Type: "Bug"},
+		{ID: unreadTicket, Title: "Notes of the restart", Type: "Technical task", Kind: model.TicketKindTask},
+		{ID: stoppedTicket, Title: "Add export to CSV", Type: "Task", Kind: model.TicketKindTask},
+		{ID: emptyTicket, Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug},
 	}
 	sessions := []model.Session{
 		session("asking-old", model.NoTicket, model.StateAsking, time.Hour, true),
@@ -233,7 +233,14 @@ var allStates = []model.SessionState{
 func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
 	t.Parallel()
 	glyphs := map[string]bool{}
-	for _, glyph := range append(slices.Collect(maps.Values(ticketGlyphs)), otherTicketGlyph) {
+	for _, kind := range model.TicketKinds {
+		_, hasGlyph := kindGlyphs[kind]
+		require.Equal(t, kind != model.TicketKindOther, hasGlyph, "%q", kind)
+		word, hasWord := kindWords[kind]
+		require.Equal(t, hasGlyph, hasWord, "%q", kind)
+		require.Regexp(t, `^[a-z]*$`, word, "%q", kind)
+	}
+	for _, glyph := range append(slices.Collect(maps.Values(kindGlyphs)), otherTicketGlyph) {
 		require.Equal(t, 1, utf8.RuneCountInString(glyph), "%q", glyph)
 		require.False(t, glyphs[glyph], "%q is shared", glyph)
 		glyphs[glyph] = true
@@ -355,23 +362,22 @@ func TestSessionRowWithoutALivePaneShowsTheDisplayName(t *testing.T) {
 	require.Contains(t, findRow(t, rows, sessionRowID(stopped.ID)).text, stopped.Name)
 }
 
-func TestTicketRowStartsWithTheGlyphAndTheWordOfItsTypeThenShowsItsIDAndTitle(t *testing.T) {
+func TestTicketRowStartsWithTheGlyphAndTheWordOfItsKindThenShowsItsIDAndTitle(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, model.NoTicket)
 	for _, ticket := range f.store.model.Tickets() {
 		text := withoutColors(findRow(t, rows, ticketRowID(ticket.ID)).text)
-		word := strings.ToLower(string(ticket.Type))
-		require.True(t, strings.HasPrefix(text, ticketGlyphs[word]+" "+word), "%q", text)
+		require.True(t, strings.HasPrefix(text, kindGlyphs[ticket.Kind]+" "+kindWords[ticket.Kind]), "%q", text)
 		for _, part := range []string{string(ticket.ID), ticket.Title} {
 			require.Contains(t, text, part)
 		}
 	}
 }
 
-func TestTicketOfAnUnknownTypeHasTheOtherGlyphAndALongTypeIsCutInPlace(t *testing.T) {
+func TestTicketOfTheOtherKindShowsItsTypeAndALongTypeIsCutInPlace(t *testing.T) {
 	t.Parallel()
-	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Improvement of everything"}
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Improvement of everything", Kind: model.TicketKindOther}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
 		session("free", model.NoTicket, model.StateWorking, time.Minute, false),
 	})

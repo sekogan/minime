@@ -36,7 +36,7 @@ func oneEventOfEachType() []model.SessionEvent {
 			model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup,
 		}},
 		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "", WaitsFor: []model.WakeSource{}},
-		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug"}},
+		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
 		model.TicketUntiedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
@@ -129,10 +129,18 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waits-for":[]}`,
 		"turn-end, strange": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":["user"]}`,
 		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
+		"ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","kind":"chore"}`,
 	} {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)
 	}
+}
+
+func TestTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
+	t.Parallel()
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
+	require.NoError(t, err)
+	require.Equal(t, model.TicketKindOther, decoded.(model.TicketTiedEvent).Ticket.Kind)
 }
 
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {

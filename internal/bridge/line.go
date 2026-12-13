@@ -69,6 +69,7 @@ type line struct {
 	Ticket       model.TicketID      `json:"ticket,omitempty"`
 	Title        string              `json:"title,omitempty"`
 	Type         model.TicketType    `json:"type,omitempty"`
+	Kind         model.TicketKind    `json:"kind,omitempty"`
 	NoTranscript bool                `json:"no-transcript,omitempty"`
 }
 
@@ -121,6 +122,7 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 			encoded.Ticket = typed.Ticket.ID
 			encoded.Title = typed.Ticket.Title
 			encoded.Type = typed.Ticket.Type
+			encoded.Kind = typed.Ticket.Kind
 		})
 	case model.TicketUntiedEvent:
 		return newLine(typed.EventHeader, eventUntie, func(*line) {})
@@ -195,7 +197,11 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
 		}
-		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type}
+		kind, err := model.RecordedTicketKind(decoded.Kind)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		}
+		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUntie:
 		return model.TicketUntiedEvent{EventHeader: header}, nil

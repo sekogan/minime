@@ -34,7 +34,7 @@ func newStore(t *testing.T, root string) *Store {
 }
 
 func addTicketAndTwoSessions(m *model.Model) error {
-	err := m.AddTicket(model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug"})
+	err := m.AddTicket(model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug})
 	if err != nil {
 		return err
 	}
@@ -287,6 +287,19 @@ func TestWaitForTheLockEndsWithTheContext(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+func TestTicketFileWithoutAKindLoadsAsTheOtherKind(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "tickets", "PROJ-9.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(`{"id":"PROJ-9","title":"t","type":"Bug","sessions":[]}`), 0o600))
+	loaded, err := newStore(t, root).Load(context.Background())
+	require.NoError(t, err)
+	ticket, exists := loaded.Ticket("PROJ-9")
+	require.True(t, exists)
+	require.Equal(t, model.TicketKindOther, ticket.Kind)
+}
+
 func TestLoadRejectsABrokenStore(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -298,6 +311,7 @@ func TestLoadRejectsABrokenStore(t *testing.T) {
 		"unknown field":               {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","color":"red"}`},
 		"invalid session":             {path: "sessions/x.json", content: `{"id":"x","state":"idle"}`},
 		"ticket in a file of another": {path: "tickets/PROJ-1.json", content: `{"id":"PROJ-2","sessions":[]}`},
+		"unknown ticket kind":         {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","kind":"chore","sessions":[]}`},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -88,24 +88,59 @@ func (s Session) DisplayName() string {
 // TicketType is the issue type as Jira names it, for example "Bug".
 type TicketType string
 
+// TicketKind is the group of issue types that a ticket belongs to.
+type TicketKind string
+
+// The kinds of tickets. TicketKindOther holds every issue type that no
+// other kind holds.
+const (
+	TicketKindBug     TicketKind = "bug"
+	TicketKindTask    TicketKind = "task"
+	TicketKindStory   TicketKind = "story"
+	TicketKindEpic    TicketKind = "epic"
+	TicketKindSubtask TicketKind = "sub-task"
+	TicketKindOther   TicketKind = "other"
+)
+
+// TicketKinds lists every kind of ticket.
+var TicketKinds = []TicketKind{
+	TicketKindBug, TicketKindTask, TicketKindStory, TicketKindEpic, TicketKindSubtask, TicketKindOther,
+}
+
+// RecordedTicketKind returns the kind that a stored ticket or a log line
+// holds. A record written before tickets had a kind holds none. Such a
+// ticket is of the kind TicketKindOther. A kind that is not in
+// TicketKinds is an error that wraps ErrUnknownTicketKind.
+func RecordedTicketKind(kind TicketKind) (TicketKind, error) {
+	if kind == "" {
+		return TicketKindOther, nil
+	}
+	if !slices.Contains(TicketKinds, kind) {
+		return "", fmt.Errorf("%w %q", ErrUnknownTicketKind, kind)
+	}
+	return kind, nil
+}
+
 // Ticket holds what Jira says about a ticket.
 type Ticket struct {
 	ID    TicketID
 	Title string
 	Type  TicketType
+	Kind  TicketKind
 }
 
 // The errors of the model.
 var (
-	ErrUnknownTicket    = errors.New("unknown ticket")
-	ErrTicketInUse      = errors.New("ticket has sessions")
-	ErrUnknownSession   = errors.New("unknown session")
-	ErrSessionExists    = errors.New("session exists")
-	ErrInstanceInUse    = errors.New("instance holds another session")
-	ErrMissingInput     = errors.New("missing input")
-	ErrInvalidSession   = errors.New("invalid session")
-	ErrDuplicateTicket  = errors.New("duplicate ticket")
-	ErrDuplicateSession = errors.New("duplicate session")
+	ErrUnknownTicket     = errors.New("unknown ticket")
+	ErrTicketInUse       = errors.New("ticket has sessions")
+	ErrUnknownSession    = errors.New("unknown session")
+	ErrSessionExists     = errors.New("session exists")
+	ErrInstanceInUse     = errors.New("instance holds another session")
+	ErrMissingInput      = errors.New("missing input")
+	ErrInvalidSession    = errors.New("invalid session")
+	ErrDuplicateTicket   = errors.New("duplicate ticket")
+	ErrDuplicateSession  = errors.New("duplicate session")
+	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 )
 
 // Model holds the tickets and the sessions. A lookup returns a copy. Only
