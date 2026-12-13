@@ -144,7 +144,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 		jiraTokenPathVariable:    f.config.JiraTokenPath,
 		"PATH":                   installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
 	} {
-		f.tmux(t, f.socket, "set-environment", "-g", name, value)
+		runTmux(t, f.socket, "set-environment", "-g", name, value)
 	}
 	for _, name := range []string{"FZF_DEFAULT_OPTS", "FZF_DEFAULT_OPTS_FILE"} {
 		_, _ = exec.CommandContext(ctx, "tmux", "-S", f.socket, "set-environment", "-g", "-u", name).CombinedOutput()
@@ -167,7 +167,7 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	defer cancel()
 	f.startTerminal(t, "env -u TMUX tmux -S "+f.socket+" attach-session -t ="+attachedSession+":")
 	f.waitFor(t, "a client attaches", func() bool {
-		return strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{client_session}")) == attachedSession
+		return strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{client_session}")) == attachedSession
 	})
 	f.homePane = f.clientPane(t)
 	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath))
@@ -206,13 +206,13 @@ func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 		_ = exec.CommandContext(cleanupCtx, "tmux", "-S", f.outerSocket, "kill-server").Run()
 	})
 	args := []string{"-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight}
-	for _, line := range strings.Split(strings.TrimSpace(f.tmux(t, f.socket, "show-environment", "-g")), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(runTmux(t, f.socket, "show-environment", "-g")), "\n") {
 		if strings.Contains(line, "=") {
 			args = append(args, "-e", line)
 		}
 	}
-	f.tmux(t, f.outerSocket, append(args, command)...)
-	f.commandTarget = strings.TrimSpace(f.tmux(t, f.outerSocket, "list-panes", "-F", "#{pane_id}"))
+	runTmux(t, f.outerSocket, append(args, command)...)
+	f.commandTarget = strings.TrimSpace(runTmux(t, f.outerSocket, "list-panes", "-F", "#{pane_id}"))
 }
 
 // installStandInAsCurb writes a script named like the instance program
@@ -238,15 +238,6 @@ func shellQuote(t *testing.T, value string) string {
 	return "'" + value + "'"
 }
 
-func (f pickerFixture) tmux(t *testing.T, socket string, args ...string) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socket}, args...)...).CombinedOutput()
-	require.NoError(t, err, "tmux %q: %s", args, output)
-	return string(output)
-}
-
 func (f pickerFixture) waitFor(t *testing.T, what string, isDone func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(popupWaitTimeout)
@@ -262,12 +253,12 @@ func (f pickerFixture) waitFor(t *testing.T, what string, isDone func() bool) {
 // terminal returns what the terminal of the user shows.
 func (f pickerFixture) terminal(t *testing.T) string {
 	t.Helper()
-	return f.tmux(t, f.outerSocket, "capture-pane", "-p", "-t", f.commandTarget)
+	return runTmux(t, f.outerSocket, "capture-pane", "-p", "-t", f.commandTarget)
 }
 
 func (f pickerFixture) clientPane(t *testing.T) string {
 	t.Helper()
-	return strings.TrimSpace(f.tmux(t, f.socket, "list-clients", "-F", "#{pane_id}"))
+	return strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{pane_id}"))
 }
 
 // openPopup presses the popup key in the terminal of the user.
@@ -300,7 +291,7 @@ func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instan
 
 func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	t.Helper()
-	f.tmux(t, f.outerSocket, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
+	runTmux(t, f.outerSocket, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
 }
 
 // waitForClosedPopup waits until the terminal shows no popup border. The
@@ -329,7 +320,7 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	f.sendKeys(t, "Enter")
 
 	sessionName := f.waitForClientOn(t, ctx, f.instance)
-	f.tmux(t, f.socket, "detach-client", "-s", "="+sessionName+":")
+	runTmux(t, f.socket, "detach-client", "-s", "="+sessionName+":")
 	f.waitFor(t, "the picker ends well after the detach", func() bool {
 		return strings.Contains(f.terminal(t), pickerExitText+"0")
 	})
@@ -440,11 +431,11 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, isFound)
 
-	f.tmux(t, f.socket, "switch-client", "-t", pane.ID)
+	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
 
 	f.waitFor(t, "the hook marks the session seen", func() bool {
 		return !f.loadSession(t, ctx, f.session).IsUnread()
 	})
 	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instance))
-	require.Empty(t, f.tmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
+	require.Empty(t, runTmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }

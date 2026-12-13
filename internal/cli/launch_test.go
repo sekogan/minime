@@ -329,6 +329,14 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	require.Equal(t, bridge.Settings{JiraURL: f.config.JiraURL, JiraUser: f.config.JiraUser}, settings)
 }
 
+// requirePaneShows checks that the pane of the instance shows the text.
+func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, instance model.InstanceID, text string) {
+	t.Helper()
+	visible, err := f.server.Capture(ctx, instance)
+	require.NoError(t, err)
+	require.Contains(t, visible, text)
+}
+
 func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
 	t.Helper()
 	modelStore, err := store.New(f.dataDirectory)
@@ -375,6 +383,7 @@ func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	session := f.sessionOfInstance(t, ctx, instance)
 	record := f.waitForRecord(t, instance)
 	f.requireCommandLine(t, record, instance, launch.SessionIDOption, session.ID)
+	f.requirePaneShows(t, ctx, instance, "starting session "+string(session.ID))
 	f.requireAskingAfterRefresh(t, ctx, instance, session.ID)
 }
 
@@ -401,5 +410,6 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	require.NotEqual(t, first, second)
 	record := f.waitForRecord(t, second)
 	f.requireCommandLine(t, record, second, launch.ResumeOption, session.ID)
+	f.requirePaneShows(t, ctx, second, "resuming session "+string(session.ID))
 	f.requireAskingAfterRefresh(t, ctx, second, session.ID)
 }

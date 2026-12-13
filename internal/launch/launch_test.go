@@ -215,6 +215,8 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Equal(t, instance, window.Instance)
 	require.Equal(t, testTicketID, window.Ticket)
 	require.Equal(t, testWorkDir, window.WorkDir)
+	require.Equal(t, session.ID, window.Session)
+	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instance)))
 	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, SessionIDOption, string(session.ID)},
@@ -252,6 +254,8 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.Equal(t, instance, window.Instance)
 	require.Equal(t, testTicketID, window.Ticket)
 	require.Equal(t, "/work/stopped", window.WorkDir)
+	require.Equal(t, stoppedSession, window.Session)
+	require.True(t, window.IsResume)
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instance)))
 	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, ResumeOption, string(stoppedSession)},
 		claudeArguments(t, window.Command))

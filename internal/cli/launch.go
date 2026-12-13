@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 
 	"github.com/sekogan/minime/internal/bridge"
@@ -11,18 +12,30 @@ import (
 	"github.com/sekogan/minime/internal/tmux"
 )
 
-// tmuxWindows opens the windows of instances on a tmux server.
+// tmuxWindows opens the windows of instances on a tmux server. Each
+// window runs the instance command through "mm instance run" with a
+// message about its session.
 type tmuxWindows struct {
-	server *tmux.Server
+	server  *tmux.Server
+	program string
 }
 
 func (w tmuxWindows) OpenWindow(ctx context.Context, window launch.Window) error {
+	command := append([]string{w.program, "instance", "run", windowMessage(window)}, window.Command...)
 	return w.server.OpenWindow(ctx, tmux.Window{
 		Instance: window.Instance,
 		Ticket:   window.Ticket,
 		WorkDir:  window.WorkDir,
-		Command:  window.Command,
+		Command:  command,
 	})
+}
+
+func windowMessage(window launch.Window) string {
+	action := "starting"
+	if window.IsResume {
+		action = "resuming"
+	}
+	return fmt.Sprintf("%s: %s session %s", programName, action, window.Session)
 }
 
 // bridgeRoot makes the bridge directories of new instances with their
@@ -49,5 +62,5 @@ func newLauncher(dataDirectory string, config launch.Config, windows *tmux.Serve
 		return nil, err
 	}
 	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(dataDirectory, bridgesDirectory))}
-	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows})
+	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows, program: config.BinaryPath})
 }

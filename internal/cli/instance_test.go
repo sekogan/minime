@@ -1,0 +1,59 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/tmux"
+)
+
+func TestInstanceRunNeedsAMessageAndACommand(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"instance", "run"},
+		{"instance", "run", "sh"},
+	} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
+		require.ErrorContains(t, err, "instance run")
+	}
+}
+
+func TestInstanceRunFailsOnAMissingProgram(t *testing.T) {
+	t.Parallel()
+	err := Run(context.Background(), []string{"instance", "run", "message", "/nonexistent/program"}, &bytes.Buffer{})
+	require.Error(t, err)
+}
+
+func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
+	t.Parallel()
+	server, socket, _ := startTmuxServer(t)
+	program := buildProgram(t)
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
+	defer cancel()
+	instance := model.InstanceID("k3f9")
+	err := server.OpenWindow(ctx, tmux.Window{
+		Instance: instance,
+		Ticket:   model.NoTicket,
+		WorkDir:  t.TempDir(),
+		Command: []string{program, "instance", "run", "mm: the window message",
+			"sh", "-c", "echo 'the failed command printed this'; exit 3"},
+	})
+	require.NoError(t, err)
+
+	var pane tmux.Pane
+	require.Eventually(t, func() bool {
+		var exists bool
+		pane, exists, err = server.FindPane(ctx, instance)
+		return err == nil && exists && pane.IsDead
+	}, tmuxTimeout, recordWaitPeriod)
+	require.Equal(t, "3", strings.TrimSpace(runTmux(t, socket, "display-message", "-p", "-t", pane.ID, "#{pane_dead_status}")))
+	visible := runTmux(t, socket, "capture-pane", "-p", "-t", pane.ID)
+	require.Contains(t, visible, "mm: the window message")
+	require.Contains(t, visible, "the failed command printed this")
+}
