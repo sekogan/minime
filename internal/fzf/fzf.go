@@ -2,7 +2,9 @@
 // program.
 //
 // fzf reads its rows from a command. Each row is a hidden row ID, the
-// field separator and the text that the user sees. fzf runs no command
+// field separator and the text that the user sees. The first row is the
+// header. fzf shows it above the other rows and never offers it as a
+// choice. fzf runs no command
 // on Enter or Esc. It prints the choice of the user and ends. So the
 // caller acts on the choice in its own terminal.
 package fzf
@@ -46,8 +48,8 @@ var (
 // Commands are the command lines that fzf runs. Each is a program and
 // its first arguments.
 type Commands struct {
-	// Rows prints the rows. The adapter appends the ticket ID if the menu
-	// is the ticket list of a ticket.
+	// Rows prints the header line and then the rows. The adapter appends
+	// the ticket ID if the menu is the ticket list of a ticket.
 	Rows []string
 	// Preview prints the preview of a row. The adapter appends the row ID.
 	Preview []string
@@ -117,11 +119,11 @@ func New(config Config) (*Runner, error) {
 }
 
 // Run shows the main list for NoTicket and the ticket list of any other
-// ticket. The header stands above the rows. The prompt stands before the
-// typed text. fzf shows both as they are. Run returns the choice of the
-// user when fzf ends. fzf that fails is an error.
-func (r *Runner) Run(ctx context.Context, header, prompt string, ticket model.TicketID) (Choice, error) {
-	args, err := r.arguments(header, prompt, ticket)
+// ticket. The prompt stands before the typed text. fzf shows it as it
+// is. Run returns the choice of the user when fzf ends. fzf that fails
+// is an error.
+func (r *Runner) Run(ctx context.Context, prompt string, ticket model.TicketID) (Choice, error) {
+	args, err := r.arguments(prompt, ticket)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -141,7 +143,7 @@ func (r *Runner) Run(ctx context.Context, header, prompt string, ticket model.Ti
 	return r.parseOutput(output.String())
 }
 
-func (r *Runner) arguments(header, prompt string, ticket model.TicketID) ([]string, error) {
+func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, error) {
 	commands := r.config.Commands
 	rows := commands.Rows
 	if ticket != model.NoTicket {
@@ -159,7 +161,7 @@ func (r *Runner) arguments(header, prompt string, ticket model.TicketID) ([]stri
 		"--with-shell=" + shell,
 		"--delimiter=" + regexp.QuoteMeta(r.config.FieldSeparator),
 		"--with-nth=2..",
-		"--header=" + header,
+		"--header-lines=1",
 		"--prompt=" + prompt,
 		"--bind=start:reload:" + shellLine(rows),
 		"--preview=" + shellLine(commands.Preview) + " " + rowIDField,

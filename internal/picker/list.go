@@ -244,9 +244,9 @@ type row struct {
 }
 
 // Rows prints the main list. For a ticket other than NoTicket it prints
-// the ticket list of that ticket. Each row is one line: the row ID, the
-// field separator and the text. The order of the lines is the order of
-// the list.
+// the ticket list of that ticket. Each line is the row ID, the field
+// separator and the text. The first line is the header that names the
+// columns. The order of the other lines is the order of the list.
 func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now time.Time) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
@@ -256,16 +256,20 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now
 	if err != nil {
 		return err
 	}
+	var middle []column
 	var rows []row
 	if ticket == model.NoTicket {
-		rows = mainRows(m, paneTitles, now)
+		middle = mainColumns(m)
+		rows = mainRows(m, middle, paneTitles, now)
 	} else {
-		rows, err = ticketRows(m, ticket, paneTitles, now)
+		middle = ticketListColumns()
+		rows, err = ticketRows(m, middle, ticket, paneTitles, now)
 		if err != nil {
 			return err
 		}
 	}
-	for _, r := range rows {
+	header := row{text: headerText(middle)}
+	for _, r := range append([]row{header}, rows...) {
 		_, err = io.WriteString(w, string(r.id)+FieldSeparator+r.text+"\n")
 		if err != nil {
 			return err
@@ -274,8 +278,7 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now
 	return nil
 }
 
-func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.Time) []row {
-	middle := mainColumns(m)
+func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.Sessions() {
 		rows = append(rows, sessionListRow(middle, session, paneTitles, now))
@@ -299,11 +302,11 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 	return append(rows, actionRow(newFreeRowID(), "create a new free session"))
 }
 
-func ticketRows(m *model.Model, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
+func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	sessions := ticketSessionRows(m, ticket, paneTitles, now)
+	sessions := ticketSessionRows(m, middle, ticket, paneTitles, now)
 	rows := append(sessions, actionRow(newSessionRowID(ticket), "create a new session"))
 	if m.CanRemoveTicket(ticket) {
 		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))
@@ -311,8 +314,7 @@ func ticketRows(m *model.Model, ticket model.TicketID, paneTitles map[model.Inst
 	return rows, nil
 }
 
-func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {
-	middle := ticketListColumns()
+func ticketSessionRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.SessionsOfTicket(ticket) {
 		rows = append(rows, sessionListRow(middle, session, paneTitles, now))

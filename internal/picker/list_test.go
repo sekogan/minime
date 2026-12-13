@@ -20,7 +20,8 @@ type printedRow struct {
 	text string
 }
 
-func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
+// printTable returns the header line and the rows that Rows prints.
+func printTable(t *testing.T, list *List, ticket model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
 	require.NoError(t, list.Rows(context.Background(), &output, ticket, testNow))
@@ -31,6 +32,14 @@ func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
 		id, text, _ := strings.Cut(line, FieldSeparator)
 		rows = append(rows, printedRow{id: RowID(id), text: text})
 	}
+	require.NotEmpty(t, rows)
+	return rows[0], rows[1:]
+}
+
+// printRows returns the rows that Rows prints after the header line.
+func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
+	t.Helper()
+	_, rows := printTable(t, list, ticket)
 	return rows
 }
 
@@ -437,6 +446,20 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 	}
 }
 
+func TestRowsStartWithAHeaderThatNoChoiceCanName(t *testing.T) {
+	t.Parallel()
+	f := orderFixture(t)
+	for _, list := range []model.TicketID{model.NoTicket, unreadTicket, emptyTicket} {
+		header, rows := printTable(t, f.list, list)
+		_, _, err := parseRowID(header.id)
+		require.ErrorIs(t, err, errBadRow, "%q", header.id)
+		for _, name := range []string{stateHeader, nameColumn.name, ageHeader} {
+			require.Contains(t, header.text, name, "%q", list)
+		}
+		require.NotContains(t, rowIDs(rows), header.id)
+	}
+}
+
 func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
@@ -541,8 +564,8 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 		long.ID:        ticketListColumns(),
 		unreadTicket:   ticketListColumns(),
 	} {
-		rows := printRows(t, f.list, list)
-		lines := []string{headerText(middle)}
+		headerRow, rows := printTable(t, f.list, list)
+		lines := []string{headerRow.text}
 		for _, row := range rows[:len(rows)-1] {
 			lines = append(lines, withoutColors(row.text))
 		}
@@ -556,7 +579,7 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 				require.Equal(t, columnGap, string(runes[start-len(columnGap):start]), "%q", line)
 			}
 		}
-		header := cells(headerText(middle))
+		header := cells(headerRow.text)
 		for i, c := range all {
 			nameStart := starts[i]
 			if c.isRightAligned {
