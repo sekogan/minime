@@ -462,9 +462,12 @@ func (s *Server) run(ctx context.Context, args ...string) (string, error) {
 // isNoServerMessage reports whether tmux failed because no server runs.
 // tmux prints "no server running on <socket>" when the socket exists but
 // no server listens. It prints "error connecting to <socket> (No such
-// file or directory)" when the socket does not exist.
+// file or directory)" when the socket does not exist. It prints "server
+// exited unexpectedly" when the server ends while the client waits for
+// its answer. "kill-server" returns before the server ends. So a client
+// right after it can see this.
 func isNoServerMessage(message string) bool {
-	if strings.HasPrefix(message, "no server running on ") {
+	if strings.HasPrefix(message, "no server running on ") || message == "server exited unexpectedly" {
 		return true
 	}
 	return strings.HasPrefix(message, "error connecting to ") &&
