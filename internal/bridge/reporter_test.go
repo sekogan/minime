@@ -448,6 +448,39 @@ func TestUntieWritesTheUntieLine(t *testing.T) {
 	require.Equal(t, model.TicketUntiedEvent{EventHeader: header(1)}, event)
 }
 
+func TestSetPriorityWritesThePriorityLine(t *testing.T) {
+	t.Parallel()
+	for _, priority := range model.Priorities {
+		log := newReportedLog(t)
+		require.NoError(t, log.reporter.SetPriority(testSession, priority, at(1)))
+		line, event := log.onlyLine(t, eventPriority)
+		require.Equal(t, string(priority), line["priority"])
+		require.Equal(t, model.PrioritySetEvent{EventHeader: header(1), Priority: priority}, event)
+	}
+}
+
+func TestSetPriorityNeedsAPriority(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	require.ErrorIs(t, log.reporter.SetPriority(testSession, model.NoPriority, at(1)), model.ErrMissingInput)
+	require.Empty(t, log.rawLines(t))
+}
+
+func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
+	t.Parallel()
+	for _, priority := range []string{``, `,"priority":"urgent"`} {
+		log := newReportedLog(t)
+		log.report(t, "session-start-startup", 1)
+		file, err := os.OpenFile(log.path, os.O_WRONLY|os.O_APPEND, 0)
+		require.NoError(t, err)
+		_, err = file.WriteString(`{"time":"2026-12-10T10:31:07Z","session":"x","event":"priority"` + priority + "}\n")
+		require.NoError(t, err)
+		require.NoError(t, file.Close())
+		_, err = log.reporter.CurrentSession()
+		require.ErrorIs(t, err, errBadLine, "%q", priority)
+	}
+}
+
 func TestCurrentSessionIsTheSessionOfTheLastStart(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)

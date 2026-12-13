@@ -56,6 +56,13 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 		m.changeHolder(instance, header, func(session *Session) {
 			session.TicketID = NoTicket
 		})
+	case PrioritySetEvent:
+		if _, err := RecordedPriority(typed.Priority); err != nil || typed.Priority == NoPriority {
+			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
+		}
+		m.changeHolder(instance, header, func(session *Session) {
+			session.Priority = typed.Priority
+		})
 	case SessionEndedEvent:
 		holder, isHeld := m.heldSession(instance, header)
 		if !isHeld {
@@ -142,7 +149,7 @@ func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEve
 		if exists {
 			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
 		}
-		next = Session{ID: event.SessionID, TicketID: holder.TicketID, WorkDir: holder.WorkDir}
+		next = Session{ID: event.SessionID, TicketID: holder.TicketID, WorkDir: holder.WorkDir, Priority: holder.Priority}
 	case StartSourceResume:
 		if !exists {
 			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: holder.WorkDir}

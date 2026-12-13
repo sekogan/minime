@@ -56,6 +56,13 @@ var commandTable = []command{
 		run:     runSessionUntie,
 	},
 	{
+		topic:     "session",
+		word:      "priority",
+		arguments: "PRIORITY",
+		summary:   "Set the priority of the current session. Works inside the container of an instance.",
+		run:       runSessionPriority,
+	},
+	{
 		topic:      "picker",
 		word:       "rows",
 		arguments:  "WIDTH [TICKET]",

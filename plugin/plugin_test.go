@@ -144,6 +144,7 @@ func TestEachSkillRunsItsSessionCommand(t *testing.T) {
 	skills := map[string]string{
 		"ticket":   " session tie $ARGUMENTS\n",
 		"unticket": " session untie\n",
+		"priority": " session priority $ARGUMENTS\n",
 	}
 	for name, command := range skills {
 		content, err := fs.ReadFile(Files(), "skills/"+name+"/SKILL.md")

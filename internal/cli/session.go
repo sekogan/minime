@@ -92,3 +92,34 @@ func untieSession(stdout io.Writer, bridgeDirectory string, now time.Time) error
 	_, err = fmt.Fprintln(stdout, "The session is free now.")
 	return err
 }
+
+func runSessionPriority(_ context.Context, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("%w: want one priority, got %q", errWrongArgumentCount, args)
+	}
+	return setSessionPriority(os.Stdout, launch.ContainerBridgeDirectory, args[0], time.Now())
+}
+
+// setSessionPriority appends the "priority" line for the current session
+// of the bridge directory. The typed priority is one of model.Priorities
+// in any case.
+func setSessionPriority(stdout io.Writer, bridgeDirectory, typed string, now time.Time) error {
+	priority := model.Priority(strings.ToLower(strings.TrimSpace(typed)))
+	if priority == model.NoPriority {
+		return fmt.Errorf("%w: priority", model.ErrMissingInput)
+	}
+	if _, err := model.RecordedPriority(priority); err != nil {
+		return fmt.Errorf("%w: want one of %q", err, model.Priorities)
+	}
+	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
+	session, err := reporter.CurrentSession()
+	if err != nil {
+		return err
+	}
+	err = reporter.SetPriority(session, priority, now)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "The session has the priority %s now.\n", priority)
+	return err
+}

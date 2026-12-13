@@ -3,7 +3,7 @@ package model
 import "time"
 
 // SessionEvent is one line of a bridge log, already parsed. It is one of
-// the seven event types below. Only a type that embeds EventHeader
+// the eight event types below. Only a type that embeds EventHeader
 // satisfies it.
 type SessionEvent interface {
 	header() EventHeader
@@ -103,6 +103,12 @@ type TicketTiedEvent struct {
 // TicketUntiedEvent says that the session got free of its ticket.
 type TicketUntiedEvent struct {
 	EventHeader
+}
+
+// PrioritySetEvent says that the user set the session priority.
+type PrioritySetEvent struct {
+	EventHeader
+	Priority Priority
 }
 
 // SessionEndedEvent says that the session left its instance.
