@@ -305,7 +305,7 @@ func TestSessionRowStartsWithTheGlyphAndTheWordOfItsState(t *testing.T) {
 	}
 }
 
-func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheTicket(t *testing.T) {
+func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheAge(t *testing.T) {
 	t.Parallel()
 	unread := session("unread", unreadTicket, model.StateIdle, time.Minute, true)
 	f := newFixture(t, []model.Ticket{{ID: unreadTicket, Title: "T", Type: "Task"}}, []model.Session{unread})
@@ -314,7 +314,7 @@ func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheTicket(t *testing.T) 
 	require.Contains(t, text, unreadColor+unreadMark+colorReset)
 	plain := withoutColors(text)
 	require.Less(t, strings.Index(plain, string(model.StateIdle)), strings.Index(plain, unreadMark), "%q", plain)
-	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, string(unreadTicket)), "%q", plain)
+	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, age(unread.StateSince, testNow)), "%q", plain)
 	header := headerText(mainColumns(f.store.model, testWidth))
 	headerColumn := len(cells(header[:strings.Index(header, "TICKET")]))
 	rowColumn := len(cells(plain[:strings.Index(plain, string(unreadTicket))]))
@@ -338,9 +338,9 @@ func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
 		text := findRow(t, rows, sessionRowID(id)).text
 		require.NotEmpty(t, strings.TrimSpace(withoutColors(textOutside(text, quietColor))), "%q", text)
 		live, _ := f.store.model.Session(id)
-		lastQuiet := text[strings.LastIndex(text, quietColor):]
-		require.True(t, strings.HasSuffix(lastQuiet, colorReset), "%q: the age is quiet", text)
-		require.Equal(t, age(live.StateSince, testNow), strings.TrimSpace(withoutColors(lastQuiet)), "%q: the age is quiet", text)
+		quietPart, _, isClosed := strings.Cut(text[strings.Index(text, quietColor):], colorReset)
+		require.True(t, isClosed, "%q: the age is quiet", text)
+		require.Equal(t, age(live.StateSince, testNow), strings.TrimSpace(withoutColors(quietPart)), "%q: the age is quiet", text)
 	}
 }
 
@@ -453,6 +453,33 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 	}
 }
 
+func TestStatusColumnsComeFirstAndTheNameComesLast(t *testing.T) {
+	t.Parallel()
+	unread := session("unread", unreadTicket, model.StateIdle, time.Minute, true)
+	unread.Name = "app-restart-notes"
+	f := newFixture(t, []model.Ticket{{ID: unreadTicket, Title: "T", Type: "Task"}}, []model.Session{unread})
+	for list, middle := range map[model.TicketID][]column{
+		model.NoTicket: mainColumns(f.store.model, testWidth),
+		unreadTicket:   ticketListColumns(testWidth),
+	} {
+		require.Equal(t, nameHeader, middle[len(middle)-1].name, "%q", list)
+		header, rows := printTable(t, f.list, list, testWidth)
+		names := []string{stateHeader, unreadMark, ageHeader}
+		for _, c := range middle {
+			names = append(names, c.name)
+		}
+		for i := 1; i < len(names); i++ {
+			require.Less(t, strings.Index(header.text, names[i-1]), strings.Index(header.text, names[i]), "%q", header.text)
+		}
+		text := withoutColors(findRow(t, rows, sessionRowID(unread.ID)).text)
+		parts := []string{unreadMark, age(unread.StateSince, testNow), unread.Name}
+		for i := 1; i < len(parts); i++ {
+			require.Less(t, strings.Index(text, parts[i-1]), strings.Index(text, parts[i]), "%q", text)
+		}
+		require.True(t, strings.HasSuffix(strings.TrimRight(text, " "), columnGap+unread.Name), "%q", text)
+	}
+}
+
 func TestRowsStartWithAHeaderThatNamesTheColumns(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
@@ -545,7 +572,7 @@ func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
 	for _, list := range []model.TicketID{model.NoTicket, long} {
 		_, narrow := printTable(t, f.list, list, 0)
 		text := withoutColors(findRow(t, narrow, sessionRowID(named.ID)).text)
-		require.Contains(t, text, cut(named.Name, minimumNameWidth)+columnGap, "%q", text)
+		require.True(t, strings.HasSuffix(text, columnGap+cut(named.Name, minimumNameWidth)), "%q", text)
 		require.NotContains(t, text, cut(named.Name, minimumNameWidth+1), "%q", text)
 	}
 }
@@ -567,20 +594,26 @@ func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
 }
 
 // frameColumn is a column of a table as a test sees it. The frame and
-// the middle columns are all frameColumns.
+// the middle columns are all frameColumns. The gap comes before the
+// column. The first column has no gap.
 type frameColumn struct {
 	name           string
 	width          int
+	gap            string
 	isRightAligned bool
 }
 
 // tableColumns returns every column of a table with the middle columns.
 func tableColumns(middle []column) []frameColumn {
-	all := []frameColumn{{name: stateHeader, width: stateWordWidth}, {width: markWidth}}
-	for _, c := range middle {
-		all = append(all, frameColumn{name: c.name, width: c.width})
+	all := []frameColumn{
+		{name: stateHeader, width: stateWordWidth},
+		{name: unreadMark, width: markWidth, gap: markGap},
+		{name: ageHeader, width: ageWidth, gap: markGap, isRightAligned: true},
 	}
-	return append(all, frameColumn{name: ageHeader, width: ageWidth, isRightAligned: true})
+	for _, c := range middle {
+		all = append(all, frameColumn{name: c.name, width: c.width, gap: columnGap})
+	}
+	return all
 }
 
 // columnStarts returns the first cell of each column. The glyph and one
@@ -588,9 +621,11 @@ func tableColumns(middle []column) []frameColumn {
 func columnStarts(all []frameColumn) []int {
 	starts := make([]int, 0, len(all))
 	start := glyphWidth + 1
-	for _, c := range all {
+	for i, c := range all {
+		if i > 0 {
+			start += all[i-1].width + len(c.gap)
+		}
 		starts = append(starts, start)
-		start += c.width + len(columnGap)
 	}
 	return starts
 }
@@ -615,17 +650,30 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 		for _, line := range lines {
 			runes := cells(line)
 			require.Len(t, runes, starts[lastColumn]+all[lastColumn].width, "%q", line)
-			for _, start := range starts[1:] {
-				require.Equal(t, columnGap, string(runes[start-len(columnGap):start]), "%q", line)
+			for i, c := range all[1:] {
+				start := starts[i+1]
+				require.Equal(t, c.gap, string(runes[start-len(c.gap):start]), "%q", line)
 			}
 		}
 		header := cells(lines[0])
 		for i, c := range all {
+			nameWidth := utf8.RuneCountInString(c.name)
 			nameStart := starts[i]
 			if c.isRightAligned {
-				nameStart += c.width - len(c.name)
+				nameStart += c.width - nameWidth
 			}
-			require.Equal(t, c.name, string(header[nameStart:nameStart+len(c.name)]), "%q", c.name)
+			require.Equal(t, c.name, string(header[nameStart:nameStart+nameWidth]), "%q", c.name)
 		}
+	}
+}
+
+func TestEveryStateWordAndKindWordFitsTheStateColumn(t *testing.T) {
+	t.Parallel()
+	for state := range stateStyles {
+		require.LessOrEqual(t, utf8.RuneCountInString(string(state)), stateWordWidth, "%q", state)
+	}
+	for kind := range kindGlyphs {
+		_, word := ticketStyle(model.Ticket{ID: "PROJ-1", Kind: kind})
+		require.LessOrEqual(t, utf8.RuneCountInString(word), stateWordWidth, "%q", word)
 	}
 }
