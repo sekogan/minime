@@ -103,13 +103,18 @@ const (
 
 // mainHeader returns the header of the main list. It names the columns.
 func mainHeader(m *model.Model) string {
-	return columns(
-		stateColumn(stateStyle{}, "STATE"),
-		readMark,
-		fit("TICKET", ticketColumnWidth(m)),
-		fit("NAME", nameWidth),
-		fmt.Sprintf("%*s", ageWidth, "AGE"),
-	)
+	return columnNames(fit("TICKET", ticketColumnWidth(m)), fit("NAME", nameWidth))
+}
+
+// ticketListHeader names the columns of the ticket list.
+func ticketListHeader() string {
+	return columnNames(fit("NAME", nameWidth))
+}
+
+// columnNames names the state, the unread mark, the middle columns and
+// the age.
+func columnNames(middle ...string) string {
+	return columns(stateColumn(stateStyle{}, "STATE"), readMark, columns(middle...), fmt.Sprintf("%*s", ageWidth, "AGE"))
 }
 
 // ticketColumnWidth returns the width of the ticket column. The column
@@ -250,19 +255,13 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[mod
 	for _, session := range m.SessionsOfTicket(ticket) {
 		rows = append(rows, row{
 			id:       sessionRowID(session.ID),
-			text:     sessionRowLine(session, cleanLine(sessionDisplayName(session, paneTitles)), now),
+			text:     sessionRowText(session, now, fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth)),
 			group:    sessionGroup(session),
 			activity: session.StateSince,
 		})
 	}
 	sortRows(rows)
 	return rows
-}
-
-// sessionRowLine returns the row of a session in a ticket list. The name
-// must be clean.
-func sessionRowLine(session model.Session, name string, now time.Time) string {
-	return sessionRowText(session, now, fit(name, nameWidth))
 }
 
 // sessionDisplayName returns the pane title of a live session, as tmux

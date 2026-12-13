@@ -195,7 +195,8 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 			Rows:    []string{program, "picker", "rows"},
 			Preview: []string{program, "picker", "preview"},
 		},
-		FieldSeparator: picker.FieldSeparator,
+		FieldSeparator:   picker.FieldSeparator,
+		PreviewHeadLines: picker.PreviewHeadLines,
 	})
 	if err != nil {
 		return nil, err
