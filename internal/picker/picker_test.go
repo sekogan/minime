@@ -412,6 +412,31 @@ func TestEnterOnAnActionRowStartsASessionAndShowsIt(t *testing.T) {
 	}
 }
 
+func TestForgetRemovesTheTicketAndGoesBackToTheMainList(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)), quit))
+	_, exists := f.store.model.Ticket(ticket.ID)
+	require.False(t, exists)
+	require.Len(t, f.laterRuns(), 2)
+	require.Equal(t, model.NoTicket, f.laterRuns()[1].ticket)
+}
+
+func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
+
+	err := f.open(accept("", forgetTicketRowID(ticket.ID)))
+	require.ErrorIs(t, err, model.ErrTicketInUse)
+	_, exists := f.store.model.Ticket(ticket.ID)
+	require.True(t, exists)
+	require.Empty(t, f.laterRuns())
+}
+
 func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1310", Title: "Update docs", Type: "Bug"}
@@ -466,7 +491,7 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
 	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)
@@ -515,10 +540,11 @@ func TestPreviewOfOtherRowsNamesTheirObject(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
 
 	for row, wanted := range map[RowID][]string{
-		sessionRowID(stopped.ID):   {stopped.WorkDir, stopped.PromptHead, string(ticket.ID), string(model.StateStopped)},
-		ticketRowID(ticket.ID):     {ticket.Title, stopped.PromptHead},
-		newFreeRowID():             {"free session"},
-		newSessionRowID(ticket.ID): {string(ticket.ID)},
+		sessionRowID(stopped.ID):     {stopped.WorkDir, stopped.PromptHead, string(ticket.ID), string(model.StateStopped)},
+		ticketRowID(ticket.ID):       {ticket.Title, stopped.PromptHead},
+		newFreeRowID():               {"free session"},
+		newSessionRowID(ticket.ID):   {string(ticket.ID)},
+		forgetTicketRowID(ticket.ID): {string(ticket.ID)},
 	} {
 		var output bytes.Buffer
 		require.NoError(t, f.list.Preview(context.Background(), &output, row, testNow))

@@ -187,7 +187,12 @@ func ticketRows(m *model.Model, ticket model.TicketID, paneTitles map[model.Inst
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	return append(ticketSessionRows(m, ticket, paneTitles, now), actionRow(newSessionRowID(ticket), "create a new session")), nil
+	sessions := ticketSessionRows(m, ticket, paneTitles, now)
+	rows := append(sessions, actionRow(newSessionRowID(ticket), "create a new session"))
+	if m.CanRemoveTicket(ticket) {
+		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))
+	}
+	return rows, nil
 }
 
 func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {

@@ -157,8 +157,9 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		}
 		switch choice.Action {
 		case ActionAccept:
-			ticket, err = p.accept(ctx, choice.Query, choice.Row, now())
-			if err != nil || ticket == model.NoTicket {
+			var isDone bool
+			ticket, isDone, err = p.accept(ctx, choice.Query, choice.Row, now())
+			if err != nil || isDone {
 				return err
 			}
 		case ActionBack:
@@ -196,33 +197,40 @@ func (p *Picker) header(ctx context.Context, ticket model.TicketID) (string, err
 // the typed text. Then accept acts on the text.
 //
 // A session with an instance is shown. A stopped session is resumed and
-// shown. An action row starts a new session and shows it. accept returns
-// NoTicket after it shows a window. A ticket row returns its ticket. Typed
-// text in the form of a ticket ID adds the ticket and returns it. The
-// caller then opens the ticket list of the returned ticket.
-func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (model.TicketID, error) {
-	err := p.refresher.Refresh(ctx, now)
+// shown. An action row starts a new session and shows it. accept reports
+// that it is done after it shows a window. A ticket row returns its
+// ticket. Typed text in the form of a ticket ID adds the ticket and
+// returns it. The forget row removes its ticket and returns NoTicket.
+// Unless accept is done, the caller then opens the list of the returned
+// ticket, or the main list for NoTicket.
+func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (next model.TicketID, isDone bool, err error) {
+	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
-		return model.NoTicket, err
+		return model.NoTicket, false, err
 	}
 	if row == "" {
-		return p.acceptText(ctx, query)
+		next, err = p.acceptText(ctx, query)
+		return next, false, err
 	}
 	kind, value, err := parseRowID(row)
 	if err != nil {
-		return model.NoTicket, err
+		return model.NoTicket, false, err
 	}
 	switch kind {
 	case sessionRow:
-		return model.NoTicket, p.showSession(ctx, model.SessionID(value), now)
+		return model.NoTicket, true, p.showSession(ctx, model.SessionID(value), now)
 	case ticketRow:
-		return model.TicketID(value), nil
+		return model.TicketID(value), false, nil
 	case newFreeRow:
-		return model.NoTicket, p.startSession(ctx, model.NoTicket, now)
+		return model.NoTicket, true, p.startSession(ctx, model.NoTicket, now)
 	case newSessionRow:
-		return model.NoTicket, p.startSession(ctx, model.TicketID(value), now)
+		return model.NoTicket, true, p.startSession(ctx, model.TicketID(value), now)
+	case forgetTicketRow:
+		return model.NoTicket, false, p.store.Update(ctx, func(m *model.Model) error {
+			return m.RemoveTicket(model.TicketID(value))
+		})
 	}
-	return model.NoTicket, fmt.Errorf("%w %q", errBadRow, row)
+	return model.NoTicket, false, fmt.Errorf("%w %q", errBadRow, row)
 }
 
 func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.Time) error {
