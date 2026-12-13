@@ -515,7 +515,7 @@ func TestPreviewOfALiveSessionShowsItsWindow(t *testing.T) {
 	f.screen.texts[live.InstanceID] = "first line\n  \x1b[31msecond\x1b[0m line\n"
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testNow))
+	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testWidth, testNow))
 	require.Contains(t, output.String(), "first line\n  second line")
 	require.NotContains(t, withoutColors(output.String()), "\x1b")
 }
@@ -526,7 +526,7 @@ func TestPreviewOfAWindowThatCannotBeReadShowsNoPaneContent(t *testing.T) {
 	f := newFixture(t, nil, []model.Session{live})
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testNow))
+	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testWidth, testNow))
 	require.Contains(t, output.String(), live.WorkDir)
 	require.Contains(t, output.String(), errFake.Error())
 }
@@ -545,12 +545,12 @@ func TestPreviewOfOtherRowsNamesTheirObject(t *testing.T) {
 		forgetTicketRowID(ticket.ID): {string(ticket.ID)},
 	} {
 		var output bytes.Buffer
-		require.NoError(t, f.list.Preview(context.Background(), &output, row, testNow))
+		require.NoError(t, f.list.Preview(context.Background(), &output, row, testWidth, testNow))
 		for _, part := range wanted {
 			require.Contains(t, output.String(), part, "%q", row)
 		}
 	}
-	err := f.list.Preview(context.Background(), &bytes.Buffer{}, "bad", testNow)
+	err := f.list.Preview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testNow)
 	require.ErrorIs(t, err, errBadRow)
 }
 
@@ -599,7 +599,7 @@ func TestPreviewValuesOfSessionsAndTicketsStartInOneColumn(t *testing.T) {
 	}
 	valueStarts := map[int]bool{}
 	for _, row := range []RowID{sessionRowID(stopped.ID), ticketRowID(ticket.ID)} {
-		for _, line := range previewOf(t, f, row) {
+		for _, line := range previewOf(t, f, row, testWidth) {
 			for label, value := range values {
 				if strings.HasPrefix(line, label) {
 					valueStarts[strings.Index(line, value)] = true
@@ -617,14 +617,26 @@ func TestPreviewRowsOfATicketTakeTheFullWidth(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, ticketRowID(ticket.ID), testNow))
+	require.NoError(t, f.list.Preview(context.Background(), &output, ticketRowID(ticket.ID), testWidth, testNow))
 	require.Contains(t, "\n"+output.String(), "\n"+stateStyles[model.StateStopped].glyph)
 }
 
-func previewOf(t *testing.T, f fixture, row RowID) []string {
+func TestTableOfATicketPreviewFillsThePreviewWidth(t *testing.T) {
+	t.Parallel()
+	f, long := tableFixture(t)
+	for _, width := range []int{60, 90, 140} {
+		lines := previewOf(t, f, ticketRowID(long), width)
+		require.Greater(t, len(lines), PreviewHeadLines)
+		for _, line := range lines[PreviewHeadLines-1:] {
+			require.Len(t, cells(line), width, "%q", line)
+		}
+	}
+}
+
+func previewOf(t *testing.T, f fixture, row RowID, width int) []string {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, row, testNow))
+	require.NoError(t, f.list.Preview(context.Background(), &output, row, width, testNow))
 	return strings.Split(strings.TrimSuffix(withoutColors(output.String()), "\n"), "\n")
 }
 
@@ -642,7 +654,7 @@ func TestPreviewHeadHoldsTheFieldsAndTheContentFollowsIt(t *testing.T) {
 		sessionRowID(live.ID):       "window text",
 		sessionRowID(unreadable.ID): errFake.Error(),
 	} {
-		lines := previewOf(t, f, row)
+		lines := previewOf(t, f, row, testWidth)
 		require.Len(t, lines, PreviewHeadLines+1, "%q", row)
 		for i, label := range sessionLabels {
 			require.True(t, strings.HasPrefix(lines[i], label), "%q", row)
@@ -651,11 +663,11 @@ func TestPreviewHeadHoldsTheFieldsAndTheContentFollowsIt(t *testing.T) {
 		require.Contains(t, lines[PreviewHeadLines], wanted, "%q", row)
 	}
 
-	require.Len(t, previewOf(t, f, sessionRowID(stopped.ID)), len(sessionLabels))
+	require.Len(t, previewOf(t, f, sessionRowID(stopped.ID), testWidth), len(sessionLabels))
 
-	lines := previewOf(t, f, ticketRowID(ticket.ID))
+	lines := previewOf(t, f, ticketRowID(ticket.ID), testWidth)
 	require.Len(t, lines, PreviewHeadLines+3)
-	require.Equal(t, headerText(ticketListColumns()), lines[PreviewHeadLines-1])
+	require.Equal(t, headerText(ticketListColumns(testWidth)), lines[PreviewHeadLines-1])
 }
 
 func TestPreviewOfASessionDoesNotRepeatTheStateOfItsRow(t *testing.T) {
@@ -663,7 +675,7 @@ func TestPreviewOfASessionDoesNotRepeatTheStateOfItsRow(t *testing.T) {
 	stopped := session("resting", model.NoTicket, model.StateStopped, time.Hour, false)
 	f := newFixture(t, nil, []model.Session{stopped})
 
-	for _, line := range previewOf(t, f, sessionRowID(stopped.ID)) {
+	for _, line := range previewOf(t, f, sessionRowID(stopped.ID), testWidth) {
 		require.NotContains(t, line, string(model.StateStopped))
 		require.NotContains(t, line, stateStyles[model.StateStopped].glyph)
 	}

@@ -32,15 +32,26 @@ const (
 	pickerExitText    = "picker exit status "
 )
 
-func TestPickerCommandsCheckTheirArgumentCount(t *testing.T) {
+func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		{"picker", "rows", "PROJ-1", "PROJ-2"},
+		{"picker", "rows"},
+		{"picker", "rows", "80", "PROJ-1", "PROJ-2"},
 		{"picker", "preview"},
-		{"picker", "preview", "a", "b"},
+		{"picker", "preview", "80"},
+		{"picker", "preview", "80", "a", "b"},
 	} {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
+	}
+	for _, args := range [][]string{
+		{"picker", "rows", "PROJ-1"},
+		{"picker", "rows", "", "PROJ-1"},
+		{"picker", "preview", "wide", "session:a"},
+		{"picker", "preview", "", "session:a"},
+	} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errBadWidth, "%q", args)
 	}
 	err := Run(context.Background(), []string{"picker", "open", "now"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errUnexpectedArguments)

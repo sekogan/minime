@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/sekogan/minime/internal/fzf"
@@ -37,6 +38,7 @@ const (
 var (
 	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
 	errUnknownKey   = errors.New("unknown key from fzf")
+	errBadWidth     = errors.New("bad width")
 )
 
 // pickerSettings are the settings of the picker and of the start of an
@@ -126,29 +128,47 @@ func shouldSetupTmux(isInsideTmux, isRunning bool) (bool, error) {
 }
 
 func runPickerRows(ctx context.Context, args []string) error {
-	if len(args) > 1 {
-		return fmt.Errorf("%w: want at most one ticket ID, got %q", errWrongArgumentCount, args)
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("%w: want a width and at most one ticket ID, got %q", errWrongArgumentCount, args)
+	}
+	width, err := parseWidth(args[0])
+	if err != nil {
+		return err
 	}
 	ticket := model.NoTicket
-	if len(args) == 1 {
-		ticket = model.TicketID(args[0])
+	if len(args) == 2 {
+		ticket = model.TicketID(args[1])
 	}
 	list, err := newList()
 	if err != nil {
 		return err
 	}
-	return list.Rows(ctx, os.Stdout, ticket, time.Now())
+	return list.Rows(ctx, os.Stdout, ticket, width, time.Now())
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("%w: want one row ID, got %q", errWrongArgumentCount, args)
+	if len(args) != 2 {
+		return fmt.Errorf("%w: want a width and one row ID, got %q", errWrongArgumentCount, args)
+	}
+	width, err := parseWidth(args[0])
+	if err != nil {
+		return err
 	}
 	list, err := newList()
 	if err != nil {
 		return err
 	}
-	return list.Preview(ctx, os.Stdout, picker.RowID(args[0]), time.Now())
+	return list.Preview(ctx, os.Stdout, picker.RowID(args[1]), width, time.Now())
+}
+
+// parseWidth reads a width in terminal cells. It must be a decimal
+// number.
+func parseWidth(text string) (int, error) {
+	width, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("%w %q: %w", errBadWidth, text, err)
+	}
+	return width, nil
 }
 
 func programAndSettings() (string, pickerSettings, error) {

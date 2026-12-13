@@ -30,6 +30,12 @@ const (
 	// while no row matches the typed text.
 	noMatchStatus = 1
 	rowIDField    = "{1}"
+	// listWidthArgument is the shell expression for the width of the row
+	// text in cells. fzf knows it on "load" and "resize" but not on
+	// "start". The row text does not get the 5 cells left of the preview
+	// text. They are the two cells of the pointer, one gap, the border of
+	// the preview and its padding.
+	listWidthArgument = `"$((FZF_PREVIEW_LEFT - 5))"`
 	// escKey is the name of the Esc key in the options and the output of
 	// fzf.
 	escKey = "esc"
@@ -39,19 +45,25 @@ const (
 )
 
 var (
-	errBadCommand   = errors.New("bad command for fzf")
-	errBadSeparator = errors.New("bad field separator")
-	errBadHeadLines = errors.New("bad number of preview head lines")
-	errBadOutput    = errors.New("unexpected output of fzf")
+	// previewWidthArgument is the shell expression for the width of the
+	// preview text in cells.
+	previewWidthArgument = `"$FZF_PREVIEW_COLUMNS"`
+	errBadCommand        = errors.New("bad command for fzf")
+	errBadSeparator      = errors.New("bad field separator")
+	errBadHeadLines      = errors.New("bad number of preview head lines")
+	errBadOutput         = errors.New("unexpected output of fzf")
 )
 
 // Commands are the command lines that fzf runs. Each is a program and
-// its first arguments.
+// its first arguments. The adapter appends a width in terminal cells as
+// the next argument. It is a decimal number.
 type Commands struct {
 	// Rows prints the header line and then the rows. The adapter appends
-	// the ticket ID if the menu is the ticket list of a ticket.
+	// the width of the row text. Then it appends the ticket ID if the menu
+	// is the ticket list of a ticket.
 	Rows []string
-	// Preview prints the preview of a row. The adapter appends the row ID.
+	// Preview prints the preview of a row. The adapter appends the width
+	// of the preview text and then the row ID.
 	Preview []string
 }
 
@@ -145,13 +157,14 @@ func (r *Runner) Run(ctx context.Context, prompt string, ticket model.TicketID) 
 
 func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, error) {
 	commands := r.config.Commands
-	rows := commands.Rows
+	rows := shellLine(commands.Rows) + " " + listWidthArgument
 	if ticket != model.NoTicket {
-		rows = append(append([]string{}, rows...), string(ticket))
-		err := checkArguments(rows)
+		ticketArgument := []string{string(ticket)}
+		err := checkArguments(ticketArgument)
 		if err != nil {
 			return nil, err
 		}
+		rows += " " + shellLine(ticketArgument)
 	}
 	return []string{
 		"--ansi",
@@ -163,8 +176,9 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		"--with-nth=2..",
 		"--header-lines=1",
 		"--prompt=" + prompt,
-		"--bind=start:reload:" + shellLine(rows),
-		"--preview=" + shellLine(commands.Preview) + " " + rowIDField,
+		"--bind=load:unbind(load)+reload:" + rows,
+		"--bind=resize:reload:" + rows,
+		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + rowIDField,
 		"--preview-window=follow,~" + strconv.Itoa(r.config.PreviewHeadLines),
 		"--print-query",
 		"--expect=" + escKey + "," + ctrlCKey,

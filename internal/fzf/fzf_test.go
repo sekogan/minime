@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ const (
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
 	headerID       = "id-header"
+	widthMark      = "width="
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
 	resultFile     = "result.json"
@@ -30,6 +33,7 @@ const (
 	waitTimeout    = 15 * time.Second
 	waitInterval   = 20 * time.Millisecond
 	testTicket     = model.TicketID("PROJ-7")
+	menuWidth      = 160
 )
 
 // TestMain runs the test binary as a helper when its first argument is
@@ -42,8 +46,7 @@ func TestMain(m *testing.M) {
 		case rowsMarker:
 			os.Exit(printRows(os.Args[2:]))
 		case previewMarker:
-			fmt.Println(previewPrefix + strings.Join(os.Args[2:], ""))
-			os.Exit(0)
+			os.Exit(printPreview(os.Args[2:]))
 		}
 	}
 	os.Exit(m.Run())
@@ -96,14 +99,36 @@ func runHelper(args []string) int {
 	return 0
 }
 
+// printRows takes the width and an optional ticket ID. Each row ends
+// with the width. A width that is not a number is an error.
 func printRows(args []string) int {
-	rows := []string{"id-alpha" + testSeparator + "alpha row", "id-beta" + testSeparator + "beta row"}
-	if len(args) == 1 {
-		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[0]}
+	if len(args) < 1 || len(args) > 2 {
+		return 2
+	}
+	if _, err := strconv.Atoi(args[0]); err != nil {
+		return 2
+	}
+	width := widthMark + args[0]
+	rows := []string{"id-alpha" + testSeparator + "alpha row " + width, "id-beta" + testSeparator + "beta row " + width}
+	if len(args) == 2 {
+		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[1] + " " + width}
 	}
 	for _, row := range append([]string{headerID + testSeparator + testHeader}, rows...) {
 		fmt.Println(row)
 	}
+	return 0
+}
+
+// printPreview takes the width and the row ID. It prints the row ID and
+// then the width. A width that is not a number is an error.
+func printPreview(args []string) int {
+	if len(args) != 2 {
+		return 2
+	}
+	if _, err := strconv.Atoi(args[0]); err != nil {
+		return 2
+	}
+	fmt.Println(previewPrefix + args[1] + " " + widthMark + args[0])
 	return 0
 }
 
@@ -129,7 +154,7 @@ func openMenu(t *testing.T, ticket model.TicketID, shownText string) menu {
 		defer cancel()
 		_ = exec.CommandContext(ctx, "tmux", "-S", m.socket, "kill-server").Run()
 	})
-	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", "160", "-y", "30",
+	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", "30",
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		program, runMarker, m.recordDirectory, string(ticket))
 	m.waitForScreen(shownText)
@@ -150,16 +175,23 @@ func (m menu) screen() string {
 	return m.tmux("capture-pane", "-p")
 }
 
-func (m menu) waitForScreen(text string) {
+// waitFor waits until the screen is as wanted. It fails with the
+// description and the screen after waitTimeout.
+func (m menu) waitFor(description string, isWanted func(screen string) bool) {
 	m.t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for time.Now().Before(deadline) {
-		if strings.Contains(m.screen(), text) {
+		if isWanted(m.screen()) {
 			return
 		}
 		time.Sleep(waitInterval)
 	}
-	require.FailNow(m.t, "the screen does not show the text", "%q in\n%s", text, m.screen())
+	require.FailNow(m.t, "the screen is not as wanted", "%s in\n%s", description, m.screen())
+}
+
+func (m menu) waitForScreen(text string) {
+	m.t.Helper()
+	m.waitFor(strconv.Quote(text), func(screen string) bool { return strings.Contains(screen, text) })
 }
 
 func (m menu) typeText(text string) {
@@ -227,6 +259,35 @@ func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 	m.pressKey("Enter")
 
 	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
+}
+
+// shownWidth returns the width that the screen shows after the text.
+func (m menu) shownWidth(screen, text string) int {
+	m.t.Helper()
+	match := regexp.MustCompile(regexp.QuoteMeta(text) + " " + widthMark + `(-?\d+)`).FindStringSubmatch(screen)
+	require.NotNil(m.t, match, "%q in\n%s", text, screen)
+	width, err := strconv.Atoi(match[1])
+	require.NoError(m.t, err)
+	return width
+}
+
+func TestRowsAndPreviewGetTheWidthOfTheirTextAndRowsFollowAResize(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.waitForScreen(previewPrefix + "id-alpha")
+	screen := m.screen()
+	listWidth := m.shownWidth(screen, "alpha row")
+	previewWidth := m.shownWidth(screen, previewPrefix+"id-alpha")
+	require.Positive(t, listWidth)
+	require.Positive(t, previewWidth)
+	require.Less(t, listWidth+previewWidth, menuWidth)
+
+	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
+	m.waitFor("narrower rows after a resize", func(screen string) bool {
+		return m.shownWidth(screen, "alpha row") < listWidth
+	})
+	m.pressKey("Escape")
+	require.Equal(t, Esc, m.waitForChoice().Key)
 }
 
 func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
