@@ -85,6 +85,10 @@ type Window struct {
 	// session.
 	Ticket  model.TicketID
 	WorkDir string
+	// Session is the session that the instance starts or resumes.
+	Session model.SessionID
+	// IsResume is true when the instance resumes a stopped session.
+	IsResume bool
 	// Command is the program and its arguments. It has no shell around it.
 	Command []string
 }
@@ -156,7 +160,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.Ticke
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir}, SessionIDOption, session)
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session})
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
@@ -184,7 +188,7 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir}, ResumeOption, session)
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true})
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume session %q: %w", session, err)
@@ -192,7 +196,7 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 	return instance, nil
 }
 
-func (l *Launcher) openInstance(ctx context.Context, window Window, sessionOption string, session model.SessionID) error {
+func (l *Launcher) openInstance(ctx context.Context, window Window) error {
 	bridgeDir, err := l.bridges.CreateBridge(window.Instance, ContainerSettings{
 		JiraURL:  l.config.JiraURL,
 		JiraUser: l.config.JiraUser,
@@ -204,11 +208,15 @@ func (l *Launcher) openInstance(ctx context.Context, window Window, sessionOptio
 	if err != nil {
 		return err
 	}
-	window.Command = l.command(bridgeDir, sessionOption, session)
+	window.Command = l.command(bridgeDir, window)
 	return l.windows.OpenWindow(ctx, window)
 }
 
-func (l *Launcher) command(bridgeDir, sessionOption string, session model.SessionID) []string {
+func (l *Launcher) command(bridgeDir string, window Window) []string {
+	sessionOption := SessionIDOption
+	if window.IsResume {
+		sessionOption = ResumeOption
+	}
 	command := append([]string{}, l.config.InstanceCommand...)
 	command = append(command,
 		MountOption, mount(bridgeDir, ContainerBridgeDirectory, ReadWriteMode),
@@ -217,7 +225,7 @@ func (l *Launcher) command(bridgeDir, sessionOption string, session model.Sessio
 		MountOption, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
 		ArgumentSeparator,
 		PluginDirOption, ContainerPluginDirectory,
-		sessionOption, string(session),
+		sessionOption, string(window.Session),
 	)
 	return command
 }

@@ -137,7 +137,8 @@ type Pane struct {
 // ticket. It creates the tmux session if it does not exist. It tags the
 // pane. The pane starts in the work directory. A work directory that is
 // missing or not a directory is an error. The window stays open as a
-// dead pane if its command fails. The name of the window follows the
+// dead pane if its command fails. tmux then scrolls the top row of the
+// pane out of view. The name of the window follows the
 // title of its pane. A tmux session that it creates switches its client
 // to another tmux session when its last window closes.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {

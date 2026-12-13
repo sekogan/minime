@@ -40,6 +40,16 @@ func TestTmuxSetupTakesNoArguments(t *testing.T) {
 	require.ErrorIs(t, err, errUnexpectedArguments)
 }
 
+// runTmux runs tmux on the socket and returns its output.
+func runTmux(t *testing.T, socket string, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socket}, args...)...).CombinedOutput()
+	require.NoError(t, err, "tmux %q: %s", args, output)
+	return string(output)
+}
+
 // startTmuxServer starts a private tmux server. It returns the server,
 // its socket and the data home of the server. Every process that the
 // server starts has the data home in XDG_DATA_HOME. So no "mm" that it

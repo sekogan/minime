@@ -82,6 +82,14 @@ var commandTable = []command{
 		run:        runTmuxMarkSeen,
 	},
 	{
+		topic:      "instance",
+		word:       "run",
+		arguments:  "MESSAGE COMMAND [ARGUMENTS]",
+		summary:    "Print a blank line and the message. Then run the command in place of mm.",
+		isPlumbing: true,
+		run:        runInstanceRun,
+	},
+	{
 		topic:      "bridge",
 		word:       "report",
 		arguments:  "DIRECTORY",
