@@ -66,6 +66,8 @@ A session can be tied to a Jira ticket.
   opens it too.
 - Inside a session, "/minime:ticket PROJ-1234" ties the session to
   the ticket.
+- Inside a session, "/minime:unticket" unties the session from its
+  ticket.
 
 ## Update
 

@@ -167,7 +167,7 @@ func (s *Store) readDirectory(directory string, files map[string][]byte, decode 
 	return nil
 }
 
-// TODO(design): a change can span two files. A crash between the two renames can leave a store that Load rejects. Only the tie has a recovery rule.
+// TODO(design): a change can span two files. A crash between the two renames can leave a store that Load rejects. Only the tie and the untie have a recovery rule.
 func (s *Store) write(stored, wanted map[string][]byte) error {
 	for _, relativePath := range sortedKeys(wanted) {
 		if bytes.Equal(stored[relativePath], wanted[relativePath]) {

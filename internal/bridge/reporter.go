@@ -148,12 +148,16 @@ func (r *Reporter) CurrentSession() (model.SessionID, error) {
 
 // Tie appends the "ticket" line of the session.
 func (r *Reporter) Tie(session model.SessionID, ticket model.Ticket, now time.Time) error {
-	if r.logPath == "" {
-		return fmt.Errorf("%w: bridge log", errMissingPath)
-	}
 	return r.appendEvent(model.TicketTiedEvent{
 		EventHeader: model.EventHeader{Time: now, SessionID: session},
 		Ticket:      ticket,
+	})
+}
+
+// Untie appends the "untie" line of the session.
+func (r *Reporter) Untie(session model.SessionID, now time.Time) error {
+	return r.appendEvent(model.TicketUntiedEvent{
+		EventHeader: model.EventHeader{Time: now, SessionID: session},
 	})
 }
 
@@ -332,6 +336,9 @@ func (r *Reporter) isAfterDialog(session model.SessionID) (bool, error) {
 }
 
 func (r *Reporter) appendEvent(event model.SessionEvent) error {
+	if r.logPath == "" {
+		return fmt.Errorf("%w: bridge log", errMissingPath)
+	}
 	text, err := encodeLine(event)
 	if err != nil {
 		return err

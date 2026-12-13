@@ -49,6 +49,10 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 		})
 	case TicketTiedEvent:
 		return m.applyTicketTied(instance, typed)
+	case TicketUntiedEvent:
+		m.changeHolder(instance, header, func(session *Session) {
+			session.TicketID = NoTicket
+		})
 	case SessionEndedEvent:
 		holder, isHeld := m.heldSession(instance, header)
 		if !isHeld {

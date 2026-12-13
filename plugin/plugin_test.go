@@ -139,11 +139,17 @@ func TestManifestNamesThePluginMinime(t *testing.T) {
 	require.Equal(t, "minime", manifest["name"])
 }
 
-func TestTicketSkillRunsTheTieWithTheTypedArguments(t *testing.T) {
+func TestEachSkillRunsItsSessionCommand(t *testing.T) {
 	t.Parallel()
-	content, err := fs.ReadFile(Files(), "skills/ticket/SKILL.md")
-	require.NoError(t, err)
-	text := string(content)
-	require.True(t, strings.HasPrefix(text, "---\nname: ticket\n"))
-	require.Contains(t, text, " session tie $ARGUMENTS")
+	skills := map[string]string{
+		"ticket":   " session tie $ARGUMENTS\n",
+		"unticket": " session untie\n",
+	}
+	for name, command := range skills {
+		content, err := fs.ReadFile(Files(), "skills/"+name+"/SKILL.md")
+		require.NoError(t, err)
+		text := string(content)
+		require.True(t, strings.HasPrefix(text, "---\nname: "+name+"\n"), name)
+		require.Contains(t, text, command, name)
+	}
 }

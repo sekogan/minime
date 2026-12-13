@@ -69,3 +69,26 @@ func tieSession(ctx context.Context, stdout io.Writer, bridgeDirectory, tokenPat
 	_, err = fmt.Fprintf(stdout, "The session is tied to %s now. Its title is %q.\n", ticket.ID, ticket.Title)
 	return err
 }
+
+func runSessionUntie(_ context.Context, args []string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
+	}
+	return untieSession(os.Stdout, launch.ContainerBridgeDirectory, time.Now())
+}
+
+// untieSession appends the "untie" line for the current session of the
+// bridge directory.
+func untieSession(stdout io.Writer, bridgeDirectory string, now time.Time) error {
+	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
+	session, err := reporter.CurrentSession()
+	if err != nil {
+		return err
+	}
+	err = reporter.Untie(session, now)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, "The session is free now.")
+	return err
+}

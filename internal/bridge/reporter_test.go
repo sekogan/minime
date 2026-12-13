@@ -440,6 +440,14 @@ func TestTieWritesTheTicketLine(t *testing.T) {
 	require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
 }
 
+func TestUntieWritesTheUntieLine(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	require.NoError(t, log.reporter.Untie(testSession, at(1)))
+	_, event := log.onlyLine(t, eventUntie)
+	require.Equal(t, model.TicketUntiedEvent{EventHeader: header(1)}, event)
+}
+
 func TestCurrentSessionIsTheSessionOfTheLastStart(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
@@ -530,6 +538,7 @@ func TestReporterNeedsALogPath(t *testing.T) {
 	input := readHookInput(t, "session-start-startup")
 	require.ErrorIs(t, NewReporter("").Report(bytes.NewReader(input), at(1)), errMissingPath)
 	require.ErrorIs(t, NewReporter("").Tie(testSession, model.Ticket{ID: "PROJ-1"}, at(1)), errMissingPath)
+	require.ErrorIs(t, NewReporter("").Untie(testSession, at(1)), errMissingPath)
 }
 
 func TestReporterNeedsTheBridgeDirectory(t *testing.T) {

@@ -50,6 +50,12 @@ var commandTable = []command{
 		run:       runSessionTie,
 	},
 	{
+		topic:   "session",
+		word:    "untie",
+		summary: "Free the current session of its ticket. Works inside the container of an instance.",
+		run:     runSessionUntie,
+	},
+	{
 		topic:      "picker",
 		word:       "rows",
 		arguments:  "[TICKET]",
