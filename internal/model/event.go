@@ -81,4 +81,5 @@ type TicketTiedEvent struct {
 // SessionEndedEvent says that the session left its instance.
 type SessionEndedEvent struct {
 	EventHeader
+	SessionName string
 }

@@ -286,6 +286,19 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	require.Equal(t, before, m.Sessions())
 }
 
+func TestEndOfTheSessionSetsItsNameIfSet(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1), SessionName: "named"})
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), SessionName: "renamed"})
+	require.Equal(t, "renamed", requireSession(t, m, sessionA).Name)
+
+	m = newModelWithLiveSession(t, NoTicket)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1), SessionName: "named"})
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2)})
+	require.Equal(t, "named", requireSession(t, m, sessionA).Name)
+}
+
 func TestStartOfTheHeldSessionChangesOnlyTheNameForAnySource(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)

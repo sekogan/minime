@@ -16,7 +16,7 @@
 //     agent. It also has "waits-for", a list of "command", "agent" and
 //     "wakeup". The list is empty when nothing is set to wake the agent.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
-//   - "end" has no other field.
+//   - "end" has "name" if set.
 //
 // Example:
 //
@@ -119,7 +119,9 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 			encoded.Type = typed.Ticket.Type
 		})
 	case model.SessionEndedEvent:
-		return newLine(typed.EventHeader, eventEnd, func(*line) {})
+		return newLine(typed.EventHeader, eventEnd, func(encoded *line) {
+			encoded.Name = typed.SessionName
+		})
 	default:
 		return line{}, fmt.Errorf("%w: unknown type %T", model.ErrInvalidEvent, event)
 	}
@@ -189,7 +191,7 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventEnd:
-		return model.SessionEndedEvent{EventHeader: header}, nil
+		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name}, nil
 	default:
 		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
 	}
