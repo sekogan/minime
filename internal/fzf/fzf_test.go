@@ -25,6 +25,10 @@ const (
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
 	headerID       = "id-header"
+	alphaLabel     = "alpha 'label' {q} $(x)/"
+	betaLabel      = "beta-label/"
+	borderCorner   = "╭"
+	borderLine     = "─"
 	widthMark      = "width="
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
@@ -100,7 +104,9 @@ func runHelper(args []string) int {
 }
 
 // printRows takes the width and an optional ticket ID. Each row ends
-// with the width. A width that is not a number is an error.
+// with the width. The rows of the main list have a preview label. The
+// header and the row of the ticket list have none. A width that is not
+// a number is an error.
 func printRows(args []string) int {
 	if len(args) < 1 || len(args) > 2 {
 		return 2
@@ -109,11 +115,14 @@ func printRows(args []string) int {
 		return 2
 	}
 	width := widthMark + args[0]
-	rows := []string{"id-alpha" + testSeparator + "alpha row " + width, "id-beta" + testSeparator + "beta row " + width}
-	if len(args) == 2 {
-		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[1] + " " + width}
+	rows := []string{
+		"id-alpha" + testSeparator + alphaLabel + testSeparator + "alpha row " + width,
+		"id-beta" + testSeparator + betaLabel + testSeparator + "beta row " + width,
 	}
-	for _, row := range append([]string{headerID + testSeparator + testHeader}, rows...) {
+	if len(args) == 2 {
+		rows = []string{"id-gamma" + testSeparator + testSeparator + "gamma row of " + args[1] + " " + width}
+	}
+	for _, row := range append([]string{headerID + testSeparator + testSeparator + testHeader}, rows...) {
 		fmt.Println(row)
 	}
 	return 0
@@ -241,6 +250,20 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	require.Equal(t, Esc, m.waitForChoice().Key)
 }
 
+func TestPreviewLabelShowsTheHiddenLabelOfTheFocusedRow(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.waitForScreen(alphaLabel)
+	require.Equal(t, 1, strings.Count(m.screen(), alphaLabel))
+	require.Contains(t, m.screen(), borderCorner+" "+alphaLabel+" "+borderLine, "the label is padded at the left corner")
+	require.NotContains(t, m.screen(), betaLabel, "the list hides the label")
+	m.pressKey("Down")
+	m.waitForScreen(betaLabel)
+	require.NotContains(t, m.screen(), alphaLabel)
+	m.pressKey("Escape")
+	require.Equal(t, Esc, m.waitForChoice().Key)
+}
+
 func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, model.NoTicket, "beta row")
@@ -348,6 +371,7 @@ func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, testTicket, "gamma row of "+string(testTicket))
 	require.NotContains(t, m.screen(), "alpha row")
+	require.Contains(t, m.screen(), borderCorner+borderLine, "an empty label leaves no gap in the border")
 	m.pressKey("Enter")
 
 	require.Equal(t, "id-gamma", m.waitForChoice().RowID)

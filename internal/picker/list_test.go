@@ -16,8 +16,9 @@ import (
 )
 
 type printedRow struct {
-	id   RowID
-	text string
+	id    RowID
+	label string
+	text  string
 }
 
 // testWidth is the width of the tables in most tests.
@@ -32,9 +33,9 @@ func printTable(t *testing.T, list *List, ticket model.TicketID, width int) (pri
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
 	var rows []printedRow
 	for _, line := range strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n") {
-		require.Equal(t, 1, strings.Count(line, FieldSeparator), "%q", line)
-		id, text, _ := strings.Cut(line, FieldSeparator)
-		rows = append(rows, printedRow{id: RowID(id), text: text})
+		fields := strings.Split(line, FieldSeparator)
+		require.Len(t, fields, 3, "%q", line)
+		rows = append(rows, printedRow{id: RowID(fields[0]), label: fields[1], text: fields[2]})
 	}
 	require.NotEmpty(t, rows)
 	return rows[0], rows[1:]
@@ -508,6 +509,32 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 
 	err := f.list.Rows(context.Background(), &bytes.Buffer{}, "PROJ-9999", testWidth, testNow)
 	require.ErrorIs(t, err, model.ErrUnknownTicket)
+}
+
+func TestSessionRowsAreLabeledWithTheirDirectoryAndOtherRowsAreNot(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	nested := session("nested", ticket.ID, model.StateIdle, time.Minute, false)
+	nested.WorkDir = "/home/user/src/minime"
+	slashed := session("slashed", model.NoTicket, model.StateStopped, time.Hour, false)
+	slashed.WorkDir = "/home/user/my project/"
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{nested, slashed})
+
+	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
+		header, rows := printTable(t, f.list, list, testWidth)
+		require.Empty(t, header.label, "%q", list)
+		for _, row := range rows {
+			kind, _, err := parseRowID(row.id)
+			require.NoError(t, err)
+			if kind != sessionRow {
+				require.Empty(t, row.label, "%q", row.id)
+			}
+		}
+	}
+	rows := printRows(t, f.list, model.NoTicket)
+	require.Equal(t, "directory: minime/", findRow(t, rows, sessionRowID(nested.ID)).label)
+	require.Equal(t, "directory: my project/", findRow(t, rows, sessionRowID(slashed.ID)).label)
+	require.Equal(t, "directory: minime/", findRow(t, printRows(t, f.list, ticket.ID), sessionRowID(nested.ID)).label)
 }
 
 func TestTextFromOutsideCannotBreakARow(t *testing.T) {

@@ -2,9 +2,11 @@
 // program.
 //
 // fzf reads its rows from a command. Each row is a hidden row ID, the
-// field separator and the text that the user sees. The first row is the
-// header. fzf shows it above the other rows and never offers it as a
-// choice. fzf runs no command
+// field separator, a hidden preview label, the field separator and the
+// text that the user sees. fzf shows the label of the focused row at
+// the left end of the top border of the preview. A label that is not
+// empty gets one space on each side. The first row is the header. fzf shows it above
+// the other rows and never offers it as a choice. fzf runs no command
 // on Enter or Esc. It prints the choice of the user and ends. So the
 // caller acts on the choice in its own terminal.
 package fzf
@@ -30,6 +32,14 @@ const (
 	// while no row matches the typed text.
 	noMatchStatus = 1
 	rowIDField    = "{1}"
+	// labelField is the preview label of the row. fzf puts it in single
+	// quotes for the shell.
+	labelField = "{2}"
+	// labelPosition is the column of the preview label on the top border.
+	// The first column holds the corner of the border.
+	labelPosition = "2"
+	// visibleFields are the fields of the row that the user sees.
+	visibleFields = "3.."
 	// listWidthArgument is the shell expression for the width of the row
 	// text in cells. fzf knows it on "load" and "resize" but not on
 	// "start". The row text does not get the 5 cells left of the preview
@@ -70,7 +80,8 @@ type Commands struct {
 // Config describes the menus.
 type Config struct {
 	Commands Commands
-	// FieldSeparator ends the row ID at the start of each row.
+	// FieldSeparator ends the row ID and the preview label at the start
+	// of each row. Neither holds it.
 	FieldSeparator string
 	// PreviewHeadLines is the number of lines at the top of a preview
 	// that stay in place. The rest of the preview scrolls and starts at
@@ -173,11 +184,13 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		"--exact",
 		"--with-shell=" + shell,
 		"--delimiter=" + regexp.QuoteMeta(r.config.FieldSeparator),
-		"--with-nth=2..",
+		"--with-nth=" + visibleFields,
 		"--header-lines=1",
 		"--prompt=" + prompt,
 		"--bind=load:unbind(load)+reload:" + rows,
 		"--bind=resize:reload:" + rows,
+		"--bind=focus:transform-preview-label:[ -z " + labelField + " ] || printf ' %s ' " + labelField,
+		"--preview-label-pos=" + labelPosition,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + rowIDField,
 		"--preview-window=follow,~" + strconv.Itoa(r.config.PreviewHeadLines),
 		"--print-query",
