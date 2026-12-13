@@ -302,6 +302,77 @@ func TestTicketListUsesTheSameGroups(t *testing.T) {
 	)
 }
 
+// withPriority returns the session with the session priority.
+func withPriority(s model.Session, priority model.Priority) model.Session {
+	s.Priority = priority
+	return s
+}
+
+func TestHigherPriorityComesFirstInsideNeedsAction(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("old-blocker", model.NoTicket, model.StateAsking, time.Hour, true), model.PriorityBlocker),
+		withPriority(session("new-major", model.NoTicket, model.StateIdle, time.Minute, true), model.PriorityMajor),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-major"))
+}
+
+func TestHigherPriorityComesFirstAmongActiveSessions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("old-blocker", model.NoTicket, model.StateWaiting, time.Hour, false), model.PriorityBlocker),
+		withPriority(session("new-major", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityMajor),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-major"))
+}
+
+func TestLatestActivityBreaksATieOfPriority(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("old-asking", model.NoTicket, model.StateAsking, time.Hour, true), model.PriorityCritical),
+		withPriority(session("new-asking", model.NoTicket, model.StateAsking, time.Minute, true), model.PriorityCritical),
+		withPriority(session("old-working", model.NoTicket, model.StateWorking, time.Hour, false), model.PriorityCritical),
+		withPriority(session("new-working", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityCritical),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("new-asking"), sessionRowID("old-asking"))
+	requireOrder(t, rows, sessionRowID("new-working"), sessionRowID("old-working"))
+}
+
+func TestGroupWinsOverPriority(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("active-blocker", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityBlocker),
+		withPriority(session("asking-minor", model.NoTicket, model.StateAsking, time.Hour, false), model.PriorityMinor),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("asking-minor"), sessionRowID("active-blocker"))
+}
+
+func TestPriorityDoesNotOrderThePastGroup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("old-blocker", model.NoTicket, model.StateStopped, time.Hour, false), model.PriorityBlocker),
+		withPriority(session("new-minor", model.NoTicket, model.StateStopped, time.Minute, false), model.PriorityMinor),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("new-minor"), sessionRowID("old-blocker"))
+}
+
+func TestTicketListSortsByPriorityToo(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
+		withPriority(session("old-blocker", ticket.ID, model.StateWorking, time.Hour, false), model.PriorityBlocker),
+		withPriority(session("new-minor", ticket.ID, model.StateWorking, time.Minute, false), model.PriorityMinor),
+		session("new-default", ticket.ID, model.StateWorking, time.Second, false),
+	})
+	rows := printRows(t, f.list, ticket.ID)
+	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-default"), sessionRowID("new-minor"))
+}
+
 func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
 	t.Parallel()
 	named := session("named", unreadTicket, model.StateIdle, 2*time.Minute, true)

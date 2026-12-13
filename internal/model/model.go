@@ -62,6 +62,9 @@ type Session struct {
 	// HasStoppedDuringTurn is true when the session stopped while it
 	// was working. Its transcript tail can then miss the end of the turn.
 	HasStoppedDuringTurn bool
+	// Priority is the session priority. NoPriority means that the user
+	// set none.
+	Priority Priority
 }
 
 func (s Session) copied() Session {
@@ -133,6 +136,46 @@ func RecordedTicketKind(kind TicketKind) (TicketKind, error) {
 	return kind, nil
 }
 
+// Priority is the priority of a session or a ticket.
+type Priority string
+
+// The priorities from low to high. NoPriority means that none is set.
+const (
+	NoPriority       Priority = ""
+	PriorityMinor    Priority = "minor"
+	PriorityMajor    Priority = "major"
+	PriorityCritical Priority = "critical"
+	PriorityBlocker  Priority = "blocker"
+)
+
+// Priorities lists every priority from low to high.
+var Priorities = []Priority{PriorityMinor, PriorityMajor, PriorityCritical, PriorityBlocker}
+
+// DefaultPriority is the effective priority of a session without a
+// priority.
+const DefaultPriority = PriorityMajor
+
+// RecordedPriority returns the priority that a stored record or a log
+// line holds. A record written before priorities existed holds none.
+// It returns NoPriority then. A priority that is not in Priorities is
+// an error that wraps ErrUnknownPriority.
+func RecordedPriority(priority Priority) (Priority, error) {
+	if priority == NoPriority {
+		return NoPriority, nil
+	}
+	if !slices.Contains(Priorities, priority) {
+		return NoPriority, fmt.Errorf("%w %q", ErrUnknownPriority, priority)
+	}
+	return priority, nil
+}
+
+// ComparePriorities returns a negative number if a is lower than b, zero
+// if they are equal and a positive number if a is higher. NoPriority is
+// lower than every priority in Priorities.
+func ComparePriorities(a, b Priority) int {
+	return slices.Index(Priorities, a) - slices.Index(Priorities, b)
+}
+
 // Ticket holds what Jira says about a ticket.
 type Ticket struct {
 	ID    TicketID
@@ -153,6 +196,7 @@ var (
 	ErrDuplicateTicket   = errors.New("duplicate ticket")
 	ErrDuplicateSession  = errors.New("duplicate session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
+	ErrUnknownPriority   = errors.New("unknown priority")
 )
 
 // Model holds the tickets and the sessions. A lookup returns a copy. Only
@@ -210,6 +254,9 @@ func (m *Model) checkSession(session Session) error {
 			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownTicket, session.TicketID)
 		}
 	}
+	if _, err := RecordedPriority(session.Priority); err != nil {
+		return fmt.Errorf("%w %q: %w", ErrInvalidSession, session.ID, err)
+	}
 	switch session.State {
 	case StateStopped:
 		if session.IsLive() {
@@ -223,6 +270,16 @@ func (m *Model) checkSession(session Session) error {
 		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, session.ID, session.State)
 	}
 	return nil
+}
+
+// EffectivePriority returns the priority that the picker sorts the
+// session by. It is the session priority, or DefaultPriority for a
+// session without one.
+func (m *Model) EffectivePriority(session Session) Priority {
+	if session.Priority == NoPriority {
+		return DefaultPriority
+	}
+	return session.Priority
 }
 
 // Ticket returns the ticket with this ID.

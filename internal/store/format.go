@@ -36,11 +36,13 @@ type sessionRecord struct {
 	LastSeenAt time.Time          `json:"last_seen_at"`
 	InstanceID model.InstanceID   `json:"instance_id"`
 	LogOffset  model.LogOffset    `json:"log_offset"`
-	// TranscriptTail and HasStoppedDuringTurn are missing in a file
-	// written before they existed. Such a file loads with an empty tail
-	// and without a stop during a turn.
+	// TranscriptTail, HasStoppedDuringTurn and Priority are missing in
+	// a file written before they existed. Such a file loads with an
+	// empty tail, without a stop during a turn and without a session
+	// priority.
 	TranscriptTail       []messageRecord `json:"transcript_tail,omitempty"`
 	HasStoppedDuringTurn bool            `json:"has_stopped_during_turn,omitempty"`
+	Priority             model.Priority  `json:"priority,omitempty"`
 }
 
 // messageRecord is one message of the transcript tail of a session.
@@ -100,7 +102,11 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind}
 	sessions := make([]model.Session, 0, len(record.Sessions))
 	for _, sessionRecord := range record.Sessions {
-		sessions = append(sessions, sessionOfRecord(sessionRecord, ticket.ID))
+		session, err := sessionOfRecord(sessionRecord, ticket.ID)
+		if err != nil {
+			return model.Ticket{}, nil, err
+		}
+		sessions = append(sessions, session)
 	}
 	return ticket, sessions, nil
 }
@@ -115,7 +121,7 @@ func decodeSessionFile(name string, content []byte) (model.Session, error) {
 	if err != nil {
 		return model.Session{}, err
 	}
-	return sessionOfRecord(record, model.NoTicket), nil
+	return sessionOfRecord(record, model.NoTicket)
 }
 
 // TODO(design): what "mm" does with a stored file of an older format. Today an unknown field is an error.
@@ -149,6 +155,7 @@ func recordOfSession(session model.Session) sessionRecord {
 		LogOffset:            session.LogOffset,
 		TranscriptTail:       recordsOfMessages(session.TranscriptTail),
 		HasStoppedDuringTurn: session.HasStoppedDuringTurn,
+		Priority:             session.Priority,
 	}
 }
 
@@ -168,7 +175,11 @@ func messagesOfRecords(records []messageRecord) []model.TranscriptMessage {
 	return messages
 }
 
-func sessionOfRecord(record sessionRecord, ticket model.TicketID) model.Session {
+func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session, error) {
+	priority, err := model.RecordedPriority(record.Priority)
+	if err != nil {
+		return model.Session{}, fmt.Errorf("session %q: %w", record.ID, err)
+	}
 	return model.Session{
 		ID:                   record.ID,
 		TicketID:             ticket,
@@ -182,5 +193,6 @@ func sessionOfRecord(record sessionRecord, ticket model.TicketID) model.Session 
 		LogOffset:            record.LogOffset,
 		TranscriptTail:       messagesOfRecords(record.TranscriptTail),
 		HasStoppedDuringTurn: record.HasStoppedDuringTurn,
-	}
+		Priority:             priority,
+	}, nil
 }
