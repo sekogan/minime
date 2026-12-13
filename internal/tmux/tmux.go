@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -231,27 +232,42 @@ func (s *Server) FindPane(ctx context.Context, instance model.InstanceID) (Pane,
 // LiveInstances returns the instances whose tagged pane is not dead,
 // ordered by ID. It returns none if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) ([]model.InstanceID, error) {
+	titles, err := s.PaneTitles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(titles)), nil
+}
+
+// PaneTitles returns the pane title of each instance whose tagged pane
+// is not dead. A title can be empty. An instance without such a pane
+// has no entry. It returns none if no tmux server runs.
+func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, error) {
 	output, err := s.run(ctx, "list-panes", "-a",
 		"-f", "#{!=:#{"+tagOption+"},}",
-		"-F", "#{pane_dead} #{"+tagOption+"}")
+		"-F", "#{pane_dead} #{"+tagOption+"} #{pane_title}")
 	if errors.Is(err, errNoServer) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var live []model.InstanceID
+	titles := map[model.InstanceID]string{}
 	for _, line := range outputLines(output) {
-		isDead, instance, isCut := strings.Cut(line, fieldSeparator)
-		if !isCut || instance == "" {
+		fields := strings.SplitN(line, fieldSeparator, 3)
+		if len(fields) != 3 || fields[1] == "" {
 			return nil, fmt.Errorf("%w: %q", errBadOutput, line)
 		}
-		if isDead != flagTrue {
-			live = append(live, model.InstanceID(instance))
+		if fields[0] == flagTrue {
+			continue
 		}
+		instance := model.InstanceID(fields[1])
+		if _, isShared := titles[instance]; isShared {
+			return nil, fmt.Errorf("%w %q", errSharedTag, instance)
+		}
+		titles[instance] = fields[2]
 	}
-	slices.Sort(live)
-	return slices.Compact(live), nil
+	return titles, nil
 }
 
 // IsVisible reports whether an attached client shows the window of the

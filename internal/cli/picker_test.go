@@ -281,7 +281,7 @@ func (f pickerFixture) waitForRows(t *testing.T) {
 	t.Helper()
 	f.waitFor(t, "the picker shows its rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, typedPrompt) && strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, standInPaneTitle) && strings.Contains(screen, actionRowText)
 	})
 }
 
@@ -368,7 +368,7 @@ func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
 	f.sendKeys(t, "-l", "create")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, typedPrompt)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, standInPaneTitle)
 	})
 	f.sendKeys(t, "Enter")
 

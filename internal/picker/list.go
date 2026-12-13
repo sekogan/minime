@@ -85,6 +85,10 @@ type Screen interface {
 	// CurrentInstance returns the instance whose window the user sees
 	// now. It is empty if the user sees no window of an instance.
 	CurrentInstance(ctx context.Context) (model.InstanceID, error)
+	// PaneTitles returns the pane title of each instance that has a
+	// live pane. A title can be empty. An instance without a live pane
+	// has no entry.
+	PaneTitles(ctx context.Context) (map[model.InstanceID]string, error)
 }
 
 // List prints the rows and the previews of the picker.
@@ -115,11 +119,15 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now
 	if err != nil {
 		return err
 	}
+	paneTitles, err := l.screen.PaneTitles(ctx)
+	if err != nil {
+		return err
+	}
 	var rows []row
 	if ticket == model.NoTicket {
-		rows = mainRows(m, now)
+		rows = mainRows(m, paneTitles, now)
 	} else {
-		rows, err = ticketRows(m, ticket, now)
+		rows, err = ticketRows(m, ticket, paneTitles, now)
 		if err != nil {
 			return err
 		}
@@ -133,7 +141,7 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, now
 	return nil
 }
 
-func mainRows(m *model.Model, now time.Time) []row {
+func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	ticketWidth := ticketColumnWidth(m)
 	var rows []row
 	for _, session := range m.Sessions() {
@@ -146,7 +154,7 @@ func mainRows(m *model.Model, now time.Time) []row {
 			text: columns(
 				fit(string(session.State), stateWidth),
 				fit(ticketColumn, ticketWidth),
-				fit(cleanLine(session.Label()), labelWidth),
+				fit(cleanLine(sessionLabel(session, paneTitles)), labelWidth),
 				fit("", typeWidth),
 				age(session.StateSince, now),
 				mark(session.IsUnread()),
@@ -175,21 +183,21 @@ func mainRows(m *model.Model, now time.Time) []row {
 	return append(rows, actionRow(newFreeRowID(), "create a new free session"))
 }
 
-func ticketRows(m *model.Model, ticket model.TicketID, now time.Time) ([]row, error) {
+func ticketRows(m *model.Model, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	return append(ticketSessionRows(m, ticket, now), actionRow(newSessionRowID(ticket), "create a new session")), nil
+	return append(ticketSessionRows(m, ticket, paneTitles, now), actionRow(newSessionRowID(ticket), "create a new session")), nil
 }
 
-func ticketSessionRows(m *model.Model, ticket model.TicketID, now time.Time) []row {
+func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.SessionsOfTicket(ticket) {
 		rows = append(rows, row{
 			id: sessionRowID(session.ID),
 			text: columns(
 				fit(string(session.State), stateWidth),
-				fit(cleanLine(session.Label()), labelWidth),
+				fit(cleanLine(sessionLabel(session, paneTitles)), labelWidth),
 				age(session.StateSince, now),
 				mark(session.IsUnread()),
 			),
@@ -199,6 +207,17 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, now time.Time) []r
 	}
 	sortRows(rows)
 	return rows
+}
+
+// sessionLabel returns the pane title of a live session, as tmux shows
+// it. The title can be empty. A session without a live pane returns its
+// own label.
+func sessionLabel(session model.Session, paneTitles map[model.InstanceID]string) string {
+	title, hasPane := paneTitles[session.InstanceID]
+	if hasPane {
+		return title
+	}
+	return session.Label()
 }
 
 // TicketHeader is the header of the ticket list. It names the ticket.

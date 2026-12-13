@@ -288,6 +288,29 @@ func TestWindowNameFollowsThePaneTitle(t *testing.T) {
 	}
 }
 
+func TestPaneTitlesHoldEveryLivePaneAndNoDeadOne(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	titles, err := server.PaneTitles(testContext(t))
+	require.NoError(t, err)
+	require.Empty(t, titles)
+
+	server.open(testInstance, model.NoTicket, "sh", "-c", `printf '\033]2;%s\033\\' "$1"; exec sleep 300`, "sh", "two words")
+	server.open(otherInstance, testTicket, "sh", "-c", `printf '\033]2;\033\\'; exec sleep 300`)
+	server.open("p5w2", testTicket, "sh", "-c", "exit 1")
+	require.Eventually(t, func() bool {
+		return server.pane("p5w2").IsDead
+	}, waitTimeout, waitInterval)
+
+	require.Eventually(t, func() bool {
+		titles, err = server.PaneTitles(testContext(t))
+		require.NoError(t, err)
+		return titles[testInstance] == "two words" && titles[otherInstance] == ""
+	}, waitTimeout, waitInterval)
+	require.Len(t, titles, 2)
+	require.Contains(t, titles, otherInstance, "an empty title has an entry")
+}
+
 func TestCommandThatFailsAtOnceLeavesADeadPane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
