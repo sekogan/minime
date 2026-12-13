@@ -17,6 +17,23 @@ func (m *Model) AddTicket(ticket Ticket) error {
 	return nil
 }
 
+// RemoveTicket removes the ticket. It returns ErrUnknownTicket for an ID
+// that the model does not hold and ErrTicketInUse for a ticket that a
+// session holds.
+func (m *Model) RemoveTicket(id TicketID) error {
+	if id == NoTicket {
+		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
+	}
+	if _, exists := m.tickets[id]; !exists {
+		return fmt.Errorf("%w %q", ErrUnknownTicket, id)
+	}
+	if !m.CanRemoveTicket(id) {
+		return fmt.Errorf("%w %q", ErrTicketInUse, id)
+	}
+	delete(m.tickets, id)
+	return nil
+}
+
 // StartSession adds a new session in a new instance. The user sees the
 // session from now on.
 func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, instance InstanceID, now time.Time) error {

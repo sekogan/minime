@@ -98,6 +98,7 @@ type Ticket struct {
 // The errors of the model.
 var (
 	ErrUnknownTicket    = errors.New("unknown ticket")
+	ErrTicketInUse      = errors.New("ticket has sessions")
 	ErrUnknownSession   = errors.New("unknown session")
 	ErrSessionExists    = errors.New("session exists")
 	ErrInstanceInUse    = errors.New("instance holds another session")
@@ -225,6 +226,11 @@ func (m *Model) SessionsOfTicket(id TicketID) []Session {
 		return nil
 	}
 	return m.sessionsWhere(func(s Session) bool { return s.TicketID == id })
+}
+
+// CanRemoveTicket reports whether no session holds the ticket.
+func (m *Model) CanRemoveTicket(id TicketID) bool {
+	return len(m.SessionsOfTicket(id)) == 0
 }
 
 // LiveSessions returns the sessions that have an instance, ordered by ID.

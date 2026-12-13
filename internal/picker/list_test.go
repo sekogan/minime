@@ -281,7 +281,7 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 	}
 }
 
-func TestTicketListHoldsTheSessionsOfTheTicketAndItsAction(t *testing.T) {
+func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, unreadTicket)
@@ -290,7 +290,11 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsAction(t *testing.T) {
 	require.NotContains(t, rows[0].text, string(unreadTicket))
 
 	rows = printRows(t, f.list, emptyTicket)
-	require.Equal(t, []RowID{newSessionRowID(emptyTicket)}, rowIDs(rows), "a ticket without sessions starts with its action")
+	require.Equal(t, []RowID{newSessionRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
+		"only a ticket without sessions can be forgotten")
+
+	rows = printRows(t, f.list, stoppedTicket)
+	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
 	err := f.list.Rows(context.Background(), &bytes.Buffer{}, "PROJ-9999", testNow)
 	require.ErrorIs(t, err, model.ErrUnknownTicket)

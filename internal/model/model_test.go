@@ -181,6 +181,24 @@ func TestAddTicketKeepsTheStoredTicket(t *testing.T) {
 	require.ErrorIs(t, m.AddTicket(Ticket{Title: "no ID"}), ErrMissingInput)
 }
 
+func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	m.StopSessionsNotIn(nil, at(1))
+	require.NoError(t, m.AddTicket(Ticket{ID: ticketB, Title: "unused", Type: "Task"}))
+
+	require.ErrorIs(t, m.RemoveTicket(ticketA), ErrTicketInUse, "a stopped session still holds its ticket")
+	require.NoError(t, m.RemoveTicket(ticketB))
+	requireInvariants(t, m)
+	_, exists := m.Ticket(ticketB)
+	require.False(t, exists)
+	_, exists = m.Ticket(ticketA)
+	require.True(t, exists)
+
+	require.ErrorIs(t, m.RemoveTicket(ticketB), ErrUnknownTicket)
+	require.ErrorIs(t, m.RemoveTicket(NoTicket), ErrMissingInput)
+}
+
 func TestStartSessionRejectsMissingOrConflictingInput(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
