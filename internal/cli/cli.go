@@ -69,7 +69,7 @@ var commandTable = []command{
 	{
 		topic:      "tmux",
 		word:       "setup",
-		summary:    "Set the popup key and the hooks of tmux.",
+		summary:    "Set the popup key, the chooser keys and the hooks of tmux.",
 		isPlumbing: true,
 		run:        runTmuxSetup,
 	},

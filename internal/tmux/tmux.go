@@ -48,6 +48,19 @@ const (
 	kittyQueryTitlePattern = "Gi=*#,a=q#,*"
 )
 
+var chooserKeys = map[string]string{"w": "-Zw", "s": "-Zs"}
+
+// chooserFormat is the line format of "choose-tree" in tmux 3.8. One
+// change sets it apart from the default. The line of a window of an
+// instance shows no pane title, because the window name is that title.
+var chooserFormat = "#{?pane_format," +
+	`#{?pane_marked,#[fg=thememagenta],}#{?pane_floating_flag,#[underscore],}#{pane_current_command}#[fg=themelightgrey]#{pane_flags}#{?#{&&:#{pane_title},#{!=:#{pane_title},#{host_short}}},: "#{pane_title}",}` +
+	",window_format," +
+	`#{?window_marked_flag,#[fg=thememagenta],}#{window_name}#[fg=themelightgrey]#{window_flags}#{?#{` + tagOption + `},,#{?#{&&:#{==:#{window_panes},1},#{&&:#{pane_title},#{!=:#{pane_title},#{host_short}}}},: "#{pane_title}",}}` +
+	"," +
+	`#[fg=themelightgrey]#{session_windows} windows#{?session_grouped, (group #{session_group}: #{session_group_list}),}#{?session_attached, (attached),}` +
+	"}"
+
 var repairTitle = fmt.Sprintf(
 	`if-shell -F "#{m:%s,#{pane_title}}" "select-pane -T \"#{%s}\"" "set-option -p -F %s \"#{pane_title}\""`,
 	kittyQueryTitlePattern, goodTitleOption, goodTitleOption)
@@ -373,7 +386,9 @@ func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pa
 // takes the text of the query as the pane title. The hook then restores
 // the last other title of the pane. Setup uses one fixed slot of each
 // hook. So a second run replaces its own hooks and keeps the hooks of
-// the user.
+// the user. Setup also binds the chooser keys "w" and "s" to the tmux
+// default commands. Their lines omit the pane title of a window of an
+// instance. That title is already the window name.
 func (s *Server) Setup(ctx context.Context, program string) error {
 	if !programPattern.MatchString(program) {
 		return fmt.Errorf("%w %q", errBadProgram, program)
@@ -386,6 +401,9 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
 	}
 	args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle)
+	for key, flags := range chooserKeys {
+		args = append(args, commandSeparator, "bind-key", key, "choose-tree", flags, "-F", chooserFormat)
+	}
 	_, err := s.run(ctx, args...)
 	return err
 }
