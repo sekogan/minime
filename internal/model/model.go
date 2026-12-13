@@ -76,9 +76,9 @@ func (s Session) IsUnread() bool {
 	return s.StateSince.After(s.LastSeenAt)
 }
 
-// Label returns the session name. A session without a name returns the
+// DisplayName returns the session name. A session without a name returns the
 // start of its first prompt.
-func (s Session) Label() string {
+func (s Session) DisplayName() string {
 	if s.Name != "" {
 		return s.Name
 	}

@@ -21,7 +21,7 @@ const FieldSeparator = "\t"
 const (
 	stateWidth         = 8
 	minimumTicketWidth = 12
-	labelWidth         = 40
+	nameWidth          = 40
 	typeWidth          = 8
 	ageWidth           = 4
 	columnGap          = "  "
@@ -49,7 +49,7 @@ func mainHeader(m *model.Model) string {
 	return columns(
 		fit("STATE", stateWidth),
 		fit("TICKET", ticketColumnWidth(m)),
-		fit("LABEL", labelWidth),
+		fit("NAME", nameWidth),
 		fit("", typeWidth),
 		fmt.Sprintf("%*s", ageWidth, "AGE"),
 	)
@@ -154,7 +154,7 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 			text: columns(
 				fit(string(session.State), stateWidth),
 				fit(ticketColumn, ticketWidth),
-				fit(cleanLine(sessionLabel(session, paneTitles)), labelWidth),
+				fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth),
 				fit("", typeWidth),
 				age(session.StateSince, now),
 				mark(session.IsUnread()),
@@ -170,7 +170,7 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 			text: columns(
 				fit(ticketState, stateWidth),
 				fit(cleanLine(string(ticket.ID)), ticketWidth),
-				fit(cleanLine(ticket.Title), labelWidth),
+				fit(cleanLine(ticket.Title), nameWidth),
 				fit(cleanLine(string(ticket.Type)), typeWidth),
 				age(activity, now),
 				readMark,
@@ -197,7 +197,7 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[mod
 			id: sessionRowID(session.ID),
 			text: columns(
 				fit(string(session.State), stateWidth),
-				fit(cleanLine(sessionLabel(session, paneTitles)), labelWidth),
+				fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth),
 				age(session.StateSince, now),
 				mark(session.IsUnread()),
 			),
@@ -209,15 +209,15 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[mod
 	return rows
 }
 
-// sessionLabel returns the pane title of a live session, as tmux shows
-// it. The title can be empty. A session without a live pane returns its
-// own label.
-func sessionLabel(session model.Session, paneTitles map[model.InstanceID]string) string {
+// sessionDisplayName returns the pane title of a live session, as tmux
+// shows it. The title can be empty. A session without a live pane
+// returns its own display name.
+func sessionDisplayName(session model.Session, paneTitles map[model.InstanceID]string) string {
 	title, hasPane := paneTitles[session.InstanceID]
 	if hasPane {
 		return title
 	}
-	return session.Label()
+	return session.DisplayName()
 }
 
 // TicketHeader is the header of the ticket list. It names the ticket.
