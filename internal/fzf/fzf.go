@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/sekogan/minime/internal/model"
@@ -58,10 +57,12 @@ var (
 	// previewWidthArgument is the shell expression for the width of the
 	// preview text in cells.
 	previewWidthArgument = `"$FZF_PREVIEW_COLUMNS"`
-	errBadCommand        = errors.New("bad command for fzf")
-	errBadSeparator      = errors.New("bad field separator")
-	errBadHeadLines      = errors.New("bad number of preview head lines")
-	errBadOutput         = errors.New("unexpected output of fzf")
+	// previewHeightArgument is the shell expression for the height of the
+	// preview in lines.
+	previewHeightArgument = `"$FZF_PREVIEW_LINES"`
+	errBadCommand         = errors.New("bad command for fzf")
+	errBadSeparator       = errors.New("bad field separator")
+	errBadOutput          = errors.New("unexpected output of fzf")
 )
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -73,7 +74,9 @@ type Commands struct {
 	// is the ticket list of a ticket.
 	Rows []string
 	// Preview prints the preview of a row. The adapter appends the width
-	// of the preview text and then the row ID.
+	// of the preview text, the height of the preview in lines and then
+	// the row ID. The height is a positive decimal number. fzf shows the
+	// preview from its first line.
 	Preview []string
 }
 
@@ -83,10 +86,6 @@ type Config struct {
 	// FieldSeparator ends the row ID and the preview label at the start
 	// of each row. Neither holds it.
 	FieldSeparator string
-	// PreviewHeadLines is the number of lines at the top of a preview
-	// that stay in place. The rest of the preview scrolls and starts at
-	// its bottom.
-	PreviewHeadLines int
 }
 
 // Key is the key that closed a menu.
@@ -116,15 +115,11 @@ type Runner struct {
 	config Config
 }
 
-// New returns a runner. It rejects a missing command, an empty separator,
-// a negative number of preview head lines and an argument that holds a
-// brace. fzf would read a brace as the start of a field of the row.
+// New returns a runner. It rejects a missing command, an empty separator
+// and an argument that holds a brace. fzf would read a brace as the start of a field of the row.
 func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
-	}
-	if config.PreviewHeadLines < 0 {
-		return nil, fmt.Errorf("%w: %d", errBadHeadLines, config.PreviewHeadLines)
 	}
 	for name, command := range map[string][]string{
 		"rows":    config.Commands.Rows,
@@ -191,8 +186,7 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		"--bind=resize:reload:" + rows,
 		"--bind=focus:transform-preview-label:[ -z " + labelField + " ] || printf ' %s ' " + labelField,
 		"--preview-label-pos=" + labelPosition,
-		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + rowIDField,
-		"--preview-window=follow,~" + strconv.Itoa(r.config.PreviewHeadLines),
+		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 		"--print-query",
 		"--expect=" + escKey + "," + ctrlCKey,
 	}, nil

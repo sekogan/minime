@@ -39,6 +39,7 @@ var (
 	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
 	errUnknownKey   = errors.New("unknown key from fzf")
 	errBadWidth     = errors.New("bad width")
+	errBadHeight    = errors.New("bad height")
 )
 
 // pickerSettings are the settings of the picker and of the start of an
@@ -147,10 +148,14 @@ func runPickerRows(ctx context.Context, args []string) error {
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
-	if len(args) != 2 {
-		return fmt.Errorf("%w: want a width and one row ID, got %q", errWrongArgumentCount, args)
+	if len(args) != 3 {
+		return fmt.Errorf("%w: want a width, a height and one row ID, got %q", errWrongArgumentCount, args)
 	}
 	width, err := parseWidth(args[0])
+	if err != nil {
+		return err
+	}
+	height, err := parseHeight(args[1])
 	if err != nil {
 		return err
 	}
@@ -158,7 +163,20 @@ func runPickerPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Preview(ctx, os.Stdout, picker.RowID(args[1]), width, time.Now())
+	return list.Preview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
+}
+
+// parseHeight reads a height in lines. It must be a positive decimal
+// number.
+func parseHeight(text string) (int, error) {
+	height, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("%w %q: %w", errBadHeight, text, err)
+	}
+	if height < 1 {
+		return 0, fmt.Errorf("%w %q: not positive", errBadHeight, text)
+	}
+	return height, nil
 }
 
 // parseWidth reads a width in terminal cells. It must be a decimal
@@ -215,8 +233,7 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 			Rows:    []string{program, "picker", "rows"},
 			Preview: []string{program, "picker", "preview"},
 		},
-		FieldSeparator:   picker.FieldSeparator,
-		PreviewHeadLines: picker.PreviewHeadLines,
+		FieldSeparator: picker.FieldSeparator,
 	})
 	if err != nil {
 		return nil, err

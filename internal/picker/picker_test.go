@@ -508,50 +508,102 @@ func TestRowIDKeepsAnyValueAndHoldsOnlySafeCharacters(t *testing.T) {
 	}
 }
 
-func TestPreviewOfALiveSessionShowsItsWindow(t *testing.T) {
+func TestPreviewOfALiveSessionIsOnlyItsCleanWindowText(t *testing.T) {
 	t.Parallel()
 	live := session("live", model.NoTicket, model.StateWorking, time.Minute, false)
 	f := newFixture(t, nil, []model.Session{live})
 	f.screen.texts[live.InstanceID] = "first line\n  \x1b[31msecond\x1b[0m line\n"
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testWidth, testNow))
-	require.Contains(t, output.String(), "first line\n  second line")
-	require.NotContains(t, withoutColors(output.String()), "\x1b")
+	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testWidth, testHeight, testNow))
+	lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
+	require.Len(t, lines, 2)
+	require.Contains(t, lines[0], "first line")
+	require.Contains(t, lines[1], "second line")
+	require.NotContains(t, output.String(), "\x1b")
 }
 
-func TestPreviewOfAWindowThatCannotBeReadShowsNoPaneContent(t *testing.T) {
+func TestPreviewOfALongWindowTextShowsItsLastLines(t *testing.T) {
+	t.Parallel()
+	live := session("live", model.NoTicket, model.StateWorking, time.Minute, false)
+	f := newFixture(t, nil, []model.Session{live})
+	var window []string
+	for i := range 10 {
+		window = append(window, fmt.Sprintf("line %d", i))
+	}
+	f.screen.texts[live.InstanceID] = strings.Join(window, "\n") + "\n"
+
+	for _, height := range []int{1, 3, 10, 25} {
+		lines := previewOfHeight(t, f, sessionRowID(live.ID), testWidth, height)
+		require.Equal(t, window[max(len(window)-height, 0):], lines, "height %d", height)
+	}
+}
+
+func TestPreviewOfAWindowThatCannotBeReadIsOneLineWithTheReason(t *testing.T) {
 	t.Parallel()
 	live := session("live", model.NoTicket, model.StateWorking, time.Minute, false)
 	f := newFixture(t, nil, []model.Session{live})
 
-	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(live.ID), testWidth, testNow))
-	require.Contains(t, output.String(), live.WorkDir)
-	require.Contains(t, output.String(), errFake.Error())
+	lines := previewOf(t, f, sessionRowID(live.ID), testWidth)
+	require.Len(t, lines, 1)
+	require.Contains(t, lines[0], errFake.Error())
 }
 
-func TestPreviewOfOtherRowsNamesTheirObject(t *testing.T) {
+func TestPreviewOfAStoppedSessionOrAnActionIsOneSentence(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
 
-	for row, wanted := range map[RowID][]string{
-		sessionRowID(stopped.ID):     {stopped.WorkDir, stopped.PromptHead, string(ticket.ID), ticket.Title},
-		ticketRowID(ticket.ID):       {ticket.Title, string(ticket.Type), stopped.PromptHead},
-		newFreeRowID():               {"free session"},
-		newSessionRowID(ticket.ID):   {string(ticket.ID)},
-		forgetTicketRowID(ticket.ID): {string(ticket.ID)},
+	for row, wanted := range map[RowID]string{
+		sessionRowID(stopped.ID):     "resumes",
+		newFreeRowID():               "free session",
+		newSessionRowID(ticket.ID):   string(ticket.ID),
+		forgetTicketRowID(ticket.ID): string(ticket.ID),
 	} {
-		var output bytes.Buffer
-		require.NoError(t, f.list.Preview(context.Background(), &output, row, testWidth, testNow))
-		for _, part := range wanted {
-			require.Contains(t, output.String(), part, "%q", row)
+		lines := previewOf(t, f, row, testWidth)
+		require.Len(t, lines, 1, "%q", row)
+		require.Contains(t, lines[0], wanted, "%q", row)
+		require.True(t, strings.HasSuffix(lines[0], "."), "%q", row)
+	}
+	err := f.list.Preview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, testNow)
+	require.ErrorIs(t, err, errBadRow)
+}
+
+func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	live := session("live", ticket.ID, model.StateWorking, time.Minute, false)
+	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
+	free := session("free", model.NoTicket, model.StateIdle, time.Minute, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{live, stopped, free})
+
+	lines := previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, 2)
+	require.Len(t, lines, 3, "the table is never cut to the height")
+	require.Equal(t, headerText(ticketListColumns(testWidth)), lines[0])
+	require.Contains(t, lines[1], stateStyles[model.StateWorking].glyph)
+	require.Contains(t, lines[2], stopped.PromptHead)
+}
+
+func TestPreviewDoesNotRepeatTheRow(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Technical task"}
+	live := session("live", ticket.ID, model.StateWorking, time.Minute, false)
+	unreadable := session("unreadable", ticket.ID, model.StateIdle, time.Minute, false)
+	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{live, unreadable, stopped})
+	f.screen.texts[live.InstanceID] = "window text"
+
+	for _, s := range []model.Session{live, unreadable, stopped} {
+		preview := strings.Join(previewOf(t, f, sessionRowID(s.ID), testWidth), "\n")
+		repeated := []string{s.WorkDir, s.PromptHead, string(ticket.ID), ticket.Title, string(s.State), stateStyles[s.State].glyph}
+		for _, part := range repeated {
+			require.NotContains(t, preview, part, "%q", s.ID)
 		}
 	}
-	err := f.list.Preview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testNow)
-	require.ErrorIs(t, err, errBadRow)
+	preview := strings.Join(previewOf(t, f, ticketRowID(ticket.ID), testWidth), "\n")
+	require.NotContains(t, preview, ticket.Title)
+	require.NotContains(t, preview, string(ticket.Type))
 }
 
 func TestCleanLineLeavesOneLineWithoutControlCharacters(t *testing.T) {
@@ -585,49 +637,13 @@ func TestCleanLineLeavesOneLineWithoutControlCharacters(t *testing.T) {
 	require.Equal(t, "tab here", cleanLine("tab\there"))
 }
 
-func TestPreviewValuesOfSessionsAndTicketsStartInOneColumn(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
-
-	values := map[string]string{
-		nameLabel:      stopped.PromptHead,
-		directoryLabel: stopped.WorkDir,
-		titleLabel:     ticket.Title,
-		typeLabel:      string(ticket.Type),
-	}
-	valueStarts := map[int]bool{}
-	for _, row := range []RowID{sessionRowID(stopped.ID), ticketRowID(ticket.ID)} {
-		for _, line := range previewOf(t, f, row, testWidth) {
-			for label, value := range values {
-				if strings.HasPrefix(line, label) {
-					valueStarts[strings.Index(line, value)] = true
-				}
-			}
-		}
-	}
-	require.Len(t, valueStarts, 1)
-}
-
-func TestPreviewRowsOfATicketTakeTheFullWidth(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
-
-	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, ticketRowID(ticket.ID), testWidth, testNow))
-	require.Contains(t, "\n"+output.String(), "\n"+stateStyles[model.StateStopped].glyph)
-}
-
 func TestTableOfATicketPreviewFillsThePreviewWidth(t *testing.T) {
 	t.Parallel()
 	f, long := tableFixture(t)
 	for _, width := range []int{60, 90, 140} {
 		lines := previewOf(t, f, ticketRowID(long), width)
-		require.Greater(t, len(lines), PreviewHeadLines)
-		for _, line := range lines[PreviewHeadLines-1:] {
+		require.NotEmpty(t, lines)
+		for _, line := range lines {
 			require.Len(t, cells(line), width, "%q", line)
 		}
 	}
@@ -635,48 +651,12 @@ func TestTableOfATicketPreviewFillsThePreviewWidth(t *testing.T) {
 
 func previewOf(t *testing.T, f fixture, row RowID, width int) []string {
 	t.Helper()
+	return previewOfHeight(t, f, row, width, testHeight)
+}
+
+func previewOfHeight(t *testing.T, f fixture, row RowID, width, height int) []string {
+	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.Preview(context.Background(), &output, row, width, testNow))
+	require.NoError(t, f.list.Preview(context.Background(), &output, row, width, height, testNow))
 	return strings.Split(strings.TrimSuffix(withoutColors(output.String()), "\n"), "\n")
-}
-
-func TestPreviewHeadHoldsTheFieldsAndTheContentFollowsIt(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	live := session("live", ticket.ID, model.StateWorking, time.Minute, false)
-	unreadable := session("unreadable", ticket.ID, model.StateIdle, time.Minute, false)
-	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{live, unreadable, stopped})
-	f.screen.texts[live.InstanceID] = "window text"
-
-	sessionLabels := []string{nameLabel, ticketLabel, directoryLabel}
-	for row, wanted := range map[RowID]string{
-		sessionRowID(live.ID):       "window text",
-		sessionRowID(unreadable.ID): errFake.Error(),
-	} {
-		lines := previewOf(t, f, row, testWidth)
-		require.Len(t, lines, PreviewHeadLines+1, "%q", row)
-		for i, label := range sessionLabels {
-			require.True(t, strings.HasPrefix(lines[i], label), "%q", row)
-		}
-		require.Empty(t, lines[PreviewHeadLines-1], "%q", row)
-		require.Contains(t, lines[PreviewHeadLines], wanted, "%q", row)
-	}
-
-	require.Len(t, previewOf(t, f, sessionRowID(stopped.ID), testWidth), len(sessionLabels))
-
-	lines := previewOf(t, f, ticketRowID(ticket.ID), testWidth)
-	require.Len(t, lines, PreviewHeadLines+3)
-	require.Equal(t, headerText(ticketListColumns(testWidth)), lines[PreviewHeadLines-1])
-}
-
-func TestPreviewOfASessionDoesNotRepeatTheStateOfItsRow(t *testing.T) {
-	t.Parallel()
-	stopped := session("resting", model.NoTicket, model.StateStopped, time.Hour, false)
-	f := newFixture(t, nil, []model.Session{stopped})
-
-	for _, line := range previewOf(t, f, sessionRowID(stopped.ID), testWidth) {
-		require.NotContains(t, line, string(model.StateStopped))
-		require.NotContains(t, line, stateStyles[model.StateStopped].glyph)
-	}
 }

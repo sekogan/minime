@@ -39,7 +39,8 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		{"picker", "rows", "80", "PROJ-1", "PROJ-2"},
 		{"picker", "preview"},
 		{"picker", "preview", "80"},
-		{"picker", "preview", "80", "a", "b"},
+		{"picker", "preview", "80", "20"},
+		{"picker", "preview", "80", "20", "a", "b"},
 	} {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
@@ -47,11 +48,16 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"picker", "rows", "PROJ-1"},
 		{"picker", "rows", "", "PROJ-1"},
-		{"picker", "preview", "wide", "session:a"},
-		{"picker", "preview", "", "session:a"},
+		{"picker", "preview", "wide", "20", "session:a"},
+		{"picker", "preview", "", "20", "session:a"},
 	} {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errBadWidth, "%q", args)
+	}
+	for _, height := range []string{"", "tall", "0", "-3"} {
+		args := []string{"picker", "preview", "80", height, "session:a"}
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errBadHeight, "%q", args)
 	}
 	err := Run(context.Background(), []string{"picker", "open", "now"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errUnexpectedArguments)
