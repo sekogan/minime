@@ -184,7 +184,7 @@ func (p *Picker) header(ctx context.Context, ticket model.TicketID) (string, err
 		return "", err
 	}
 	if ticket == model.NoTicket {
-		return mainHeader(m), nil
+		return headerText(mainColumns(m)), nil
 	}
 	found, exists := m.Ticket(ticket)
 	if !exists {

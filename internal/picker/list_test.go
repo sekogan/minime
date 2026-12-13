@@ -287,7 +287,7 @@ func TestUnreadMarkStandsInItsOwnColorBetweenTheStateAndTheTicket(t *testing.T) 
 	plain := withoutColors(text)
 	require.Less(t, strings.Index(plain, string(model.StateIdle)), strings.Index(plain, unreadMark), "%q", plain)
 	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, string(unreadTicket)), "%q", plain)
-	header := mainHeader(f.store.model)
+	header := headerText(mainColumns(f.store.model))
 	headerColumn := len(cells(header[:strings.Index(header, "TICKET")]))
 	rowColumn := len(cells(plain[:strings.Index(plain, string(unreadTicket))]))
 	require.Equal(t, headerColumn, rowColumn, "%q", plain)
@@ -310,7 +310,9 @@ func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
 		text := findRow(t, rows, sessionRowID(id)).text
 		require.NotEmpty(t, strings.TrimSpace(withoutColors(textOutside(text, quietColor))), "%q", text)
 		live, _ := f.store.model.Session(id)
-		require.True(t, strings.HasSuffix(text, paint(quietColor, age(live.StateSince, testNow))), "%q: the age is quiet", text)
+		lastQuiet := text[strings.LastIndex(text, quietColor):]
+		require.True(t, strings.HasSuffix(lastQuiet, colorReset), "%q: the age is quiet", text)
+		require.Equal(t, age(live.StateSince, testNow), strings.TrimSpace(withoutColors(lastQuiet)), "%q: the age is quiet", text)
 	}
 }
 
@@ -423,7 +425,7 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 		session("free", model.NoTicket, model.StateWorking, time.Minute, false),
 	})
 	rows := printRows(t, f.list, model.NoTicket)
-	header := mainHeader(f.store.model)
+	header := headerText(mainColumns(f.store.model))
 	nameColumn := utf8.RuneCountInString(header[:strings.Index(header, "NAME")])
 	for _, id := range []RowID{sessionRowID("tied"), ticketRowID(long.ID)} {
 		require.Contains(t, findRow(t, rows, id).text, string(long.ID))
@@ -492,7 +494,75 @@ func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
 	} {
 		text := strings.TrimSpace(age(testNow.Add(-elapsed), testNow))
 		require.True(t, strings.HasSuffix(text, unit), "%v: %q", elapsed, text)
-		require.Len(t, age(testNow.Add(-elapsed), testNow), ageWidth)
+		require.LessOrEqual(t, len(age(testNow.Add(-elapsed), testNow)), ageWidth)
 	}
 	require.Equal(t, noTicketMark, strings.TrimSpace(age(time.Time{}, testNow)))
+}
+
+// frameColumn is a column of a table as a test sees it. The frame and
+// the middle columns are all frameColumns.
+type frameColumn struct {
+	name           string
+	width          int
+	isRightAligned bool
+}
+
+// tableColumns returns every column of a table with the middle columns.
+func tableColumns(middle []column) []frameColumn {
+	all := []frameColumn{{name: stateHeader, width: stateWordWidth}, {width: markWidth}}
+	for _, c := range middle {
+		all = append(all, frameColumn{name: c.name, width: c.width})
+	}
+	return append(all, frameColumn{name: ageHeader, width: ageWidth, isRightAligned: true})
+}
+
+// columnStarts returns the first cell of each column. The glyph and one
+// space come before the first column.
+func columnStarts(all []frameColumn) []int {
+	starts := make([]int, 0, len(all))
+	start := glyphWidth + 1
+	for _, c := range all {
+		starts = append(starts, start)
+		start += c.width + len(columnGap)
+	}
+	return starts
+}
+
+func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
+	t.Parallel()
+	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: "Long key", Type: "Improvement of everything"}
+	base := orderFixture(t).store.model
+	f := newFixture(t, append(base.Tickets(), long), append(base.Sessions(),
+		session("long-unread", long.ID, model.StateWaiting, time.Minute, true),
+		session("long-stopped", long.ID, model.StateStopped, time.Hour, false),
+	))
+	for list, middle := range map[model.TicketID][]column{
+		model.NoTicket: mainColumns(f.store.model),
+		long.ID:        ticketListColumns(),
+		unreadTicket:   ticketListColumns(),
+	} {
+		rows := printRows(t, f.list, list)
+		lines := []string{headerText(middle)}
+		for _, row := range rows[:len(rows)-1] {
+			lines = append(lines, withoutColors(row.text))
+		}
+		all := tableColumns(middle)
+		starts := columnStarts(all)
+		lastColumn := len(all) - 1
+		for _, line := range lines {
+			runes := cells(line)
+			require.Len(t, runes, starts[lastColumn]+all[lastColumn].width, "%q", line)
+			for _, start := range starts[1:] {
+				require.Equal(t, columnGap, string(runes[start-len(columnGap):start]), "%q", line)
+			}
+		}
+		header := cells(headerText(middle))
+		for i, c := range all {
+			nameStart := starts[i]
+			if c.isRightAligned {
+				nameStart += c.width - len(c.name)
+			}
+			require.Equal(t, c.name, string(header[nameStart:nameStart+len(c.name)]), "%q", c.name)
+		}
+	}
 }
