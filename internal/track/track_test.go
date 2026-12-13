@@ -247,6 +247,23 @@ func TestWindowMovesToTheTmuxSessionThatFits(t *testing.T) {
 	require.Equal(t, 1, f.panes.moves)
 }
 
+func TestUntiedWindowMovesBackToTheFreeTmuxSession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance, model.TicketTiedEvent{
+		EventHeader: header(1, firstSession),
+		Ticket:      model.Ticket{ID: testTicketID},
+	})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
+
+	f.logs.append(firstInstance, model.TicketUntiedEvent{EventHeader: header(3, firstSession)})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(4)))
+	require.Equal(t, model.NoTicket, f.panes.ticketOf[firstInstance])
+	require.True(t, f.store.session(t, firstSession).IsFree())
+}
+
 func TestBridgeWithoutLiveInstanceIsRemoved(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)

@@ -263,6 +263,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		DialogOpenedEvent{EventHeader: header(sessionA, 3)},
 		TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "?"},
 		TicketTiedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
+		TicketUntiedEvent{EventHeader: header(sessionA, 3)},
 		SessionEndedEvent{EventHeader: header(sessionA, 3)},
 		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceClear},
 		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceResume},
@@ -352,6 +353,20 @@ func TestTieToAKnownTicketKeepsItsFacts(t *testing.T) {
 	require.Equal(t, "first", ticket.Title)
 	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
 	require.Empty(t, m.SessionsOfTicket(ticketA))
+}
+
+func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 1)})
+	require.True(t, requireSession(t, m, sessionA).IsFree())
+	_, exists := m.Ticket(ticketA)
+	require.True(t, exists)
+	require.Empty(t, m.SessionsOfTicket(ticketA))
+	requireInvariants(t, m)
+
+	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 2)})
+	require.True(t, requireSession(t, m, sessionA).IsFree())
 }
 
 func TestApplyRejectsAnInvalidEvent(t *testing.T) {

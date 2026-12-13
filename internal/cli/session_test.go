@@ -164,3 +164,31 @@ func TestTieNeedsOneTicketID(t *testing.T) {
 		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
 	}
 }
+
+func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	var output bytes.Buffer
+	require.NoError(t, untieSession(&output, f.bridgeDirectory, time.Now()))
+	require.NotEmpty(t, output.String())
+
+	events := f.events(t)
+	require.Len(t, events, 2)
+	untied, isUntie := events[1].(model.TicketUntiedEvent)
+	require.True(t, isUntie, "%T", events[1])
+	require.Equal(t, tieSessionID, untied.SessionID)
+}
+
+func TestUntieFailsWithoutAStartedSession(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDirectory, bridge.LogFileName), 0))
+	require.Error(t, untieSession(&bytes.Buffer{}, f.bridgeDirectory, time.Now()))
+	require.Empty(t, f.events(t))
+}
+
+func TestUntieTakesNoArguments(t *testing.T) {
+	t.Parallel()
+	err := Run(context.Background(), []string{"session", "untie", "PROJ-1"}, &bytes.Buffer{})
+	require.ErrorIs(t, err, errWrongArgumentCount)
+}

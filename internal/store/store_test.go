@@ -148,6 +148,22 @@ func TestTieMovesTheSessionIntoTheTicketFile(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(root, "sessions", "free-session.json"))
 }
 
+func TestUntieMovesTheSessionIntoItsOwnFile(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	store := newStore(t, root)
+	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
+	err := store.Update(context.Background(), func(m *model.Model) error {
+		return m.Apply(tiedInstance, model.TicketUntiedEvent{
+			EventHeader: model.EventHeader{Time: startTime.Add(2 * time.Minute), SessionID: tiedID},
+		})
+	})
+	require.NoError(t, err)
+
+	require.Empty(t, sessionIDsInTicketFile(t, filepath.Join(root, "tickets", "PROJ-1.json")))
+	require.FileExists(t, filepath.Join(root, "sessions", "tied-session.json"))
+}
+
 func TestTicketFileWinsOverTheOwnFileOfASession(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

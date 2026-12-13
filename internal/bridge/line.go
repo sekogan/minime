@@ -16,6 +16,7 @@
 //     agent. It also has "waits-for", a list of "command", "agent" and
 //     "wakeup". The list is empty when nothing is set to wake the agent.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
+//   - "untie" has no other fields. It frees the session of its ticket.
 //   - "end" has "name" if set. It has "no-transcript" set to true if
 //     Claude Code has no transcript of the session.
 //
@@ -43,6 +44,7 @@ const (
 	eventDialog   = "dialog"
 	eventTurnEnd  = "turn-end"
 	eventTicket   = "ticket"
+	eventUntie    = "untie"
 	eventEnd      = "end"
 	lineSeparator = '\n'
 )
@@ -120,6 +122,8 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 			encoded.Title = typed.Ticket.Title
 			encoded.Type = typed.Ticket.Type
 		})
+	case model.TicketUntiedEvent:
+		return newLine(typed.EventHeader, eventUntie, func(*line) {})
 	case model.SessionEndedEvent:
 		return newLine(typed.EventHeader, eventEnd, func(encoded *line) {
 			encoded.Name = typed.SessionName
@@ -193,6 +197,8 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		}
 		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
+	case eventUntie:
+		return model.TicketUntiedEvent{EventHeader: header}, nil
 	case eventEnd:
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:
