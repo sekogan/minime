@@ -68,7 +68,8 @@ func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
 
 var ownColors = strings.NewReplacer(
 	actionColor, "", askingColor, "", workingColor, "", waitingColor, "",
-	idleColor, "", unreadColor, "", quietColor, "", promptColor, "", colorReset, "",
+	idleColor, "", unreadColor, "", quietColor, "", promptColor, "", blockerColor, "",
+	criticalColor, "", colorReset, "",
 )
 
 func withoutColors(text string) string {
@@ -615,7 +616,7 @@ func TestStatusColumnsComeFirstAndTheNameComesLast(t *testing.T) {
 	} {
 		require.Equal(t, nameHeader, middle[len(middle)-1].name, "%q", list)
 		header, rows := printTable(t, f.list, list, testWidth)
-		names := []string{stateHeader, unreadMark, ageHeader}
+		names := []string{stateHeader, unreadMark, priorityHeader, ageHeader}
 		for _, c := range middle {
 			names = append(names, c.name)
 		}
@@ -636,7 +637,7 @@ func TestRowsStartWithAHeaderThatNamesTheColumns(t *testing.T) {
 	f := orderFixture(t)
 	for _, list := range []model.TicketID{model.NoTicket, unreadTicket, emptyTicket} {
 		header, _ := printTable(t, f.list, list, testWidth)
-		for _, name := range []string{stateHeader, nameHeader, ageHeader} {
+		for _, name := range []string{stateHeader, priorityHeader, nameHeader, ageHeader} {
 			require.Contains(t, header.text, name, "%q", list)
 		}
 	}
@@ -786,6 +787,7 @@ func tableColumns(middle []column) []frameColumn {
 	all := []frameColumn{
 		{name: stateHeader, width: stateWordWidth},
 		{name: unreadMark, width: markWidth, gap: markGap},
+		{name: priorityHeader, width: priorityWidth, gap: markGap},
 		{name: ageHeader, width: ageWidth, gap: markGap, isRightAligned: true},
 	}
 	for _, c := range middle {
@@ -812,10 +814,10 @@ func TestHeaderAndObjectRowsOfBothTablesShareTheColumnBoundaries(t *testing.T) {
 	t.Parallel()
 	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: "Long key", Type: "Improvement of everything"}
 	base := orderFixture(t).store.model
-	f := newFixture(t, append(base.Tickets(), long), append(base.Sessions(),
+	f := newFixture(t, append(base.Tickets(), long), append(append(base.Sessions(),
 		session("long-unread", long.ID, model.StateWaiting, time.Minute, true),
 		session("long-stopped", long.ID, model.StateStopped, time.Hour, false),
-	))
+	), sessionsOfEveryPriority(long.ID)...))
 	for list, middle := range map[model.TicketID][]column{
 		model.NoTicket: mainColumns(f.store.model, testWidth),
 		long.ID:        ticketListColumns(testWidth),
@@ -853,5 +855,158 @@ func TestEveryStateWordAndKindWordFitsTheStateColumn(t *testing.T) {
 	for kind := range kindGlyphs {
 		_, word := ticketStyle(model.Ticket{ID: "PROJ-1", Kind: kind})
 		require.LessOrEqual(t, utf8.RuneCountInString(word), stateWordWidth, "%q", word)
+	}
+}
+
+var allPriorities = append([]model.Priority{model.NoPriority}, model.Priorities...)
+
+// sessionsOfEveryPriority returns a live and a stopped session of each
+// priority. Each is tied to the ticket.
+func sessionsOfEveryPriority(ticket model.TicketID) []model.Session {
+	var sessions []model.Session
+	for _, priority := range allPriorities {
+		name := "priority-" + string(priority)
+		sessions = append(sessions,
+			withPriority(session(name+"-live", ticket, model.StateWorking, time.Minute, true), priority),
+			withPriority(session(name+"-stopped", ticket, model.StateStopped, time.Hour, false), priority),
+		)
+	}
+	return sessions
+}
+
+// priorityCellText returns the text of the priority cell as a row shows it.
+func priorityCellText(priority model.Priority) string {
+	style := priorityStyles[priority]
+	return paint(style.color, fit(style.symbol, priorityWidth))
+}
+
+// priorityCell returns the priority cell of a row without its color.
+func priorityCell(text string) string {
+	all := tableColumns(nil)
+	start := columnStarts(all)[slices.IndexFunc(all, func(c frameColumn) bool { return c.name == priorityHeader })]
+	return string(cells(withoutColors(text))[start : start+priorityWidth])
+}
+
+func TestEveryPriorityHasItsOwnCellText(t *testing.T) {
+	t.Parallel()
+	texts := map[string]model.Priority{}
+	for _, priority := range allPriorities {
+		text := priorityCellText(priority)
+		if other, isShared := texts[text]; isShared {
+			require.ElementsMatch(t, []model.Priority{model.NoPriority, model.PriorityMajor}, []model.Priority{other, priority})
+			require.Empty(t, strings.TrimSpace(text))
+			continue
+		}
+		texts[text] = priority
+	}
+	for _, priority := range model.Priorities {
+		_, exists := priorityStyles[priority]
+		require.True(t, exists, "%q", priority)
+	}
+}
+
+func TestMajorShowsABlankCell(t *testing.T) {
+	t.Parallel()
+	require.Empty(t, priorityStyles[model.PriorityMajor].symbol)
+}
+
+func TestEveryPrioritySymbolFitsItsCell(t *testing.T) {
+	t.Parallel()
+	for priority, style := range priorityStyles {
+		require.LessOrEqual(t, utf8.RuneCountInString(style.symbol), priorityWidth, "%q", priority)
+	}
+}
+
+func TestNoPrioritySymbolUsesTheUnreadColor(t *testing.T) {
+	t.Parallel()
+	for priority, style := range priorityStyles {
+		require.NotEqual(t, unreadColor, style.color, "%q", priority)
+	}
+}
+
+func TestPriorityCellStandsBetweenTheMarkAndTheAge(t *testing.T) {
+	t.Parallel()
+	blocker := withPriority(session("blocker", model.NoTicket, model.StateIdle, time.Minute, true), model.PriorityBlocker)
+	f := newFixture(t, nil, []model.Session{blocker})
+	plain := withoutColors(findRow(t, printRows(t, f.list, model.NoTicket), sessionRowID(blocker.ID)).text)
+	symbol := priorityStyles[model.PriorityBlocker].symbol
+	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, symbol), "%q", plain)
+	require.Less(t, strings.Index(plain, symbol), strings.Index(plain, age(blocker.StateSince, testNow)), "%q", plain)
+}
+
+func TestRowsWithPrioritiesKeepTheFullWidth(t *testing.T) {
+	t.Parallel()
+	var tickets []model.Ticket
+	for _, priority := range allPriorities {
+		tickets = append(tickets, model.Ticket{ID: model.TicketID("PROJ-" + string(priority)), Title: "T", Type: "Task", Priority: priority})
+	}
+	f := newFixture(t, tickets, sessionsOfEveryPriority(tickets[0].ID))
+	for _, list := range []model.TicketID{model.NoTicket, tickets[0].ID} {
+		minimum := 0
+		for _, width := range []int{0, 75, 160} {
+			lines := tableLines(t, f.list, list, width)
+			if width == 0 {
+				minimum = len(cells(lines[0]))
+			}
+			for _, line := range lines {
+				require.Len(t, cells(line), max(width, minimum), "width %d: %q", width, line)
+			}
+		}
+	}
+}
+
+func TestTiedSessionShowsTheTicketPriority(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Priority: model.PriorityCritical}
+	tied := withPriority(session("tied", ticket.ID, model.StateWorking, time.Minute, false), model.PriorityMinor)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
+		text := findRow(t, printRows(t, f.list, list), sessionRowID(tied.ID)).text
+		require.Equal(t, priorityStyles[model.PriorityCritical].symbol, priorityCell(text), "%q", text)
+	}
+}
+
+func TestFreeSessionShowsItsOwnPriority(t *testing.T) {
+	t.Parallel()
+	free := withPriority(session("free", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityBlocker)
+	f := newFixture(t, nil, []model.Session{free})
+	text := findRow(t, printRows(t, f.list, model.NoTicket), sessionRowID(free.ID)).text
+	require.Equal(t, priorityStyles[model.PriorityBlocker].symbol, priorityCell(text), "%q", text)
+}
+
+func TestTicketRowShowsTheTicketPriority(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Priority: model.PriorityCritical}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	text := findRow(t, printRows(t, f.list, model.NoTicket), ticketRowID(ticket.ID)).text
+	require.Equal(t, priorityStyles[model.PriorityCritical].symbol, priorityCell(text), "%q", text)
+}
+
+func TestTicketWithoutPriorityShowsABlankCell(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	text := findRow(t, printRows(t, f.list, model.NoTicket), ticketRowID(ticket.ID)).text
+	require.Equal(t, " ", priorityCell(text), "%q", text)
+}
+
+func TestQuietRowKeepsTheColorOfItsSymbol(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "Title of the ticket", Type: "Task", Priority: model.PriorityCritical}
+	stopped := withPriority(session("stopped", model.NoTicket, model.StateStopped, time.Minute, false), model.PriorityBlocker)
+	stopped.Name = "name-of-stopped"
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
+	rows := printRows(t, f.list, model.NoTicket)
+	for id, quiet := range map[RowID]struct {
+		priority model.Priority
+		name     string
+	}{
+		sessionRowID(stopped.ID): {model.PriorityBlocker, stopped.Name},
+		ticketRowID(ticket.ID):   {model.PriorityCritical, ticket.Title},
+	} {
+		text := findRow(t, rows, id).text
+		require.Contains(t, text, priorityCellText(quiet.priority), "%q", text)
+		require.Contains(t, text, quiet.name, "%q", text)
+		require.NotContains(t, textOutside(text, quietColor), quiet.name, "%q: the name stays dim", text)
 	}
 }

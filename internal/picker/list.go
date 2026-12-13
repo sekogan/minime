@@ -27,6 +27,7 @@ const (
 	minimumTicketWidth = 12
 	minimumNameWidth   = 20
 	ageWidth           = 4
+	priorityWidth      = 1
 	columnGap          = "  "
 	markGap            = " "
 	unreadMark         = "●"
@@ -40,6 +41,8 @@ const (
 	idleColor          = "\x1b[32m"
 	unreadColor        = "\x1b[33m"
 	quietColor         = "\x1b[2m"
+	blockerColor       = "\x1b[1;31m"
+	criticalColor      = "\x1b[31m"
 	promptColor        = "\x1b[1m"
 	promptMark         = "> "
 	colorReset         = "\x1b[0m"
@@ -89,6 +92,24 @@ func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 	return stateStyle{glyph: glyph, color: quietColor, isQuiet: true}, word
 }
 
+// priorityStyle is the look of the priority cell of a row. The symbol
+// fits priorityWidth cells. An empty symbol leaves the cell blank.
+type priorityStyle struct {
+	symbol string
+	color  string
+}
+
+// priorityStyles holds the look of each priority.
+// PriorityMajor is the default, so its cell is blank and only the
+// unusual rows stand out. NoPriority is blank too. No symbol is yellow,
+// because the unread mark before the cell is yellow.
+var priorityStyles = map[model.Priority]priorityStyle{
+	model.PriorityBlocker:  {symbol: "⇈", color: blockerColor},
+	model.PriorityCritical: {symbol: "↑", color: criticalColor},
+	model.PriorityMajor:    {},
+	model.PriorityMinor:    {symbol: "↓", color: quietColor},
+}
+
 var stateStyles = map[model.SessionState]stateStyle{
 	model.StateAsking:  {glyph: "🙋", color: askingColor},
 	model.StateWorking: {glyph: "🤖", color: workingColor},
@@ -121,6 +142,7 @@ const (
 type rowCells struct {
 	state    string
 	isUnread bool
+	priority model.Priority
 	ticket   string
 	name     string
 	age      string
@@ -136,9 +158,10 @@ type column struct {
 }
 
 const (
-	stateHeader = "STATE"
-	nameHeader  = "NAME"
-	ageHeader   = "AGE"
+	stateHeader    = "STATE"
+	priorityHeader = "P"
+	nameHeader     = "NAME"
+	ageHeader      = "AGE"
 )
 
 var markWidth = utf8.RuneCountInString(unreadMark)
@@ -171,29 +194,34 @@ func nameColumn(width int, fixed ...column) column {
 
 // tableLine is one line of a table: the header or an object row. Every
 // line has the same frame before the middle columns. The glyph, the
-// state, the mark and the age come first. The middle columns come last.
+// state, the mark, the priority and the age come first. The middle
+// columns come last.
 type tableLine struct {
-	glyph       string
-	state       string
-	stateColor  string
-	mark        string
-	markColor   string
-	age         string
-	ageColor    string
-	middle      []string
-	middleColor string
+	glyph         string
+	state         string
+	stateColor    string
+	mark          string
+	markColor     string
+	priority      string
+	priorityColor string
+	age           string
+	ageColor      string
+	middle        []string
+	middleColor   string
 }
 
 // text returns the line. Each part has its own color, so no reset cuts
 // another color short. Only the state word has the state color, not its
-// padding. The age is right-aligned. The mark has markGap on each side.
-// All other columns have columnGap between them.
+// padding. The age is right-aligned. The mark and the priority each
+// have markGap on both sides. All other columns have columnGap between
+// them.
 func (l tableLine) text() string {
 	word := cut(l.state, stateWordWidth)
 	ageText := cut(l.age, ageWidth)
 	return columns(
 		glyphCell(l.glyph)+" "+paint(l.stateColor, word)+padding(word, stateWordWidth)+
 			markGap+paint(l.markColor, fit(l.mark, markWidth))+markGap+
+			paint(l.priorityColor, fit(l.priority, priorityWidth))+markGap+
 			paint(l.ageColor, padding(ageText, ageWidth)+ageText),
 		paint(l.middleColor, columns(l.middle...)),
 	)
@@ -206,7 +234,7 @@ func headerText(middle []column) string {
 	for _, c := range middle {
 		names = append(names, fit(c.name, c.width))
 	}
-	return tableLine{state: stateHeader, mark: unreadMark, age: ageHeader, middle: names}.text()
+	return tableLine{state: stateHeader, mark: unreadMark, priority: priorityHeader, age: ageHeader, middle: names}.text()
 }
 
 // glyphCell returns the glyph. An empty glyph becomes blank cells of the
@@ -324,10 +352,11 @@ func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]s
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
 			text: rowText(middle, style, rowCells{
-				state:  word,
-				ticket: cleanLine(string(ticket.ID)),
-				name:   cleanLine(ticket.Title),
-				age:    age(activity, now),
+				state:    word,
+				priority: ticket.Priority,
+				ticket:   cleanLine(string(ticket.ID)),
+				name:     cleanLine(ticket.Title),
+				age:      age(activity, now),
 			}),
 			group:    pastGroup,
 			activity: activity,
@@ -369,6 +398,7 @@ func sessionListRow(middle []column, session model.Session, priority model.Prior
 		text: rowText(middle, stateStyles[session.State], rowCells{
 			state:    string(session.State),
 			isUnread: session.IsUnread(),
+			priority: priority,
 			ticket:   ticket,
 			name:     cleanLine(sessionDisplayName(session, paneTitles)),
 			age:      age(session.StateSince, now),
@@ -450,13 +480,15 @@ func columns(fields ...string) string {
 }
 
 // rowText returns the text of an object row in a table with the middle
-// columns. The mark of an unread row has its own color. The middle
-// columns are dim in a quiet row. The age is always dim.
+// columns. The mark of an unread row has its own color. The priority
+// symbol has its own color, also in a quiet row. The middle columns are
+// dim in a quiet row. The age is always dim.
 func rowText(middle []column, style stateStyle, cells rowCells) string {
 	mark, markColor := readMark, ""
 	if cells.isUnread {
 		mark, markColor = unreadMark, unreadColor
 	}
+	priority := priorityStyles[cells.priority]
 	middleColor := ""
 	if style.isQuiet {
 		middleColor = quietColor
@@ -466,15 +498,17 @@ func rowText(middle []column, style stateStyle, cells rowCells) string {
 		texts = append(texts, fit(c.text(cells), c.width))
 	}
 	return tableLine{
-		glyph:       style.glyph,
-		state:       cells.state,
-		stateColor:  style.color,
-		mark:        mark,
-		markColor:   markColor,
-		age:         cells.age,
-		ageColor:    quietColor,
-		middle:      texts,
-		middleColor: middleColor,
+		glyph:         style.glyph,
+		state:         cells.state,
+		stateColor:    style.color,
+		mark:          mark,
+		markColor:     markColor,
+		priority:      priority.symbol,
+		priorityColor: priority.color,
+		age:           cells.age,
+		ageColor:      quietColor,
+		middle:        texts,
+		middleColor:   middleColor,
 	}.text()
 }
 
