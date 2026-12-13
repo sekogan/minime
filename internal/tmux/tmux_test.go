@@ -516,6 +516,8 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 	binding := server.tmux("list-keys", "-T", "prefix", "j")
 	require.Contains(t, binding, "mm picker open")
 	require.Contains(t, binding, "-EE", "the popup must stay open after an error")
+	require.Contains(t, binding, "-s bg=terminal", "the popup must not take the background of popup-style")
+	require.Contains(t, binding, "-S bg=terminal", "the popup border must not take the background of popup-border-style")
 }
 
 func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
