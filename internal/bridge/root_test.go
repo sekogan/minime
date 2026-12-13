@@ -38,6 +38,7 @@ func oneEventOfEachType() []model.SessionEvent {
 		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "", WaitsFor: []model.WakeSource{}},
 		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug"}},
 		model.SessionEndedEvent{EventHeader: header(7)},
+		model.SessionEndedEvent{EventHeader: header(8), SessionName: "build logs", HasNoTranscript: true},
 	}
 }
 

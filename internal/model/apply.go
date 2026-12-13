@@ -15,7 +15,8 @@ var ErrInvalidEvent = errors.New("invalid event")
 // "/clear" or "/resume" gives the instance to another session. An event
 // from an instance that holds no session changes nothing. An event about
 // another session changes nothing too. Both happen after "/resume" in
-// another instance took the session away.
+// another instance took the session away. An end without a transcript
+// removes the session, because Claude Code cannot resume it.
 func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	if instance == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -49,10 +50,17 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	case TicketTiedEvent:
 		return m.applyTicketTied(instance, typed)
 	case SessionEndedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
-			session.setNameIfSet(typed.SessionName)
-			session.stop(typed.Time)
-		})
+		holder, isHeld := m.heldSession(instance, header)
+		if !isHeld {
+			return nil
+		}
+		if typed.HasNoTranscript {
+			delete(m.sessions, holder.ID)
+			return nil
+		}
+		holder.setNameIfSet(typed.SessionName)
+		holder.stop(typed.Time)
+		m.sessions[holder.ID] = holder
 	default:
 		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
 	}
@@ -60,12 +68,17 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 }
 
 func (m *Model) changeHolder(instance InstanceID, header EventHeader, change func(*Session)) {
-	holder, isHeld := m.SessionOfInstance(instance)
-	if !isHeld || holder.ID != header.SessionID {
+	holder, isHeld := m.heldSession(instance, header)
+	if !isHeld {
 		return
 	}
 	change(&holder)
 	m.sessions[holder.ID] = holder
+}
+
+func (m *Model) heldSession(instance InstanceID, header EventHeader) (Session, bool) {
+	holder, isHeld := m.SessionOfInstance(instance)
+	return holder, isHeld && holder.ID == header.SessionID
 }
 
 var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}

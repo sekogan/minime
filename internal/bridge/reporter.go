@@ -204,7 +204,8 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		if input.Reason == endReasonClear || input.Reason == endReasonResume {
 			return nil, false, nil
 		}
-		return model.SessionEndedEvent{EventHeader: header, SessionName: lastCustomTitle(input.TranscriptPath)}, true, nil
+		name, isMissing := readTranscript(input.TranscriptPath)
+		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: isMissing}, true, nil
 	default:
 		return nil, false, nil
 	}
@@ -243,15 +244,22 @@ type transcriptEntry struct {
 	CustomTitle string `json:"customTitle"`
 }
 
-// lastCustomTitle returns the name that the last rename in the
-// transcript gave the session. It returns "" if the transcript has no
-// rename or cannot be read. The format of the transcript is internal to
-// Claude Code, so a transcript that the bridge cannot read costs only
-// the name.
-func lastCustomTitle(transcriptPath string) string {
+// readTranscript returns the name that the last rename in the transcript
+// gave the session. The name is "" if the transcript has no rename or
+// cannot be read. The format of the transcript is internal to Claude
+// Code, so a transcript that the bridge cannot read costs only the name.
+//
+// isMissing is true when no file exists at a given path. Claude Code
+// writes no transcript for a session without content. An empty path or
+// another read error reports a transcript, so the session stays in the
+// model.
+func readTranscript(transcriptPath string) (name string, isMissing bool) {
+	if transcriptPath == "" {
+		return "", false
+	}
 	text, err := os.ReadFile(transcriptPath)
 	if err != nil {
-		return ""
+		return "", errors.Is(err, fs.ErrNotExist)
 	}
 	title := ""
 	for entryText := range bytes.Lines(text) {
@@ -263,7 +271,7 @@ func lastCustomTitle(transcriptPath string) string {
 			title = entry.CustomTitle
 		}
 	}
-	return title
+	return title, false
 }
 
 func promptHead(prompt string) string {
