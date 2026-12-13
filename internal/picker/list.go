@@ -23,14 +23,13 @@ const (
 	stateWidth         = glyphWidth + 1 + 8
 	minimumTicketWidth = 12
 	nameWidth          = 40
-	typeWidth          = 8
+	typeWordWidth      = stateWidth - glyphWidth - 1
 	ageWidth           = 4
 	columnGap          = "  "
 	unreadMark         = "●"
 	readMark           = " "
 	noTicketMark       = "-"
 	actionMark         = "+ "
-	ticketState        = "ticket"
 	actionColor        = "\x1b[32m"
 	askingColor        = "\x1b[30;43m"
 	workingColor       = "\x1b[36m"
@@ -51,7 +50,28 @@ type stateStyle struct {
 	isQuiet bool
 }
 
-var ticketStyle = stateStyle{glyph: "📋", color: quietColor, isQuiet: true}
+// ticketGlyphs maps a ticket type in lower case to its glyph. A type
+// without an entry shows otherTicketGlyph.
+var ticketGlyphs = map[string]string{
+	"bug":      "🐞",
+	"task":     "📋",
+	"story":    "📖",
+	"epic":     "⚡",
+	"sub-task": "🧩",
+}
+
+const otherTicketGlyph = "🎫"
+
+// ticketStyle returns the look of a ticket row and the word of its type.
+// The word takes the place of a state word.
+func ticketStyle(ticketType model.TicketType) (stateStyle, string) {
+	word := strings.ToLower(cleanLine(string(ticketType)))
+	glyph, isKnown := ticketGlyphs[word]
+	if !isKnown {
+		glyph = otherTicketGlyph
+	}
+	return stateStyle{glyph: glyph, color: quietColor, isQuiet: true}, fit(word, typeWordWidth)
+}
 
 var stateStyles = map[model.SessionState]stateStyle{
 	model.StateAsking:  {glyph: "🙋", color: askingColor},
@@ -77,7 +97,6 @@ func mainHeader(m *model.Model) string {
 		readMark,
 		fit("TICKET", ticketColumnWidth(m)),
 		fit("NAME", nameWidth),
-		fit("", typeWidth),
 		fmt.Sprintf("%*s", ageWidth, "AGE"),
 	)
 }
@@ -181,7 +200,6 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 			text: sessionRowText(session, now, columns(
 				fit(ticketColumn, ticketWidth),
 				fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth),
-				fit("", typeWidth),
 			)),
 			group:    sessionGroup(session),
 			activity: session.StateSince,
@@ -189,12 +207,12 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 	}
 	for _, ticket := range m.Tickets() {
 		activity := ticketActivity(m.SessionsOfTicket(ticket.ID))
+		style, word := ticketStyle(ticket.Type)
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
-			text: rowText(ticketStyle, ticketState, false, columns(
+			text: rowText(style, word, false, columns(
 				fit(cleanLine(string(ticket.ID)), ticketWidth),
 				fit(cleanLine(ticket.Title), nameWidth),
-				fit(cleanLine(string(ticket.Type)), typeWidth),
 			), age(activity, now)),
 			group:    otherGroup,
 			activity: activity,
