@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -47,7 +48,7 @@ func newJiraServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":"10001","key":"PROJ-1234","fields":{"summary":"Login timeout on retry","issuetype":{"id":"1","name":"Bug"}}}`))
+		_, _ = w.Write([]byte(`{"id":"10001","key":"PROJ-1234","fields":{"summary":"Login timeout on retry","issuetype":{"id":"1","name":"Bug"},"priority":{"id":"2","name":"Critical"}}}`))
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -67,14 +68,20 @@ func newTestClient(t *testing.T, server *httptest.Server, path, token string) *C
 	return client
 }
 
-func TestFetchReturnsTheTitleAndTheTypeOfAFoundTicket(t *testing.T) {
+func TestFetchReturnsTheTitleTheTypeAndThePriorityOfAFoundTicket(t *testing.T) {
 	t.Parallel()
 	server := newJiraServer(t)
 	client := newTestClient(t, server, basePath+"/", testToken+"\n")
 
 	ticket, err := client.Fetch(context.Background(), "PROJ-1234")
 	require.NoError(t, err)
-	require.Equal(t, model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug}, ticket)
+	require.Equal(t, model.Ticket{
+		ID:       "PROJ-1234",
+		Title:    "Login timeout on retry",
+		Type:     "Bug",
+		Kind:     model.TicketKindBug,
+		Priority: model.PriorityCritical,
+	}, ticket)
 }
 
 func TestIssueTypeGetsTheKindThatHoldsIt(t *testing.T) {
@@ -225,5 +232,36 @@ func TestNewRequiresEverySettingAndAnHTTPSAddress(t *testing.T) {
 		_, err := New(config)
 		require.ErrorIs(t, err, errBadAddress, address)
 		require.NotContains(t, err.Error(), testToken, address)
+	}
+}
+
+func TestEveryMappedPriorityNameIsAPriority(t *testing.T) {
+	t.Parallel()
+	for name, priority := range priorityNames {
+		require.Contains(t, model.Priorities, priority, name)
+	}
+}
+
+func TestPriorityNameMatchesInAnyCase(t *testing.T) {
+	t.Parallel()
+	for name := range priorityNames {
+		for _, typed := range []string{strings.ToUpper(name), " " + strings.ToUpper(name[:1]) + name[1:] + " "} {
+			require.Equal(t, priorityNames[name], priorityOfName(typed), "%q", typed)
+		}
+	}
+}
+
+func TestUnknownOrMissingPriorityGivesNoPriority(t *testing.T) {
+	t.Parallel()
+	for _, priority := range []string{``, `,"priority":null`, `,"priority":{"name":"HIGH (migrated)"}`, `,"priority":{}`} {
+		body := `{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"}` + priority + `}}`
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		client := newTestClient(t, server, "", testToken)
+		ticket, err := client.Fetch(context.Background(), "PROJ-1234")
+		server.Close()
+		require.NoError(t, err, body)
+		require.Equal(t, model.NoPriority, ticket.Priority, body)
 	}
 }

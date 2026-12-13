@@ -1,7 +1,7 @@
 // Package jira looks up tickets in Jira Cloud.
 //
 // The client calls "GET <base address>/rest/api/3/issue/<ID>" with the
-// fields "summary" and "issuetype". It signs in with HTTP Basic auth.
+// fields "summary", "issuetype" and "priority". It signs in with HTTP Basic auth.
 // The user name is the account email and the password is the API token.
 // A scoped token needs the base address
 // "https://api.atlassian.com/ex/jira/<cloud ID>" and the scope
@@ -30,7 +30,7 @@ const RequestTimeout = 10 * time.Second
 
 const (
 	issuePath        = "/rest/api/3/issue/"
-	issueFields      = "summary,issuetype"
+	issueFields      = "summary,issuetype,priority"
 	maxResponseBytes = 1 << 20
 	httpsScheme      = "https"
 	maxRedirects     = 10
@@ -131,6 +131,27 @@ func kindOfIssueType(name string) model.TicketKind {
 	return kind
 }
 
+// priorityNames maps the name of a Jira priority in lower case to its
+// priority. A Jira site can define its own priority names. The map holds
+// the names of the default schemes of Jira Cloud and of older Jira. A
+// name without an entry gives model.NoPriority.
+var priorityNames = map[string]model.Priority{
+	"blocker":  model.PriorityBlocker,
+	"highest":  model.PriorityBlocker,
+	"critical": model.PriorityCritical,
+	"high":     model.PriorityCritical,
+	"major":    model.PriorityMajor,
+	"medium":   model.PriorityMajor,
+	"minor":    model.PriorityMinor,
+	"trivial":  model.PriorityMinor,
+	"low":      model.PriorityMinor,
+	"lowest":   model.PriorityMinor,
+}
+
+func priorityOfName(name string) model.Priority {
+	return priorityNames[strings.ToLower(strings.TrimSpace(name))]
+}
+
 // issue holds the fields of the Jira answer that the client uses.
 type issue struct {
 	Key    string `json:"key"`
@@ -139,12 +160,17 @@ type issue struct {
 		IssueType struct {
 			Name string `json:"name"`
 		} `json:"issuetype"`
+		// Priority is nil if Jira sends null or no priority.
+		Priority *struct {
+			Name string `json:"name"`
+		} `json:"priority"`
 	} `json:"fields"`
 }
 
-// Fetch returns the ID, the title and the issue type of the ticket. The
-// ID is the key as Jira returns it. Fetch returns an error that wraps
-// model.ErrUnknownTicket if Jira does not show the ticket.
+// Fetch returns the ID, the title, the issue type and the priority of
+// the ticket. The ID is the key as Jira returns it. Fetch returns an
+// error that wraps model.ErrUnknownTicket if Jira does not show the
+// ticket.
 func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error) {
 	if !ticketIDPattern.MatchString(string(id)) {
 		return model.Ticket{}, fmt.Errorf("%w: %q", errBadTicketID, id)
@@ -208,6 +234,9 @@ func decodeIssue(body io.Reader, id model.TicketID) (model.Ticket, error) {
 		Title: answer.Fields.Summary,
 		Type:  model.TicketType(answer.Fields.IssueType.Name),
 		Kind:  kindOfIssueType(answer.Fields.IssueType.Name),
+	}
+	if answer.Fields.Priority != nil {
+		ticket.Priority = priorityOfName(answer.Fields.Priority.Name)
 	}
 	switch {
 	case !ticketIDPattern.MatchString(string(ticket.ID)):

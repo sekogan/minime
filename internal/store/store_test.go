@@ -314,6 +314,7 @@ func TestLoadRejectsABrokenStore(t *testing.T) {
 		"bad tied session priority":   {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","sessions":[{"id":"x","state":"stopped","priority":"urgent"}]}`},
 		"ticket in a file of another": {path: "tickets/PROJ-1.json", content: `{"id":"PROJ-2","sessions":[]}`},
 		"unknown ticket kind":         {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","kind":"chore","sessions":[]}`},
+		"unknown ticket priority":     {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","priority":"urgent","sessions":[]}`},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -417,4 +418,35 @@ func TestStoreReadsBackTheSessionPriority(t *testing.T) {
 		require.True(t, exists)
 		require.Equal(t, wanted.Priority, session.Priority)
 	}
+}
+
+func TestStoreReadsBackTheTicketPriority(t *testing.T) {
+	t.Parallel()
+	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
+		written, err := model.New([]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: priority}}, nil)
+		require.NoError(t, err)
+		files, err := encodeModel(written)
+		require.NoError(t, err)
+		store := newStore(t, t.TempDir())
+		require.NoError(t, store.write(nil, files))
+
+		loaded, err := store.Load(context.Background())
+		require.NoError(t, err)
+		ticket, exists := loaded.Ticket(ticketID)
+		require.True(t, exists)
+		require.Equal(t, priority, ticket.Priority)
+	}
+}
+
+func TestTicketFileWithoutAPriorityLoadsWithoutAPriority(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "tickets", "PROJ-9.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(`{"id":"PROJ-9","title":"t","type":"Bug","kind":"bug","sessions":[]}`), 0o600))
+	loaded, err := newStore(t, root).Load(context.Background())
+	require.NoError(t, err)
+	ticket, exists := loaded.Ticket("PROJ-9")
+	require.True(t, exists)
+	require.Equal(t, model.NoPriority, ticket.Priority)
 }

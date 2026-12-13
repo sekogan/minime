@@ -432,12 +432,21 @@ func TestHookWithoutEventWritesNoLine(t *testing.T) {
 
 func TestTieWritesTheTicketLine(t *testing.T) {
 	t.Parallel()
-	log := newReportedLog(t)
-	ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug}
-	require.NoError(t, log.reporter.Tie(testSession, ticket, at(1)))
-	line, event := log.onlyLine(t, eventTicket)
-	require.Equal(t, string(ticket.ID), line["ticket"])
-	require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
+	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
+		log := newReportedLog(t)
+		ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug, Priority: priority}
+		require.NoError(t, log.reporter.Tie(testSession, ticket, at(1)))
+		line, event := log.onlyLine(t, eventTicket)
+		require.Equal(t, string(ticket.ID), line["ticket"])
+		require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
+	}
+}
+
+func TestTicketLineWithoutAPriorityHasNoPriority(t *testing.T) {
+	t.Parallel()
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
+	require.NoError(t, err)
+	require.Equal(t, model.NoPriority, decoded.(model.TicketTiedEvent).Ticket.Priority)
 }
 
 func TestUntieWritesTheUntieLine(t *testing.T) {

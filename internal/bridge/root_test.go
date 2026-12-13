@@ -136,6 +136,7 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"tail, odd field":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":[],"transcript-tail":[{"role":"user","color":"red"}]}`,
 		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
 		"ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","kind":"chore"}`,
+		"ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","priority":"urgent"}`,
 	} {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)

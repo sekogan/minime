@@ -21,6 +21,9 @@ type ticketRecord struct {
 	Type     model.TicketType `json:"type"`
 	Kind     model.TicketKind `json:"kind"`
 	Sessions []sessionRecord  `json:"sessions"`
+	// Priority is missing in a file written before it existed. Such a
+	// file loads as a ticket without a priority.
+	Priority model.Priority `json:"priority,omitempty"`
 }
 
 // sessionRecord is one session. It is the content of a file in
@@ -54,7 +57,14 @@ type messageRecord struct {
 func encodeModel(m *model.Model) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	for _, ticket := range m.Tickets() {
-		record := ticketRecord{ID: ticket.ID, Title: ticket.Title, Type: ticket.Type, Kind: ticket.Kind, Sessions: []sessionRecord{}}
+		record := ticketRecord{
+			ID:       ticket.ID,
+			Title:    ticket.Title,
+			Type:     ticket.Type,
+			Kind:     ticket.Kind,
+			Sessions: []sessionRecord{},
+			Priority: ticket.Priority,
+		}
 		for _, session := range m.SessionsOfTicket(ticket.ID) {
 			record.Sessions = append(record.Sessions, recordOfSession(session))
 		}
@@ -99,7 +109,11 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 	if err != nil {
 		return model.Ticket{}, nil, err
 	}
-	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind}
+	priority, err := model.RecordedPriority(record.Priority)
+	if err != nil {
+		return model.Ticket{}, nil, fmt.Errorf("ticket %q: %w", record.ID, err)
+	}
+	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind, Priority: priority}
 	sessions := make([]model.Session, 0, len(record.Sessions))
 	for _, sessionRecord := range record.Sessions {
 		session, err := sessionOfRecord(sessionRecord, ticket.ID)
