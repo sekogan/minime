@@ -81,6 +81,12 @@ Tests may also import testify.
   missing. It does not skip.
 - No test needs podman, curb or a container.
 
+## Docs
+
+"docs/architecture.md" holds only rules that bind more than one
+package. A rule that one package can change alone is an implementation
+detail of that package.
+
 ## Privacy
 
 - No tracked file and no commit names a company, its products, its
