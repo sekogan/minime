@@ -586,3 +586,34 @@ func TestCleanLineLeavesOneLineWithoutControlCharacters(t *testing.T) {
 	require.Equal(t, "title", cleanLine("\x1b]0;window title\x07title"))
 	require.Equal(t, "tab here", cleanLine("tab\there"))
 }
+
+func TestPreviewValuesOfASessionStartInOneColumn(t *testing.T) {
+	t.Parallel()
+	stopped := session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)
+	f := newFixture(t, nil, []model.Session{stopped})
+
+	var output bytes.Buffer
+	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(stopped.ID), testNow))
+	values := map[string]string{"Directory": stopped.WorkDir, "Session": string(stopped.ID)}
+	valueStarts := map[int]bool{}
+	for _, line := range strings.Split(output.String(), "\n") {
+		plain := cleanLine(line)
+		for label, value := range values {
+			if strings.HasPrefix(plain, label) {
+				valueStarts[strings.LastIndex(plain, value)] = true
+			}
+		}
+	}
+	require.Len(t, valueStarts, 1)
+}
+
+func TestPreviewRowsOfATicketTakeTheFullWidth(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
+
+	var output bytes.Buffer
+	require.NoError(t, f.list.Preview(context.Background(), &output, ticketRowID(ticket.ID), testNow))
+	require.Contains(t, "\n"+output.String(), "\n"+stateStyles[model.StateStopped].glyph)
+}
