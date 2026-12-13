@@ -110,6 +110,27 @@ func refuseRedirectToHTTP(request *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// issueTypeKinds maps the name of an issue type in lower case to its
+// kind. A Jira site can define its own issue types. A type without an
+// entry is of the kind model.TicketKindOther.
+var issueTypeKinds = map[string]model.TicketKind{
+	"bug":            model.TicketKindBug,
+	"task":           model.TicketKindTask,
+	"technical task": model.TicketKindTask,
+	"story":          model.TicketKindStory,
+	"epic":           model.TicketKindEpic,
+	"sub-task":       model.TicketKindSubtask,
+	"subtask":        model.TicketKindSubtask,
+}
+
+func kindOfIssueType(name string) model.TicketKind {
+	kind, isKnown := issueTypeKinds[strings.ToLower(strings.TrimSpace(name))]
+	if !isKnown {
+		return model.TicketKindOther
+	}
+	return kind
+}
+
 // issue holds the fields of the Jira answer that the client uses.
 type issue struct {
 	Key    string `json:"key"`
@@ -186,6 +207,7 @@ func decodeIssue(body io.Reader, id model.TicketID) (model.Ticket, error) {
 		ID:    model.TicketID(answer.Key),
 		Title: answer.Fields.Summary,
 		Type:  model.TicketType(answer.Fields.IssueType.Name),
+		Kind:  kindOfIssueType(answer.Fields.IssueType.Name),
 	}
 	switch {
 	case !ticketIDPattern.MatchString(string(ticket.ID)):

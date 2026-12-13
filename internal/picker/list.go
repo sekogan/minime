@@ -50,25 +50,36 @@ type stateStyle struct {
 	isQuiet bool
 }
 
-// ticketGlyphs maps a ticket type in lower case to its glyph. A type
-// without an entry shows otherTicketGlyph.
-var ticketGlyphs = map[string]string{
-	"bug":      "🐞",
-	"task":     "📋",
-	"story":    "📖",
-	"epic":     "⚡",
-	"sub-task": "🧩",
+// kindGlyphs holds the glyph of every kind except model.TicketKindOther.
+// A ticket of another kind shows otherTicketGlyph and its issue type.
+var kindGlyphs = map[model.TicketKind]string{
+	model.TicketKindBug:     "🐞",
+	model.TicketKindTask:    "📋",
+	model.TicketKindStory:   "📖",
+	model.TicketKindEpic:    "⚡",
+	model.TicketKindSubtask: "🧩",
+}
+
+// kindWords holds the word of every kind in kindGlyphs. A ticket row
+// shows it in place of a state word.
+var kindWords = map[model.TicketKind]string{
+	model.TicketKindBug:     "bug",
+	model.TicketKindTask:    "task",
+	model.TicketKindStory:   "story",
+	model.TicketKindEpic:    "epic",
+	model.TicketKindSubtask: "subtask",
 }
 
 const otherTicketGlyph = "🎫"
 
-// ticketStyle returns the look of a ticket row and the word of its type.
+// ticketStyle returns the look of a ticket row and the word of its kind.
 // The word takes the place of a state word.
-func ticketStyle(ticketType model.TicketType) (stateStyle, string) {
-	word := strings.ToLower(cleanLine(string(ticketType)))
-	glyph, isKnown := ticketGlyphs[word]
-	if !isKnown {
+func ticketStyle(ticket model.Ticket) (stateStyle, string) {
+	glyph, hasGlyph := kindGlyphs[ticket.Kind]
+	word := kindWords[ticket.Kind]
+	if !hasGlyph {
 		glyph = otherTicketGlyph
+		word = strings.ToLower(cleanLine(string(ticket.Type)))
 	}
 	return stateStyle{glyph: glyph, color: quietColor, isQuiet: true}, fit(word, typeWordWidth)
 }
@@ -207,7 +218,7 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 	}
 	for _, ticket := range m.Tickets() {
 		activity := ticketActivity(m.SessionsOfTicket(ticket.ID))
-		style, word := ticketStyle(ticket.Type)
+		style, word := ticketStyle(ticket)
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
 			text: rowText(style, word, false, columns(

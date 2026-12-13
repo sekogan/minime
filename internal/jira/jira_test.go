@@ -74,7 +74,29 @@ func TestFetchReturnsTheTitleAndTheTypeOfAFoundTicket(t *testing.T) {
 
 	ticket, err := client.Fetch(context.Background(), "PROJ-1234")
 	require.NoError(t, err)
-	require.Equal(t, model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug"}, ticket)
+	require.Equal(t, model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug}, ticket)
+}
+
+func TestIssueTypeGetsTheKindThatHoldsIt(t *testing.T) {
+	t.Parallel()
+	for name, kind := range map[string]model.TicketKind{
+		"Bug":            model.TicketKindBug,
+		"Task":           model.TicketKindTask,
+		"Technical task": model.TicketKindTask,
+		"Story":          model.TicketKindStory,
+		"Epic":           model.TicketKindEpic,
+		"Sub-task":       model.TicketKindSubtask,
+		"Improvement":    model.TicketKindOther,
+	} {
+		require.Equal(t, kind, kindOfIssueType(name), name)
+	}
+}
+
+func TestEveryKindOfAnIssueTypeIsAKnownKind(t *testing.T) {
+	t.Parallel()
+	for name, kind := range issueTypeKinds {
+		require.Contains(t, model.TicketKinds, kind, name)
+	}
 }
 
 func TestFetchOfAnUnknownTicketWrapsUnknownTicket(t *testing.T) {

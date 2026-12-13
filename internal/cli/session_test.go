@@ -107,7 +107,7 @@ func TestTieAppendsTheTicketLineForTheCurrentSession(t *testing.T) {
 	tied, isTie := events[1].(model.TicketTiedEvent)
 	require.True(t, isTie, "%T", events[1])
 	require.Equal(t, tieSessionID, tied.SessionID)
-	require.Equal(t, model.Ticket{ID: tieKey, Title: tieTitle, Type: "Bug"}, tied.Ticket)
+	require.Equal(t, model.Ticket{ID: tieKey, Title: tieTitle, Type: "Bug", Kind: model.TicketKindBug}, tied.Ticket)
 }
 
 func TestTieOfAnUnknownTicketFailsAndAppendsNothing(t *testing.T) {
