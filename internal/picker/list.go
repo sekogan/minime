@@ -221,13 +221,19 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[mod
 	for _, session := range m.SessionsOfTicket(ticket) {
 		rows = append(rows, row{
 			id:       sessionRowID(session.ID),
-			text:     sessionRowText(session, now, fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth)),
+			text:     sessionRowLine(session, cleanLine(sessionDisplayName(session, paneTitles)), now),
 			group:    sessionGroup(session),
 			activity: session.StateSince,
 		})
 	}
 	sortRows(rows)
 	return rows
+}
+
+// sessionRowLine returns the row of a session in a ticket list. The name
+// must be clean.
+func sessionRowLine(session model.Session, name string, now time.Time) string {
+	return sessionRowText(session, now, fit(name, nameWidth))
 }
 
 // sessionDisplayName returns the pane title of a live session, as tmux

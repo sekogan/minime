@@ -6,14 +6,28 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sekogan/minime/internal/model"
 )
+
+const noneValue = "none"
+
+// field is one labeled part of a preview. Each value is one line. The
+// values of a wide field take the full width under their label.
+type field struct {
+	label  string
+	values []string
+	isWide bool
+}
 
 // Preview prints the details of the row. For a session with an instance
 // it prints the visible text of its window. If the window cannot be read,
 // for example because its command ended, it prints the details of the
 // session and the reason.
+//
+// The preview of a session or a ticket has one layout: the row of the
+// object, a blank line and the labeled fields.
 func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -56,21 +70,24 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, now time.
 			return []string{cleanText(strings.TrimRight(text, "\n"))}, nil
 		}
 	}
-	ticket := noTicketMark
+	ticket := noneValue
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
+		if found, isKnown := m.Ticket(session.TicketID); isKnown {
+			ticket = TicketHeader(found)
+		}
 	}
-	lines := []string{
-		"Name: " + cleanLine(session.DisplayName()),
-		"State: " + string(session.State) + " for " + strings.TrimSpace(age(session.StateSince, now)),
-		"Ticket: " + ticket,
-		"Directory: " + cleanLine(session.WorkDir),
-		"Session: " + cleanLine(string(session.ID)),
+	name := cleanLine(session.DisplayName())
+	fields := []field{
+		{label: "Name", values: []string{name}},
+		{label: "Ticket", values: []string{ticket}},
+		{label: "Directory", values: []string{cleanLine(session.WorkDir)}},
+		{label: "Session", values: []string{cleanLine(string(session.ID))}},
 	}
 	if captureErr != nil {
-		lines = append(lines, "", "The window cannot be shown: "+cleanLine(captureErr.Error()))
+		fields = append(fields, field{label: "Window", values: []string{"cannot be shown: " + cleanLine(captureErr.Error())}})
 	}
-	return lines, nil
+	return previewLines(sessionRowLine(session, name, now), fields), nil
 }
 
 func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Time) ([]string, error) {
@@ -86,14 +103,44 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	lines := []string{TicketHeader(ticket), ""}
-	sessions := ticketSessionRows(m, id, paneTitles, now)
+	var sessions []string
+	for _, session := range ticketSessionRows(m, id, paneTitles, now) {
+		sessions = append(sessions, session.text)
+	}
 	if len(sessions) == 0 {
-		return append(lines, "The ticket has no sessions."), nil
+		sessions = []string{noneValue}
 	}
-	lines = append(lines, "Sessions:")
-	for _, session := range sessions {
-		lines = append(lines, session.text)
+	return previewLines(TicketHeader(ticket), []field{{label: "Sessions", values: sessions, isWide: true}}), nil
+}
+
+// previewLines returns the layout of an object preview: the header, a
+// blank line and the fields.
+func previewLines(header string, fields []field) []string {
+	return append([]string{header, ""}, fieldLines(fields)...)
+}
+
+// fieldLines returns the fields with their values. Each label is dim.
+// The values of narrow fields start in one column, after the label of
+// the field. The values of a wide field start on the line after its
+// label.
+func fieldLines(fields []field) []string {
+	labelWidth := 0
+	for _, f := range fields {
+		if !f.isWide {
+			labelWidth = max(labelWidth, utf8.RuneCountInString(f.label))
+		}
 	}
-	return lines, nil
+	var lines []string
+	for _, f := range fields {
+		if f.isWide {
+			lines = append(append(lines, paint(quietColor, f.label)), f.values...)
+			continue
+		}
+		label := paint(quietColor, fit(f.label, labelWidth))
+		for _, value := range f.values {
+			lines = append(lines, columns(label, value))
+			label = strings.Repeat(" ", labelWidth)
+		}
+	}
+	return lines
 }
