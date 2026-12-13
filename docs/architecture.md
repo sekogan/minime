@@ -285,7 +285,7 @@ sequences. The picker cleans such text at one place. It does so just
 before the text goes to the terminal. The model and the store do not
 clean text.
 
-Reason: a row of fzf is one line with a hidden field. Outside text
+Reason: a row of fzf is one line with hidden fields. Outside text
 could break a row or change the terminal. One place for the cleaning
 keeps the rule the same for every row and every preview. A new row
 that prints outside text without the cleaning breaks this.

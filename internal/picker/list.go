@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,8 +15,10 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// FieldSeparator ends the hidden row ID at the start of each row. The
-// rest of the row is the text that the user sees.
+// FieldSeparator ends each of the two hidden fields at the start of a
+// row. The first field is the row ID. The second is the preview label.
+// The rest of the row is the text that the user sees. No field holds
+// the separator.
 const FieldSeparator = "\t"
 
 const (
@@ -250,9 +253,11 @@ func NewList(store Store, screen Screen) *List {
 	return &List{store: store, screen: screen}
 }
 
-// row is one line of a list before it is sorted.
+// row is one line of a list before it is sorted. The label names what
+// the preview shows. It can be empty.
 type row struct {
 	id       RowID
+	label    string
 	text     string
 	group    int
 	activity time.Time
@@ -260,7 +265,8 @@ type row struct {
 
 // Rows prints the main list. For a ticket other than NoTicket it prints
 // the ticket list of that ticket. Each line is the row ID, the field
-// separator and the text. The first line is the header that names the
+// separator, the preview label, the field separator and the text. The
+// first line is the header that names the
 // columns. The order of the other lines is the order of the list. The
 // header and the object rows fill the width in terminal cells.
 func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
@@ -286,7 +292,7 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, wid
 	}
 	header := row{text: headerText(middle)}
 	for _, r := range append([]row{header}, rows...) {
-		_, err = io.WriteString(w, string(r.id)+FieldSeparator+r.text+"\n")
+		_, err = io.WriteString(w, string(r.id)+FieldSeparator+r.label+FieldSeparator+r.text+"\n")
 		if err != nil {
 			return err
 		}
@@ -345,7 +351,8 @@ func sessionListRow(middle []column, session model.Session, paneTitles map[model
 		ticket = cleanLine(string(session.TicketID))
 	}
 	return row{
-		id: sessionRowID(session.ID),
+		id:    sessionRowID(session.ID),
+		label: sessionLabel(session),
 		text: rowText(middle, stateStyles[session.State], rowCells{
 			state:    string(session.State),
 			isUnread: session.IsUnread(),
@@ -356,6 +363,12 @@ func sessionListRow(middle []column, session model.Session, paneTitles map[model
 		group:    sessionGroup(session),
 		activity: session.StateSince,
 	}
+}
+
+// sessionLabel returns the preview label of a session. It names the
+// last element of its work directory with a slash at the end.
+func sessionLabel(session model.Session) string {
+	return "directory: " + cleanLine(strings.TrimSuffix(filepath.Base(session.WorkDir), "/")) + "/"
 }
 
 // sessionDisplayName returns the pane title of a live session, as tmux
