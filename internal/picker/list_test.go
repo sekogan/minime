@@ -708,9 +708,13 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 
 	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
 		rows := printRows(t, f.list, list)
+		texts := ticketHeader(ticket)
 		for _, row := range rows[:len(rows)-1] {
-			for _, r := range withoutColors(row.text) {
-				require.Falsef(t, r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == '‮' || r == ' ', "%q keeps %U", row.text, r)
+			texts = append(texts, row.text)
+		}
+		for _, text := range texts {
+			for _, r := range withoutColors(text) {
+				require.Falsef(t, r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == rightToLeftOverride || r == lineSeparator, "%q keeps %U", text, r)
 			}
 		}
 		_, value, err := parseRowID(rows[0].id)
@@ -1016,4 +1020,42 @@ func TestQuietRowKeepsTheColorOfItsSymbol(t *testing.T) {
 		require.Contains(t, text, quiet.name, "%q", text)
 		require.NotContains(t, textOutside(text, quietColor), quiet.name, "%q: the name stays dim", text)
 	}
+}
+
+func TestTicketHeaderShowsTheKindThePriorityAndTheTitleThenABlankLine(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "Checkout drops a promo code", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
+	header := ticketHeader(ticket)
+	require.Len(t, header, 3)
+	style, word := ticketStyle(ticket)
+	facts := withoutColors(header[0])
+	require.True(t, strings.HasPrefix(facts, style.glyph+" "+word), "%q", facts)
+	require.Less(t, strings.Index(facts, word), strings.Index(facts, string(ticket.Priority)), "%q", facts)
+	require.NotContains(t, facts, string(ticket.ID), "the prompt names the ticket")
+	require.Equal(t, ticket.Title, header[1])
+	require.Empty(t, header[2])
+}
+
+func TestTicketHeaderShowsThePriorityInTheColorOfItsCell(t *testing.T) {
+	t.Parallel()
+	for _, priority := range model.Priorities {
+		ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask, Priority: priority}
+		style := priorityStyles[priority]
+		text := strings.TrimSpace(style.symbol + " " + string(priority))
+		require.Contains(t, ticketHeader(ticket)[0], paint(style.color, text), "%q", priority)
+	}
+}
+
+func TestTicketHeaderWithoutPriorityShowsOnlyTheKind(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask}
+	style, word := ticketStyle(ticket)
+	require.Equal(t, style.glyph+" "+word, ticketHeader(ticket)[0])
+}
+
+func TestTicketHeaderOfTheOtherKindShowsItsType(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Incident", Kind: model.TicketKindOther}
+	facts := ticketHeader(ticket)[0]
+	require.True(t, strings.HasPrefix(facts, otherTicketGlyph+" incident"), "%q", facts)
 }

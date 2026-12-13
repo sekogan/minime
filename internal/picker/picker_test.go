@@ -159,6 +159,7 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 
 type chooserRun struct {
 	prompt string
+	header []string
 	ticket model.TicketID
 }
 
@@ -171,8 +172,8 @@ type fakeChooser struct {
 	err     error
 }
 
-func (c *fakeChooser) Run(_ context.Context, prompt string, ticket model.TicketID) (Choice, error) {
-	c.runs = append(c.runs, chooserRun{prompt: prompt, ticket: ticket})
+func (c *fakeChooser) Run(_ context.Context, prompt string, header []string, ticket model.TicketID) (Choice, error) {
+	c.runs = append(c.runs, chooserRun{prompt: prompt, header: header, ticket: ticket})
 	if c.err != nil {
 		return Choice{}, c.err
 	}
@@ -336,7 +337,7 @@ func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), back, back))
 	require.Equal(t, []chooserRun{
 		{prompt: defaultPrompt, ticket: model.NoTicket},
-		{prompt: ticketPrompt(ticket.ID), ticket: ticket.ID},
+		{prompt: ticketPrompt(ticket.ID), header: ticketHeader(ticket), ticket: ticket.ID},
 		{prompt: defaultPrompt, ticket: model.NoTicket},
 	}, f.chooser.runs)
 }
@@ -456,6 +457,7 @@ func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
 	require.Equal(t, ticket.ID, f.session(t, tied.ID).TicketID)
 	require.Len(t, f.laterRuns(), 2)
 	require.Equal(t, ticket.ID, f.laterRuns()[1].ticket)
+	require.Equal(t, ticketHeader(fresh), f.laterRuns()[1].header, "the header shows the new data")
 }
 
 func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
@@ -510,7 +512,7 @@ func TestEnterOnATypedTicketIDOfTheModelAsksNoLookup(t *testing.T) {
 
 	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
 	require.Empty(t, f.tickets.fetched)
-	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID), ticket: ticket.ID}}, f.laterRuns())
+	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID), header: ticketHeader(ticket), ticket: ticket.ID}}, f.laterRuns())
 }
 
 func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {

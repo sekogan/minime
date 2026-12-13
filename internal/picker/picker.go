@@ -74,9 +74,10 @@ type Choice struct {
 // Chooser shows one menu to the user.
 type Chooser interface {
 	// Run shows the main list for NoTicket and the ticket list of any
-	// other ticket. The prompt stands before the typed text. Run returns
-	// the choice of the user when the menu closes.
-	Run(ctx context.Context, prompt string, ticket model.TicketID) (Choice, error)
+	// other ticket. The prompt stands before the typed text. The header
+	// lines stand above the column names. An empty line shows as a blank
+	// line. Run returns the choice of the user when the menu closes.
+	Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -150,11 +151,11 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 	ticket := model.NoTicket
 	for {
-		prompt, err := p.menuPrompt(ctx, ticket)
+		prompt, header, err := p.menuTexts(ctx, ticket)
 		if err != nil {
 			return err
 		}
-		choice, err := p.chooser.Run(ctx, prompt, ticket)
+		choice, err := p.chooser.Run(ctx, prompt, header, ticket)
 		if err != nil {
 			return err
 		}
@@ -178,21 +179,23 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 }
 
-// menuPrompt returns the prompt of the main list for NoTicket and of the
-// ticket list of any other ticket. The prompt of a ticket list names the
-// ticket. A ticket that the model does not hold is an error.
-func (p *Picker) menuPrompt(ctx context.Context, ticket model.TicketID) (string, error) {
+// menuTexts returns the prompt and the header of the main list for
+// NoTicket and of the ticket list of any other ticket. The prompt of a
+// ticket list names the ticket. Its header shows the ticket. The main
+// list has no header. A ticket that the model does not hold is an error.
+func (p *Picker) menuTexts(ctx context.Context, ticket model.TicketID) (prompt string, header []string, err error) {
 	if ticket == model.NoTicket {
-		return defaultPrompt, nil
+		return defaultPrompt, nil, nil
 	}
 	m, err := p.store.Load(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if _, exists := m.Ticket(ticket); !exists {
-		return "", fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
+	found, exists := m.Ticket(ticket)
+	if !exists {
+		return "", nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	return ticketPrompt(ticket), nil
+	return ticketPrompt(ticket), ticketHeader(found), nil
 }
 
 // ticketPrompt returns the prompt of the ticket list of the ticket.

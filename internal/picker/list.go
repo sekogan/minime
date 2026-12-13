@@ -366,6 +366,25 @@ func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]s
 	return append(rows, actionRow(newFreeRowID(), "create a new free session"))
 }
 
+// ticketHeader returns the header lines of the ticket list of the
+// ticket. The first line shows the glyph and the word of the ticket kind,
+// then the priority. The priority has the color of its cell in a row. A
+// ticket without a priority shows none. The second line is the title. An
+// empty line ends the header.
+func ticketHeader(ticket model.Ticket) []string {
+	style, word := ticketStyle(ticket)
+	facts := style.glyph + " " + word
+	if ticket.Priority != model.NoPriority {
+		priority := priorityStyles[ticket.Priority]
+		text := string(ticket.Priority)
+		if priority.symbol != "" {
+			text = priority.symbol + " " + text
+		}
+		facts += columnGap + paint(priority.color, text)
+	}
+	return []string{facts, cleanLine(ticket.Title), ""}
+}
+
 func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)

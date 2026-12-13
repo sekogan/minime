@@ -5,8 +5,10 @@
 // field separator, a hidden preview label, the field separator and the
 // text that the user sees. fzf shows the label of the focused row at
 // the left end of the top border of the preview. A label that is not
-// empty gets one space on each side. The first row is the header. fzf shows it above
-// the other rows and never offers it as a choice. fzf runs no command
+// empty gets one space on each side. The first row names the columns. fzf
+// shows it above the other rows and never offers it as a choice. The
+// prompt line also shows the count of the matching rows. No line
+// separates the prompt from the rows. fzf runs no command
 // on Enter or Esc. It prints the choice of the user and ends. So the
 // caller acts on the choice in its own terminal.
 package fzf
@@ -51,6 +53,9 @@ const (
 	// ctrlCKey is the name of the Ctrl-C key in the options and the output
 	// of fzf.
 	ctrlCKey = "ctrl-c"
+	// headerEnd ends the header text. fzf drops one newline at the end of
+	// the header. So an empty last line needs one more.
+	headerEnd = "\n"
 )
 
 var (
@@ -138,10 +143,12 @@ func New(config Config) (*Runner, error) {
 
 // Run shows the main list for NoTicket and the ticket list of any other
 // ticket. The prompt stands before the typed text. fzf shows it as it
-// is. Run returns the choice of the user when fzf ends. fzf that fails
+// is. The header lines stand between the prompt and the first row. fzf
+// shows them as they are. An empty last line shows as a blank line. No
+// header lines show nothing. Run returns the choice of the user when fzf ends. fzf that fails
 // is an error.
-func (r *Runner) Run(ctx context.Context, prompt string, ticket model.TicketID) (Choice, error) {
-	args, err := r.arguments(prompt, ticket)
+func (r *Runner) Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (Choice, error) {
+	args, err := r.arguments(prompt, header, ticket)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -161,7 +168,7 @@ func (r *Runner) Run(ctx context.Context, prompt string, ticket model.TicketID) 
 	return r.parseOutput(output.String())
 }
 
-func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, error) {
+func (r *Runner) arguments(prompt string, header []string, ticket model.TicketID) ([]string, error) {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument
 	if ticket != model.NoTicket {
@@ -172,7 +179,7 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		}
 		rows += " " + shellLine(ticketArgument)
 	}
-	return []string{
+	args := []string{
 		"--ansi",
 		"--layout=reverse",
 		"--no-sort",
@@ -181,6 +188,8 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		"--delimiter=" + regexp.QuoteMeta(r.config.FieldSeparator),
 		"--with-nth=" + visibleFields,
 		"--header-lines=1",
+		"--info=inline-right",
+		"--no-separator",
 		"--prompt=" + prompt,
 		"--bind=load:unbind(load)+reload:" + rows,
 		"--bind=resize:reload:" + rows,
@@ -189,7 +198,11 @@ func (r *Runner) arguments(prompt string, ticket model.TicketID) ([]string, erro
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 		"--print-query",
 		"--expect=" + escKey + "," + ctrlCKey,
-	}, nil
+	}
+	if len(header) > 0 {
+		args = append(args, "--header="+strings.Join(header, "\n")+headerEnd)
+	}
+	return args, nil
 }
 
 // parseOutput reads the output of fzf with "--print-query" and
