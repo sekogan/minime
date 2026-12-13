@@ -51,12 +51,17 @@ A session can be tied to a Jira ticket.
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime".
 
-5. Add this line to "~/.tmux.conf". Use the path that "make install"
+5. Add these lines to "~/.tmux.conf". Use the path that "make install"
    printed if you set "PREFIX".
 
    ```
    run-shell "$HOME/.local/bin/mm tmux setup"
+   set -g status-left-length 40
    ```
+
+   The second line is optional. By default the tmux status bar cuts a
+   session name after 9 characters. A ticket ID with a few key words is
+   longer.
 
 6. Restart the tmux server.
 
