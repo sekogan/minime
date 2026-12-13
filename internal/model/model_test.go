@@ -249,3 +249,48 @@ func TestAdvanceLogMovesTheOffsetOfTheHolder(t *testing.T) {
 	m.AdvanceLog(instanceB, 7)
 	require.Equal(t, LogOffset(42), requireSession(t, m, sessionA).LogOffset)
 }
+
+func TestPrioritiesRiseFromMinorToBlocker(t *testing.T) {
+	t.Parallel()
+	for lower := range Priorities {
+		for higher := lower + 1; higher < len(Priorities); higher++ {
+			require.Negative(t, ComparePriorities(Priorities[lower], Priorities[higher]))
+			require.Positive(t, ComparePriorities(Priorities[higher], Priorities[lower]))
+		}
+		require.Negative(t, ComparePriorities(NoPriority, Priorities[lower]))
+	}
+}
+
+func TestSessionWithoutPriorityHasTheDefault(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.Equal(t, DefaultPriority, m.EffectivePriority(requireSession(t, m, sessionA)))
+}
+
+func TestFreeSessionUsesItsOwnPriority(t *testing.T) {
+	t.Parallel()
+	for _, priority := range Priorities {
+		session := Session{ID: sessionA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: priority}
+		m, err := New(nil, []Session{session})
+		require.NoError(t, err)
+		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
+	}
+}
+
+func TestRecordedPriorityRejectsAnUnknownValue(t *testing.T) {
+	t.Parallel()
+	_, err := RecordedPriority("urgent")
+	require.ErrorIs(t, err, ErrUnknownPriority)
+	for _, priority := range append([]Priority{NoPriority}, Priorities...) {
+		recorded, err := RecordedPriority(priority)
+		require.NoError(t, err)
+		require.Equal(t, priority, recorded)
+	}
+}
+
+func TestNewRejectsASessionWithAnUnknownPriority(t *testing.T) {
+	t.Parallel()
+	session := Session{ID: sessionA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: "urgent"}
+	_, err := New(nil, []Session{session})
+	require.ErrorIs(t, err, ErrInvalidSession)
+}

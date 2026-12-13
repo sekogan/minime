@@ -272,6 +272,7 @@ type row struct {
 	label    string
 	text     string
 	group    int
+	priority model.Priority
 	activity time.Time
 }
 
@@ -315,7 +316,7 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, wid
 func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.Sessions() {
-		rows = append(rows, sessionListRow(middle, session, paneTitles, now))
+		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), paneTitles, now))
 	}
 	for _, ticket := range m.Tickets() {
 		activity := ticketActivity(m.SessionsOfTicket(ticket.ID))
@@ -351,13 +352,13 @@ func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitl
 func ticketSessionRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.SessionsOfTicket(ticket) {
-		rows = append(rows, sessionListRow(middle, session, paneTitles, now))
+		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), paneTitles, now))
 	}
 	sortRows(rows)
 	return rows
 }
 
-func sessionListRow(middle []column, session model.Session, paneTitles map[model.InstanceID]string, now time.Time) row {
+func sessionListRow(middle []column, session model.Session, priority model.Priority, paneTitles map[model.InstanceID]string, now time.Time) row {
 	ticket := noTicketMark
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
@@ -373,6 +374,7 @@ func sessionListRow(middle []column, session model.Session, paneTitles map[model
 			age:      age(session.StateSince, now),
 		}),
 		group:    sessionGroup(session),
+		priority: priority,
 		activity: session.StateSince,
 	}
 }
@@ -419,13 +421,24 @@ func ticketActivity(sessions []model.Session) time.Time {
 	return last
 }
 
-// sortRows orders the rows by their group. Inside a group the row with
-// the latest activity comes first. Rows with equal activity keep their
-// order.
+// sortRows orders the rows by their group. Inside the needs-action and
+// the active group a higher priority comes first. Then the row with the
+// latest activity comes first. Rows with equal keys keep their order.
 func sortRows(rows []row) {
 	slices.SortStableFunc(rows, func(a, b row) int {
-		return cmp.Or(cmp.Compare(a.group, b.group), b.activity.Compare(a.activity))
+		byPriority := 0
+		if isSortedByPriority(a.group) {
+			byPriority = model.ComparePriorities(b.priority, a.priority)
+		}
+		return cmp.Or(cmp.Compare(a.group, b.group), byPriority, b.activity.Compare(a.activity))
 	})
+}
+
+// isSortedByPriority reports whether the group orders its rows by
+// priority. The past group is a log of past activity. It has no
+// priority key.
+func isSortedByPriority(group int) bool {
+	return group == needsActionGroup || group == activeGroup
 }
 
 func actionRow(id RowID, name string) row {

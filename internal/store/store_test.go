@@ -310,6 +310,8 @@ func TestLoadRejectsABrokenStore(t *testing.T) {
 		"broken JSON":                 {path: "tickets/PROJ-9.json", content: `{"id":`},
 		"unknown field":               {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","color":"red"}`},
 		"invalid session":             {path: "sessions/x.json", content: `{"id":"x","state":"idle"}`},
+		"bad free session priority":   {path: "sessions/x.json", content: `{"id":"x","state":"stopped","priority":"urgent"}`},
+		"bad tied session priority":   {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","sessions":[{"id":"x","state":"stopped","priority":"urgent"}]}`},
 		"ticket in a file of another": {path: "tickets/PROJ-1.json", content: `{"id":"PROJ-2","sessions":[]}`},
 		"unknown ticket kind":         {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","kind":"chore","sessions":[]}`},
 	}
@@ -376,7 +378,7 @@ func TestStoreReadsBackTheTranscriptTailAndTheStopDuringATurn(t *testing.T) {
 	require.True(t, free.HasStoppedDuringTurn)
 }
 
-func TestSessionFileWithoutATranscriptTailLoadsWithAnEmptyTail(t *testing.T) {
+func TestSessionFileWithoutNewerFieldsLoadsWithEmptyValues(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "sessions", "old.json")
@@ -390,4 +392,29 @@ func TestSessionFileWithoutATranscriptTailLoadsWithAnEmptyTail(t *testing.T) {
 	require.True(t, exists)
 	require.Empty(t, session.TranscriptTail)
 	require.False(t, session.HasStoppedDuringTurn)
+	require.Equal(t, model.NoPriority, session.Priority)
+}
+
+func TestStoreReadsBackTheSessionPriority(t *testing.T) {
+	t.Parallel()
+	written, err := model.New(
+		[]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug}},
+		[]model.Session{
+			{ID: tiedID, TicketID: ticketID, State: model.StateStopped, Priority: model.PriorityBlocker},
+			{ID: freeID, State: model.StateStopped, Priority: model.PriorityMinor},
+		})
+	require.NoError(t, err)
+	files, err := encodeModel(written)
+	require.NoError(t, err)
+	store := newStore(t, t.TempDir())
+	require.NoError(t, store.write(nil, files))
+
+	loaded, err := store.Load(context.Background())
+	require.NoError(t, err)
+	for _, id := range []model.SessionID{tiedID, freeID} {
+		wanted, _ := written.Session(id)
+		session, exists := loaded.Session(id)
+		require.True(t, exists)
+		require.Equal(t, wanted.Priority, session.Priority)
+	}
 }
