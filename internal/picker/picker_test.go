@@ -154,6 +154,7 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 
 type chooserRun struct {
 	header string
+	prompt string
 	ticket model.TicketID
 }
 
@@ -166,8 +167,8 @@ type fakeChooser struct {
 	err     error
 }
 
-func (c *fakeChooser) Run(_ context.Context, header string, ticket model.TicketID) (Choice, error) {
-	c.runs = append(c.runs, chooserRun{header: header, ticket: ticket})
+func (c *fakeChooser) Run(_ context.Context, header, prompt string, ticket model.TicketID) (Choice, error) {
+	c.runs = append(c.runs, chooserRun{header: header, prompt: prompt, ticket: ticket})
 	if c.err != nil {
 		return Choice{}, c.err
 	}
@@ -287,7 +288,7 @@ func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T
 	require.Equal(t, 1, f.refresher.calls)
 	require.False(t, f.session(t, current.ID).IsUnread())
 	require.Equal(t, testNow, f.session(t, current.ID).LastSeenAt)
-	require.Equal(t, []chooserRun{{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket}}, f.chooser.runs)
+	require.Equal(t, []chooserRun{{header: headerText(mainColumns(f.store.model)), prompt: defaultPrompt, ticket: model.NoTicket}}, f.chooser.runs)
 }
 
 func TestOpenOutsideAWindowOfAnInstanceChangesNoSession(t *testing.T) {
@@ -330,9 +331,9 @@ func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
 
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), back, back))
 	require.Equal(t, []chooserRun{
-		{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket},
-		{header: TicketHeader(ticket), ticket: ticket.ID},
-		{header: headerText(mainColumns(f.store.model)), ticket: model.NoTicket},
+		{header: headerText(mainColumns(f.store.model)), prompt: defaultPrompt, ticket: model.NoTicket},
+		{header: headerText(ticketListColumns()), prompt: ticketPrompt(ticket.ID), ticket: ticket.ID},
+		{header: headerText(mainColumns(f.store.model)), prompt: defaultPrompt, ticket: model.NoTicket},
 	}, f.chooser.runs)
 }
 
@@ -384,9 +385,8 @@ func TestEnterOnATicketOpensItsTicketList(t *testing.T) {
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), quit))
 	require.Len(t, f.laterRuns(), 1)
 	require.Equal(t, ticket.ID, f.laterRuns()[0].ticket)
-	for _, part := range []string{string(ticket.ID), ticket.Title, string(ticket.Type)} {
-		require.Contains(t, f.laterRuns()[0].header, part)
-	}
+	require.Equal(t, headerText(ticketListColumns()), f.laterRuns()[0].header)
+	require.True(t, strings.HasPrefix(f.laterRuns()[0].prompt, string(ticket.ID)), "%q", f.laterRuns()[0].prompt)
 	require.Empty(t, f.screen.shown)
 	require.Empty(t, f.launcher.starts)
 }
@@ -451,7 +451,7 @@ func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsList(t *testing.T) {
 		require.Equal(t, ticket, stored)
 		require.Len(t, f.laterRuns(), 1)
 		require.Equal(t, ticket.ID, f.laterRuns()[0].ticket)
-		require.Contains(t, f.laterRuns()[0].header, ticket.Title)
+		require.Contains(t, f.laterRuns()[0].prompt, string(ticket.ID))
 	}
 }
 
@@ -462,7 +462,7 @@ func TestEnterOnATypedTicketIDOfTheModelAsksNoLookup(t *testing.T) {
 
 	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
 	require.Empty(t, f.tickets.fetched)
-	require.Equal(t, []chooserRun{{header: TicketHeader(ticket), ticket: ticket.ID}}, f.laterRuns())
+	require.Equal(t, []chooserRun{{header: headerText(ticketListColumns()), prompt: ticketPrompt(ticket.ID), ticket: ticket.ID}}, f.laterRuns())
 }
 
 func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
