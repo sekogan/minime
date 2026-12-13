@@ -66,8 +66,8 @@ var commandTable = []command{
 	{
 		topic:      "picker",
 		word:       "preview",
-		arguments:  "WIDTH ID",
-		summary:    "Print the preview of one row. A table in it fills WIDTH cells.",
+		arguments:  "WIDTH HEIGHT ID",
+		summary:    "Print the preview of one row. A table in it fills WIDTH cells. Window text fills at most HEIGHT lines.",
 		isPlumbing: true,
 		run:        runPickerPreview,
 	},

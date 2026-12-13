@@ -30,6 +30,8 @@ const (
 	borderCorner   = "╭"
 	borderLine     = "─"
 	widthMark      = "width="
+	heightMark     = "height="
+	menuHeight     = 30
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
 	resultFile     = "result.json"
@@ -128,16 +130,19 @@ func printRows(args []string) int {
 	return 0
 }
 
-// printPreview takes the width and the row ID. It prints the row ID and
-// then the width. A width that is not a number is an error.
+// printPreview takes the width, the height and the row ID. It prints the
+// row ID, the width and the height. A width or a height that is not a
+// number is an error.
 func printPreview(args []string) int {
-	if len(args) != 2 {
+	if len(args) != 3 {
 		return 2
 	}
-	if _, err := strconv.Atoi(args[0]); err != nil {
-		return 2
+	for _, size := range args[:2] {
+		if _, err := strconv.Atoi(size); err != nil {
+			return 2
+		}
 	}
-	fmt.Println(previewPrefix + args[1] + " " + widthMark + args[0])
+	fmt.Println(previewPrefix + args[2] + " " + widthMark + args[0] + " " + heightMark + args[1])
 	return 0
 }
 
@@ -163,7 +168,7 @@ func openMenu(t *testing.T, ticket model.TicketID, shownText string) menu {
 		defer cancel()
 		_ = exec.CommandContext(ctx, "tmux", "-S", m.socket, "kill-server").Run()
 	})
-	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", "30",
+	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		program, runMarker, m.recordDirectory, string(ticket))
 	m.waitForScreen(shownText)
@@ -284,30 +289,34 @@ func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
-// shownWidth returns the width that the screen shows after the text.
-func (m menu) shownWidth(screen, text string) int {
+// shownNumber returns the number that the screen shows right after the
+// text.
+func (m menu) shownNumber(screen, text string) int {
 	m.t.Helper()
-	match := regexp.MustCompile(regexp.QuoteMeta(text) + " " + widthMark + `(-?\d+)`).FindStringSubmatch(screen)
+	match := regexp.MustCompile(regexp.QuoteMeta(text) + `(-?\d+)`).FindStringSubmatch(screen)
 	require.NotNil(m.t, match, "%q in\n%s", text, screen)
-	width, err := strconv.Atoi(match[1])
+	number, err := strconv.Atoi(match[1])
 	require.NoError(m.t, err)
-	return width
+	return number
 }
 
-func TestRowsAndPreviewGetTheWidthOfTheirTextAndRowsFollowAResize(t *testing.T) {
+func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, model.NoTicket, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	screen := m.screen()
-	listWidth := m.shownWidth(screen, "alpha row")
-	previewWidth := m.shownWidth(screen, previewPrefix+"id-alpha")
+	listWidth := m.shownNumber(screen, "alpha row "+widthMark)
+	previewWidth := m.shownNumber(screen, previewPrefix+"id-alpha "+widthMark)
 	require.Positive(t, listWidth)
 	require.Positive(t, previewWidth)
 	require.Less(t, listWidth+previewWidth, menuWidth)
+	previewHeight := m.shownNumber(screen, heightMark)
+	require.Positive(t, previewHeight)
+	require.Less(t, previewHeight, menuHeight)
 
 	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
 	m.waitFor("narrower rows after a resize", func(screen string) bool {
-		return m.shownWidth(screen, "alpha row") < listWidth
+		return m.shownNumber(screen, "alpha row "+widthMark) < listWidth
 	})
 	m.pressKey("Escape")
 	require.Equal(t, Esc, m.waitForChoice().Key)
@@ -407,11 +416,6 @@ func TestNewRejectsABadConfig(t *testing.T) {
 	noSeparator.FieldSeparator = ""
 	_, err = New(noSeparator)
 	require.ErrorIs(t, err, errBadSeparator)
-
-	negativeHead := good
-	negativeHead.PreviewHeadLines = -1
-	_, err = New(negativeHead)
-	require.ErrorIs(t, err, errBadHeadLines)
 }
 
 func TestShellLineKeepsEachArgumentWhole(t *testing.T) {

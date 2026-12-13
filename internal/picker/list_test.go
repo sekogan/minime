@@ -24,6 +24,9 @@ type printedRow struct {
 // testWidth is the width of the tables in most tests.
 const testWidth = 120
 
+// testHeight is the height of the preview in most tests.
+const testHeight = 40
+
 // printTable returns the header line and the rows that Rows prints for
 // the width.
 func printTable(t *testing.T, list *List, ticket model.TicketID, width int) (printedRow, []printedRow) {
