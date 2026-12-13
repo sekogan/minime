@@ -56,6 +56,8 @@ Tests may also import testify.
   The caller passes the current time in.
 - A required input that is missing is an error. There is no silent
   fallback.
+- A non-critical feature degrades on a failure. It does not block a
+  critical feature.
 
 ## The CLI
 
