@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/sekogan/minime/internal/model"
@@ -38,6 +39,7 @@ const (
 var (
 	errBadCommand   = errors.New("bad command for fzf")
 	errBadSeparator = errors.New("bad field separator")
+	errBadHeadLines = errors.New("bad number of preview head lines")
 	errBadOutput    = errors.New("unexpected output of fzf")
 )
 
@@ -56,6 +58,10 @@ type Config struct {
 	Commands Commands
 	// FieldSeparator ends the row ID at the start of each row.
 	FieldSeparator string
+	// PreviewHeadLines is the number of lines at the top of a preview
+	// that stay in place. The rest of the preview scrolls and starts at
+	// its bottom.
+	PreviewHeadLines int
 }
 
 // Key is the key that closed a menu.
@@ -85,12 +91,15 @@ type Runner struct {
 	config Config
 }
 
-// New returns a runner. It rejects a missing command, an empty separator
-// and an argument that holds a brace. fzf would read a brace as the start
-// of a field of the row.
+// New returns a runner. It rejects a missing command, an empty separator,
+// a negative number of preview head lines and an argument that holds a
+// brace. fzf would read a brace as the start of a field of the row.
 func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
+	}
+	if config.PreviewHeadLines < 0 {
+		return nil, fmt.Errorf("%w: %d", errBadHeadLines, config.PreviewHeadLines)
 	}
 	for name, command := range map[string][]string{
 		"rows":    config.Commands.Rows,
@@ -152,6 +161,7 @@ func (r *Runner) arguments(header string, ticket model.TicketID) ([]string, erro
 		"--header=" + header,
 		"--bind=start:reload:" + shellLine(rows),
 		"--preview=" + shellLine(commands.Preview) + " " + rowIDField,
+		"--preview-window=follow,~" + strconv.Itoa(r.config.PreviewHeadLines),
 		"--print-query",
 		"--expect=" + escKey + "," + ctrlCKey,
 	}, nil

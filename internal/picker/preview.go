@@ -4,30 +4,47 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sekogan/minime/internal/model"
 )
 
-const noneValue = "none"
+const (
+	noneValue      = "none"
+	nameLabel      = "Name"
+	ticketLabel    = "Ticket"
+	directoryLabel = "Directory"
+	titleLabel     = "Title"
+	typeLabel      = "Type"
+)
 
-// field is one labeled part of a preview. Each value is one line. The
-// values of a wide field take the full width under their label.
+// labelWidth is the width of the longest label. The values of every
+// preview start in one column.
+var labelWidth = slices.Max([]int{
+	len(nameLabel), len(ticketLabel), len(directoryLabel), len(titleLabel), len(typeLabel),
+})
+
+// PreviewHeadLines is the number of lines at the top of the preview of a
+// session or a ticket. They hold the fields, the blank line and the
+// column names of the content. They stay in place while the content
+// scrolls.
+const PreviewHeadLines = 4
+
+// field is one labeled line of a preview.
 type field struct {
-	label  string
-	values []string
-	isWide bool
+	label string
+	value string
 }
 
-// Preview prints the details of the row. For a session with an instance
-// it prints the visible text of its window. If the window cannot be read,
-// for example because its command ended, it prints the details of the
-// session and the reason.
+// Preview prints the preview of the row.
 //
-// The preview of a session or a ticket has one layout: the row of the
-// object, a blank line and the labeled fields.
+// The preview of a session or a ticket has one layout: the fields, a
+// blank line and the content. The fields hold what the row hides or
+// cuts. The content is a look at what Enter opens. For a session with an
+// instance it is the visible text of its window. For a ticket it is the
+// ticket list. A stopped session has no content.
 func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -36,7 +53,7 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Tim
 	var lines []string
 	switch kind {
 	case sessionRow:
-		lines, err = l.sessionPreview(ctx, model.SessionID(value), now)
+		lines, err = l.sessionPreview(ctx, model.SessionID(value))
 	case ticketRow:
 		lines, err = l.ticketPreview(ctx, model.TicketID(value), now)
 	case newFreeRow:
@@ -53,7 +70,7 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, now time.Tim
 	return err
 }
 
-func (l *List) sessionPreview(ctx context.Context, id model.SessionID, now time.Time) ([]string, error) {
+func (l *List) sessionPreview(ctx context.Context, id model.SessionID) ([]string, error) {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -62,32 +79,34 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, now time.
 	if !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
-	var captureErr error
+	var paneTitles map[model.InstanceID]string
 	if session.IsLive() {
-		var text string
-		text, captureErr = l.screen.Capture(ctx, session.InstanceID)
-		if captureErr == nil {
-			return []string{cleanText(strings.TrimRight(text, "\n"))}, nil
+		paneTitles, err = l.screen.PaneTitles(ctx)
+		if err != nil {
+			return nil, err
 		}
 	}
 	ticket := noneValue
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
 		if found, isKnown := m.Ticket(session.TicketID); isKnown {
-			ticket = TicketHeader(found)
+			ticket = columns(ticket, cleanLine(found.Title))
 		}
 	}
-	name := cleanLine(session.DisplayName())
 	fields := []field{
-		{label: "Name", values: []string{name}},
-		{label: "Ticket", values: []string{ticket}},
-		{label: "Directory", values: []string{cleanLine(session.WorkDir)}},
-		{label: "Session", values: []string{cleanLine(string(session.ID))}},
+		{label: nameLabel, value: cleanLine(sessionDisplayName(session, paneTitles))},
+		{label: ticketLabel, value: ticket},
+		{label: directoryLabel, value: cleanLine(session.WorkDir)},
 	}
-	if captureErr != nil {
-		fields = append(fields, field{label: "Window", values: []string{"cannot be shown: " + cleanLine(captureErr.Error())}})
+	var content []string
+	if session.IsLive() {
+		text, captureErr := l.screen.Capture(ctx, session.InstanceID)
+		if captureErr != nil {
+			text = "The window cannot be shown: " + cleanLine(captureErr.Error())
+		}
+		content = strings.Split(cleanText(strings.TrimRight(text, "\n")), "\n")
 	}
-	return previewLines(sessionRowLine(session, name, now), fields), nil
+	return previewLines(fields, content), nil
 }
 
 func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Time) ([]string, error) {
@@ -103,44 +122,26 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	var sessions []string
+	content := []string{paint(quietColor, ticketListHeader())}
 	for _, session := range ticketSessionRows(m, id, paneTitles, now) {
-		sessions = append(sessions, session.text)
+		content = append(content, session.text)
 	}
-	if len(sessions) == 0 {
-		sessions = []string{noneValue}
+	fields := []field{
+		{label: titleLabel, value: cleanLine(ticket.Title)},
+		{label: typeLabel, value: cleanLine(string(ticket.Type))},
 	}
-	return previewLines(TicketHeader(ticket), []field{{label: "Sessions", values: sessions, isWide: true}}), nil
+	return previewLines(fields, content), nil
 }
 
-// previewLines returns the layout of an object preview: the header, a
-// blank line and the fields.
-func previewLines(header string, fields []field) []string {
-	return append([]string{header, ""}, fieldLines(fields)...)
-}
-
-// fieldLines returns the fields with their values. Each label is dim.
-// The values of narrow fields start in one column, after the label of
-// the field. The values of a wide field start on the line after its
-// label.
-func fieldLines(fields []field) []string {
-	labelWidth := 0
-	for _, f := range fields {
-		if !f.isWide {
-			labelWidth = max(labelWidth, utf8.RuneCountInString(f.label))
-		}
-	}
+// previewLines returns the fields, a blank line and the content. Each
+// label is dim. Without content there is no blank line.
+func previewLines(fields []field, content []string) []string {
 	var lines []string
 	for _, f := range fields {
-		if f.isWide {
-			lines = append(append(lines, paint(quietColor, f.label)), f.values...)
-			continue
-		}
-		label := paint(quietColor, fit(f.label, labelWidth))
-		for _, value := range f.values {
-			lines = append(lines, columns(label, value))
-			label = strings.Repeat(" ", labelWidth)
-		}
+		lines = append(lines, columns(paint(quietColor, fit(f.label, labelWidth)), f.value))
 	}
-	return lines
+	if len(content) == 0 {
+		return lines
+	}
+	return append(append(lines, ""), content...)
 }

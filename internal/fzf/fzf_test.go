@@ -297,6 +297,11 @@ func TestNewRejectsABadConfig(t *testing.T) {
 	noSeparator.FieldSeparator = ""
 	_, err = New(noSeparator)
 	require.ErrorIs(t, err, errBadSeparator)
+
+	negativeHead := good
+	negativeHead.PreviewHeadLines = -1
+	_, err = New(negativeHead)
+	require.ErrorIs(t, err, errBadHeadLines)
 }
 
 func TestShellLineKeepsEachArgumentWhole(t *testing.T) {
