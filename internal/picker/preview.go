@@ -80,8 +80,12 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, now time.Ti
 	if !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
 	}
+	paneTitles, err := l.screen.PaneTitles(ctx)
+	if err != nil {
+		return nil, err
+	}
 	lines := []string{TicketHeader(ticket), ""}
-	sessions := ticketSessionRows(m, id, now)
+	sessions := ticketSessionRows(m, id, paneTitles, now)
 	if len(sessions) == 0 {
 		return append(lines, "The ticket has no sessions."), nil
 	}

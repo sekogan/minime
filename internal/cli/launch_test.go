@@ -35,6 +35,7 @@ const (
 	recordWaitPeriod  = 20 * time.Millisecond
 	mountFieldCount   = 3
 	typedPrompt       = "triage the build logs"
+	standInPaneTitle  = "✳ build topic"
 )
 
 var (
@@ -63,12 +64,14 @@ type standInRecord struct {
 // the arguments of the instance command. It resolves the container paths
 // through the mounts. It feeds hook inputs to "mm bridge report". It
 // records its arguments in the record directory under the instance ID.
-// Then it waits for the end of its standard input.
+// It sets the title of its pane as Claude Code does. Then it waits for
+// the end of its standard input.
 func runStandIn(args []string) int {
 	if len(args) < 2 {
 		return 2
 	}
 	recordDirectory, hooksDirectory, instanceArgs := args[0], args[1], args[2:]
+	fmt.Print("\033]2;" + standInPaneTitle + "\033\\")
 	recordName, err := feedHooks(hooksDirectory, instanceArgs)
 	record := standInRecord{Arguments: instanceArgs}
 	if err != nil {

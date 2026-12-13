@@ -126,6 +126,7 @@ type fakeScreen struct {
 	store   *fakeStore
 	shown   []model.InstanceID
 	texts   map[model.InstanceID]string
+	titles  map[model.InstanceID]string
 	current model.InstanceID
 }
 
@@ -145,6 +146,10 @@ func (s *fakeScreen) Capture(_ context.Context, instance model.InstanceID) (stri
 
 func (s *fakeScreen) CurrentInstance(context.Context) (model.InstanceID, error) {
 	return s.current, nil
+}
+
+func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, error) {
+	return s.titles, nil
 }
 
 type chooserRun struct {
@@ -204,7 +209,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		refresher: &fakeRefresher{},
 		launcher:  &fakeLauncher{store: store},
 		tickets:   &fakeTickets{known: map[model.TicketID]model.Ticket{}},
-		screen:    &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}},
+		screen:    &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
 		chooser:   &fakeChooser{t: t},
 	}
 	var err error

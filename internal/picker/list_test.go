@@ -187,6 +187,41 @@ func TestSessionRowShowsStateTicketLabelAgeAndMark(t *testing.T) {
 	require.NotContains(t, freeText, unreadMark)
 }
 
+func TestLiveSessionRowShowsThePaneTitleAsItIs(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
+	titled := session("titled", ticket.ID, model.StateIdle, time.Minute, false)
+	titled.Name = "name-of-titled"
+	untitled := session("untitled", ticket.ID, model.StateIdle, time.Minute, false)
+	untitled.Name = "name-of-untitled"
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{titled, untitled})
+	f.screen.titles[titled.InstanceID] = "✳ pane title"
+	f.screen.titles[untitled.InstanceID] = ""
+
+	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
+		rows := printRows(t, f.list, list)
+		titledText := findRow(t, rows, sessionRowID(titled.ID)).text
+		require.Contains(t, titledText, "✳ pane title")
+		require.NotContains(t, titledText, titled.Name)
+		untitledText := findRow(t, rows, sessionRowID(untitled.ID)).text
+		require.NotContains(t, untitledText, untitled.Name, "an empty pane title stays empty")
+		require.NotContains(t, untitledText, untitled.PromptHead)
+	}
+}
+
+func TestSessionRowWithoutALivePaneShowsTheSessionLabel(t *testing.T) {
+	t.Parallel()
+	paneless := session("paneless", model.NoTicket, model.StateIdle, time.Minute, false)
+	paneless.Name = "name-of-paneless"
+	stopped := session("stopped", model.NoTicket, model.StateStopped, time.Minute, false)
+	stopped.Name = "name-of-stopped"
+	f := newFixture(t, nil, []model.Session{paneless, stopped})
+
+	rows := printRows(t, f.list, model.NoTicket)
+	require.Contains(t, findRow(t, rows, sessionRowID(paneless.ID)).text, paneless.Name)
+	require.Contains(t, findRow(t, rows, sessionRowID(stopped.ID)).text, stopped.Name)
+}
+
 func TestTicketRowShowsTheWordTicketItsIDTitleAndType(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
