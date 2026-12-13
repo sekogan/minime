@@ -40,6 +40,8 @@ const (
 	idleColor          = "\x1b[32m"
 	unreadColor        = "\x1b[33m"
 	quietColor         = "\x1b[2m"
+	promptColor        = "\x1b[1m"
+	promptMark         = "> "
 	colorReset         = "\x1b[0m"
 	hoursPerDay        = 24
 )
