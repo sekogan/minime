@@ -338,3 +338,56 @@ func TestUpdateRejectsAnIDThatIsNoFileName(t *testing.T) {
 	}
 	require.NoDirExists(t, filepath.Join(root, "tickets"))
 }
+
+func TestStoreReadsBackTheTranscriptTailAndTheStopDuringATurn(t *testing.T) {
+	t.Parallel()
+	store := newStore(t, t.TempDir())
+	tail := []model.TranscriptMessage{
+		{Role: model.MessageRoleUser, Text: "fix it\nnow"},
+		{Role: model.MessageRoleAssistant, Text: "\x1b[31mDone.\x1b[0m ё"},
+	}
+	var written *model.Model
+	err := store.Update(context.Background(), func(m *model.Model) error {
+		written = m
+		err := addTicketAndTwoSessions(m)
+		if err != nil {
+			return err
+		}
+		err = m.Apply(tiedInstance, model.TurnEndedEvent{
+			EventHeader:    model.EventHeader{Time: startTime.Add(time.Minute), SessionID: tiedID},
+			TranscriptTail: tail,
+		})
+		if err != nil {
+			return err
+		}
+		m.StopSessionsNotIn([]model.InstanceID{tiedInstance}, startTime.Add(2*time.Minute))
+		return nil
+	})
+	require.NoError(t, err)
+
+	loaded, err := store.Load(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, written.Sessions(), loaded.Sessions())
+	tied, exists := loaded.Session(tiedID)
+	require.True(t, exists)
+	require.Equal(t, tail, tied.TranscriptTail)
+	free, exists := loaded.Session(freeID)
+	require.True(t, exists)
+	require.True(t, free.HasStoppedDuringTurn)
+}
+
+func TestSessionFileWithoutATranscriptTailLoadsWithAnEmptyTail(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "sessions", "old.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	content := `{"id":"old","work_dir":"/work","name":"","prompt_head":"","state":"stopped",` +
+		`"state_since":"2026-12-11T09:00:00Z","last_seen_at":"2026-12-11T09:00:00Z","instance_id":"","log_offset":0}`
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	loaded, err := newStore(t, root).Load(context.Background())
+	require.NoError(t, err)
+	session, exists := loaded.Session("old")
+	require.True(t, exists)
+	require.Empty(t, session.TranscriptTail)
+	require.False(t, session.HasStoppedDuringTurn)
+}

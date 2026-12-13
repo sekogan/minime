@@ -55,6 +55,18 @@ type Session struct {
 	InstanceID InstanceID
 	// LogOffset is the offset up to which the bridge log of the instance is applied.
 	LogOffset LogOffset
+	// TranscriptTail holds the last messages of the transcript at the
+	// last end of a turn, oldest first. It is empty if no end of a turn
+	// carried one.
+	TranscriptTail []TranscriptMessage
+	// HasStoppedDuringTurn is true when the session stopped while it
+	// was working. Its transcript tail can then miss the end of the turn.
+	HasStoppedDuringTurn bool
+}
+
+func (s Session) copied() Session {
+	s.TranscriptTail = slices.Clone(s.TranscriptTail)
+	return s
 }
 
 // IsFree reports whether the session is tied to no ticket.
@@ -222,7 +234,7 @@ func (m *Model) Ticket(id TicketID) (Ticket, bool) {
 // Session returns the session with this ID.
 func (m *Model) Session(id SessionID) (Session, bool) {
 	session, exists := m.sessions[id]
-	return session, exists
+	return session.copied(), exists
 }
 
 // SessionOfInstance returns the session that the instance holds.
@@ -232,7 +244,7 @@ func (m *Model) SessionOfInstance(id InstanceID) (Session, bool) {
 	}
 	for _, session := range m.sessions {
 		if session.InstanceID == id {
-			return session, true
+			return session.copied(), true
 		}
 	}
 	return Session{}, false
@@ -277,7 +289,7 @@ func (m *Model) sessionsWhere(isWanted func(Session) bool) []Session {
 	var found []Session
 	for _, session := range m.sessions {
 		if isWanted(session) {
-			found = append(found, session)
+			found = append(found, session.copied())
 		}
 	}
 	slices.SortFunc(found, func(a, b Session) int {
