@@ -208,6 +208,14 @@ func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
 	}
 }
 
+func TestClearInheritsThePriorityOfThePreviousSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityBlocker})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceClear})
+	require.Equal(t, PriorityBlocker, requireSession(t, m, sessionB).Priority)
+}
+
 func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
@@ -244,6 +252,14 @@ func TestResumeOfAnUnknownSessionAddsAFreeSession(t *testing.T) {
 	require.Equal(t, "old work", added.DisplayName())
 }
 
+func TestResumeOfAnUnknownSessionHasNoPriority(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityBlocker})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceResume})
+	require.Equal(t, NoPriority, requireSession(t, m, sessionB).Priority)
+}
+
 func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
@@ -264,6 +280,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "?"},
 		TicketTiedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
 		TicketUntiedEvent{EventHeader: header(sessionA, 3)},
+		PrioritySetEvent{EventHeader: header(sessionA, 3), Priority: PriorityBlocker},
 		SessionEndedEvent{EventHeader: header(sessionA, 3)},
 		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceClear},
 		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceResume},
@@ -284,6 +301,15 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceStartup})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: "compact"})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 2), Source: "compact"})
+	require.Equal(t, before, m.Sessions())
+}
+
+func TestPriorityOfAnotherSessionChangesNothing(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	before := m.Sessions()
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 2), Priority: PriorityBlocker})
 	require.Equal(t, before, m.Sessions())
 }
 
@@ -353,6 +379,26 @@ func TestTieToAKnownTicketKeepsItsFacts(t *testing.T) {
 	require.Equal(t, "first", ticket.Title)
 	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
 	require.Empty(t, m.SessionsOfTicket(ticketA))
+}
+
+func TestPriorityLineSetsTheSessionPriority(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	for _, priority := range Priorities {
+		apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: priority})
+		require.Equal(t, priority, requireSession(t, m, sessionA).Priority)
+	}
+}
+
+func TestApplyRejectsAPriorityEventWithoutAKnownPriority(t *testing.T) {
+	t.Parallel()
+	for _, priority := range []Priority{NoPriority, "urgent"} {
+		m := newModelWithLiveSession(t, NoTicket)
+		before := m.Sessions()
+		err := m.Apply(instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: priority})
+		require.ErrorIs(t, err, ErrInvalidEvent, "%q", priority)
+		require.Equal(t, before, m.Sessions())
+	}
 }
 
 func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {

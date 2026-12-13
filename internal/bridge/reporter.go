@@ -161,6 +161,14 @@ func (r *Reporter) Untie(session model.SessionID, now time.Time) error {
 	})
 }
 
+// SetPriority appends the "priority" line of the session.
+func (r *Reporter) SetPriority(session model.SessionID, priority model.Priority, now time.Time) error {
+	return r.appendEvent(model.PrioritySetEvent{
+		EventHeader: model.EventHeader{Time: now, SessionID: session},
+		Priority:    priority,
+	})
+}
+
 func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model.SessionEvent, bool, error) {
 	switch input.HookEventName {
 	case hookSessionStart:

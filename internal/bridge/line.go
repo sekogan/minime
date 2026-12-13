@@ -21,6 +21,8 @@
 //     most 4 KiB of UTF-8. The oldest message can miss its start.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
 //   - "untie" has no other fields. It frees the session of its ticket.
+//   - "priority" has "priority", one of "minor", "major", "critical" and
+//     "blocker". It sets the priority of the session.
 //   - "end" has "name" if set. It has "no-transcript" set to true if
 //     Claude Code has no transcript of the session.
 //
@@ -49,6 +51,7 @@ const (
 	eventTurnEnd  = "turn-end"
 	eventTicket   = "ticket"
 	eventUntie    = "untie"
+	eventPriority = "priority"
 	eventEnd      = "end"
 	lineSeparator = '\n'
 )
@@ -74,6 +77,7 @@ type line struct {
 	Title          string              `json:"title,omitempty"`
 	Type           model.TicketType    `json:"type,omitempty"`
 	Kind           model.TicketKind    `json:"kind,omitempty"`
+	Priority       model.Priority      `json:"priority,omitempty"`
 	NoTranscript   bool                `json:"no-transcript,omitempty"`
 	TranscriptTail []transcriptMessage `json:"transcript-tail,omitempty"`
 }
@@ -139,6 +143,13 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 		})
 	case model.TicketUntiedEvent:
 		return newLine(typed.EventHeader, eventUntie, func(*line) {})
+	case model.PrioritySetEvent:
+		if typed.Priority == model.NoPriority {
+			return line{}, fmt.Errorf("%w: priority", model.ErrMissingInput)
+		}
+		return newLine(typed.EventHeader, eventPriority, func(encoded *line) {
+			encoded.Priority = typed.Priority
+		})
 	case model.SessionEndedEvent:
 		return newLine(typed.EventHeader, eventEnd, func(encoded *line) {
 			encoded.Name = typed.SessionName
@@ -230,6 +241,15 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUntie:
 		return model.TicketUntiedEvent{EventHeader: header}, nil
+	case eventPriority:
+		if decoded.Priority == model.NoPriority {
+			return nil, fmt.Errorf("%w: no priority in a %q line", errBadLine, decoded.Event)
+		}
+		priority, err := model.RecordedPriority(decoded.Priority)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		}
+		return model.PrioritySetEvent{EventHeader: header, Priority: priority}, nil
 	case eventEnd:
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:

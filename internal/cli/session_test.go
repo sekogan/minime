@@ -192,3 +192,57 @@ func TestUntieTakesNoArguments(t *testing.T) {
 	err := Run(context.Background(), []string{"session", "untie", "PROJ-1"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errWrongArgumentCount)
 }
+
+func (f tieFixture) setPriority(t *testing.T, typed string) error {
+	t.Helper()
+	return setSessionPriority(&bytes.Buffer{}, f.bridgeDirectory, typed, time.Now())
+}
+
+func TestPriorityAppendsThePriorityLineForTheCurrentSession(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	var output bytes.Buffer
+	require.NoError(t, setSessionPriority(&output, f.bridgeDirectory, "critical", time.Now()))
+	require.Contains(t, output.String(), string(model.PriorityCritical))
+
+	events := f.events(t)
+	require.Len(t, events, 2)
+	set, isPriority := events[1].(model.PrioritySetEvent)
+	require.True(t, isPriority, "%T", events[1])
+	require.Equal(t, tieSessionID, set.SessionID)
+	require.Equal(t, model.PriorityCritical, set.Priority)
+}
+
+func TestPriorityAcceptsAnyCase(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	require.NoError(t, f.setPriority(t, " Blocker "))
+	events := f.events(t)
+	require.Len(t, events, 2)
+	require.Equal(t, model.PriorityBlocker, events[1].(model.PrioritySetEvent).Priority)
+}
+
+func TestUnknownPriorityFailsAndAppendsNothing(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	err := f.setPriority(t, "urgent")
+	require.ErrorIs(t, err, model.ErrUnknownPriority)
+	for _, priority := range model.Priorities {
+		require.ErrorContains(t, err, string(priority))
+	}
+	require.Len(t, f.events(t), 1)
+}
+
+func TestPriorityNeedsOneValue(t *testing.T) {
+	t.Parallel()
+	f := newTieFixtureWithJira(t)
+	require.ErrorIs(t, f.setPriority(t, "  "), model.ErrMissingInput)
+	require.Len(t, f.events(t), 1)
+	for _, args := range [][]string{
+		{"session", "priority"},
+		{"session", "priority", "minor", "major"},
+	} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
+	}
+}
