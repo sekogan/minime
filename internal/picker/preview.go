@@ -36,6 +36,8 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 		lines = []string{fmt.Sprintf("Start a new session for the ticket %s in the default directory.", cleanLine(value))}
 	case forgetTicketRow:
 		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value))}
+	case updateTicketRow:
+		lines = []string{fmt.Sprintf("Fetch the ticket %s from Jira again. Replace its title, type and priority in mm.", cleanLine(value))}
 	}
 	if err != nil {
 		return err

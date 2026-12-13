@@ -110,11 +110,14 @@ func (l *fakeLauncher) Resume(ctx context.Context, id model.SessionID, now time.
 }
 
 type fakeTickets struct {
+	t       *testing.T
+	store   *fakeStore
 	known   map[model.TicketID]model.Ticket
 	fetched []model.TicketID
 }
 
 func (f *fakeTickets) Fetch(_ context.Context, id model.TicketID) (model.Ticket, error) {
+	require.False(f.t, f.store.isUpdating, "Fetch runs inside an update of the store")
 	f.fetched = append(f.fetched, id)
 	ticket, exists := f.known[id]
 	if !exists {
@@ -210,7 +213,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		store:     store,
 		refresher: &fakeRefresher{},
 		launcher:  &fakeLauncher{store: store},
-		tickets:   &fakeTickets{known: map[model.TicketID]model.Ticket{}},
+		tickets:   &fakeTickets{t: t, store: store, known: map[model.TicketID]model.Ticket{}},
 		screen:    &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
 		chooser:   &fakeChooser{t: t},
 	}
@@ -437,6 +440,51 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 	require.Empty(t, f.laterRuns())
 }
 
+func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task", Kind: model.TicketKindTask}
+	tied := session("tied", ticket.ID, model.StateStopped, time.Hour, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	fresh := model.Ticket{ID: ticket.ID, Title: "Add export to JSON", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
+	f.tickets.known[ticket.ID] = fresh
+
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)), quit))
+	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
+	stored, exists := f.store.model.Ticket(ticket.ID)
+	require.True(t, exists)
+	require.Equal(t, fresh, stored)
+	require.Equal(t, ticket.ID, f.session(t, tied.ID).TicketID)
+	require.Len(t, f.laterRuns(), 2)
+	require.Equal(t, ticket.ID, f.laterRuns()[1].ticket)
+}
+
+func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+
+	err := f.open(accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
+	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
+	stored, _ := f.store.model.Ticket(ticket.ID)
+	require.Equal(t, ticket, stored)
+	require.Zero(t, f.store.updates)
+	require.Len(t, f.laterRuns(), 1)
+}
+
+func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	other := model.Ticket{ID: "PROJ-1189", Title: "Other", Type: "Bug"}
+	f := newFixture(t, []model.Ticket{ticket, other}, nil)
+	f.tickets.known[ticket.ID] = model.Ticket{ID: other.ID, Title: "Fresh other", Type: "Bug"}
+
+	err := f.open(accept("update", updateTicketRowID(ticket.ID)))
+	require.ErrorIs(t, err, errUnexpectedTicket)
+	require.Equal(t, []model.Ticket{ticket, other}, f.store.model.Tickets())
+	require.Zero(t, f.store.updates)
+}
+
 func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1310", Title: "Update docs", Type: "Bug"}
@@ -491,7 +539,7 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
 	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)
@@ -560,6 +608,7 @@ func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
 		newFreeRowID():               "free session",
 		newSessionRowID(ticket.ID):   string(ticket.ID),
 		forgetTicketRowID(ticket.ID): string(ticket.ID),
+		updateTicketRowID(ticket.ID): string(ticket.ID),
 	} {
 		lines := previewOf(t, f, row, testWidth)
 		require.Len(t, lines, 1, "%q", row)

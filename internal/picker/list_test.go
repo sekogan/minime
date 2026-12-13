@@ -575,12 +575,15 @@ func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, ticket := range []model.TicketID{model.NoTicket, stoppedTicket} {
-		rows := printRows(t, f.list, ticket)
-		action := rows[len(rows)-1]
-		require.True(t, strings.HasPrefix(action.text, actionColor+"+ "), "%q", action.text)
-		require.True(t, strings.HasSuffix(action.text, colorReset), "%q", action.text)
-		for _, object := range rows[:len(rows)-1] {
-			require.NotContains(t, withoutColors(object.text), actionMark, "%q", object.text)
+		for _, row := range printRows(t, f.list, ticket) {
+			kind, _, err := parseRowID(row.id)
+			require.NoError(t, err)
+			if kind == sessionRow || kind == ticketRow {
+				require.NotContains(t, withoutColors(row.text), actionMark, "%q", row.text)
+				continue
+			}
+			require.True(t, strings.HasPrefix(row.text, actionColor+"+ "), "%q", row.text)
+			require.True(t, strings.HasSuffix(row.text, colorReset), "%q", row.text)
 		}
 	}
 }
@@ -647,16 +650,20 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, unreadTicket)
-	require.Equal(t, []RowID{sessionRowID("tied-unread"), sessionRowID("asking-read"), newSessionRowID(unreadTicket)}, rowIDs(rows))
+	require.Equal(t, []RowID{
+		sessionRowID("tied-unread"), sessionRowID("asking-read"),
+		newSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
+	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
 	require.Contains(t, askingText, "prompt of asking-read")
 	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, emptyTicket)
-	require.Equal(t, []RowID{newSessionRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
+	require.Equal(t, []RowID{newSessionRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
 		"only a ticket without sessions can be forgotten")
 
 	rows = printRows(t, f.list, stoppedTicket)
+	require.Contains(t, rowIDs(rows), updateTicketRowID(stoppedTicket))
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
 	err := f.list.Rows(context.Background(), &bytes.Buffer{}, "PROJ-9999", testWidth, testNow)

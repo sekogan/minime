@@ -170,15 +170,46 @@ func TestDisplayNameIsTheNameOrElseTheFirstPrompt(t *testing.T) {
 	require.Equal(t, "named", requireSession(t, m, sessionA).DisplayName())
 }
 
-func TestAddTicketKeepsTheStoredTicket(t *testing.T) {
+func TestAddTicketReplacesTheStoredTicket(t *testing.T) {
 	t.Parallel()
 	m := newEmptyModel(t)
 	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "first", Type: "Bug"}))
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "second", Type: "Task"}))
+	second := Ticket{ID: ticketA, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityMinor}
+	require.NoError(t, m.AddTicket(second))
 	ticket, exists := m.Ticket(ticketA)
 	require.True(t, exists)
-	require.Equal(t, "first", ticket.Title)
+	require.Equal(t, second, ticket)
 	require.ErrorIs(t, m.AddTicket(Ticket{Title: "no ID"}), ErrMissingInput)
+}
+
+func TestUpdateTicketReplacesTheJiraData(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	fresh := Ticket{ID: ticketA, Title: "fresh", Type: "Task", Kind: TicketKindTask, Priority: PriorityBlocker}
+	require.NoError(t, m.UpdateTicket(fresh))
+	ticket, exists := m.Ticket(ticketA)
+	require.True(t, exists)
+	require.Equal(t, fresh, ticket)
+	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
+	requireInvariants(t, m)
+}
+
+func TestUpdateTicketRejectsAnUnknownTicket(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketB, Title: "fresh"}), ErrUnknownTicket)
+	_, exists := m.Ticket(ticketB)
+	require.False(t, exists)
+	require.ErrorIs(t, m.UpdateTicket(Ticket{Title: "no ID"}), ErrMissingInput)
+}
+
+func TestUpdateTicketRejectsAnUnknownPriority(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	before, _ := m.Ticket(ticketA)
+	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketA, Title: "fresh", Priority: "urgent"}), ErrUnknownPriority)
+	after, _ := m.Ticket(ticketA)
+	require.Equal(t, before, after)
 }
 
 func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {

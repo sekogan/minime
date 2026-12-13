@@ -208,8 +208,9 @@ func ticketPrompt(ticket model.TicketID) string {
 // that it is done after it shows a window. A ticket row returns its
 // ticket. Typed text in the form of a ticket ID adds the ticket and
 // returns it. The forget row removes its ticket and returns NoTicket.
-// Unless accept is done, the caller then opens the list of the returned
-// ticket, or the main list for NoTicket.
+// The update row fetches its ticket from Jira again, replaces the stored
+// data and returns the ticket. Unless accept is done, the caller then
+// opens the list of the returned ticket, or the main list for NoTicket.
 func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (next model.TicketID, isDone bool, err error) {
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
@@ -236,6 +237,9 @@ func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.T
 		return model.NoTicket, false, p.store.Update(ctx, func(m *model.Model) error {
 			return m.RemoveTicket(model.TicketID(value))
 		})
+	case updateTicketRow:
+		id := model.TicketID(value)
+		return id, false, p.updateTicket(ctx, id)
 	}
 	return model.NoTicket, false, fmt.Errorf("%w %q", errBadRow, row)
 }
@@ -271,6 +275,21 @@ func (p *Picker) startSession(ctx context.Context, ticket model.TicketID, now ti
 		return err
 	}
 	return p.screen.Show(ctx, instance)
+}
+
+// updateTicket fetches the ticket from Jira and replaces its stored
+// data. A failed fetch and an answer for another ticket change nothing.
+func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
+	ticket, err := p.tickets.Fetch(ctx, id)
+	if err != nil {
+		return fmt.Errorf("look up the ticket %s: %w", id, err)
+	}
+	if ticket.ID != id {
+		return fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
+	}
+	return p.store.Update(ctx, func(m *model.Model) error {
+		return m.UpdateTicket(ticket)
+	})
 }
 
 // acceptText acts on typed text that matches no row. Text in the form

@@ -5,8 +5,9 @@ import (
 	"time"
 )
 
-// AddTicket adds the ticket. It keeps the stored ticket if the model
-// already holds this ID.
+// AddTicket adds the ticket. It replaces the title, the type, the kind
+// and the priority of the stored ticket if the model already holds this
+// ID.
 func (m *Model) AddTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
@@ -14,9 +15,24 @@ func (m *Model) AddTicket(ticket Ticket) error {
 	if err := checkTicket(ticket); err != nil {
 		return err
 	}
-	if _, exists := m.tickets[ticket.ID]; !exists {
-		m.tickets[ticket.ID] = ticket
+	m.tickets[ticket.ID] = ticket
+	return nil
+}
+
+// UpdateTicket replaces the title, the type, the kind and the priority of
+// the stored ticket with this ID. The sessions of the ticket stay tied to
+// it. It returns ErrUnknownTicket for an ID that the model does not hold.
+func (m *Model) UpdateTicket(ticket Ticket) error {
+	if ticket.ID == NoTicket {
+		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
+	if _, exists := m.tickets[ticket.ID]; !exists {
+		return fmt.Errorf("%w %q", ErrUnknownTicket, ticket.ID)
+	}
+	if err := checkTicket(ticket); err != nil {
+		return err
+	}
+	m.tickets[ticket.ID] = ticket
 	return nil
 }
 
