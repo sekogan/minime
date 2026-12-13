@@ -36,6 +36,10 @@ func oneEventOfEachType() []model.SessionEvent {
 			model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup,
 		}},
 		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "", WaitsFor: []model.WakeSource{}},
+		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "Done.", WaitsFor: []model.WakeSource{}, TranscriptTail: []model.TranscriptMessage{
+			{Role: model.MessageRoleUser, Text: "fix it\nnow"},
+			{Role: model.MessageRoleAssistant, Text: "Done."},
+		}},
 		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
 		model.TicketUntiedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
@@ -128,12 +132,21 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"turn-end, no list": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
 		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waits-for":[]}`,
 		"turn-end, strange": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":["user"]}`,
+		"tail, odd role":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":[],"transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":[],"transcript-tail":[{"role":"user","color":"red"}]}`,
 		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
 		"ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","kind":"chore"}`,
 	} {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)
 	}
+}
+
+func TestTurnEndLineWithoutATranscriptTailGivesAnEmptyTail(t *testing.T) {
+	t.Parallel()
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waits-for":[]}`))
+	require.NoError(t, err)
+	require.Empty(t, decoded.(model.TurnEndedEvent).TranscriptTail)
 }
 
 func TestTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
