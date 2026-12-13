@@ -19,7 +19,8 @@ import (
 const FieldSeparator = "\t"
 
 const (
-	stateWidth         = 8
+	glyphWidth         = 2
+	stateWidth         = glyphWidth + 1 + 8
 	minimumTicketWidth = 12
 	nameWidth          = 40
 	typeWidth          = 8
@@ -31,9 +32,34 @@ const (
 	actionMark         = "+ "
 	ticketState        = "ticket"
 	actionColor        = "\x1b[32m"
+	askingColor        = "\x1b[30;43m"
+	workingColor       = "\x1b[36m"
+	waitingColor       = "\x1b[34m"
+	idleColor          = "\x1b[32m"
+	unreadColor        = "\x1b[33m"
+	quietColor         = "\x1b[2m"
 	colorReset         = "\x1b[0m"
 	hoursPerDay        = 24
 )
+
+// stateStyle is the look of the state of a row. The glyph is one
+// character that a terminal shows glyphWidth cells wide. A quiet row
+// needs nothing from the user, so all its text is dim.
+type stateStyle struct {
+	glyph   string
+	color   string
+	isQuiet bool
+}
+
+var ticketStyle = stateStyle{glyph: "📋", color: quietColor, isQuiet: true}
+
+var stateStyles = map[model.SessionState]stateStyle{
+	model.StateAsking:  {glyph: "🙋", color: askingColor},
+	model.StateWorking: {glyph: "🤖", color: workingColor},
+	model.StateWaiting: {glyph: "⏳", color: waitingColor},
+	model.StateIdle:    {glyph: "✅", color: idleColor},
+	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
+}
 
 // The sort groups of the rows, from the top of the list.
 const (
@@ -47,7 +73,8 @@ const (
 // mainHeader returns the header of the main list. It names the columns.
 func mainHeader(m *model.Model) string {
 	return columns(
-		fit("STATE", stateWidth),
+		stateColumn(stateStyle{}, "STATE"),
+		readMark,
 		fit("TICKET", ticketColumnWidth(m)),
 		fit("NAME", nameWidth),
 		fit("", typeWidth),
@@ -151,14 +178,11 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 		}
 		rows = append(rows, row{
 			id: sessionRowID(session.ID),
-			text: columns(
-				fit(string(session.State), stateWidth),
+			text: sessionRowText(session, now, columns(
 				fit(ticketColumn, ticketWidth),
 				fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth),
 				fit("", typeWidth),
-				age(session.StateSince, now),
-				mark(session.IsUnread()),
-			),
+			)),
 			group:    sessionGroup(session),
 			activity: session.StateSince,
 		})
@@ -167,14 +191,11 @@ func mainRows(m *model.Model, paneTitles map[model.InstanceID]string, now time.T
 		activity := ticketActivity(m.SessionsOfTicket(ticket.ID))
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
-			text: columns(
-				fit(ticketState, stateWidth),
+			text: rowText(ticketStyle, ticketState, false, columns(
 				fit(cleanLine(string(ticket.ID)), ticketWidth),
 				fit(cleanLine(ticket.Title), nameWidth),
 				fit(cleanLine(string(ticket.Type)), typeWidth),
-				age(activity, now),
-				readMark,
-			),
+			), age(activity, now)),
 			group:    otherGroup,
 			activity: activity,
 		})
@@ -199,13 +220,8 @@ func ticketSessionRows(m *model.Model, ticket model.TicketID, paneTitles map[mod
 	var rows []row
 	for _, session := range m.SessionsOfTicket(ticket) {
 		rows = append(rows, row{
-			id: sessionRowID(session.ID),
-			text: columns(
-				fit(string(session.State), stateWidth),
-				fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth),
-				age(session.StateSince, now),
-				mark(session.IsUnread()),
-			),
+			id:       sessionRowID(session.ID),
+			text:     sessionRowText(session, now, fit(cleanLine(sessionDisplayName(session, paneTitles)), nameWidth)),
 			group:    sessionGroup(session),
 			activity: session.StateSince,
 		})
@@ -267,16 +283,50 @@ func sortRows(rows []row) {
 }
 
 func actionRow(id RowID, name string) row {
-	return row{id: id, text: actionColor + actionMark + name + colorReset, group: actionGroup}
+	return row{id: id, text: paint(actionColor, actionMark+name), group: actionGroup}
 }
 
 func columns(fields ...string) string {
 	return strings.Join(fields, columnGap)
 }
 
+func sessionRowText(session model.Session, now time.Time, middle string) string {
+	return rowText(stateStyles[session.State], string(session.State), session.IsUnread(), middle, age(session.StateSince, now))
+}
+
+// rowText returns the text of an object row: the state, the unread mark,
+// the middle columns and the age. Each part has its own color, so no
+// reset cuts another color short. The age is always dim.
+func rowText(style stateStyle, word string, isUnread bool, middle, ageColumn string) string {
+	middleColor := ""
+	if style.isQuiet {
+		middleColor = quietColor
+	}
+	return columns(stateColumn(style, word), mark(isUnread), paint(middleColor, middle), paint(quietColor, ageColumn))
+}
+
+// stateColumn returns the glyph and the word of a state. Only the word
+// has the color of the style. A style without a glyph leaves its cells
+// blank.
+func stateColumn(style stateStyle, word string) string {
+	glyph := style.glyph
+	if glyph == "" {
+		glyph = strings.Repeat(" ", glyphWidth)
+	}
+	padding := max(stateWidth-glyphWidth-1-utf8.RuneCountInString(word), 0)
+	return glyph + " " + paint(style.color, word) + strings.Repeat(" ", padding)
+}
+
+func paint(color, text string) string {
+	if color == "" {
+		return text
+	}
+	return color + text + colorReset
+}
+
 func mark(isUnread bool) string {
 	if isUnread {
-		return unreadMark
+		return paint(unreadColor, unreadMark)
 	}
 	return readMark
 }
