@@ -20,6 +20,8 @@
 //     "user" or "assistant", and "text". The text of all messages is at
 //     most 4 KiB of UTF-8. The oldest message can miss its start.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
+//     It has "priority" if Jira gave a priority with a mapping. It is
+//     one of "minor", "major", "critical" and "blocker".
 //   - "untie" has no other fields. It frees the session of its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
 //     "blocker". It sets the priority of the session.
@@ -140,6 +142,7 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 			encoded.Title = typed.Ticket.Title
 			encoded.Type = typed.Ticket.Type
 			encoded.Kind = typed.Ticket.Kind
+			encoded.Priority = typed.Ticket.Priority
 		})
 	case model.TicketUntiedEvent:
 		return newLine(typed.EventHeader, eventUntie, func(*line) {})
@@ -237,7 +240,11 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
-		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind}
+		priority, err := model.RecordedPriority(decoded.Priority)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		}
+		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind, Priority: priority}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUntie:
 		return model.TicketUntiedEvent{EventHeader: header}, nil

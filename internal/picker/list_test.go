@@ -373,6 +373,17 @@ func TestTicketListSortsByPriorityToo(t *testing.T) {
 	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-default"), sessionRowID("new-minor"))
 }
 
+func TestTiedSessionSortsByTheTicketPriority(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Priority: model.PriorityBlocker}
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
+		withPriority(session("old-tied-minor", ticket.ID, model.StateWorking, time.Hour, false), model.PriorityMinor),
+		withPriority(session("new-free-critical", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityCritical),
+	})
+	rows := printRows(t, f.list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("old-tied-minor"), sessionRowID("new-free-critical"))
+}
+
 func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
 	t.Parallel()
 	named := session("named", unreadTicket, model.StateIdle, 2*time.Minute, true)

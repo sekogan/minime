@@ -11,6 +11,9 @@ func (m *Model) AddTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
+	if err := checkTicket(ticket); err != nil {
+		return err
+	}
 	if _, exists := m.tickets[ticket.ID]; !exists {
 		m.tickets[ticket.ID] = ticket
 	}

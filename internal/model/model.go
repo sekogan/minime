@@ -182,6 +182,9 @@ type Ticket struct {
 	Title string
 	Type  TicketType
 	Kind  TicketKind
+	// Priority is the ticket priority. NoPriority means that Jira gave
+	// no priority with a mapping.
+	Priority Priority
 }
 
 // The errors of the model.
@@ -221,6 +224,9 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 		if _, exists := m.tickets[ticket.ID]; exists {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateTicket, ticket.ID)
 		}
+		if err := checkTicket(ticket); err != nil {
+			return nil, err
+		}
 		m.tickets[ticket.ID] = ticket
 	}
 	instances := make(map[InstanceID]SessionID)
@@ -243,6 +249,13 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 		m.sessions[session.ID] = session
 	}
 	return m, nil
+}
+
+func checkTicket(ticket Ticket) error {
+	if _, err := RecordedPriority(ticket.Priority); err != nil {
+		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
+	}
+	return nil
 }
 
 func (m *Model) checkSession(session Session) error {
@@ -273,9 +286,14 @@ func (m *Model) checkSession(session Session) error {
 }
 
 // EffectivePriority returns the priority that the picker sorts the
-// session by. It is the session priority, or DefaultPriority for a
-// session without one.
+// session by. A tied session whose ticket has a priority gets the ticket
+// priority. Any other session gets its session priority, or
+// DefaultPriority if it has none.
 func (m *Model) EffectivePriority(session Session) Priority {
+	ticket, isTied := m.tickets[session.TicketID]
+	if isTied && ticket.Priority != NoPriority {
+		return ticket.Priority
+	}
 	if session.Priority == NoPriority {
 		return DefaultPriority
 	}
