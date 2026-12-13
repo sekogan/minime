@@ -477,10 +477,10 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, []string{string(named.ID), string(prompted.ID)}, value)
 	}
-	header := TicketHeader(ticket)
-	require.NotContains(t, header, "\n")
-	require.NotContains(t, header, "\x1b")
-	require.NotContains(t, header, FieldSeparator)
+	prompt := ticketPrompt(ticket.ID)
+	require.NotContains(t, prompt, "\n")
+	require.NotContains(t, prompt, "\x1b")
+	require.NotContains(t, prompt, FieldSeparator)
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {

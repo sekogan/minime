@@ -22,6 +22,7 @@ const (
 	previewMarker  = "minime-fzf-preview"
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
+	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
 	resultFile     = "result.json"
 	commandTimeout = 10 * time.Second
@@ -78,7 +79,7 @@ func runHelper(args []string) int {
 	var result runResult
 	runner, err := New(testConfig(program))
 	if err == nil {
-		result.Choice, err = runner.Run(context.Background(), testHeader, ticket)
+		result.Choice, err = runner.Run(context.Background(), testHeader, testPrompt, ticket)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -198,6 +199,7 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	screen := m.screen()
 	require.Contains(t, screen, "alpha row")
 	require.Contains(t, screen, testHeader)
+	require.Contains(t, screen, strings.TrimSpace(testPrompt), "fzf shows the prompt as it is")
 	require.NotContains(t, screen, "id-beta")
 	require.Less(t, strings.Index(screen, "alpha row"), strings.Index(screen, "beta row"), "the first row is on top")
 	m.pressKey("Escape")

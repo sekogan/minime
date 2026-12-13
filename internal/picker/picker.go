@@ -14,6 +14,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
+// defaultPrompt is the prompt of the main list.
+const defaultPrompt = "> "
+
 var (
 	errNoAction         = errors.New("no row matches and the text is not a ticket ID")
 	errBadChoice        = errors.New("bad choice from the menu")
@@ -71,9 +74,10 @@ type Choice struct {
 // Chooser shows one menu to the user.
 type Chooser interface {
 	// Run shows the main list for NoTicket and the ticket list of any
-	// other ticket. The header stands above the rows. Run returns the
-	// choice of the user when the menu closes.
-	Run(ctx context.Context, header string, ticket model.TicketID) (Choice, error)
+	// other ticket. The header stands above the rows. The prompt stands
+	// before the typed text. Run returns the choice of the user when the
+	// menu closes.
+	Run(ctx context.Context, header, prompt string, ticket model.TicketID) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -147,11 +151,11 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 	ticket := model.NoTicket
 	for {
-		header, err := p.header(ctx, ticket)
+		header, prompt, err := p.menuTexts(ctx, ticket)
 		if err != nil {
 			return err
 		}
-		choice, err := p.chooser.Run(ctx, header, ticket)
+		choice, err := p.chooser.Run(ctx, header, prompt, ticket)
 		if err != nil {
 			return err
 		}
@@ -175,22 +179,27 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 }
 
-// header returns the header of the main list for NoTicket and of the
-// ticket list of any other ticket. A ticket that the model does not hold
-// is an error.
-func (p *Picker) header(ctx context.Context, ticket model.TicketID) (string, error) {
+// menuTexts returns the header and the prompt of the main list for
+// NoTicket and of the ticket list of any other ticket. The header names
+// the columns. The prompt of a ticket list names the ticket. A ticket
+// that the model does not hold is an error.
+func (p *Picker) menuTexts(ctx context.Context, ticket model.TicketID) (header, prompt string, err error) {
 	m, err := p.store.Load(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if ticket == model.NoTicket {
-		return headerText(mainColumns(m)), nil
+		return headerText(mainColumns(m)), defaultPrompt, nil
 	}
-	found, exists := m.Ticket(ticket)
-	if !exists {
-		return "", fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
+	if _, exists := m.Ticket(ticket); !exists {
+		return "", "", fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	return TicketHeader(found), nil
+	return headerText(ticketListColumns()), ticketPrompt(ticket), nil
+}
+
+// ticketPrompt returns the prompt of the ticket list of the ticket.
+func ticketPrompt(ticket model.TicketID) string {
+	return cleanLine(string(ticket)) + " " + defaultPrompt
 }
 
 // accept acts on the chosen row. An empty row means that no row matched

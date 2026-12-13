@@ -117,10 +117,11 @@ func New(config Config) (*Runner, error) {
 }
 
 // Run shows the main list for NoTicket and the ticket list of any other
-// ticket. The header stands above the rows. Run returns the choice of the
+// ticket. The header stands above the rows. The prompt stands before the
+// typed text. fzf shows both as they are. Run returns the choice of the
 // user when fzf ends. fzf that fails is an error.
-func (r *Runner) Run(ctx context.Context, header string, ticket model.TicketID) (Choice, error) {
-	args, err := r.arguments(header, ticket)
+func (r *Runner) Run(ctx context.Context, header, prompt string, ticket model.TicketID) (Choice, error) {
+	args, err := r.arguments(header, prompt, ticket)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -140,7 +141,7 @@ func (r *Runner) Run(ctx context.Context, header string, ticket model.TicketID) 
 	return r.parseOutput(output.String())
 }
 
-func (r *Runner) arguments(header string, ticket model.TicketID) ([]string, error) {
+func (r *Runner) arguments(header, prompt string, ticket model.TicketID) ([]string, error) {
 	commands := r.config.Commands
 	rows := commands.Rows
 	if ticket != model.NoTicket {
@@ -159,6 +160,7 @@ func (r *Runner) arguments(header string, ticket model.TicketID) ([]string, erro
 		"--delimiter=" + regexp.QuoteMeta(r.config.FieldSeparator),
 		"--with-nth=2..",
 		"--header=" + header,
+		"--prompt=" + prompt,
 		"--bind=start:reload:" + shellLine(rows),
 		"--preview=" + shellLine(commands.Preview) + " " + rowIDField,
 		"--preview-window=follow,~" + strconv.Itoa(r.config.PreviewHeadLines),

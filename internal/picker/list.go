@@ -351,11 +351,6 @@ func sessionDisplayName(session model.Session, paneTitles map[model.InstanceID]s
 	return session.DisplayName()
 }
 
-// TicketHeader is the header of the ticket list. It names the ticket.
-func TicketHeader(ticket model.Ticket) string {
-	return cleanLine(string(ticket.ID)) + columnGap + cleanLine(ticket.Title) + columnGap + "(" + cleanLine(string(ticket.Type)) + ")"
-}
-
 func sessionGroup(session model.Session) int {
 	switch {
 	case session.State == model.StateAsking:
