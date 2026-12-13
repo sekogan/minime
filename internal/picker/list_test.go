@@ -125,7 +125,9 @@ const (
 	emptyTicket   = model.TicketID("PROJ-1301")
 )
 
-// orderFixture holds one object of each sort group.
+// orderFixture holds the objects of every sort group. Inside a group the
+// objects are listed latest activity first. The activity of each group
+// overlaps that of the next group.
 func orderFixture(t *testing.T) fixture {
 	t.Helper()
 	tickets := []model.Ticket{
@@ -134,19 +136,42 @@ func orderFixture(t *testing.T) fixture {
 		{ID: emptyTicket, Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug},
 	}
 	sessions := []model.Session{
-		session("asking-old", model.NoTicket, model.StateAsking, time.Hour, true),
-		session("asking-read", unreadTicket, model.StateAsking, 30*time.Minute, false),
 		session("asking-new", model.NoTicket, model.StateAsking, time.Minute, true),
 		session("unread-idle", model.NoTicket, model.StateIdle, 2*time.Minute, true),
 		session("tied-unread", unreadTicket, model.StateIdle, 3*time.Minute, true),
-		session("read-idle", model.NoTicket, model.StateIdle, 5*time.Minute, false),
+		session("asking-read", unreadTicket, model.StateAsking, 30*time.Minute, false),
+		session("asking-old", model.NoTicket, model.StateAsking, time.Hour, true),
 		session("working", model.NoTicket, model.StateWorking, 30*time.Second, false),
+		session("read-idle", model.NoTicket, model.StateIdle, 5*time.Minute, false),
 		session("waiting", model.NoTicket, model.StateWaiting, 10*time.Minute, false),
+		session("tied-stopped", stoppedTicket, model.StateStopped, 7*time.Minute, false),
 		session("stopped-old", model.NoTicket, model.StateStopped, 72*time.Hour, false),
-		session("tied-stopped", stoppedTicket, model.StateStopped, 2*time.Hour, false),
 	}
 	return newFixture(t, tickets, sessions)
 }
+
+// The rows of orderFixture in each group, latest activity first. The
+// ticket row of stoppedTicket has the activity of "tied-stopped".
+var (
+	needsActionRows = []RowID{
+		sessionRowID("asking-new"),
+		sessionRowID("unread-idle"),
+		sessionRowID("tied-unread"),
+		sessionRowID("asking-read"),
+		sessionRowID("asking-old"),
+	}
+	activeRows = []RowID{
+		sessionRowID("working"),
+		sessionRowID("read-idle"),
+		sessionRowID("waiting"),
+	}
+	pastRows = []RowID{
+		ticketRowID(unreadTicket),
+		sessionRowID("tied-stopped"),
+		sessionRowID("stopped-old"),
+		ticketRowID(emptyTicket),
+	}
+)
 
 func indexOf(t *testing.T, rows []printedRow, id RowID) int {
 	t.Helper()
@@ -159,6 +184,17 @@ func requireOrder(t *testing.T, rows []printedRow, ids ...RowID) {
 	t.Helper()
 	for i := 1; i < len(ids); i++ {
 		require.Less(t, indexOf(t, rows, ids[i-1]), indexOf(t, rows, ids[i]), "%q before %q", ids[i-1], ids[i])
+	}
+}
+
+// requireAllBefore checks that every row of earlier comes before every
+// row of later.
+func requireAllBefore(t *testing.T, rows []printedRow, earlier, later []RowID) {
+	t.Helper()
+	for _, first := range earlier {
+		for _, second := range later {
+			requireOrder(t, rows, first, second)
+		}
 	}
 }
 
@@ -177,48 +213,56 @@ func TestMainListHoldsEverySessionEveryTicketAndOneAction(t *testing.T) {
 	findRow(t, rows, newFreeRowID())
 }
 
-func TestAskingSessionsComeFirstLatestFirst(t *testing.T) {
+func TestAskingSessionNeedsActionWhetherReadOrNot(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	require.Equal(t, []RowID{sessionRowID("asking-new"), sessionRowID("asking-read"), sessionRowID("asking-old")}, rowIDs(rows)[:3])
+	requireAllBefore(t, rows, []RowID{sessionRowID("asking-read"), sessionRowID("asking-old")}, activeRows)
 }
 
-func TestUnreadObjectsFollowTheAskingSessions(t *testing.T) {
+func TestUnreadIdleSessionNeedsAction(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	require.Equal(t, []RowID{sessionRowID("unread-idle"), sessionRowID("tied-unread")}, rowIDs(rows)[3:5])
+	requireAllBefore(t, rows, []RowID{sessionRowID("unread-idle"), sessionRowID("tied-unread")}, activeRows)
+}
+
+func TestAskingIsNotRankedAboveIdleInsideNeedsAction(t *testing.T) {
+	t.Parallel()
+	rows := printRows(t, orderFixture(t).list, model.NoTicket)
+	requireOrder(t, rows, sessionRowID("unread-idle"), sessionRowID("asking-read"))
+}
+
+func TestReadIdleWorkingAndWaitingSessionsAreActive(t *testing.T) {
+	t.Parallel()
+	rows := printRows(t, orderFixture(t).list, model.NoTicket)
+	requireAllBefore(t, rows, needsActionRows, activeRows)
+	requireAllBefore(t, rows, activeRows, pastRows)
+}
+
+func TestTicketsAndStoppedSessionsArePast(t *testing.T) {
+	t.Parallel()
+	rows := printRows(t, orderFixture(t).list, model.NoTicket)
+	requireAllBefore(t, rows, activeRows, append(slices.Clone(pastRows), ticketRowID(stoppedTicket)))
+}
+
+func TestEveryGroupPutsTheLatestActivityFirst(t *testing.T) {
+	t.Parallel()
+	rows := printRows(t, orderFixture(t).list, model.NoTicket)
+	for _, group := range [][]RowID{needsActionRows, activeRows, pastRows} {
+		requireOrder(t, rows, group...)
+	}
 }
 
 func TestTicketIsNeverUnreadAndSortsByTheActivityOfItsSessions(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	requireOrder(t, rows, sessionRowID("read-idle"), sessionRowID("working"), ticketRowID(unreadTicket), sessionRowID("waiting"))
+	requireOrder(t, rows, ticketRowID(unreadTicket), sessionRowID("tied-stopped"))
+	require.Equal(t, indexOf(t, rows, sessionRowID("tied-stopped"))+1, indexOf(t, rows, ticketRowID(stoppedTicket)),
+		"a ticket has the last activity of its sessions")
 	for _, row := range rows {
 		if kind, _, err := parseRowID(row.id); err == nil && kind == ticketRow {
 			require.NotContains(t, row.text, unreadMark, "%q", row.text)
 		}
 	}
-}
-
-func TestReadIdleSessionsFollowTheUnreadObjects(t *testing.T) {
-	t.Parallel()
-	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	require.Equal(t, sessionRowID("read-idle"), rows[5].id)
-}
-
-func TestOtherObjectsSortByLastActivity(t *testing.T) {
-	t.Parallel()
-	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	requireOrder(t, rows,
-		sessionRowID("read-idle"),
-		sessionRowID("working"),
-		sessionRowID("waiting"),
-		ticketRowID(stoppedTicket),
-		sessionRowID("stopped-old"),
-		ticketRowID(emptyTicket),
-	)
-	require.Equal(t, indexOf(t, rows, sessionRowID("tied-stopped"))+1, indexOf(t, rows, ticketRowID(stoppedTicket)),
-		"a ticket has the last activity of its sessions")
 }
 
 func TestActionRowIsLast(t *testing.T) {
@@ -235,6 +279,27 @@ func TestGroupWinsOverTheOrderOfIDsAndOverActivity(t *testing.T) {
 	})
 	rows := printRows(t, f.list, model.NoTicket)
 	requireOrder(t, rows, sessionRowID("z-asking"), sessionRowID("a-working"))
+}
+
+func TestTicketListUsesTheSameGroups(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
+		session("stopped", ticket.ID, model.StateStopped, 10*time.Second, false),
+		session("working", ticket.ID, model.StateWorking, 20*time.Second, false),
+		session("read-idle", ticket.ID, model.StateIdle, time.Minute, false),
+		session("unread-idle", ticket.ID, model.StateIdle, 2*time.Minute, true),
+		session("asking-read", ticket.ID, model.StateAsking, time.Hour, false),
+	})
+	rows := printRows(t, f.list, ticket.ID)
+	requireOrder(t, rows,
+		sessionRowID("unread-idle"),
+		sessionRowID("asking-read"),
+		sessionRowID("working"),
+		sessionRowID("read-idle"),
+		sessionRowID("stopped"),
+		newSessionRowID(ticket.ID),
+	)
 }
 
 func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
@@ -499,9 +564,10 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, unreadTicket)
-	require.Equal(t, []RowID{sessionRowID("asking-read"), sessionRowID("tied-unread"), newSessionRowID(unreadTicket)}, rowIDs(rows))
-	require.Contains(t, rows[0].text, "prompt of asking-read")
-	require.NotContains(t, rows[0].text, string(unreadTicket))
+	require.Equal(t, []RowID{sessionRowID("tied-unread"), sessionRowID("asking-read"), newSessionRowID(unreadTicket)}, rowIDs(rows))
+	askingText := findRow(t, rows, sessionRowID("asking-read")).text
+	require.Contains(t, askingText, "prompt of asking-read")
+	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, emptyTicket)
 	require.Equal(t, []RowID{newSessionRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),

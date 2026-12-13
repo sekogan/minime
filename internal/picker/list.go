@@ -97,12 +97,22 @@ var stateStyles = map[model.SessionState]stateStyle{
 	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
 }
 
-// The sort groups of the rows, from the top of the list.
+// The sort groups of the rows, from the top of the list. Inside each
+// group the newest row comes first. This keeps the user on the task that
+// changed last.
 const (
-	askingGroup = iota
-	unreadGroup
-	readIdleGroup
-	otherGroup
+	// needsActionGroup holds the asking sessions and the unread sessions.
+	// An asking session blocks its agent. A look at it does not clear
+	// the block, so a read asking session stays here. An asking session
+	// is not ranked above an idle one.
+	needsActionGroup = iota
+	// activeGroup holds the other live sessions. An unread session moves
+	// here after the user looks at it, because unread is only a
+	// notification.
+	activeGroup
+	// pastGroup holds the tickets and the stopped sessions. It is a log
+	// of past activity.
+	pastGroup
 	actionGroup
 )
 
@@ -318,7 +328,7 @@ func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]s
 				name:   cleanLine(ticket.Title),
 				age:    age(activity, now),
 			}),
-			group:    otherGroup,
+			group:    pastGroup,
 			activity: activity,
 		})
 	}
@@ -386,14 +396,12 @@ func sessionDisplayName(session model.Session, paneTitles map[model.InstanceID]s
 
 func sessionGroup(session model.Session) int {
 	switch {
-	case session.State == model.StateAsking:
-		return askingGroup
-	case session.IsUnread():
-		return unreadGroup
-	case session.State == model.StateIdle:
-		return readIdleGroup
+	case session.State == model.StateAsking || session.IsUnread():
+		return needsActionGroup
+	case session.IsLive():
+		return activeGroup
 	default:
-		return otherGroup
+		return pastGroup
 	}
 }
 
