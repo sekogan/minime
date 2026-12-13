@@ -361,13 +361,36 @@ func TestEndLineCarriesTheLastRenameOfTheTranscript(t *testing.T) {
 	require.Equal(t, "last name", ended.SessionName)
 }
 
-func TestEndLineHasNoNameWithoutAReadableRename(t *testing.T) {
+func TestEndLineCarriesARenameOverAGeneratedTitle(t *testing.T) {
+	t.Parallel()
+	line, _ := reportEndWithTranscript(t, strings.Join([]string{
+		`{"type":"ai-title","aiTitle":"generated title","sessionId":"2ab00538"}`,
+		`{"type":"custom-title","customTitle":"user name","sessionId":"2ab00538"}`,
+		`{"type":"ai-title","aiTitle":"generated title","sessionId":"2ab00538"}`,
+		"",
+	}, "\n"))
+	require.Equal(t, "user name", line["name"])
+}
+
+func TestEndLineCarriesTheLastGeneratedTitleWithoutARename(t *testing.T) {
+	t.Parallel()
+	line, _ := reportEndWithTranscript(t, strings.Join([]string{
+		`{"type":"ai-title","aiTitle":"first title","sessionId":"2ab00538"}`,
+		`{"type":"user","message":{"content":"the type is ai-title"}}`,
+		`{"type":"ai-title","aiTitle":"last title","sessionId":"2ab00538"}`,
+		"",
+	}, "\n"))
+	require.Equal(t, "last title", line["name"])
+}
+
+func TestEndLineHasNoNameWithoutAReadableTitle(t *testing.T) {
 	t.Parallel()
 	transcripts := map[string]string{
 		"no rename":      `{"type":"user","message":{"content":"go on"}}` + "\n",
 		"not JSON":       "custom-title\n",
 		"empty":          "",
 		"another format": `{"type":"custom-title","title":"moved"}` + "\n",
+		"another title":  `{"type":"ai-title","title":"moved"}` + "\n",
 	}
 	for name, transcript := range transcripts {
 		line, _ := reportEndWithTranscript(t, transcript)

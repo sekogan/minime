@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ const (
 	logFileOpenFlags   = os.O_WRONLY | os.O_APPEND | os.O_CREATE
 
 	transcriptCustomTitle = "custom-title"
+	transcriptAITitle     = "ai-title"
 )
 
 var (
@@ -238,16 +240,21 @@ func wakeSourcesOf(input hookInput) ([]model.WakeSource, error) {
 // transcriptEntry holds the fields of a transcript entry that the bridge
 // uses. A transcript of Claude Code has one JSON object per line. Each
 // rename of the session appends an entry with "type" set to
-// "custom-title" and the new name in "customTitle".
+// "custom-title" and the new name in "customTitle". Claude Code also
+// appends entries with "type" set to "ai-title" and a title that it
+// generated in "aiTitle". It keeps appending them after a rename, with
+// the generated title.
 type transcriptEntry struct {
 	Type        string `json:"type"`
 	CustomTitle string `json:"customTitle"`
+	AITitle     string `json:"aiTitle"`
 }
 
-// readTranscript returns the name that the last rename in the transcript
-// gave the session. The name is "" if the transcript has no rename or
-// cannot be read. The format of the transcript is internal to Claude
-// Code, so a transcript that the bridge cannot read costs only the name.
+// readTranscript returns the name of the session from its transcript.
+// The name is the last rename. Without a rename it is the last generated
+// title. The name is "" if the transcript has neither or cannot be read.
+// The format of the transcript is internal to Claude Code, so a
+// transcript that the bridge cannot read costs only the name.
 //
 // isMissing is true when no file exists at a given path. Claude Code
 // writes no transcript for a session without content. An empty path or
@@ -261,17 +268,24 @@ func readTranscript(transcriptPath string) (name string, isMissing bool) {
 	if err != nil {
 		return "", errors.Is(err, fs.ErrNotExist)
 	}
-	title := ""
+	customTitle := ""
+	aiTitle := ""
 	for entryText := range bytes.Lines(text) {
-		if !bytes.Contains(entryText, []byte(transcriptCustomTitle)) {
+		if !bytes.Contains(entryText, []byte(transcriptCustomTitle)) && !bytes.Contains(entryText, []byte(transcriptAITitle)) {
 			continue
 		}
 		var entry transcriptEntry
-		if json.Unmarshal(entryText, &entry) == nil && entry.Type == transcriptCustomTitle {
-			title = entry.CustomTitle
+		if json.Unmarshal(entryText, &entry) != nil {
+			continue
+		}
+		switch entry.Type {
+		case transcriptCustomTitle:
+			customTitle = entry.CustomTitle
+		case transcriptAITitle:
+			aiTitle = entry.AITitle
 		}
 	}
-	return title, false
+	return cmp.Or(customTitle, aiTitle), false
 }
 
 func promptHead(prompt string) string {
