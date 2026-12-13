@@ -25,6 +25,7 @@ const (
 	minimumNameWidth   = 20
 	ageWidth           = 4
 	columnGap          = "  "
+	markGap            = " "
 	unreadMark         = "●"
 	readMark           = " "
 	noTicketMark       = "-"
@@ -140,9 +141,10 @@ func ticketListColumns(width int) []column {
 	return []column{nameColumn(width)}
 }
 
-// nameColumn returns the name column of a table of the width. The fixed
-// middle columns come before it. The name column takes the cells that
-// the rest of a line leaves. It is never narrower than minimumNameWidth.
+// nameColumn returns the name column of a table of the width. It is the
+// last column. The fixed middle columns come before it. The name column
+// takes the cells that the rest of a line leaves. It is never narrower
+// than minimumNameWidth.
 func nameColumn(width int, fixed ...column) column {
 	texts := make([]string, 0, len(fixed)+1)
 	for _, c := range fixed {
@@ -153,42 +155,43 @@ func nameColumn(width int, fixed ...column) column {
 }
 
 // tableLine is one line of a table: the header or an object row. Every
-// line has the same frame around the middle columns. The glyph, the
-// state and the mark come first. The age comes last.
+// line has the same frame before the middle columns. The glyph, the
+// state, the mark and the age come first. The middle columns come last.
 type tableLine struct {
 	glyph       string
 	state       string
 	stateColor  string
 	mark        string
 	markColor   string
-	middle      []string
-	middleColor string
 	age         string
 	ageColor    string
+	middle      []string
+	middleColor string
 }
 
 // text returns the line. Each part has its own color, so no reset cuts
 // another color short. Only the state word has the state color, not its
-// padding. The age is right-aligned.
+// padding. The age is right-aligned. The mark has markGap on each side.
+// All other columns have columnGap between them.
 func (l tableLine) text() string {
 	word := cut(l.state, stateWordWidth)
 	ageText := cut(l.age, ageWidth)
 	return columns(
-		glyphCell(l.glyph)+" "+paint(l.stateColor, word)+padding(word, stateWordWidth),
-		paint(l.markColor, fit(l.mark, markWidth)),
+		glyphCell(l.glyph)+" "+paint(l.stateColor, word)+padding(word, stateWordWidth)+
+			markGap+paint(l.markColor, fit(l.mark, markWidth))+markGap+
+			paint(l.ageColor, padding(ageText, ageWidth)+ageText),
 		paint(l.middleColor, columns(l.middle...)),
-		paint(l.ageColor, padding(ageText, ageWidth)+ageText),
 	)
 }
 
 // headerText returns the header of a table with the middle columns. It
-// names the columns.
+// names the columns. The mark column shows the unread mark.
 func headerText(middle []column) string {
 	names := make([]string, 0, len(middle))
 	for _, c := range middle {
 		names = append(names, fit(c.name, c.width))
 	}
-	return tableLine{state: stateHeader, middle: names, age: ageHeader}.text()
+	return tableLine{state: stateHeader, mark: unreadMark, age: ageHeader, middle: names}.text()
 }
 
 // glyphCell returns the glyph. An empty glyph becomes blank cells of the
@@ -432,10 +435,10 @@ func rowText(middle []column, style stateStyle, cells rowCells) string {
 		stateColor:  style.color,
 		mark:        mark,
 		markColor:   markColor,
-		middle:      texts,
-		middleColor: middleColor,
 		age:         cells.age,
 		ageColor:    quietColor,
+		middle:      texts,
+		middleColor: middleColor,
 	}.text()
 }
 
