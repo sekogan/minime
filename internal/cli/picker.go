@@ -262,8 +262,8 @@ type fzfChooser struct {
 	runner *fzf.Runner
 }
 
-func (c fzfChooser) Run(ctx context.Context, prompt string, ticket model.TicketID) (picker.Choice, error) {
-	choice, err := c.runner.Run(ctx, prompt, ticket)
+func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (picker.Choice, error) {
+	choice, err := c.runner.Run(ctx, prompt, header, ticket)
 	if err != nil {
 		return picker.Choice{}, err
 	}

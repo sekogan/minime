@@ -24,11 +24,14 @@ const (
 	previewMarker  = "minime-fzf-preview"
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
+	ticketHeader   = "TEST-TICKET-HEADER"
+	headerTail     = "TEST-HEADER-TAIL"
 	headerID       = "id-header"
 	alphaLabel     = "alpha 'label' {q} $(x)/"
 	betaLabel      = "beta-label/"
 	borderCorner   = "╭"
 	borderLine     = "─"
+	borderVertical = "│"
 	widthMark      = "width="
 	heightMark     = "height="
 	menuHeight     = 30
@@ -89,7 +92,11 @@ func runHelper(args []string) int {
 	var result runResult
 	runner, err := New(testConfig(program))
 	if err == nil {
-		result.Choice, err = runner.Run(context.Background(), testPrompt, ticket)
+		var header []string
+		if ticket != model.NoTicket {
+			header = []string{ticketHeader, headerTail, ""}
+		}
+		result.Choice, err = runner.Run(context.Background(), testPrompt, header, ticket)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -386,11 +393,39 @@ func TestCtrlCReturnsInterrupt(t *testing.T) {
 	require.Equal(t, Interrupt, m.waitForChoice().Key)
 }
 
+// screenLines returns the lines of the screen without the trailing
+// spaces.
+func screenLines(screen string) []string {
+	lines := strings.Split(screen, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return lines
+}
+
+func TestPromptLineShowsTheCountAndTheHeaderFollowsIt(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, model.NoTicket, "beta row")
+	m.waitForScreen("2/2")
+	lines := screenLines(m.screen())
+	require.Contains(t, lines[0], strings.TrimSpace(testPrompt), "%q", lines)
+	require.Contains(t, lines[0], "2/2", "%q", lines)
+	require.Contains(t, lines[1], testHeader, "no separator stands between the prompt and the header: %q", lines)
+	m.pressKey("Escape")
+	require.Equal(t, Esc, m.waitForChoice().Key)
+}
+
 func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, testTicket, "gamma row of "+string(testTicket))
 	require.NotContains(t, m.screen(), "alpha row")
 	require.Contains(t, m.screen(), borderCorner+borderLine, "an empty label leaves no gap in the border")
+	lines := screenLines(m.screen())
+	require.Contains(t, lines[1], ticketHeader, "the header follows the prompt: %q", lines)
+	require.Contains(t, lines[2], headerTail, "%q", lines)
+	require.Empty(t, strings.TrimSpace(strings.Split(lines[3], borderVertical)[0]), "the empty last line is blank: %q", lines)
+	require.Contains(t, lines[4], testHeader, "the column names follow the header: %q", lines)
+	m.pressKey("Up")
 	m.pressKey("Enter")
 
 	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
