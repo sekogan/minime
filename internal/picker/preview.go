@@ -6,13 +6,17 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sekogan/minime/internal/model"
 )
 
 // Preview prints the preview of the row. It shows only what Enter opens.
 // For a live session it is the last lines of the visible text of its
-// window. They fill at most the height. For a ticket it is the table of
+// window. They fill at most the height. For a stopped session it is its
+// transcript tail, a note if it stopped during a turn and one sentence
+// that says what Enter does. Long lines of the tail wrap at the width.
+// The last lines fill at most the height. For a ticket it is the table of
 // its sessions with the column names. The table fills the width in
 // terminal cells. For any other row one sentence says what Enter does.
 func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
@@ -23,7 +27,7 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 	var lines []string
 	switch kind {
 	case sessionRow:
-		lines, err = l.sessionPreview(ctx, model.SessionID(value), height)
+		lines, err = l.sessionPreview(ctx, model.SessionID(value), width, height)
 	case ticketRow:
 		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
 	case newFreeRow:
@@ -40,7 +44,7 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 	return err
 }
 
-func (l *List) sessionPreview(ctx context.Context, id model.SessionID, height int) ([]string, error) {
+func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int) ([]string, error) {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return nil, err
@@ -50,13 +54,58 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, height in
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
-		return []string{"Enter resumes this session."}, nil
+		return lastLines(stoppedSessionLines(session, width), height), nil
 	}
 	text, err := l.screen.Capture(ctx, session.InstanceID)
 	if err != nil {
 		return []string{"The window cannot be shown: " + cleanLine(err.Error())}, nil
 	}
 	return lastLines(strings.Split(cleanText(strings.TrimRight(text, "\n")), "\n"), height), nil
+}
+
+func stoppedSessionLines(session model.Session, width int) []string {
+	var lines []string
+	for i, message := range session.TranscriptTail {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, messageLines(message, width)...)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, paint(quietColor, "No transcript tail is recorded."))
+	} else {
+		lines = append(lines, "")
+	}
+	if session.HasStoppedDuringTurn {
+		lines = append(lines, paint(quietColor, "The session ended during a turn. The tail may miss its end."))
+	}
+	return append(lines, paint(quietColor, "Enter resumes this session."))
+}
+
+// messageLines returns the clean lines of the message wrapped at the
+// width. A prompt of the user has promptMark before each line.
+func messageLines(message model.TranscriptMessage, width int) []string {
+	mark, color := "", ""
+	if message.Role == model.MessageRoleUser {
+		mark, color = promptMark, promptColor
+	}
+	var lines []string
+	for _, line := range strings.Split(cleanText(strings.TrimSpace(message.Text)), "\n") {
+		for _, part := range wrap(line, max(width-utf8.RuneCountInString(mark), 1)) {
+			lines = append(lines, paint(color, mark+part))
+		}
+	}
+	return lines
+}
+
+// wrap returns the line in parts of at most width characters.
+func wrap(line string, width int) []string {
+	runes := []rune(line)
+	parts := []string{string(runes[:min(width, len(runes))])}
+	for start := width; start < len(runes); start += width {
+		parts = append(parts, string(runes[start:min(start+width, len(runes))]))
+	}
+	return parts
 }
 
 // lastLines returns at most the last height lines.

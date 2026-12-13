@@ -68,7 +68,7 @@ func printRows(t *testing.T, list *List, ticket model.TicketID) []printedRow {
 
 var ownColors = strings.NewReplacer(
 	actionColor, "", askingColor, "", workingColor, "", waitingColor, "",
-	idleColor, "", unreadColor, "", quietColor, "", colorReset, "",
+	idleColor, "", unreadColor, "", quietColor, "", promptColor, "", colorReset, "",
 )
 
 func withoutColors(text string) string {

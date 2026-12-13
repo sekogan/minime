@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -549,14 +551,12 @@ func TestPreviewOfAWindowThatCannotBeReadIsOneLineWithTheReason(t *testing.T) {
 	require.Contains(t, lines[0], errFake.Error())
 }
 
-func TestPreviewOfAStoppedSessionOrAnActionIsOneSentence(t *testing.T) {
+func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
+	f := newFixture(t, []model.Ticket{ticket}, nil)
 
 	for row, wanted := range map[RowID]string{
-		sessionRowID(stopped.ID):     "resumes",
 		newFreeRowID():               "free session",
 		newSessionRowID(ticket.ID):   string(ticket.ID),
 		forgetTicketRowID(ticket.ID): string(ticket.ID),
@@ -568,6 +568,102 @@ func TestPreviewOfAStoppedSessionOrAnActionIsOneSentence(t *testing.T) {
 	}
 	err := f.list.Preview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, testNow)
 	require.ErrorIs(t, err, errBadRow)
+}
+
+func stoppedWithTail(id string, tail ...model.TranscriptMessage) model.Session {
+	stopped := session(id, model.NoTicket, model.StateStopped, time.Hour, false)
+	stopped.TranscriptTail = tail
+	return stopped
+}
+
+func TestPreviewOfAStoppedSessionIsItsCleanTailThenTheResumeSentence(t *testing.T) {
+	t.Parallel()
+	stopped := stoppedWithTail("stopped",
+		model.TranscriptMessage{Role: model.MessageRoleUser, Text: "fix\x1b[31m the\x1b[0m bug\n"},
+		model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: "\nFixed it.\nAll tests pass.\a"},
+	)
+	f := newFixture(t, nil, []model.Session{stopped})
+
+	var output bytes.Buffer
+	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(stopped.ID), testWidth, testHeight, testNow))
+	require.NotContains(t, withoutColors(output.String()), "\x1b")
+	require.NotContains(t, output.String(), "\a")
+	lines := previewOf(t, f, sessionRowID(stopped.ID), testWidth)
+	prompt := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "fix the bug") })
+	reply := slices.Index(lines, "Fixed it.")
+	require.GreaterOrEqual(t, prompt, 0)
+	require.Greater(t, reply, prompt)
+	require.Equal(t, "All tests pass.", lines[reply+1])
+	require.True(t, strings.HasPrefix(lines[prompt], promptMark))
+	require.False(t, strings.HasPrefix(lines[reply], promptMark))
+	require.Contains(t, lines[len(lines)-1], "resumes")
+}
+
+func TestPreviewOfAStoppedSessionWithoutATailSaysSo(t *testing.T) {
+	t.Parallel()
+	stopped := stoppedWithTail("stopped")
+	f := newFixture(t, nil, []model.Session{stopped})
+	lines := previewOf(t, f, sessionRowID(stopped.ID), testWidth)
+	require.Len(t, lines, 2)
+	require.Contains(t, lines[0], "No transcript tail")
+	require.Contains(t, lines[1], "resumes")
+	for _, line := range lines {
+		require.True(t, strings.HasSuffix(line, "."), "%q", line)
+	}
+}
+
+func TestPreviewOfASessionThatStoppedDuringATurnSaysTheTailMayMissItsEnd(t *testing.T) {
+	t.Parallel()
+	crashed := stoppedWithTail("crashed", model.TranscriptMessage{Role: model.MessageRoleUser, Text: "go"})
+	crashed.HasStoppedDuringTurn = true
+	clean := stoppedWithTail("clean", model.TranscriptMessage{Role: model.MessageRoleUser, Text: "go"})
+	f := newFixture(t, nil, []model.Session{crashed, clean})
+
+	crashedLines := previewOf(t, f, sessionRowID(crashed.ID), testWidth)
+	cleanLines := previewOf(t, f, sessionRowID(clean.ID), testWidth)
+	require.Len(t, crashedLines, len(cleanLines)+1)
+	require.Contains(t, crashedLines[len(crashedLines)-2], "during a turn")
+	require.Equal(t, cleanLines[len(cleanLines)-1], crashedLines[len(crashedLines)-1])
+}
+
+func TestPreviewOfALongTailShowsItsLastLinesABlankLineAndTheResumeSentence(t *testing.T) {
+	t.Parallel()
+	var texts []string
+	for i := range 10 {
+		texts = append(texts, fmt.Sprintf("reply %d", i))
+	}
+	stopped := stoppedWithTail("stopped", model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: strings.Join(texts, "\n")})
+	f := newFixture(t, nil, []model.Session{stopped})
+
+	for _, height := range []int{1, 3, 11, 25} {
+		lines := previewOfHeight(t, f, sessionRowID(stopped.ID), testWidth, height)
+		require.Len(t, lines, min(height, len(texts)+2), "height %d", height)
+		require.Contains(t, lines[len(lines)-1], "resumes", "height %d", height)
+		if height > 1 {
+			require.Empty(t, lines[len(lines)-2], "height %d", height)
+		}
+		if height > 2 {
+			require.Equal(t, texts[len(texts)-1], lines[len(lines)-3], "height %d", height)
+		}
+	}
+}
+
+func TestPreviewOfATailWrapsLongLinesAtTheWidth(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("ё", 25)
+	stopped := stoppedWithTail("stopped",
+		model.TranscriptMessage{Role: model.MessageRoleUser, Text: long},
+		model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: long},
+	)
+	f := newFixture(t, nil, []model.Session{stopped})
+	const width = 10
+	lines := previewOf(t, f, sessionRowID(stopped.ID), width)
+	var tailText strings.Builder
+	for _, line := range lines[:len(lines)-1] {
+		require.LessOrEqual(t, utf8.RuneCountInString(line), width, "%q", line)
+		tailText.WriteString(strings.TrimPrefix(line, promptMark))
+	}
+	require.Equal(t, long+long, tailText.String())
 }
 
 func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
