@@ -166,7 +166,7 @@ func TestGroupWinsOverTheOrderOfIDsAndOverActivity(t *testing.T) {
 	requireOrder(t, rows, sessionRowID("z-asking"), sessionRowID("a-working"))
 }
 
-func TestSessionRowShowsStateTicketLabelAgeAndMark(t *testing.T) {
+func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
 	t.Parallel()
 	named := session("named", unreadTicket, model.StateIdle, 2*time.Minute, true)
 	named.Name = "app-restart-notes"
@@ -209,7 +209,7 @@ func TestLiveSessionRowShowsThePaneTitleAsItIs(t *testing.T) {
 	}
 }
 
-func TestSessionRowWithoutALivePaneShowsTheSessionLabel(t *testing.T) {
+func TestSessionRowWithoutALivePaneShowsTheDisplayName(t *testing.T) {
 	t.Parallel()
 	paneless := session("paneless", model.NoTicket, model.StateIdle, time.Minute, false)
 	paneless.Name = "name-of-paneless"
@@ -270,14 +270,14 @@ func TestLongTicketIDIsNeverCutAndTheColumnsStayAligned(t *testing.T) {
 	})
 	rows := printRows(t, f.list, model.NoTicket)
 	header := mainHeader(f.store.model)
-	labelColumn := utf8.RuneCountInString(header[:strings.Index(header, "LABEL")])
+	nameColumn := utf8.RuneCountInString(header[:strings.Index(header, "NAME")])
 	for _, id := range []RowID{sessionRowID("tied"), ticketRowID(long.ID)} {
 		require.Contains(t, findRow(t, rows, id).text, string(long.ID))
 	}
 	for _, row := range rows[:len(rows)-1] {
 		runes := []rune(row.text)
-		require.Equal(t, ' ', runes[labelColumn-1], "%q", row.text)
-		require.NotEqual(t, ' ', runes[labelColumn], "%q", row.text)
+		require.Equal(t, ' ', runes[nameColumn-1], "%q", row.text)
+		require.NotEqual(t, ' ', runes[nameColumn], "%q", row.text)
 	}
 }
 

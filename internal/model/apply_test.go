@@ -241,7 +241,7 @@ func TestResumeOfAnUnknownSessionAddsAFreeSession(t *testing.T) {
 	require.True(t, added.IsFree())
 	require.Equal(t, workDirA, added.WorkDir)
 	require.Equal(t, instanceA, added.InstanceID)
-	require.Equal(t, "old work", added.Label())
+	require.Equal(t, "old work", added.DisplayName())
 }
 
 func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {

@@ -59,7 +59,7 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, now time.
 		ticket = cleanLine(string(session.TicketID))
 	}
 	lines := []string{
-		"Label: " + cleanLine(session.Label()),
+		"Name: " + cleanLine(session.DisplayName()),
 		"State: " + string(session.State) + " for " + strings.TrimSpace(age(session.StateSince, now)),
 		"Ticket: " + ticket,
 		"Directory: " + cleanLine(session.WorkDir),
