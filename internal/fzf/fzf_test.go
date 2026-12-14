@@ -48,7 +48,12 @@ const (
 	waitInterval   = 20 * time.Millisecond
 	testTicket     = model.TicketID("PROJ-7")
 	menuWidth      = 160
+	enterWords     = "TEST-ENTER-WORDS"
+	escWords       = "TEST-ESC-WORDS"
 )
+
+// testKeys are the keys of every test menu. Ctrl-C has no hint.
+var testKeys = []KeyHint{{Key: Enter, Words: enterWords}, {Key: Esc, Words: escWords}, {Key: Interrupt}}
 
 // TestMain runs the test binary as a helper when its first argument is
 // one of the markers. The helpers run fzf and print rows and previews.
@@ -109,7 +114,7 @@ func runHelper(args []string) int {
 		if menu.Kind == TicketList {
 			header = []string{ticketHeader, headerTail, ""}
 		}
-		result.Choice, err = runner.Run(context.Background(), testPrompt, header, menu)
+		result.Choice, err = runner.Run(context.Background(), testPrompt, header, testKeys, menu)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -459,6 +464,36 @@ func TestPromptLineShowsTheCountAndTheHeaderFollowsIt(t *testing.T) {
 	require.Equal(t, Esc, m.waitForChoice().Key)
 }
 
+// footerLine returns the last line of the screen that is not empty.
+func footerLine(screen string) string {
+	lines := screenLines(screen)
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i] != "" {
+			return lines[i]
+		}
+	}
+	return ""
+}
+
+func TestFooterShowsTheHintOfEachKeyWithWordsInOrder(t *testing.T) {
+	t.Parallel()
+	for _, shown := range []Menu{{Kind: MainList}, recentMenu(model.NoTicket)} {
+		m := openMenu(t, shown, "TEST-")
+		m.waitFor("the footer", func(screen string) bool {
+			return strings.Contains(screen, enterWords)
+		})
+		footer := footerLine(m.screen())
+		enter := strings.Index(footer, "Enter "+enterWords)
+		esc := strings.Index(footer, "Esc "+escWords)
+		require.GreaterOrEqual(t, enter, 0, "%q", footer)
+		require.Greater(t, esc, enter, "%q", footer)
+		require.NotContains(t, footer, "Ctrl-C", "a key without words has no hint")
+		require.NotContains(t, m.screen(), borderLine+borderLine+borderLine+"\n", "the footer has no border")
+		m.pressKey("C-c")
+		require.Equal(t, Interrupt, m.waitForChoice().Key, "a key without words still works")
+	}
+}
+
 func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, Menu{Kind: TicketList, Ticket: testTicket}, "gamma row of "+string(testTicket))
@@ -532,8 +567,10 @@ func TestUnexpectedOutputIsAnError(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\nmore\n"} {
-		_, err := runner.parseOutput(output)
+	names, _, err := keyArguments(testKeys)
+	require.NoError(t, err)
+	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\n", "query\nenter\nrow\nmore\n"} {
+		_, err := runner.parseOutput(output, testKeys, names)
 		require.ErrorIs(t, err, errBadOutput, "%q", output)
 	}
 }
@@ -542,16 +579,24 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, err = runner.arguments(testPrompt, nil, Menu{Kind: TicketList})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, err = runner.arguments(testPrompt, nil, Menu{Kind: TicketList, Ticket: "{q}"})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Ticket: "{q}"})
 	require.ErrorIs(t, err, errBadCommand)
-	_, err = runner.arguments(testPrompt, nil, Menu{})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{})
 	require.ErrorIs(t, err, errBadMenu)
-	_, err = runner.arguments(testPrompt, nil, Menu{Kind: DirectoryMenu})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: DirectoryMenu})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, err = runner.arguments(testPrompt, nil, Menu{Kind: DirectoryMenu, Directories: "{q}"})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: DirectoryMenu, Directories: "{q}"})
 	require.ErrorIs(t, err, errBadCommand)
+}
+
+func TestArgumentsRejectABadKey(t *testing.T) {
+	t.Parallel()
+	runner, err := New(testConfig("/bin/mm"))
+	require.NoError(t, err)
+	_, _, err = runner.arguments(testPrompt, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, Menu{Kind: MainList})
+	require.ErrorIs(t, err, errUnknownKey)
 }
 
 func TestNewRejectsABadConfig(t *testing.T) {
