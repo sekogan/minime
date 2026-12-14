@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/tmux"
 )
 
 var (
@@ -31,4 +32,35 @@ func runBridgeReport(_ context.Context, args []string) error {
 func reportHook(bridgeDirectory string, hook io.Reader, now time.Time) error {
 	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
 	return reporter.Report(hook, now)
+}
+
+// runBridgeCheck prints the ID of each instance whose bridge log holds
+// lines that the model lacks, one per line. It prints nothing when the
+// model is up to date. It waits for the store lock at most
+// lockedTmuxTimeout.
+func runBridgeCheck(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
+	}
+	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	tracker, err := newTracker(dataDirectory, tmux.New())
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	pending, err := tracker.PendingInstances(ctx)
+	if err != nil {
+		return err
+	}
+	for _, instance := range pending {
+		_, err = fmt.Println(instance)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

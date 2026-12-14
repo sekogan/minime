@@ -63,8 +63,10 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errBadHeight, "%q", args)
 	}
-	err := Run(context.Background(), []string{"picker", "open", "now"}, &bytes.Buffer{})
-	require.ErrorIs(t, err, errUnexpectedArguments)
+	for _, args := range [][]string{{"picker", "open", "now"}, {"bridge", "check", "now"}} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errUnexpectedArguments, "%q", args)
+	}
 }
 
 func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
@@ -603,6 +605,31 @@ func (f pickerFixture) runMM(t *testing.T, ctx context.Context, args ...string) 
 	command.Stderr = &stderr
 	err := command.Run()
 	return stdout.String(), stderr.String(), err
+}
+
+func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	check, _, err := f.runMM(t, ctx, "bridge", "check")
+	require.NoError(t, err)
+	require.Equal(t, string(f.instance)+"\n", check, "the hooks of the start are not applied yet")
+	_, _, err = f.runMM(t, ctx, "picker", "rows", "150")
+	require.NoError(t, err)
+	check, _, err = f.runMM(t, ctx, "bridge", "check")
+	require.NoError(t, err)
+	require.Empty(t, check)
+
+	f.reportHook(t, "user-prompt-submit-typed.json")
+	check, _, err = f.runMM(t, ctx, "bridge", "check")
+	require.NoError(t, err)
+	require.Equal(t, string(f.instance)+"\n", check)
+	_, _, err = f.runMM(t, ctx, "picker", "rows", "150")
+	require.NoError(t, err)
+	check, _, err = f.runMM(t, ctx, "bridge", "check")
+	require.NoError(t, err)
+	require.Empty(t, check)
 }
 
 // reportHook feeds the hook input of the test data to the bridge of the

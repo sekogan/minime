@@ -118,6 +118,13 @@ var commandTable = []command{
 		isPlumbing: true,
 		run:        runBridgeReport,
 	},
+	{
+		topic:      "bridge",
+		word:       "check",
+		summary:    "Print the instances whose bridge logs hold lines that the model lacks. Print nothing if there are none.",
+		isPlumbing: true,
+		run:        runBridgeCheck,
+	},
 }
 
 type commandKey struct {

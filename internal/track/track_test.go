@@ -39,6 +39,10 @@ type fakeStore struct {
 	writeErr error
 }
 
+func (s *fakeStore) Load(context.Context) (*model.Model, error) {
+	return model.New(s.tickets, s.sessions)
+}
+
 func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
 	s.updates++
 	loaded, err := model.New(s.tickets, s.sessions)
@@ -396,4 +400,46 @@ func TestMarkSeenWithoutSessionDoesNothing(t *testing.T) {
 	require.Equal(t, updates, f.store.updates)
 	require.NoError(t, f.tracker.MarkSeen(context.Background(), orphanInstance, at(5)))
 	require.Equal(t, before, f.store.sessions)
+}
+
+func TestPendingInstancesNameTheLogsThatTheNextRefreshReads(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance, secondInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.startSession(t, secondSession, secondInstance)
+	f.logs.logless[secondInstance] = true
+	f.logs.bridges[orphanInstance] = []model.SessionEvent{
+		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "not read"},
+	}
+	ctx := context.Background()
+
+	pending, err := f.tracker.PendingInstances(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending, "a log without new lines, a missing log and a bridge without a session")
+
+	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(2, firstSession), PromptHead: "fix it"})
+	pending, err = f.tracker.PendingInstances(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []model.InstanceID{firstInstance}, pending)
+	require.Equal(t, 2, f.store.updates, "the check writes nothing")
+
+	require.NoError(t, f.tracker.Refresh(ctx, at(3)))
+	pending, err = f.tracker.PendingInstances(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending, "the refresh applied the new line")
+}
+
+func TestPendingInstancesFailWhereTheRefreshFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.badLog[firstInstance] = true
+	_, err := f.tracker.PendingInstances(context.Background())
+	require.ErrorIs(t, err, errInjected)
+
+	f.logs.badLog[firstInstance] = false
+	delete(f.logs.bridges, firstInstance)
+	_, err = f.tracker.PendingInstances(context.Background())
+	require.ErrorIs(t, err, errMissingBridge)
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errMissingBridge)
 }
