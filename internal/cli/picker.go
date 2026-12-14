@@ -38,6 +38,7 @@ const (
 var (
 	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
 	errUnknownKey   = errors.New("unknown key from fzf")
+	errUnknownMenu  = errors.New("unknown kind of menu")
 	errBadWidth     = errors.New("bad width")
 	errBadHeight    = errors.New("bad height")
 )
@@ -262,8 +263,12 @@ type fzfChooser struct {
 	runner *fzf.Runner
 }
 
-func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (picker.Choice, error) {
-	choice, err := c.runner.Run(ctx, prompt, header, ticket)
+func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, menu picker.Menu) (picker.Choice, error) {
+	kind, err := fzfMenuKind(menu.Kind)
+	if err != nil {
+		return picker.Choice{}, err
+	}
+	choice, err := c.runner.Run(ctx, prompt, header, fzf.Menu{Kind: kind, Ticket: menu.Ticket})
 	if err != nil {
 		return picker.Choice{}, err
 	}
@@ -276,6 +281,16 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, tic
 		return picker.Choice{Action: picker.ActionQuit}, nil
 	}
 	return picker.Choice{}, fmt.Errorf("%w %d", errUnknownKey, choice.Key)
+}
+
+func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
+	switch kind {
+	case picker.MainList:
+		return fzf.MainList, nil
+	case picker.TicketList:
+		return fzf.TicketList, nil
+	}
+	return 0, fmt.Errorf("%w %d", errUnknownMenu, kind)
 }
 
 // deadlineRefresher gives each refresh the deadline lockedTmuxTimeout.

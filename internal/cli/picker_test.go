@@ -13,8 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/plugin"
 )
@@ -61,6 +63,19 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	}
 	err := Run(context.Background(), []string{"picker", "open", "now"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errUnexpectedArguments)
+}
+
+func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
+	t.Parallel()
+	seen := map[fzf.MenuKind]bool{}
+	for _, kind := range []picker.MenuKind{picker.MainList, picker.TicketList} {
+		converted, err := fzfMenuKind(kind)
+		require.NoError(t, err, "%d", kind)
+		require.False(t, seen[converted], "%d", kind)
+		seen[converted] = true
+	}
+	_, err := fzfMenuKind(0)
+	require.ErrorIs(t, err, errUnknownMenu)
 }
 
 func TestPickerSettingsRequireEveryVariable(t *testing.T) {

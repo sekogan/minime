@@ -68,6 +68,7 @@ var (
 	errBadCommand         = errors.New("bad command for fzf")
 	errBadSeparator       = errors.New("bad field separator")
 	errBadOutput          = errors.New("unexpected output of fzf")
+	errBadMenu            = errors.New("unknown kind of menu")
 )
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -115,6 +116,23 @@ type Choice struct {
 	RowID string
 }
 
+// MenuKind is the kind of a menu.
+type MenuKind int
+
+const (
+	// MainList is the list of all sessions and tickets.
+	MainList MenuKind = iota + 1
+	// TicketList is the list of one ticket.
+	TicketList
+)
+
+// Menu describes the menu that fzf shows.
+type Menu struct {
+	Kind MenuKind
+	// Ticket is the ticket of a ticket list.
+	Ticket model.TicketID
+}
+
 // Runner shows menus in fzf.
 type Runner struct {
 	config Config
@@ -141,14 +159,14 @@ func New(config Config) (*Runner, error) {
 	return &Runner{config: config}, nil
 }
 
-// Run shows the main list for NoTicket and the ticket list of any other
-// ticket. The prompt stands before the typed text. fzf shows it as it
+// Run shows the menu. The prompt stands before the typed text. fzf shows it as it
 // is. The header lines stand between the prompt and the first row. fzf
 // shows them as they are. An empty last line shows as a blank line. No
 // header lines show nothing. Run returns the choice of the user when fzf ends. fzf that fails
-// is an error.
-func (r *Runner) Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (Choice, error) {
-	args, err := r.arguments(prompt, header, ticket)
+// is an error. So is a ticket list without a ticket and a menu of an
+// unknown kind.
+func (r *Runner) Run(ctx context.Context, prompt string, header []string, menu Menu) (Choice, error) {
+	args, err := r.arguments(prompt, header, menu)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -168,16 +186,22 @@ func (r *Runner) Run(ctx context.Context, prompt string, header []string, ticket
 	return r.parseOutput(output.String())
 }
 
-func (r *Runner) arguments(prompt string, header []string, ticket model.TicketID) ([]string, error) {
+func (r *Runner) arguments(prompt string, header []string, menu Menu) ([]string, error) {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument
-	if ticket != model.NoTicket {
-		ticketArgument := []string{string(ticket)}
-		err := checkArguments(ticketArgument)
+	switch menu.Kind {
+	case MainList:
+	case TicketList:
+		ticketArgument, err := ticketArguments(menu.Ticket)
 		if err != nil {
 			return nil, err
 		}
+		if len(ticketArgument) == 0 {
+			return nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
+		}
 		rows += " " + shellLine(ticketArgument)
+	default:
+		return nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
 	args := []string{
 		"--ansi",
@@ -229,6 +253,16 @@ func (r *Runner) parseOutput(output string) (Choice, error) {
 		choice.RowID, _, _ = strings.Cut(lines[2], r.config.FieldSeparator)
 	}
 	return choice, nil
+}
+
+// ticketArguments returns the ticket as the last argument of a command.
+// NoTicket gives no argument.
+func ticketArguments(ticket model.TicketID) ([]string, error) {
+	if ticket == model.NoTicket {
+		return nil, nil
+	}
+	argument := []string{string(ticket)}
+	return argument, checkArguments(argument)
 }
 
 func checkArguments(command []string) error {
