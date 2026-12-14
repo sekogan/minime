@@ -207,12 +207,12 @@ func requireAllBefore(t *testing.T, rows []printedRow, earlier, later []RowID) {
 	}
 }
 
-func TestMainListHoldsEverySessionEveryTicketAndOneAction(t *testing.T) {
+func TestMainListHoldsEverySessionEveryTicketAndTwoActions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, model.NoTicket)
 
-	require.Len(t, rows, len(f.store.model.Sessions())+len(f.store.model.Tickets())+1)
+	require.Len(t, rows, len(f.store.model.Sessions())+len(f.store.model.Tickets())+2)
 	for _, s := range f.store.model.Sessions() {
 		findRow(t, rows, sessionRowID(s.ID))
 	}
@@ -220,6 +220,7 @@ func TestMainListHoldsEverySessionEveryTicketAndOneAction(t *testing.T) {
 		findRow(t, rows, ticketRowID(ticket.ID))
 	}
 	findRow(t, rows, newFreeRowID())
+	findRow(t, rows, newFreeInRowID())
 }
 
 func TestAskingSessionNeedsActionWhetherReadOrNot(t *testing.T) {
@@ -274,10 +275,10 @@ func TestTicketIsNeverUnreadAndSortsByTheActivityOfItsSessions(t *testing.T) {
 	}
 }
 
-func TestActionRowIsLast(t *testing.T) {
+func TestActionRowsAreLast(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, model.NoTicket)
-	require.Equal(t, newFreeRowID(), rows[len(rows)-1].id)
+	require.Equal(t, []RowID{newFreeRowID(), newFreeInRowID()}, rowIDs(rows[len(rows)-2:]))
 }
 
 func TestGroupWinsOverTheOrderOfIDsAndOverActivity(t *testing.T) {
@@ -660,14 +661,14 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	rows := printRows(t, f.list, unreadTicket)
 	require.Equal(t, []RowID{
 		sessionRowID("tied-unread"), sessionRowID("asking-read"),
-		newSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
+		newSessionRowID(unreadTicket), newSessionInRowID(unreadTicket), updateTicketRowID(unreadTicket),
 	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
 	require.Contains(t, askingText, "prompt of asking-read")
 	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, emptyTicket)
-	require.Equal(t, []RowID{newSessionRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
+	require.Equal(t, []RowID{newSessionRowID(emptyTicket), newSessionInRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
 		"only a ticket without sessions can be forgotten")
 
 	rows = printRows(t, f.list, stoppedTicket)
@@ -729,7 +730,7 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, []string{string(named.ID), string(prompted.ID)}, value)
 	}
-	prompt := ticketPrompt(ticket.ID)
+	prompt := ticketPrompt(ticket.ID, directoryPrompt)
 	require.NotContains(t, prompt, "\n")
 	require.NotContains(t, prompt, "\x1b")
 	require.NotContains(t, prompt, FieldSeparator)
