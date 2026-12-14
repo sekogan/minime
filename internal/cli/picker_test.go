@@ -283,10 +283,7 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	f := newPickerServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	f.startTerminal(t, "env -u TMUX tmux -S "+f.socket+" attach-session -t ="+attachedSession+":")
-	f.waitFor(t, "a client attaches", func() bool {
-		return strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{client_session}")) == attachedSession
-	})
+	f.attachTerminal(t)
 	f.homePane = f.clientPane(t)
 	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath))
 	return f
@@ -331,6 +328,22 @@ func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 	}
 	runTmux(t, f.outerSocket, append(args, command)...)
 	f.commandTarget = strings.TrimSpace(runTmux(t, f.outerSocket, "list-panes", "-F", "#{pane_id}"))
+}
+
+// attachTerminal starts the terminal of the user with a client that
+// attaches to the first session of the tmux server. It waits until the
+// client attaches.
+func (f *pickerFixture) attachTerminal(t *testing.T) {
+	t.Helper()
+	attachedClientCount := func() int {
+		clients := runTmux(t, f.socket, "list-clients", "-f", "#{==:#{client_session},"+attachedSession+"}", "-F", "#{client_name}")
+		return len(strings.Fields(clients))
+	}
+	countBefore := attachedClientCount()
+	f.startTerminal(t, "env -u TMUX tmux -S "+f.socket+" attach-session -t ="+attachedSession+":")
+	f.waitFor(t, "a client attaches", func() bool {
+		return attachedClientCount() == countBefore+1
+	})
 }
 
 // installStandInAsCurb writes a script named like the instance program
@@ -690,6 +703,24 @@ func TestTmuxStatusCountsTheSessionsAfterARefresh(t *testing.T) {
 	require.NotContains(t, status, string(model.StateAsking))
 }
 
+func TestTmuxStatusLeavesOutTheSessionOfTheGivenInstance(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	askingCounter := "1 " + string(model.StateAsking)
+
+	status, _, err := f.runMM(t, ctx, "tmux", "status", string(f.instance))
+	require.NoError(t, err)
+	require.NotContains(t, status, askingCounter)
+
+	for _, args := range [][]string{{"tmux", "status"}, {"tmux", "status", ""}} {
+		status, _, err = f.runMM(t, ctx, args...)
+		require.NoError(t, err)
+		require.Contains(t, status, askingCounter, "%q", args)
+	}
+}
+
 func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testing.T) {
 	t.Parallel()
 	f := newPickerServer(t)
@@ -712,23 +743,28 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	runTmux(t, f.socket, "set-option", "-g", "status-interval", "0")
+	userClient := strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{client_name}"))
+	other := f
+	other.attachTerminal(t)
 	f.reportHook(t, "user-prompt-submit-typed.json")
 	f.reportHook(t, "stop-plain.json")
 	readyCounter := "1 " + string(model.StateReady)
-	runTmux(t, f.socket, "refresh-client", "-S")
-	f.waitFor(t, "the status line counts the ready session", func() bool {
-		return strings.Contains(f.terminal(t), readyCounter)
-	})
+	require.NoError(t, f.server.RefreshStatus(ctx))
+	for _, terminal := range []pickerFixture{f, other} {
+		terminal.waitFor(t, "the status line counts the ready session", func() bool {
+			return strings.Contains(terminal.terminal(t), readyCounter)
+		})
+	}
 	pane, isFound, err := f.server.FindPane(ctx, f.instance)
 	require.NoError(t, err)
 	require.True(t, isFound)
 
-	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
+	runTmux(t, f.socket, "switch-client", "-c", userClient, "-t", pane.ID)
 	switched := time.Now()
 
-	f.waitFor(t, "the status line drops the ready session", func() bool {
-		return !strings.Contains(f.terminal(t), readyCounter)
+	other.waitFor(t, "the status line of the other client drops the ready session", func() bool {
+		return !strings.Contains(other.terminal(t), readyCounter)
 	})
-	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line")
+	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line of every client")
 	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
 }

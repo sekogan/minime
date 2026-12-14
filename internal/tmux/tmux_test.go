@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -734,19 +735,19 @@ func attachClient(t *testing.T, server testServer, sessionName string) testServe
 	attach := "env -u TMUX " + tmuxProgram + " -S " + server.socket + " attach-session -t " + sessionTarget(sessionName)
 	outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "100", "-y", "30", attach)
 	require.Eventually(t, func() bool {
-		return server.tmux("list-clients", "-F", "#{client_session}") == sessionName
+		return slices.Contains(outputLines(server.tmux("list-clients", "-F", "#{client_session}")), sessionName)
 	}, waitTimeout, waitInterval)
 	return outer
 }
 
 // setupVisibleProgram sets up the hooks with a script in place of "mm".
-// The script runs the visible helper for a non-empty tag. It returns the
-// report path.
+// The script runs the visible helper for "mark-seen" with a non-empty
+// tag. It returns the report path.
 func setupVisibleProgram(t *testing.T, server testServer) string {
 	t.Helper()
 	helper, err := os.Executable()
 	require.NoError(t, err)
-	body := fmt.Sprintf("[ -n \"$3\" ] || exit 0\nexec '%s' %s '%s' \"$report\" \"$@\"\n", helper, visibleMarker, server.socket)
+	body := fmt.Sprintf("[ \"$2\" = mark-seen ] && [ -n \"$3\" ] || exit 0\nexec '%s' %s '%s' \"$report\" \"$@\"\n", helper, visibleMarker, server.socket)
 	return setupScriptProgram(t, server, body)
 }
 
@@ -968,8 +969,37 @@ func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
 	require.Equal(t, 1, strings.Count(statusRight, statusOption), "%q", statusRight)
 	require.True(t, strings.HasPrefix(statusRight, statusCounter), "%q", statusRight)
 	require.True(t, strings.HasSuffix(statusRight, userRight), "%q", statusRight)
-	require.Equal(t, "#(/new/mm tmux status)", server.tmux("show-options", "-gv", statusOption))
+	require.Equal(t, "#(/new/mm tmux status '#{"+tagOption+"}')", server.tmux("show-options", "-gv", statusOption))
 	require.Equal(t, statusInterval, server.tmux("show-options", "-gv", "status-interval"))
+}
+
+// requireStatusShows waits until the status line of the terminal shows
+// the text.
+func requireStatusShows(t *testing.T, terminal testServer, text string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		return strings.Contains(terminal.tmux("capture-pane", "-p"), text)
+	}, waitTimeout, waitInterval, "the status line shows %q", text)
+}
+
+func TestCounterOfEachClientGetsTheTagOfThePaneThatTheClientShows(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\nprintf '[%s:%s]' \"$#\" \"$3\"\n")
+	server.tmux("set-option", "-g", "status-interval", "0")
+	server.open(testInstance, model.NoTicket, longCommand...)
+	plain := attachClient(t, server, baseSessionName)
+	tagged := attachClient(t, server, freeSessionName)
+
+	requireStatusShows(t, plain, "[3:]")
+	requireStatusShows(t, tagged, "[3:"+string(testInstance)+"]")
+
+	other := server.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", sessionTarget(baseSessionName), placeholderCommand)
+	server.tmux("set-option", "-p", "-t", other, tagOption, string(otherInstance))
+	server.tmux("select-window", "-t", other)
+
+	requireStatusShows(t, plain, "[3:"+string(otherInstance)+"]")
+	requireStatusShows(t, tagged, "[3:"+string(testInstance)+"]")
 }
 
 func TestStatusLineShowsTheOutputOfAFailingCounterCommand(t *testing.T) {
@@ -978,9 +1008,7 @@ func TestStatusLineShowsTheOutputOfAFailingCounterCommand(t *testing.T) {
 	setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\nprintf 'counter-text'\necho 'mm: error text' >&2\nexit 1\n")
 	outer := attachClient(t, server, baseSessionName)
 
-	require.Eventually(t, func() bool {
-		return strings.Contains(outer.tmux("capture-pane", "-p"), "counter-text")
-	}, waitTimeout, waitInterval)
+	requireStatusShows(t, outer, "counter-text")
 	require.NotContains(t, outer.tmux("capture-pane", "-p"), "error text")
 }
 

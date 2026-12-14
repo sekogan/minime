@@ -24,6 +24,7 @@ import (
 const (
 	tmuxProgram           = "tmux"
 	tagOption             = "@minime-instance"
+	tagArgument           = "'#{" + tagOption + "}'"
 	freeSessionName       = "free"
 	placeholderWindowName = "minime-placeholder"
 	placeholderCommand    = "cat"
@@ -460,7 +461,8 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 // default commands. Their lines omit the pane title of a window of an
 // instance. That title is already the window name. Setup puts the
 // counter of "program tmux status" in front of the global status-right
-// and redraws the status line every 10 seconds. The user option
+// and redraws the status line every 10 seconds. The counter of a client
+// gets the tag of the pane that this client shows. The user option
 // "@minime-status" holds the command. status-right holds a reference to
 // the option. So a new path of the program changes only the option.
 // Setup adds the reference only if status-right does not hold it yet.
@@ -477,7 +479,7 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
 	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
 	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", program + " picker open"}
-	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen '#{%s}'"`, program, tagOption)
+	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, program, tagArgument)
 	for _, hook := range hookNames {
 		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
 	}
@@ -486,7 +488,7 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 		args = append(args, commandSeparator, "bind-key", key, "choose-tree", flags, "-F", chooserFormat)
 	}
 	args = append(args,
-		commandSeparator, "set-option", "-g", statusOption, "#("+program+" tmux status)",
+		commandSeparator, "set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", program, tagArgument),
 		commandSeparator, "set-option", "-g", "status-interval", statusInterval,
 	)
 	if !strings.Contains(statusRight, statusCounter) {
