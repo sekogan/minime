@@ -262,8 +262,9 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	}
 	runner, err := fzf.New(fzf.Config{
 		Commands: fzf.Commands{
-			Rows:    []string{program, "picker", "rows"},
-			Preview: []string{program, "picker", "preview"},
+			Rows:        []string{program, "picker", "rows"},
+			Preview:     []string{program, "picker", "preview"},
+			Directories: []string{program, "picker", "directories"},
 		},
 		FieldSeparator: picker.FieldSeparator,
 	})
