@@ -440,7 +440,7 @@ func TestEveryMenuOffersEnterAndEscWithAHint(t *testing.T) {
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)),
 		accept("all", allDirectoriesRowID()), quit))
 	require.Equal(t, []Menu{mainList, ticketList(ticket.ID), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
-		[]Menu{f.chooser.runs[0].menu, f.chooser.runs[1].menu, f.chooser.runs[2].menu, f.chooser.runs[3].menu})
+		menusOf(f.chooser.runs))
 	for i, keys := range f.chooser.keys {
 		words := hintWords(t, keys)
 		for _, key := range []Key{KeyEnter, KeyEsc} {
@@ -566,6 +566,71 @@ func TestShowAllOpensAllDirectoriesAndEscGoesBackToTheRecentOnes(t *testing.T) {
 		{prompt: ticketPrompt(ticket.ID, directoryPrompt), menu: directoryMenu(ticket.ID)},
 	}, f.laterRuns())
 	require.Empty(t, f.launcher.starts)
+}
+
+var switchMode = Choice{Key: KeyTab}
+
+func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	toAll := Choice{Key: KeyTab, Query: "proj"}
+	toRecent := Choice{Key: KeyTab, Query: "projects/a"}
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)), toAll, toRecent, switchMode, back, back, quit))
+	withQuery := func(menu Menu, query string) Menu {
+		menu.Query = query
+		return menu
+	}
+	require.Equal(t, []Menu{
+		ticketList(ticket.ID),
+		directoryMenu(ticket.ID),
+		withQuery(allDirectoriesMenu(ticket.ID), "proj"),
+		withQuery(directoryMenu(ticket.ID), "projects/a"),
+		allDirectoriesMenu(ticket.ID),
+		directoryMenu(ticket.ID),
+		ticketList(ticket.ID),
+	}, menusOf(f.laterRuns()))
+	require.Empty(t, f.launcher.starts)
+}
+
+func TestDirectoryMenuHintsNameTheOtherModeInKeyOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.NoError(t, f.open(accept("in", newFreeInRowID()), switchMode, quit))
+	for i, want := range map[int]string{1: "all directories", 2: "recent directories"} {
+		keys := f.chooser.keys[i]
+		require.Equal(t, []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}, keysOf(keys))
+		require.Equal(t, want, hintWords(t, keys)[KeyTab])
+	}
+}
+
+func TestTabOutsideTheDirectoryMenuIsAnError(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	require.ErrorIs(t, f.open(switchMode), errBadChoice)
+
+	f = newFixture(t, []model.Ticket{ticket}, nil)
+	require.ErrorIs(t, f.open(accept("", ticketRowID(ticket.ID)), switchMode), errBadChoice)
+	for _, keys := range f.chooser.keys {
+		require.NotContains(t, keysOf(keys), KeyTab)
+	}
+}
+
+func menusOf(runs []chooserRun) []Menu {
+	menus := make([]Menu, 0, len(runs))
+	for _, run := range runs {
+		menus = append(menus, run.menu)
+	}
+	return menus
+}
+
+func keysOf(hints []KeyHint) []Key {
+	keys := make([]Key, 0, len(hints))
+	for _, hint := range hints {
+		keys = append(keys, hint.Key)
+	}
+	return keys
 }
 
 func TestShowAllOutsideTheDirectoryMenuIsAnError(t *testing.T) {

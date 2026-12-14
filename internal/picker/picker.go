@@ -65,6 +65,7 @@ const (
 	KeyEnter Key = iota + 1
 	KeyEsc
 	KeyCtrlC
+	KeyTab
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -86,7 +87,17 @@ const (
 	backAction
 	// quitAction closes the picker from any menu.
 	quitAction
+	// switchModeAction opens the directory menu in the other mode. It
+	// keeps the typed text.
+	switchModeAction
 )
+
+// directoryModeWords name each mode of the directory menu in the hint
+// of Tab.
+var directoryModeWords = map[DirectoryMode]string{
+	RecentDirectories: "recent directories",
+	AllDirectories:    "all directories",
+}
 
 // binding is a key of a menu, its action and the words of its hint.
 type binding struct {
@@ -114,6 +125,7 @@ func menuBindings(menu Menu) []binding {
 	case DirectoryMenu:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "start"},
+			{key: KeyTab, action: switchModeAction, words: directoryModeWords[otherMode(menu.Directories)]},
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
 		}
@@ -173,6 +185,8 @@ type Menu struct {
 	// Directories is the mode of a directory menu. Other menus do not use
 	// it.
 	Directories DirectoryMode
+	// Query is the typed text that the menu starts with.
+	Query string
 }
 
 // listOf returns the ticket list of the ticket. It returns the main list
@@ -254,8 +268,9 @@ func New(defaultDir, home string, parts Parts) (*Picker, error) {
 // each choice of the user. A ticket opens its ticket list. Esc in a
 // ticket list goes back to the main list. An action row that ends with
 // "in..." opens the directory menu with the recent directories. Its action
-// row opens the menu with all directories. Esc there goes back to the
-// recent directories. Esc in the recent directories goes back to the list
+// row opens the menu with all directories. Tab switches the menu between
+// the recent and all directories and keeps the typed text. Esc in all
+// directories goes back to the recent directories. Esc in the recent directories goes back to the list
 // that opened the menu. Open returns when it showed a window, when the
 // user closes the picker or after an error. now returns the current time.
 // Open calls it for each step.
@@ -311,6 +326,8 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			}
 		case quitAction:
 			return nil
+		case switchModeAction:
+			menu = otherDirectoryMode(menu, choice.Query)
 		}
 	}
 }
@@ -322,6 +339,20 @@ func directoryMenuBack(menu Menu) Menu {
 		return Menu{Kind: DirectoryMenu, Ticket: menu.Ticket, Directories: RecentDirectories}
 	}
 	return listOf(menu.Ticket)
+}
+
+// otherDirectoryMode returns the directory menu in the other mode with
+// the typed text.
+func otherDirectoryMode(menu Menu, query string) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: menu.Ticket, Directories: otherMode(menu.Directories), Query: query}
+}
+
+// otherMode returns the mode that Tab switches the directory menu to.
+func otherMode(mode DirectoryMode) DirectoryMode {
+	if mode == AllDirectories {
+		return RecentDirectories
+	}
+	return AllDirectories
 }
 
 // menuTexts returns the prompt and the header of the menu. The prompt of

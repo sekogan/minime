@@ -314,7 +314,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories)})
+	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories), Query: menu.Query})
 	if err != nil {
 		return picker.Choice{}, err
 	}
@@ -333,6 +333,7 @@ var keyPairs = []struct {
 	{picker: picker.KeyEnter, fzf: fzf.Enter},
 	{picker: picker.KeyEsc, fzf: fzf.Esc},
 	{picker: picker.KeyCtrlC, fzf: fzf.Interrupt},
+	{picker: picker.KeyTab, fzf: fzf.Tab},
 }
 
 func fzfKey(key picker.Key) (fzf.Key, error) {
