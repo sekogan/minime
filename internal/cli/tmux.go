@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -49,11 +50,41 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	server := tmux.New()
+	tracker, err := newTracker(dataDirectory, server)
+	if err != nil {
+		return err
+	}
+	wasUnread, err := tracker.MarkSeen(ctx, instance, time.Now())
+	if err != nil || !wasUnread {
+		return err
+	}
+	return server.RefreshStatus(ctx)
+}
+
+func runTmuxStatus(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
+	}
+	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	modelStore, err := store.New(dataDirectory)
+	if err != nil {
+		return err
+	}
 	tracker, err := newTracker(dataDirectory, tmux.New())
 	if err != nil {
 		return err
 	}
-	return tracker.MarkSeen(ctx, instance, time.Now())
+	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, time.Now())
+	m, err := modelStore.Load(ctx)
+	if err != nil {
+		return errors.Join(refreshErr, err)
+	}
+	_, err = io.WriteString(os.Stdout, tmux.StatusText(m.AttentionCounts()))
+	return errors.Join(refreshErr, err)
 }
 
 func newTracker(dataDirectory string, panes *tmux.Server) (*track.Tracker, error) {

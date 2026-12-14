@@ -36,6 +36,10 @@ const (
 	// of the bridge logs reports. It is shorter than the full reload
 	// interval of fzf.
 	checkedChangeDelay = 5 * time.Second
+	// seenStatusDelay is the longest wait for the status line after the
+	// user sees a session. Without a redraw by "mm tmux mark-seen" the
+	// status line of the test changes only after about 5 seconds.
+	seenStatusDelay = 3 * time.Second
 )
 
 func TestPickerCommandsCheckTheirArguments(t *testing.T) {
@@ -662,4 +666,69 @@ func TestPickerInAPopupShowsAStateChangeWithoutAKeyPress(t *testing.T) {
 		return strings.Contains(screen, string(model.StateWorking)) && !strings.Contains(screen, string(model.StateAsking))
 	})
 	require.Less(t, time.Since(reported), checkedChangeDelay, "the check shows the change before a full reload")
+}
+
+func TestTmuxStatusCountsTheSessionsAfterARefresh(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+
+	status, _, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.Contains(t, status, "1 "+string(model.StateAsking))
+
+	f.reportHook(t, "user-prompt-submit-typed.json")
+	status, _, err = f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.Empty(t, status, "a working session needs nothing from the user")
+
+	f.reportHook(t, "stop-plain.json")
+	status, _, err = f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.Contains(t, status, "1 "+string(model.StateReady))
+	require.NotContains(t, status, string(model.StateAsking))
+}
+
+func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	_, _, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))))
+
+	status, errorText, err := f.runMM(t, ctx, "tmux", "status")
+
+	require.Error(t, err)
+	require.Contains(t, errorText, string(f.instance))
+	require.Contains(t, status, "1 "+string(model.StateAsking))
+}
+
+func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	runTmux(t, f.socket, "set-option", "-g", "status-interval", "0")
+	f.reportHook(t, "user-prompt-submit-typed.json")
+	f.reportHook(t, "stop-plain.json")
+	readyCounter := "1 " + string(model.StateReady)
+	runTmux(t, f.socket, "refresh-client", "-S")
+	f.waitFor(t, "the status line counts the ready session", func() bool {
+		return strings.Contains(f.terminal(t), readyCounter)
+	})
+	pane, isFound, err := f.server.FindPane(ctx, f.instance)
+	require.NoError(t, err)
+	require.True(t, isFound)
+
+	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
+	switched := time.Now()
+
+	f.waitFor(t, "the status line drops the ready session", func() bool {
+		return !strings.Contains(f.terminal(t), readyCounter)
+	})
+	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line")
+	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
 }

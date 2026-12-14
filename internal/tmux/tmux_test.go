@@ -669,9 +669,12 @@ func TestTitleHookRunsNoCommandFromTheTitle(t *testing.T) {
 	require.NoFileExists(t, commandResult)
 }
 
+// setupReportingProgram sets up the hooks with a script in place of
+// "mm". The script reports the arguments of each "mm tmux mark-seen". The
+// status line runs the script too. The script does not report those runs.
 func setupReportingProgram(t *testing.T, server testServer) string {
 	t.Helper()
-	return setupScriptProgram(t, server, "printf '[%s]' \"$@\" >> \"$report\"\necho >> \"$report\"\n")
+	return setupScriptProgram(t, server, "[ \"$2\" = mark-seen ] || exit 0\nprintf '[%s]' \"$@\" >> \"$report\"\necho >> \"$report\"\n")
 }
 
 // setupScriptProgram sets up the hooks with a shell script in place of
@@ -722,7 +725,10 @@ func TestHookReportsTheTagWhenTheClientSwitchesTmuxSession(t *testing.T) {
 	requireReportEndsWith(t, report, "[tmux][mark-seen][]\n[tmux][mark-seen]["+string(testInstance)+"]\n")
 }
 
-func attachClient(t *testing.T, server testServer, sessionName string) {
+// attachClient attaches a client of the server to the tmux session. The
+// client runs in a pane of another private server. It returns that
+// other server.
+func attachClient(t *testing.T, server testServer, sessionName string) testServer {
 	t.Helper()
 	outer := newStoppedServer(t)
 	attach := "env -u TMUX " + tmuxProgram + " -S " + server.socket + " attach-session -t " + sessionTarget(sessionName)
@@ -730,6 +736,7 @@ func attachClient(t *testing.T, server testServer, sessionName string) {
 	require.Eventually(t, func() bool {
 		return server.tmux("list-clients", "-F", "#{client_session}") == sessionName
 	}, waitTimeout, waitInterval)
+	return outer
 }
 
 // setupVisibleProgram sets up the hooks with a script in place of "mm".
@@ -915,4 +922,83 @@ func TestIsVisibleNeedsAClientThatShowsTheWindow(t *testing.T) {
 	server.tmux("select-window", "-t", server.pane(otherInstance).ID)
 	require.False(t, isVisible(t, server, testInstance))
 	require.True(t, isVisible(t, server, otherInstance))
+}
+
+func TestStatusTextHidesACountOfZero(t *testing.T) {
+	t.Parallel()
+	require.Empty(t, StatusText(model.AttentionCounts{}))
+
+	both := StatusText(model.AttentionCounts{Asking: 2, UnreadReady: 1})
+	require.Contains(t, both, "2 asking")
+	require.Contains(t, both, "1 ready")
+
+	asking := StatusText(model.AttentionCounts{Asking: 3})
+	require.Contains(t, asking, "3 asking")
+	require.NotContains(t, asking, "ready")
+
+	ready := StatusText(model.AttentionCounts{UnreadReady: 4})
+	require.Contains(t, ready, "4 ready")
+	require.NotContains(t, ready, "asking")
+}
+
+func TestStatusTextHoldsNoTmuxStyle(t *testing.T) {
+	t.Parallel()
+	for _, counts := range []model.AttentionCounts{
+		{Asking: 2, UnreadReady: 1},
+		{Asking: 3},
+		{UnreadReady: 4},
+	} {
+		require.NotContains(t, StatusText(counts), "#[")
+	}
+}
+
+func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	userRight := "#{pane_title} user-right"
+	server.tmux("set-option", "-g", "status-right", userRight)
+
+	for _, program := range []string{"/old/mm", "/new/mm"} {
+		for range 2 {
+			require.NoError(t, server.Setup(testContext(t), program))
+		}
+	}
+
+	statusRight := server.tmux("show-options", "-gv", "status-right")
+	require.Equal(t, 1, strings.Count(statusRight, statusOption), "%q", statusRight)
+	require.True(t, strings.HasPrefix(statusRight, statusCounter), "%q", statusRight)
+	require.True(t, strings.HasSuffix(statusRight, userRight), "%q", statusRight)
+	require.Equal(t, "#(/new/mm tmux status)", server.tmux("show-options", "-gv", statusOption))
+	require.Equal(t, statusInterval, server.tmux("show-options", "-gv", "status-interval"))
+}
+
+func TestStatusLineShowsTheOutputOfAFailingCounterCommand(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\nprintf 'counter-text'\necho 'mm: error text' >&2\nexit 1\n")
+	outer := attachClient(t, server, baseSessionName)
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(outer.tmux("capture-pane", "-p"), "counter-text")
+	}, waitTimeout, waitInterval)
+	require.NotContains(t, outer.tmux("capture-pane", "-p"), "error text")
+}
+
+func TestRefreshStatusRunsTheCommandsOfTheStatusLineAgain(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	report := setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\necho run >> \"$report\"\n")
+	server.tmux("set-option", "-g", "status-interval", "0")
+	attachClient(t, server, baseSessionName)
+	before := len(waitForReportLines(t, report, 1))
+
+	require.NoError(t, server.RefreshStatus(testContext(t)))
+
+	waitForReportLines(t, report, before+1)
+}
+
+func TestRefreshStatusWithoutClientOrServerDoesNothing(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, startServer(t).RefreshStatus(testContext(t)))
+	require.NoError(t, newStoppedServer(t).RefreshStatus(testContext(t)))
 }

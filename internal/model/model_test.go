@@ -361,3 +361,45 @@ func TestAddTicketRejectsAnUnknownPriority(t *testing.T) {
 	_, exists := m.Ticket(ticketA)
 	require.False(t, exists)
 }
+
+func TestAttentionCountsAskingAlwaysAndReadyOnlyWhenUnread(t *testing.T) {
+	t.Parallel()
+	read := func(id SessionID, state SessionState) Session {
+		return Session{ID: id, State: state, StateSince: at(1), LastSeenAt: at(2), InstanceID: InstanceID("instance-" + id)}
+	}
+	unread := func(id SessionID, state SessionState) Session {
+		return Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID("instance-" + id)}
+	}
+	cases := map[string]struct {
+		session Session
+		want    AttentionCounts
+	}{
+		"unread asking":  {session: unread("s", StateAsking), want: AttentionCounts{Asking: 1}},
+		"read asking":    {session: read("s", StateAsking), want: AttentionCounts{Asking: 1}},
+		"unread ready":   {session: unread("s", StateReady), want: AttentionCounts{UnreadReady: 1}},
+		"read ready":     {session: read("s", StateReady)},
+		"unread working": {session: unread("s", StateWorking)},
+		"unread waiting": {session: unread("s", StateWaiting)},
+		"stopped":        {session: Session{ID: "s", State: StateStopped, StateSince: at(2), LastSeenAt: at(1)}},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, err := New(nil, []Session{testCase.session})
+			require.NoError(t, err)
+			require.Equal(t, testCase.want, m.AttentionCounts())
+		})
+	}
+}
+
+func TestAttentionCountsAddUpOverSessions(t *testing.T) {
+	t.Parallel()
+	var sessions []Session
+	for i, state := range []SessionState{StateAsking, StateAsking, StateReady, StateReady, StateReady} {
+		id := SessionID(string(rune('a' + i)))
+		sessions = append(sessions, Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID(id)})
+	}
+	m, err := New(nil, sessions)
+	require.NoError(t, err)
+	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 3}, m.AttentionCounts())
+}
