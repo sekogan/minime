@@ -308,7 +308,6 @@ func TestLoadRejectsABrokenStore(t *testing.T) {
 	}{
 		"name does not match the ID":  {path: "sessions/other.json", content: `{"id":"free-session","state":"stopped"}`},
 		"broken JSON":                 {path: "tickets/PROJ-9.json", content: `{"id":`},
-		"unknown field":               {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","color":"red"}`},
 		"invalid session":             {path: "sessions/x.json", content: `{"id":"x","state":"idle"}`},
 		"bad free session priority":   {path: "sessions/x.json", content: `{"id":"x","state":"stopped","priority":"urgent"}`},
 		"bad tied session priority":   {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","sessions":[{"id":"x","state":"stopped","priority":"urgent"}]}`},
@@ -451,33 +450,23 @@ func TestTicketFileWithoutAPriorityLoadsWithoutAPriority(t *testing.T) {
 	require.Equal(t, model.NoPriority, ticket.Priority)
 }
 
-func TestStoreReadsBackTheTicketWorkDir(t *testing.T) {
-	t.Parallel()
-	for _, workDir := range []string{"", "/home/user/src/project"} {
-		written, err := model.New([]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, WorkDir: workDir}}, nil)
-		require.NoError(t, err)
-		files, err := encodeModel(written)
-		require.NoError(t, err)
-		store := newStore(t, t.TempDir())
-		require.NoError(t, store.write(nil, files))
-
-		loaded, err := store.Load(context.Background())
-		require.NoError(t, err)
-		ticket, exists := loaded.Ticket(ticketID)
-		require.True(t, exists)
-		require.Equal(t, workDir, ticket.WorkDir)
-	}
-}
-
-func TestTicketFileWithoutAWorkDirLoadsWithoutOne(t *testing.T) {
+func TestFileWithAnUnknownFieldLoads(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	path := filepath.Join(root, "tickets", "PROJ-9.json")
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(`{"id":"PROJ-9","title":"t","type":"Bug","kind":"bug","priority":"major","sessions":[]}`), 0o600))
+	files := map[string]string{
+		"tickets/PROJ-9.json": `{"id":"PROJ-9","title":"t","type":"Bug","kind":"bug","work_dir":"/work","sessions":[]}`,
+		"sessions/free.json":  `{"id":"free","state":"stopped","color":"red"}`,
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
 	loaded, err := newStore(t, root).Load(context.Background())
 	require.NoError(t, err)
 	ticket, exists := loaded.Ticket("PROJ-9")
 	require.True(t, exists)
-	require.Empty(t, ticket.WorkDir)
+	require.Equal(t, "t", ticket.Title)
+	_, exists = loaded.Session("free")
+	require.True(t, exists)
 }

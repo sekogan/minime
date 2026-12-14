@@ -108,13 +108,13 @@ func TestUnsetRequiredVariableIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, environment := range []map[string]string{
 		{},
-		{defaultDirectoryVariable: ""},
+		{jiraURLVariable: ""},
 	} {
-		_, err := requiredVariable(lookupIn(environment), defaultDirectoryVariable)
+		_, err := requiredVariable(lookupIn(environment), jiraURLVariable)
 		require.ErrorIs(t, err, errUnsetVariable)
-		require.ErrorContains(t, err, defaultDirectoryVariable)
+		require.ErrorContains(t, err, jiraURLVariable)
 	}
-	value, err := requiredVariable(func(string) (string, bool) { return "/work", true }, defaultDirectoryVariable)
+	value, err := requiredVariable(func(string) (string, bool) { return "/work", true }, jiraURLVariable)
 	require.NoError(t, err)
 	require.Equal(t, "/work", value)
 }

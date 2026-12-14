@@ -105,16 +105,6 @@ func cut(line string, width int) string {
 	return string([]rune(line)[:width-1]) + ellipsis
 }
 
-// cutStart returns the line cut to width characters at its start. A cut
-// line starts with an ellipsis.
-func cutStart(line string, width int) string {
-	runes := []rune(line)
-	if len(runes) <= width {
-		return line
-	}
-	return ellipsis + string(runes[len(runes)-width+1:])
-}
-
 // padding returns the spaces that fill the width after the line.
 func padding(line string, width int) string {
 	return strings.Repeat(" ", max(width-utf8.RuneCountInString(line), 0))

@@ -20,10 +20,9 @@ var defaultDataHome = filepath.Join(".local", "share")
 
 // The settings that the picker and the start of an instance need.
 const (
-	defaultDirectoryVariable = "MINIME_DEFAULT_DIR"
-	jiraURLVariable          = "MINIME_JIRA_URL"
-	jiraUserVariable         = "MINIME_JIRA_USER"
-	jiraTokenPathVariable    = "MINIME_JIRA_TOKEN_PATH"
+	jiraURLVariable       = "MINIME_JIRA_URL"
+	jiraUserVariable      = "MINIME_JIRA_USER"
+	jiraTokenPathVariable = "MINIME_JIRA_TOKEN_PATH"
 )
 
 var (
