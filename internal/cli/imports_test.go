@@ -26,6 +26,7 @@ var allowedImports = map[string][]string{
 	"internal/tmux":   {"internal/model"},
 	"internal/fzf":    {"internal/model"},
 	"internal/jira":   {"internal/model"},
+	"internal/dirs":   {},
 	"plugin":          {},
 	"internal/cli": {
 		"internal/model",
@@ -37,6 +38,7 @@ var allowedImports = map[string][]string{
 		"internal/tmux",
 		"internal/fzf",
 		"internal/jira",
+		"internal/dirs",
 		"plugin",
 	},
 	"cmd/mm": {"internal/cli"},

@@ -90,13 +90,14 @@ have these roles:
 - the application layer "track", "launch" and "picker"
 - the adapters "store" and "bridge" for files
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
+- the adapter "dirs" for the directories of the user
 - "plugin" with the Claude Code plugin
 - the composition root "cli" that builds every part and connects them
 - "cmd/mm" that only calls "cli"
 
 An application package declares the interfaces it needs. These
 interfaces are its ports. It imports only the model. An adapter
-implements ports and imports only the model.
+implements ports and imports at most the model.
 
 The application layer runs no program, opens no file and reads no
 environment variable. It does not read the system clock. Neither does
