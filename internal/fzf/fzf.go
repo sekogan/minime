@@ -9,7 +9,8 @@
 // The first row names the columns. fzf
 // shows it above the other rows and never offers it as a choice. The
 // prompt line also shows the count of the matching rows. No line
-// separates the prompt from the rows. fzf runs no command
+// separates the prompt from the rows. A footer line at the bottom shows
+// the hints of the keys. fzf runs no command
 // on Enter or Esc. It prints the choice of the user and ends. So the
 // caller acts on the choice in its own terminal.
 package fzf
@@ -49,12 +50,11 @@ const (
 	// text. They are the two cells of the pointer, one gap, the border of
 	// the preview and its padding.
 	listWidthArgument = `"$((FZF_PREVIEW_LEFT - 5))"`
-	// escKey is the name of the Esc key in the options and the output of
-	// fzf.
-	escKey = "esc"
-	// ctrlCKey is the name of the Ctrl-C key in the options and the output
-	// of fzf.
-	ctrlCKey = "ctrl-c"
+	// hintSeparator stands between two hints of the footer.
+	hintSeparator = "   "
+	// keyNameStyle makes the name of a key in the footer bold.
+	keyNameStyle = "\x1b[1m"
+	styleReset   = "\x1b[0m"
 	// headerEnd ends the header text. fzf drops one newline at the end of
 	// the header. So an empty last line needs one more.
 	headerEnd = "\n"
@@ -71,7 +71,23 @@ var (
 	errBadSeparator       = errors.New("bad field separator")
 	errBadOutput          = errors.New("unexpected output of fzf")
 	errBadMenu            = errors.New("unknown kind of menu")
+	errUnknownKey         = errors.New("key that fzf cannot offer")
 )
+
+// keyNames are the fzf names of the keys in the options and the output
+// of fzf.
+var keyNames = map[Key]string{
+	Enter:     "enter",
+	Esc:       "esc",
+	Interrupt: "ctrl-c",
+}
+
+// shownKeyNames are the names of the keys that the footer shows.
+var shownKeyNames = map[Key]string{
+	Enter:     "Enter",
+	Esc:       "Esc",
+	Interrupt: "Ctrl-C",
+}
 
 // Commands are the command lines that fzf runs. Each is a program and
 // its first arguments. A width that the adapter appends is in terminal
@@ -112,6 +128,14 @@ const (
 	// Interrupt ends the menu without a choice. Ctrl-C sends it.
 	Interrupt
 )
+
+// KeyHint is a key that closes a menu and the words that tell what it
+// does. The footer shows the hints in their order. A key with empty
+// words works but has no hint.
+type KeyHint struct {
+	Key   Key
+	Words string
+}
 
 // Choice is the way the user closed a menu.
 type Choice struct {
@@ -182,11 +206,14 @@ func New(config Config) (*Runner, error) {
 // Run shows the menu. The prompt stands before the typed text. fzf shows it as it
 // is. The header lines stand between the prompt and the first row. fzf
 // shows them as they are. An empty last line shows as a blank line. No
-// header lines show nothing. Run returns the choice of the user when fzf ends. fzf that fails
+// header lines show nothing. The keys close the menu. Other keys that
+// close fzf make it fail. The footer shows the name of each key in bold
+// and then its words. Run returns the choice of the user when fzf ends. fzf that fails
 // is an error. So is a ticket list without a ticket, a directory menu
-// without a mode and a menu of an unknown kind.
-func (r *Runner) Run(ctx context.Context, prompt string, header []string, menu Menu) (Choice, error) {
-	args, err := r.arguments(prompt, header, menu)
+// without a mode and a menu of an unknown kind. A key that fzf cannot
+// offer is an error.
+func (r *Runner) Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
+	args, names, err := r.arguments(prompt, header, keys, menu)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -203,13 +230,17 @@ func (r *Runner) Run(ctx context.Context, prompt string, header []string, menu M
 	if err != nil {
 		return Choice{}, fmt.Errorf("fzf: %w", err)
 	}
-	return r.parseOutput(output.String())
+	return r.parseOutput(output.String(), keys, names)
 }
 
-func (r *Runner) arguments(prompt string, header []string, menu Menu) ([]string, error) {
+func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu Menu) (args, names []string, err error) {
+	names, footer, err := keyArguments(keys)
+	if err != nil {
+		return nil, nil, err
+	}
 	ticketArgument, err := ticketArguments(menu.Ticket)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var menuArgs []string
 	switch menu.Kind {
@@ -217,22 +248,22 @@ func (r *Runner) arguments(prompt string, header []string, menu Menu) ([]string,
 		menuArgs = r.listArguments(nil)
 	case TicketList:
 		if len(ticketArgument) == 0 {
-			return nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
+			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
 		}
 		menuArgs = r.listArguments(ticketArgument)
 	case DirectoryMenu:
 		if menu.Directories == "" {
-			return nil, fmt.Errorf("%w: mode of the directory menu", model.ErrMissingInput)
+			return nil, nil, fmt.Errorf("%w: mode of the directory menu", model.ErrMissingInput)
 		}
 		err = checkArguments([]string{string(menu.Directories)})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		menuArgs = r.directoryArguments(menu.Directories, ticketArgument)
 	default:
-		return nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
+		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
-	args := []string{
+	args = []string{
 		"--ansi",
 		"--layout=reverse",
 		"--exact",
@@ -244,13 +275,15 @@ func (r *Runner) arguments(prompt string, header []string, menu Menu) ([]string,
 		"--no-separator",
 		"--prompt=" + prompt,
 		"--print-query",
-		"--expect=" + escKey + "," + ctrlCKey,
+		"--expect=" + strings.Join(names, ","),
+		"--footer=" + footer,
+		"--footer-border=none",
 	}
 	args = append(args, menuArgs...)
 	if len(header) > 0 {
 		args = append(args, "--header="+strings.Join(header, "\n")+headerEnd)
 	}
-	return args, nil
+	return args, names, nil
 }
 
 // listArguments returns the arguments of the main list and of a ticket
@@ -279,26 +312,39 @@ func (r *Runner) directoryArguments(mode DirectoryMode, ticketArgument []string)
 	return []string{"--bind=start:reload:" + shellLine(rows)}
 }
 
+// keyArguments returns the fzf names of the keys in their order and the
+// footer for the keys.
+func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
+	names = make([]string, 0, len(keys))
+	var hints []string
+	for _, hint := range keys {
+		name, isKnown := keyNames[hint.Key]
+		if !isKnown {
+			return nil, "", fmt.Errorf("%w: %d", errUnknownKey, hint.Key)
+		}
+		names = append(names, name)
+		if hint.Words != "" {
+			hints = append(hints, keyNameStyle+shownKeyNames[hint.Key]+styleReset+" "+hint.Words)
+		}
+	}
+	return names, strings.Join(hints, hintSeparator), nil
+}
+
 // parseOutput reads the output of fzf with "--print-query" and
 // "--expect". The first line is the typed text. The second line is the
-// expected key that closed fzf, or empty for Enter. The third line is the
-// chosen row. It is missing when no row matches.
-func (r *Runner) parseOutput(output string) (Choice, error) {
+// expected key that closed fzf. The third line is the chosen row. It is
+// missing when no row matches. names are the fzf names of the keys in
+// the same order. A key that is not one of the keys is an error.
+func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Choice, error) {
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) < 2 || len(lines) > 3 {
 		return Choice{}, fmt.Errorf("%w: %q", errBadOutput, output)
 	}
-	choice := Choice{Query: lines[0]}
-	switch lines[1] {
-	case "":
-		choice.Key = Enter
-	case escKey:
-		choice.Key = Esc
-	case ctrlCKey:
-		choice.Key = Interrupt
-	default:
+	index := slices.Index(names, lines[1])
+	if index < 0 {
 		return Choice{}, fmt.Errorf("%w: key %q", errBadOutput, lines[1])
 	}
+	choice := Choice{Query: lines[0], Key: keys[index].Key}
 	if len(lines) == 3 {
 		choice.RowID, _, _ = strings.Cut(lines[2], r.config.FieldSeparator)
 	}

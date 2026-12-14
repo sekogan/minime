@@ -58,26 +58,96 @@ type Tickets interface {
 	Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error)
 }
 
-// Action is what the user asks for when a menu closes.
-type Action int
+// Key is a key that closes a menu.
+type Key int
 
 const (
-	// ActionAccept acts on the chosen row or on the typed text.
-	ActionAccept Action = iota + 1
-	// ActionBack leaves the menu. A ticket list goes back to the main
-	// list. The main list closes the picker.
-	ActionBack
-	// ActionQuit closes the picker from any menu.
-	ActionQuit
+	KeyEnter Key = iota + 1
+	KeyEsc
+	KeyCtrlC
 )
+
+// KeyHint is a key that closes a menu and the words that tell what it
+// does. The menu shows the hints in their order. A key with empty words
+// works but has no hint.
+type KeyHint struct {
+	Key   Key
+	Words string
+}
+
+// action is what the user asks for when a menu closes.
+type action int
+
+const (
+	// acceptAction acts on the chosen row or on the typed text.
+	acceptAction action = iota + 1
+	// backAction leaves the menu. A ticket list goes back to the main
+	// list.
+	backAction
+	// quitAction closes the picker from any menu.
+	quitAction
+)
+
+// binding is a key of a menu, its action and the words of its hint.
+type binding struct {
+	key    Key
+	action action
+	words  string
+}
+
+// menuBindings returns the keys of the menu in the order of their hints.
+// A menu of an unknown kind has no keys.
+func menuBindings(menu Menu) []binding {
+	switch menu.Kind {
+	case MainList:
+		return []binding{
+			{key: KeyEnter, action: acceptAction, words: "choose"},
+			{key: KeyEsc, action: quitAction, words: "close"},
+			{key: KeyCtrlC, action: quitAction},
+		}
+	case TicketList:
+		return []binding{
+			{key: KeyEnter, action: acceptAction, words: "choose"},
+			{key: KeyEsc, action: backAction, words: "back"},
+			{key: KeyCtrlC, action: quitAction, words: "close"},
+		}
+	case DirectoryMenu:
+		return []binding{
+			{key: KeyEnter, action: acceptAction, words: "start"},
+			{key: KeyEsc, action: backAction, words: "back"},
+			{key: KeyCtrlC, action: quitAction, words: "close"},
+		}
+	}
+	return nil
+}
+
+func keyHints(bindings []binding) []KeyHint {
+	hints := make([]KeyHint, 0, len(bindings))
+	for _, b := range bindings {
+		hints = append(hints, KeyHint{Key: b.key, Words: b.words})
+	}
+	return hints
+}
+
+// actionOf returns the action of the key. A key that the menu does not
+// have is an error.
+func actionOf(bindings []binding, key Key) (action, error) {
+	for _, b := range bindings {
+		if b.key == key {
+			return b.action, nil
+		}
+	}
+	return 0, fmt.Errorf("%w: key %d", errBadChoice, key)
+}
 
 // Choice is what the user chose in a menu.
 type Choice struct {
-	Action Action
-	// Query is the typed text of ActionAccept.
+	// Key is the key that closed the menu.
+	Key Key
+	// Query is the typed text.
 	Query string
-	// Row is the chosen row of ActionAccept. It is empty when no row
-	// matches the typed text.
+	// Row is the chosen row of Enter. It is empty when no row matches the
+	// typed text.
 	Row RowID
 }
 
@@ -118,9 +188,10 @@ func listOf(ticket model.TicketID) Menu {
 type Chooser interface {
 	// Run shows the menu. The prompt stands before the typed text. The
 	// header lines stand above the column names. An empty line shows as
-	// a blank line. Run returns the choice of the user when the menu
-	// closes.
-	Run(ctx context.Context, prompt string, header []string, menu Menu) (Choice, error)
+	// a blank line. The keys close the menu. The menu shows their hints.
+	// A key that Run cannot offer is an error. Run returns the choice of
+	// the user when the menu closes.
+	Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -215,30 +286,31 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		if err != nil {
 			return err
 		}
-		choice, err := p.chooser.Run(ctx, prompt, header, menu)
+		bindings := menuBindings(menu)
+		choice, err := p.chooser.Run(ctx, prompt, header, keyHints(bindings), menu)
 		if err != nil {
 			return err
 		}
-		switch choice.Action {
-		case ActionAccept:
+		chosen, err := actionOf(bindings, choice.Key)
+		if err != nil {
+			return err
+		}
+		switch chosen {
+		case acceptAction:
 			var isDone bool
 			menu, isDone, err = p.accept(ctx, menu, choice.Query, choice.Row, now())
 			if err != nil || isDone {
 				return err
 			}
-		case ActionBack:
+		case backAction:
 			switch menu.Kind {
-			case MainList:
-				return nil
 			case DirectoryMenu:
 				menu = directoryMenuBack(menu)
 			default:
 				menu = Menu{Kind: MainList}
 			}
-		case ActionQuit:
+		case quitAction:
 			return nil
-		default:
-			return fmt.Errorf("%w: action %d", errBadChoice, choice.Action)
 		}
 	}
 }

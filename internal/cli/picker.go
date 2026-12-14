@@ -38,7 +38,7 @@ const (
 
 var (
 	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
-	errUnknownKey   = errors.New("unknown key from fzf")
+	errUnknownKey   = errors.New("unknown key")
 	errUnknownMenu  = errors.New("unknown kind of menu")
 	errBadWidth     = errors.New("bad width")
 	errBadHeight    = errors.New("bad height")
@@ -296,30 +296,61 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	})
 }
 
-// fzfChooser shows the menus of the picker in fzf. Enter accepts. Esc
-// goes back. Ctrl-C quits.
+// fzfChooser shows the menus of the picker in fzf.
 type fzfChooser struct {
 	runner *fzf.Runner
 }
 
-func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, menu picker.Menu) (picker.Choice, error) {
+func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, keys []picker.KeyHint, menu picker.Menu) (picker.Choice, error) {
 	kind, err := fzfMenuKind(menu.Kind)
 	if err != nil {
 		return picker.Choice{}, err
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories)})
+	fzfKeys := make([]fzf.KeyHint, 0, len(keys))
+	for _, hint := range keys {
+		key, err := fzfKey(hint.Key)
+		if err != nil {
+			return picker.Choice{}, err
+		}
+		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
+	}
+	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories)})
 	if err != nil {
 		return picker.Choice{}, err
 	}
-	switch choice.Key {
-	case fzf.Enter:
-		return picker.Choice{Action: picker.ActionAccept, Query: choice.Query, Row: picker.RowID(choice.RowID)}, nil
-	case fzf.Esc:
-		return picker.Choice{Action: picker.ActionBack}, nil
-	case fzf.Interrupt:
-		return picker.Choice{Action: picker.ActionQuit}, nil
+	key, err := pickerKey(choice.Key)
+	if err != nil {
+		return picker.Choice{}, err
 	}
-	return picker.Choice{}, fmt.Errorf("%w %d", errUnknownKey, choice.Key)
+	return picker.Choice{Key: key, Query: choice.Query, Row: picker.RowID(choice.RowID)}, nil
+}
+
+// keyPairs pairs each key of the picker with its key of fzf.
+var keyPairs = []struct {
+	picker picker.Key
+	fzf    fzf.Key
+}{
+	{picker: picker.KeyEnter, fzf: fzf.Enter},
+	{picker: picker.KeyEsc, fzf: fzf.Esc},
+	{picker: picker.KeyCtrlC, fzf: fzf.Interrupt},
+}
+
+func fzfKey(key picker.Key) (fzf.Key, error) {
+	for _, pair := range keyPairs {
+		if pair.picker == key {
+			return pair.fzf, nil
+		}
+	}
+	return 0, fmt.Errorf("%w %d of the picker", errUnknownKey, key)
+}
+
+func pickerKey(key fzf.Key) (picker.Key, error) {
+	for _, pair := range keyPairs {
+		if pair.fzf == key {
+			return pair.picker, nil
+		}
+	}
+	return 0, fmt.Errorf("%w %d from fzf", errUnknownKey, key)
 }
 
 func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {

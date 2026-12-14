@@ -132,6 +132,24 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 	require.ErrorIs(t, err, errUnknownMenu)
 }
 
+func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
+	t.Parallel()
+	seen := map[fzf.Key]bool{}
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyEsc, picker.KeyCtrlC} {
+		converted, err := fzfKey(key)
+		require.NoError(t, err, "%d", key)
+		require.False(t, seen[converted], "%d", key)
+		seen[converted] = true
+		back, err := pickerKey(converted)
+		require.NoError(t, err, "%d", key)
+		require.Equal(t, key, back)
+	}
+	_, err := fzfKey(0)
+	require.ErrorIs(t, err, errUnknownKey)
+	_, err = pickerKey(0)
+	require.ErrorIs(t, err, errUnknownKey)
+}
+
 func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{

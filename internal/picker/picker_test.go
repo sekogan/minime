@@ -213,16 +213,19 @@ type chooserRun struct {
 }
 
 // fakeChooser returns its choices in order. A run after the last
-// choice fails the test. A run fails with err if it is set.
+// choice fails the test. A run fails with err if it is set. keys holds
+// the keys of each run.
 type fakeChooser struct {
 	t       *testing.T
 	choices []Choice
 	runs    []chooserRun
+	keys    [][]KeyHint
 	err     error
 }
 
-func (c *fakeChooser) Run(_ context.Context, prompt string, header []string, menu Menu) (Choice, error) {
+func (c *fakeChooser) Run(_ context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
 	c.runs = append(c.runs, chooserRun{prompt: prompt, header: header, menu: menu})
+	c.keys = append(c.keys, keys)
 	if c.err != nil {
 		return Choice{}, c.err
 	}
@@ -233,12 +236,12 @@ func (c *fakeChooser) Run(_ context.Context, prompt string, header []string, men
 }
 
 func accept(query string, row RowID) Choice {
-	return Choice{Action: ActionAccept, Query: query, Row: row}
+	return Choice{Key: KeyEnter, Query: query, Row: row}
 }
 
 var (
-	back     = Choice{Action: ActionBack}
-	quit     = Choice{Action: ActionQuit}
+	back     = Choice{Key: KeyEsc}
+	quit     = Choice{Key: KeyCtrlC}
 	mainList = Menu{Kind: MainList}
 )
 
@@ -411,10 +414,39 @@ func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
 	}, f.chooser.runs)
 }
 
-func TestOpenRejectsAnUnknownAction(t *testing.T) {
+func TestOpenRejectsAKeyThatTheMenuDoesNotHave(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
 	require.ErrorIs(t, f.open(Choice{}), errBadChoice)
+}
+
+// hintWords returns the words of each key. It fails the test on a key
+// that comes twice.
+func hintWords(t *testing.T, keys []KeyHint) map[Key]string {
+	t.Helper()
+	words := map[Key]string{}
+	for _, hint := range keys {
+		_, isSeen := words[hint.Key]
+		require.False(t, isSeen, "key %d comes twice in %v", hint.Key, keys)
+		words[hint.Key] = hint.Words
+	}
+	return words
+}
+
+func TestEveryMenuOffersEnterAndEscWithAHint(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)),
+		accept("all", allDirectoriesRowID()), quit))
+	require.Equal(t, []Menu{mainList, ticketList(ticket.ID), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
+		[]Menu{f.chooser.runs[0].menu, f.chooser.runs[1].menu, f.chooser.runs[2].menu, f.chooser.runs[3].menu})
+	for i, keys := range f.chooser.keys {
+		words := hintWords(t, keys)
+		for _, key := range []Key{KeyEnter, KeyEsc} {
+			require.NotEmpty(t, words[key], "key %d in %v", key, f.chooser.runs[i].menu)
+		}
+	}
 }
 
 func TestOpenStopsWhenTheChooserFails(t *testing.T) {
