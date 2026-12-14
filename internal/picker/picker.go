@@ -260,13 +260,13 @@ func New(home string, parts Parts) (*Picker, error) {
 // session of the current window. Then it shows the main list and acts on
 // each choice of the user. A ticket opens its ticket list. Esc in a
 // ticket list goes back to the main list. An action row that creates a
-// session opens the directory menu with the recent directories. Its action
-// row opens the menu with all directories. Tab switches the menu between
-// the recent and all directories and keeps the typed text. Esc in all
-// directories goes back to the recent directories. Esc in the recent directories goes back to the list
-// that opened the menu. Open returns when it showed a window, when the
-// user closes the picker or after an error. now returns the current time.
-// Open calls it for each step.
+// session opens the directory menu with the recent directories. Tab
+// switches the menu between the recent and all directories and keeps the
+// typed text. Esc in all directories goes back to the recent directories.
+// Esc in the recent directories goes back to the list that opened the
+// menu. Open returns when it showed a window, when the user closes the
+// picker or after an error. now returns the current time. Open calls it
+// for each step.
 func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	err := p.refresher.Refresh(ctx, now())
 	if err != nil {
@@ -392,8 +392,7 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // its ticket and returns the main list. The update row fetches its
 // ticket from Jira again, replaces the stored data and returns the
 // ticket list. An action row that creates a session returns the
-// directory menu with the recent directories for its ticket. The action
-// row of that menu returns the menu with all directories. A directory
+// directory menu with the recent directories for its ticket. A directory
 // row or a typed path in the directory menu starts a new session for the
 // ticket of the menu in that directory and shows it. Unless accept is
 // done, the caller then opens the returned menu.
@@ -425,11 +424,6 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return listOf(model.TicketID(value)), false, nil
 	case newFreeRow, newSessionRow:
 		return Menu{Kind: DirectoryMenu, Ticket: model.TicketID(value), Directories: RecentDirectories}, false, nil
-	case allDirectoriesRow:
-		if menu.Kind != DirectoryMenu {
-			return mainList, false, fmt.Errorf("%w %q outside the directory menu", errBadRow, row)
-		}
-		return Menu{Kind: DirectoryMenu, Ticket: menu.Ticket, Directories: AllDirectories}, false, nil
 	case directoryRow:
 		return mainList, true, p.startSessionIn(ctx, value, menu.Ticket, now)
 	case forgetTicketRow:

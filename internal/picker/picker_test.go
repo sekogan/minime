@@ -434,7 +434,7 @@ func TestEveryMenuOffersEnterAndEscWithAHint(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)),
-		accept("all", allDirectoriesRowID()), quit))
+		switchMode, quit))
 	require.Equal(t, []Menu{mainList, ticketList(ticket.ID), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
 		menusOf(f.chooser.runs))
 	for i, keys := range f.chooser.keys {
@@ -520,29 +520,6 @@ func TestCreateRowOpensTheDirectoryMenuAndEscGoesBackToItsOrigin(t *testing.T) {
 	require.Empty(t, f.launcher.starts)
 }
 
-func TestShowAllOpensAllDirectoriesAndEscGoesBackToTheRecentOnes(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", newFreeRowID()), accept("all", allDirectoriesRowID()), back, back, quit))
-	require.Equal(t, []chooserRun{
-		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
-		{prompt: directoryPrompt, menu: allDirectoriesMenu(model.NoTicket)},
-		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
-		{prompt: defaultPrompt, menu: mainList},
-	}, f.laterRuns())
-
-	f = newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), accept("all", allDirectoriesRowID()), back, quit))
-	require.Equal(t, []chooserRun{
-		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
-		{prompt: ticketPrompt(ticket.ID, directoryPrompt), menu: directoryMenu(ticket.ID)},
-		{prompt: ticketPrompt(ticket.ID, directoryPrompt), menu: allDirectoriesMenu(ticket.ID)},
-		{prompt: ticketPrompt(ticket.ID, directoryPrompt), menu: directoryMenu(ticket.ID)},
-	}, f.laterRuns())
-	require.Empty(t, f.launcher.starts)
-}
-
 var switchMode = Choice{Key: KeyTab}
 
 func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
@@ -608,13 +585,6 @@ func keysOf(hints []KeyHint) []Key {
 	return keys
 }
 
-func TestShowAllOutsideTheDirectoryMenuIsAnError(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil, nil)
-	require.ErrorIs(t, f.open(accept("", allDirectoriesRowID())), errBadRow)
-	require.Empty(t, f.laterRuns())
-}
-
 func TestQuitInTheDirectoryMenuEndsOpen(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
@@ -654,7 +624,7 @@ func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 	} {
 		for _, opening := range [][]Choice{
 			{accept("", newFreeRowID())},
-			{accept("", newFreeRowID()), accept("all", allDirectoriesRowID())},
+			{accept("", newFreeRowID()), switchMode},
 		} {
 			f := newFixture(t, nil, nil)
 			require.NoError(t, f.open(append(opening, accept(query, ""))...), "%q", query)
@@ -822,7 +792,7 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-session:", "all-directories:x"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-session:"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
 	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)

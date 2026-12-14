@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,19 +16,13 @@ import (
 var errWrite = errors.New("write failed")
 
 // printDirectories returns the header line and the rows that Directories
-// prints. In the recent mode it checks that the last row is the action
-// that shows all directories and leaves that row out.
+// prints.
 func printDirectories(t *testing.T, f fixture, mode DirectoryMode, ticket model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
 	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticket))
 	rows := parseRows(t, output.String())
-	if mode == RecentDirectories {
-		require.GreaterOrEqual(t, len(rows), 2)
-		last := rows[len(rows)-1]
-		require.Equal(t, allDirectoriesRowID(), last.id)
-		rows = rows[:len(rows)-1]
-	}
+	require.NotEmpty(t, rows)
 	return rows[0], rows[1:]
 }
 
@@ -135,21 +128,13 @@ func TestDirectoriesOfTheTicketComeFirst(t *testing.T) {
 	require.Equal(t, []string{"/free", "/tied-old", "/tied-new"}, directoryPaths(t, rows))
 }
 
-func TestRecentDirectoriesEndWithAGreenActionThatShowsAll(t *testing.T) {
+func TestRecentDirectoriesWithoutSessionsHoldOnlyTheHeader(t *testing.T) {
 	t.Parallel()
-	for _, sessions := range [][]model.Session{nil, {session("a", model.NoTicket, model.StateIdle, time.Minute, false)}} {
-		f := newFixture(t, nil, sessions)
-		var output bytes.Buffer
-		require.NoError(t, f.list.Directories(context.Background(), &output, RecentDirectories, model.NoTicket))
-		lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
-		require.Len(t, lines, len(sessions)+2)
-		fields := strings.Split(lines[len(lines)-1], FieldSeparator)
-		require.Len(t, fields, 3)
-		require.Equal(t, allDirectoriesRowID(), RowID(fields[0]))
-		require.Empty(t, fields[1])
-		require.True(t, strings.HasPrefix(fields[2], actionColor), "%q", fields[2])
-		require.Contains(t, fields[2], "all directories")
-	}
+	f := newFixture(t, nil, nil)
+
+	header, rows := printDirectories(t, f, RecentDirectories, model.NoTicket)
+	require.Equal(t, recentDirectoriesHeader, header.text)
+	require.Empty(t, rows)
 }
 
 func TestAllDirectoriesAreTheWalkOfTheHome(t *testing.T) {
