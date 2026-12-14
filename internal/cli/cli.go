@@ -90,7 +90,7 @@ var commandTable = []command{
 	{
 		topic:      "tmux",
 		word:       "setup",
-		summary:    "Set the popup key, the chooser keys and the hooks of tmux.",
+		summary:    "Set the popup key, the chooser keys, the hooks and the status counter of tmux.",
 		isPlumbing: true,
 		run:        runTmuxSetup,
 	},
@@ -101,6 +101,13 @@ var commandTable = []command{
 		summary:    "Record that the user sees the window of the instance now.",
 		isPlumbing: true,
 		run:        runTmuxMarkSeen,
+	},
+	{
+		topic:      "tmux",
+		word:       "status",
+		summary:    "Print the counter of the asking sessions and the unread ready sessions for the tmux status line.",
+		isPlumbing: true,
+		run:        runTmuxStatus,
 	},
 	{
 		topic:      "instance",

@@ -136,23 +136,30 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 }
 
 // MarkSeen records that the user sees the session of this instance now.
-// It does nothing for an empty ID, for an instance that no attached
-// client shows and for an instance without a session.
-func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now time.Time) error {
+// It reports whether the session was unread before. It does nothing for
+// an empty ID, for an instance that no attached client shows and for an
+// instance without a session.
+func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now time.Time) (bool, error) {
 	if instance == "" {
-		return nil
+		return false, nil
 	}
 	isVisible, err := t.panes.IsVisible(ctx, instance)
 	if err != nil || !isVisible {
-		return err
+		return false, err
 	}
-	return t.store.Update(ctx, func(m *model.Model) error {
+	wasUnread := false
+	err = t.store.Update(ctx, func(m *model.Model) error {
 		session, isHeld := m.SessionOfInstance(instance)
 		if !isHeld {
 			return nil
 		}
+		wasUnread = session.IsUnread()
 		return m.MarkSeen(session.ID, now)
 	})
+	if err != nil {
+		return false, err
+	}
+	return wasUnread, nil
 }
 
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID) error {

@@ -62,12 +62,17 @@ A session can be tied to a Jira ticket.
    session name after 9 characters. A ticket ID with a few key words is
    longer.
 
+   "mm tmux setup" puts a counter in front of "status-right". Keep the
+   line after any line that sets "status-right".
+
 6. Restart the tmux server.
 
 ## Use
 
 - The prefix key and then "j" open the picker. "mm" in a terminal
   opens it too.
+- The tmux status line counts the asking sessions and the ready
+  sessions that you have not seen yet.
 - Inside a session, "/minime:ticket PROJ-1234" ties the session to
   the ticket.
 - Inside a session, "/minime:unticket" unties the session from its

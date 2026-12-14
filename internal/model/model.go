@@ -337,6 +337,29 @@ func (m *Model) Sessions() []Session {
 	return m.sessionsWhere(func(Session) bool { return true })
 }
 
+// AttentionCounts holds the numbers of sessions that need the user.
+type AttentionCounts struct {
+	// Asking counts the asking sessions, read or not.
+	Asking int
+	// UnreadReady counts the ready sessions that are unread.
+	UnreadReady int
+}
+
+// AttentionCounts counts the sessions that need the user. No other state
+// counts.
+func (m *Model) AttentionCounts() AttentionCounts {
+	var counts AttentionCounts
+	for _, session := range m.sessions {
+		switch {
+		case session.State == StateAsking:
+			counts.Asking++
+		case session.State == StateReady && session.IsUnread():
+			counts.UnreadReady++
+		}
+	}
+	return counts
+}
+
 // FreeSessions returns the sessions tied to no ticket, ordered by ID.
 func (m *Model) FreeSessions() []Session {
 	return m.sessionsWhere(Session.IsFree)

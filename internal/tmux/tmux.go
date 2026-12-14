@@ -49,6 +49,14 @@ const (
 	kittyQueryTitlePattern = "Gi=*#,a=q#,*"
 )
 
+const (
+	statusOption          = "@minime-status"
+	statusCounter         = "#{E:" + statusOption + "}"
+	statusInterval        = "10"
+	statusCounterGap      = " · "
+	statusCounterTrailing = " "
+)
+
 var chooserKeys = map[string]string{"w": "-Zw", "s": "-Zs"}
 
 // chooserFormat is the line format of "choose-tree" in tmux 3.8. One
@@ -393,6 +401,50 @@ func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pa
 	return pane, nil
 }
 
+// StatusText returns the status counter as plain text without tmux
+// styles. It names the asking sessions and the unread ready sessions. A
+// count of zero is left out. The text is empty when both counts are
+// zero. A non-empty text ends with a space that sets it apart from what
+// follows.
+func StatusText(counts model.AttentionCounts) string {
+	var parts []string
+	if counts.Asking > 0 {
+		parts = append(parts, fmt.Sprintf("%d asking", counts.Asking))
+	}
+	if counts.UnreadReady > 0 {
+		parts = append(parts, fmt.Sprintf("%d ready", counts.UnreadReady))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, statusCounterGap) + statusCounterTrailing
+}
+
+// RefreshStatus redraws the status line of every client. tmux then runs
+// the commands in the status line again. It does nothing if no tmux
+// server runs or no client is attached.
+func (s *Server) RefreshStatus(ctx context.Context) error {
+	output, err := s.run(ctx, "list-clients", "-F", "#{client_name}")
+	if errors.Is(err, errNoServer) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var args []string
+	for _, client := range outputLines(output) {
+		if len(args) > 0 {
+			args = append(args, commandSeparator)
+		}
+		args = append(args, "refresh-client", "-S", "-t", client)
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	_, err = s.run(ctx, args...)
+	return err
+}
+
 // Setup binds the popup key and sets the hooks. The popup key opens the
 // picker in a popup over the whole terminal. The popup and its border
 // have the background of the terminal. The popup closes when the
@@ -406,11 +458,22 @@ func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pa
 // hook. So a second run replaces its own hooks and keeps the hooks of
 // the user. Setup also binds the chooser keys "w" and "s" to the tmux
 // default commands. Their lines omit the pane title of a window of an
-// instance. That title is already the window name.
+// instance. That title is already the window name. Setup puts the
+// counter of "program tmux status" in front of the global status-right
+// and redraws the status line every 10 seconds. The user option
+// "@minime-status" holds the command. status-right holds a reference to
+// the option. So a new path of the program changes only the option.
+// Setup adds the reference only if status-right does not hold it yet.
+// The rest of status-right stays.
 func (s *Server) Setup(ctx context.Context, program string) error {
 	if !programPattern.MatchString(program) {
 		return fmt.Errorf("%w %q", errBadProgram, program)
 	}
+	output, err := s.run(ctx, "show-options", "-gv", "status-right")
+	if err != nil {
+		return err
+	}
+	statusRight := strings.TrimSuffix(output, "\n")
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
 	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
 	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", program + " picker open"}
@@ -422,7 +485,14 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 	for key, flags := range chooserKeys {
 		args = append(args, commandSeparator, "bind-key", key, "choose-tree", flags, "-F", chooserFormat)
 	}
-	_, err := s.run(ctx, args...)
+	args = append(args,
+		commandSeparator, "set-option", "-g", statusOption, "#("+program+" tmux status)",
+		commandSeparator, "set-option", "-g", "status-interval", statusInterval,
+	)
+	if !strings.Contains(statusRight, statusCounter) {
+		args = append(args, commandSeparator, "set-option", "-g", "status-right", statusCounter+statusRight)
+	}
+	_, err = s.run(ctx, args...)
 	return err
 }
 

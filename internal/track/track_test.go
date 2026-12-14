@@ -382,10 +382,33 @@ func TestMarkSeenRecordsTheTimeOnlyForAVisibleSession(t *testing.T) {
 	f.startSession(t, secondSession, secondInstance)
 	f.panes.visible[firstInstance] = true
 
-	require.NoError(t, f.tracker.MarkSeen(context.Background(), firstInstance, at(5)))
-	require.NoError(t, f.tracker.MarkSeen(context.Background(), secondInstance, at(5)))
+	_, err := f.tracker.MarkSeen(context.Background(), firstInstance, at(5))
+	require.NoError(t, err)
+	_, err = f.tracker.MarkSeen(context.Background(), secondInstance, at(5))
+	require.NoError(t, err)
 	require.Equal(t, at(5), f.store.session(t, firstSession).LastSeenAt)
 	require.Equal(t, at(0), f.store.session(t, secondSession).LastSeenAt)
+}
+
+func TestMarkSeenReportsWhetherTheSessionWasUnread(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.panes.visible[firstInstance] = true
+	f.logs.append(firstInstance,
+		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
+		model.TurnEndedEvent{EventHeader: header(2, firstSession), ResponseTail: "Done."},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.True(t, f.store.session(t, firstSession).IsUnread())
+
+	wasUnread, err := f.tracker.MarkSeen(context.Background(), firstInstance, at(4))
+	require.NoError(t, err)
+	require.True(t, wasUnread)
+
+	wasUnread, err = f.tracker.MarkSeen(context.Background(), firstInstance, at(5))
+	require.NoError(t, err)
+	require.False(t, wasUnread)
 }
 
 func TestMarkSeenWithoutSessionDoesNothing(t *testing.T) {
@@ -396,9 +419,13 @@ func TestMarkSeenWithoutSessionDoesNothing(t *testing.T) {
 	before := slices.Clone(f.store.sessions)
 	updates := f.store.updates
 
-	require.NoError(t, f.tracker.MarkSeen(context.Background(), "", at(5)))
+	wasUnread, err := f.tracker.MarkSeen(context.Background(), "", at(5))
+	require.NoError(t, err)
+	require.False(t, wasUnread)
 	require.Equal(t, updates, f.store.updates)
-	require.NoError(t, f.tracker.MarkSeen(context.Background(), orphanInstance, at(5)))
+	wasUnread, err = f.tracker.MarkSeen(context.Background(), orphanInstance, at(5))
+	require.NoError(t, err)
+	require.False(t, wasUnread)
 	require.Equal(t, before, f.store.sessions)
 }
 
