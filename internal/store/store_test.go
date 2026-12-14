@@ -450,3 +450,34 @@ func TestTicketFileWithoutAPriorityLoadsWithoutAPriority(t *testing.T) {
 	require.True(t, exists)
 	require.Equal(t, model.NoPriority, ticket.Priority)
 }
+
+func TestStoreReadsBackTheTicketWorkDir(t *testing.T) {
+	t.Parallel()
+	for _, workDir := range []string{"", "/home/user/src/project"} {
+		written, err := model.New([]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, WorkDir: workDir}}, nil)
+		require.NoError(t, err)
+		files, err := encodeModel(written)
+		require.NoError(t, err)
+		store := newStore(t, t.TempDir())
+		require.NoError(t, store.write(nil, files))
+
+		loaded, err := store.Load(context.Background())
+		require.NoError(t, err)
+		ticket, exists := loaded.Ticket(ticketID)
+		require.True(t, exists)
+		require.Equal(t, workDir, ticket.WorkDir)
+	}
+}
+
+func TestTicketFileWithoutAWorkDirLoadsWithoutOne(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "tickets", "PROJ-9.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(`{"id":"PROJ-9","title":"t","type":"Bug","kind":"bug","priority":"major","sessions":[]}`), 0o600))
+	loaded, err := newStore(t, root).Load(context.Background())
+	require.NoError(t, err)
+	ticket, exists := loaded.Ticket("PROJ-9")
+	require.True(t, exists)
+	require.Empty(t, ticket.WorkDir)
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -185,6 +186,10 @@ type Ticket struct {
 	// Priority is the ticket priority. NoPriority means that Jira gave
 	// no priority with a mapping.
 	Priority Priority
+	// WorkDir is the directory where a new session of the ticket starts.
+	// It is empty until the user chooses one. A set directory is an
+	// absolute path.
+	WorkDir string
 }
 
 // The errors of the model.
@@ -200,6 +205,7 @@ var (
 	ErrDuplicateSession  = errors.New("duplicate session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
+	ErrRelativeWorkDir   = errors.New("work directory is not an absolute path")
 )
 
 // Model holds the tickets and the sessions. A lookup returns a copy. Only
@@ -254,6 +260,9 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 func checkTicket(ticket Ticket) error {
 	if _, err := RecordedPriority(ticket.Priority); err != nil {
 		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
+	}
+	if ticket.WorkDir != "" && !filepath.IsAbs(ticket.WorkDir) {
+		return fmt.Errorf("ticket %q: %w: %q", ticket.ID, ErrRelativeWorkDir, ticket.WorkDir)
 	}
 	return nil
 }
