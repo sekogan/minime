@@ -74,19 +74,13 @@ var (
 	errUnknownKey         = errors.New("key that fzf cannot offer")
 )
 
-// keyNames are the fzf names of the keys in the options and the output
-// of fzf.
-var keyNames = map[Key]string{
-	Enter:     "enter",
-	Esc:       "esc",
-	Interrupt: "ctrl-c",
-}
-
-// shownKeyNames are the names of the keys that the footer shows.
-var shownKeyNames = map[Key]string{
-	Enter:     "Enter",
-	Esc:       "Esc",
-	Interrupt: "Ctrl-C",
+// keyNames are the names of the keys. option is the name in the options
+// and the output of fzf. shown is the name that the footer shows.
+var keyNames = map[Key]struct{ option, shown string }{
+	Enter:     {option: "enter", shown: "Enter"},
+	Esc:       {option: "esc", shown: "Esc"},
+	Interrupt: {option: "ctrl-c", shown: "Ctrl-C"},
+	Tab:       {option: "tab", shown: "Tab"},
 }
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -127,6 +121,8 @@ const (
 	Esc
 	// Interrupt ends the menu without a choice. Ctrl-C sends it.
 	Interrupt
+	// Tab ends the menu with the typed text.
+	Tab
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -174,6 +170,8 @@ type Menu struct {
 	// Directories is the mode of a directory menu. Other menus do not use
 	// it.
 	Directories DirectoryMode
+	// Query is the typed text that the menu starts with.
+	Query string
 }
 
 // Runner shows menus in fzf.
@@ -274,6 +272,7 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 		"--info=inline-right",
 		"--no-separator",
 		"--prompt=" + prompt,
+		"--query=" + menu.Query,
 		"--print-query",
 		"--expect=" + strings.Join(names, ","),
 		"--footer=" + footer,
@@ -322,9 +321,9 @@ func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 		if !isKnown {
 			return nil, "", fmt.Errorf("%w: %d", errUnknownKey, hint.Key)
 		}
-		names = append(names, name)
+		names = append(names, name.option)
 		if hint.Words != "" {
-			hints = append(hints, keyNameStyle+shownKeyNames[hint.Key]+styleReset+" "+hint.Words)
+			hints = append(hints, keyNameStyle+name.shown+styleReset+" "+hint.Words)
 		}
 	}
 	return names, strings.Join(hints, hintSeparator), nil

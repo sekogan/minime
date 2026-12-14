@@ -50,6 +50,7 @@ const (
 	menuWidth      = 160
 	enterWords     = "TEST-ENTER-WORDS"
 	escWords       = "TEST-ESC-WORDS"
+	tabWords       = "TEST-TAB-WORDS"
 )
 
 // testKeys are the keys of every test menu. Ctrl-C has no hint.
@@ -90,11 +91,15 @@ type runResult struct {
 	Error  string
 }
 
+// directoryKeys are the keys of every test directory menu.
+var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}}, testKeys...)
+
 // runHelper takes the record directory, the kind of the menu, the mode of
-// the directories and the ticket ID. It writes the result of Run into the
-// result file. The rename makes the file appear whole.
+// the directories, the ticket ID and the initial query. It writes the
+// result of Run into the result file. The rename makes the file appear
+// whole.
 func runHelper(args []string) int {
-	if len(args) != 4 {
+	if len(args) != 5 {
 		return 2
 	}
 	kind, err := strconv.Atoi(args[1])
@@ -102,7 +107,7 @@ func runHelper(args []string) int {
 		return 2
 	}
 	recordDirectory := args[0]
-	menu := Menu{Kind: MenuKind(kind), Directories: DirectoryMode(args[2]), Ticket: model.TicketID(args[3])}
+	menu := Menu{Kind: MenuKind(kind), Directories: DirectoryMode(args[2]), Ticket: model.TicketID(args[3]), Query: args[4]}
 	program, err := os.Executable()
 	if err != nil {
 		return 1
@@ -114,7 +119,11 @@ func runHelper(args []string) int {
 		if menu.Kind == TicketList {
 			header = []string{ticketHeader, headerTail, ""}
 		}
-		result.Choice, err = runner.Run(context.Background(), testPrompt, header, testKeys, menu)
+		keys := testKeys
+		if menu.Kind == DirectoryMenu {
+			keys = directoryKeys
+		}
+		result.Choice, err = runner.Run(context.Background(), testPrompt, header, keys, menu)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -226,7 +235,7 @@ func openMenu(t *testing.T, shown Menu, shownText string) menu {
 	})
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
-		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Directories), string(shown.Ticket))
+		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Directories), string(shown.Ticket), shown.Query)
 	m.waitForScreen(shownText)
 	return m
 }
@@ -552,6 +561,38 @@ func TestDirectoryMenuReturnsTheTypedTextWithoutAMatchingRow(t *testing.T) {
 	m.pressKey("Enter")
 
 	require.Equal(t, Choice{Key: Enter, Query: "~/new place", RowID: ""}, m.waitForChoice())
+}
+
+func TestTabEndsTheDirectoryMenuWithTheTypedText(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, recentMenu(model.NoTicket), "show-all of no-ticket")
+	require.Contains(t, footerLine(m.screen()), "Tab "+tabWords)
+	m.typeText("rec")
+	m.waitForScreen("2/3")
+	m.pressKey("Tab")
+
+	require.Equal(t, Choice{Key: Tab, Query: "rec", RowID: "id-recent-two"}, m.waitForChoice())
+}
+
+func TestMenuStartsWithTheQuery(t *testing.T) {
+	t.Parallel()
+	shown := Menu{Kind: DirectoryMenu, Directories: allMode, Query: "two"}
+	m := openMenu(t, shown, "all-two of no-ticket")
+	m.waitForScreen("1/3")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "two", RowID: "id-all-two"}, m.waitForChoice())
+}
+
+func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m.pressKey("Tab")
+	m.typeText("beta")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
 }
 
 func TestDirectoryMenuEndsOnEscAndCtrlC(t *testing.T) {
