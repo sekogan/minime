@@ -18,6 +18,9 @@ var errMissingBridge = errors.New("live session without a bridge directory")
 
 // Store keeps the model.
 type Store interface {
+	// Load returns the stored model for reading. A change of it is never
+	// written.
+	Load(ctx context.Context) (*model.Model, error)
 	// Update loads the model under the lock, runs change and writes the
 	// changes. If change returns an error, nothing is written.
 	Update(ctx context.Context, change func(*model.Model) error) error
@@ -105,6 +108,33 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	return errors.Join(moveErr, t.removeBridges(unusedBridges))
 }
 
+// PendingInstances returns the instances whose bridge logs hold events
+// that the next Refresh applies. It reads the model and the logs as
+// Refresh does. It changes nothing and does not look at tmux. A live
+// session whose instance has no bridge directory is an error, as in
+// Refresh.
+func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
+	m, err := t.store.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bridges, err := t.logs.Instances()
+	if err != nil {
+		return nil, err
+	}
+	var pending []model.InstanceID
+	err = t.readNewEvents(m, bridges, func(instance model.InstanceID, events []model.SessionEvent, _ model.LogOffset) error {
+		if len(events) > 0 {
+			pending = append(pending, instance)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
 // MarkSeen records that the user sees the session of this instance now.
 // It does nothing for an empty ID, for an instance that no attached
 // client shows and for an instance without a session.
@@ -126,6 +156,22 @@ func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now t
 }
 
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID) error {
+	return t.readNewEvents(m, bridges, func(instance model.InstanceID, events []model.SessionEvent, next model.LogOffset) error {
+		for _, event := range events {
+			err := m.Apply(instance, event)
+			if err != nil {
+				return fmt.Errorf("log of instance %q: %w", instance, err)
+			}
+		}
+		m.AdvanceLog(instance, next)
+		return nil
+	})
+}
+
+// readNewEvents calls visit for each instance that holds a live session
+// of the model. visit gets the events of its log after the offset of the
+// session and the offset after them. A missing log has no events.
+func (t *Tracker) readNewEvents(m *model.Model, bridges []model.InstanceID, visit func(instance model.InstanceID, events []model.SessionEvent, next model.LogOffset) error) error {
 	for _, live := range m.LiveSessions() {
 		instance := live.InstanceID
 		holder, isHeld := m.SessionOfInstance(instance)
@@ -142,13 +188,10 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID) error {
 		if err != nil {
 			return fmt.Errorf("log of instance %q: %w", instance, err)
 		}
-		for _, event := range events {
-			err = m.Apply(instance, event)
-			if err != nil {
-				return fmt.Errorf("log of instance %q: %w", instance, err)
-			}
+		err = visit(instance, events, next)
+		if err != nil {
+			return err
 		}
-		m.AdvanceLog(instance, next)
 	}
 	return nil
 }
