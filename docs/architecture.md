@@ -35,7 +35,7 @@ to.
 
 This breaks the shape:
 
-- a background process or a loop that polls
+- a background process
 - derived state kept outside the store between commands
 - an own window list, menu or terminal handling in place of tmux or fzf
 
