@@ -254,9 +254,11 @@ func directoryMenuBack(menu Menu) Menu {
 
 // menuTexts returns the prompt and the header of the menu. The prompt of
 // the directory menu asks for a directory. The prompt of a menu with a
-// ticket names the ticket. Its header shows the ticket. A menu without a
-// ticket has no header. A ticket that the model does not hold is an
-// error.
+// ticket names the ticket. The header of a ticket list shows the ticket.
+// The directory menu and a menu without a ticket have no header. A
+// ticket that the model does not hold is an error. The header marks a
+// work directory that is not a directory now. A failed check leaves the
+// mark out.
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
 	ticket := menu.Ticket
 	prompt = defaultPrompt
@@ -274,7 +276,15 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	if !exists {
 		return "", nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	return ticketPrompt(ticket, prompt), ticketHeader(found), nil
+	if menu.Kind == DirectoryMenu {
+		return ticketPrompt(ticket, prompt), nil, nil
+	}
+	isDirectoryMissing := false
+	if found.WorkDir != "" {
+		isDirectory, err := p.directories.IsDirectory(found.WorkDir)
+		isDirectoryMissing = err == nil && !isDirectory
+	}
+	return ticketPrompt(ticket, prompt), ticketHeader(found, p.home, isDirectoryMissing), nil
 }
 
 // ticketPrompt returns the prompt of a menu of the ticket. It names the
@@ -287,7 +297,8 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // means that no row matched the typed text. Then accept acts on the text.
 //
 // A session with an instance is shown. A stopped session is resumed and
-// shown. An action row starts a new session and shows it. accept reports
+// shown. An action row starts a new session and shows it. A new session
+// of a ticket starts in the work directory of the ticket. accept reports
 // that it is done after it shows a window. A ticket row returns its
 // ticket list. Typed text in the form of a ticket ID adds the ticket and
 // returns its ticket list. The forget row removes its ticket and returns
@@ -297,8 +308,8 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // directories for its ticket. The action row of that menu returns the
 // menu with all directories. A directory row or a typed path in the
 // directory menu starts a new session for the ticket of the menu in that
-// directory. Unless accept is done, the caller then opens the returned
-// menu.
+// directory. That directory becomes the work directory of the ticket.
+// Unless accept is done, the caller then opens the returned menu.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, isDone bool, err error) {
 	mainList := Menu{Kind: MainList}
 	err = p.refresher.Refresh(ctx, now)
@@ -328,7 +339,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case newFreeRow:
 		return mainList, true, p.startSession(ctx, p.defaultDir, model.NoTicket, now)
 	case newSessionRow:
-		return mainList, true, p.startSession(ctx, p.defaultDir, model.TicketID(value), now)
+		return mainList, true, p.startTicketSession(ctx, model.TicketID(value), now)
 	case newFreeInRow:
 		return Menu{Kind: DirectoryMenu, Directories: RecentDirectories}, false, nil
 	case newSessionInRow:
@@ -384,17 +395,66 @@ func (p *Picker) startSession(ctx context.Context, workDir string, ticket model.
 	return p.screen.Show(ctx, instance)
 }
 
+// startTicketSession starts a new session of the ticket and shows it. The
+// session starts in the work directory of the ticket. A ticket without
+// one starts in the default directory. A work directory that is not a
+// directory now is an error.
+func (p *Picker) startTicketSession(ctx context.Context, id model.TicketID, now time.Time) error {
+	m, err := p.store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	ticket, exists := m.Ticket(id)
+	if !exists {
+		return fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
+	}
+	if ticket.WorkDir == "" {
+		return p.startSession(ctx, p.defaultDir, id, now)
+	}
+	err = p.checkDirectory(ticket.WorkDir)
+	if err != nil {
+		return fmt.Errorf("the work directory of %s: %w", id, err)
+	}
+	return p.startSession(ctx, ticket.WorkDir, id, now)
+}
+
 // startSessionIn starts a new session in the directory and shows it. A
-// path that is not a directory now is an error.
+// path that is not a directory now is an error. After the show the
+// directory becomes the work directory of the ticket. So a failure to
+// store it leaves the window shown. startSessionIn still returns that
+// failure.
 func (p *Picker) startSessionIn(ctx context.Context, directory string, ticket model.TicketID, now time.Time) error {
-	isDirectory, err := p.directories.IsDirectory(directory)
+	err := p.checkDirectory(directory)
+	if err != nil {
+		return err
+	}
+	instance, err := p.launcher.Start(ctx, directory, ticket, now)
+	if err != nil {
+		return err
+	}
+	showErr := p.screen.Show(ctx, instance)
+	if ticket == model.NoTicket {
+		return showErr
+	}
+	storeErr := p.store.Update(ctx, func(m *model.Model) error {
+		return m.SetTicketWorkDir(ticket, directory)
+	})
+	if storeErr != nil {
+		storeErr = fmt.Errorf("store the work directory of %s: %w", ticket, storeErr)
+	}
+	return errors.Join(showErr, storeErr)
+}
+
+// checkDirectory returns an error if the path is not a directory now.
+func (p *Picker) checkDirectory(path string) error {
+	isDirectory, err := p.directories.IsDirectory(path)
 	if err != nil {
 		return err
 	}
 	if !isDirectory {
-		return fmt.Errorf("%w: %q", errNotDirectory, directory)
+		return fmt.Errorf("%w: %q", errNotDirectory, path)
 	}
-	return p.startSession(ctx, directory, ticket, now)
+	return nil
 }
 
 // typedDirectory returns the path that the user typed in the directory

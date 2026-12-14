@@ -47,6 +47,12 @@ const (
 	promptMark         = "> "
 	colorReset         = "\x1b[0m"
 	hoursPerDay        = 24
+	missingMark        = "(missing)"
+	// maxHeaderDirectoryWidth is the most characters of the directory in
+	// the ticket header. The header does not know the width of the
+	// terminal. A terminal is rarely narrower than 80 cells. The kind,
+	// the priority and the missing mark take about 35 of them.
+	maxHeaderDirectoryWidth = 40
 )
 
 // stateStyle is the look of the state of a row. The glyph is one
@@ -287,11 +293,13 @@ type List struct {
 	store       Store
 	screen      Screen
 	directories Directories
+	home        string
 }
 
-// NewList returns a list that reads the model from the store.
-func NewList(store Store, screen Screen, directories Directories) *List {
-	return &List{store: store, screen: screen, directories: directories}
+// NewList returns a list that reads the model from the store. A preview
+// shows "~" for the home directory. The directory menu walks it.
+func NewList(store Store, screen Screen, directories Directories, home string) *List {
+	return &List{store: store, screen: screen, directories: directories, home: home}
 }
 
 // row is one line of a list before it is sorted. The label names what
@@ -378,10 +386,13 @@ func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]s
 
 // ticketHeader returns the header lines of the ticket list of the
 // ticket. The first line shows the glyph and the word of the ticket kind,
-// then the priority. The priority has the color of its cell in a row. A
-// ticket without a priority shows none. The second line is the title. An
-// empty line ends the header.
-func ticketHeader(ticket model.Ticket) []string {
+// then the priority, then the work directory. The priority has the color
+// of its cell in a row. A ticket without a priority shows none. The
+// directory shows "~" for home. A long directory is cut at its start, so
+// its end stays visible. isDirectoryMissing marks the directory as
+// missing. A ticket without a directory shows none. The second line is
+// the title. An empty line ends the header.
+func ticketHeader(ticket model.Ticket, home string, isDirectoryMissing bool) []string {
 	style, word := ticketStyle(ticket)
 	facts := style.glyph + " " + word
 	if ticket.Priority != model.NoPriority {
@@ -392,7 +403,26 @@ func ticketHeader(ticket model.Ticket) []string {
 		}
 		facts += columnGap + paint(priority.color, text)
 	}
+	if ticket.WorkDir != "" {
+		facts += columnGap + cutStart(cleanLine(underHome(ticket.WorkDir, home)), maxHeaderDirectoryWidth)
+		if isDirectoryMissing {
+			facts += markGap + paint(criticalColor, missingMark)
+		}
+	}
 	return []string{facts, cleanLine(ticket.Title), ""}
+}
+
+// underHome returns the path with "~" in place of the home directory.
+// A path outside home stays as it is.
+func underHome(path, home string) string {
+	if path == home {
+		return "~"
+	}
+	rest, isUnderHome := strings.CutPrefix(path, strings.TrimSuffix(home, "/")+"/")
+	if !isUnderHome {
+		return path
+	}
+	return homePrefix + rest
 }
 
 func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
