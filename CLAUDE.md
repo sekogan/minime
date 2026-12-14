@@ -19,6 +19,7 @@ in every container.
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
 | "internal/jira" | Jira client |
+| "internal/dirs" | finds directories in the file system |
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
 | "docs" | documents about the architecture |
@@ -32,6 +33,7 @@ in every container.
 | "model" | nothing |
 | "store", "bridge", "track", "launch", "picker" | "model" |
 | "tmux", "fzf", "jira" | "model" |
+| "dirs" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above |
 | "cmd/mm" | "cli" |
