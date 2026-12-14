@@ -60,11 +60,7 @@ func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "tmux")
 	dataHome := t.TempDir()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
-		defer cancel()
-		_ = exec.CommandContext(ctx, "tmux", "-S", socket, "kill-server").Run()
-	})
+	t.Cleanup(func() { stopTmuxServer(t, socket, dataHome) })
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, "tmux", "-S", socket, "-f", os.DevNull, "new-session", "-d", "cat")
@@ -74,6 +70,37 @@ func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	server, err := tmux.NewOnSocket(socket)
 	require.NoError(t, err)
 	return server, socket, dataHome
+}
+
+// stopTmuxServer stops the tmux server. Then it waits until no process
+// has the data home in its environment. tmux does not stop the command
+// of a hook when it ends. So an "mm" of a hook may still write into the
+// data home. The wait reads "/proc" and works on Linux only.
+func stopTmuxServer(t *testing.T, socket string, dataHome string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "tmux", "-S", socket, "kill-server").Run()
+	entry := []byte(dataHomeVariable + "=" + dataHome + "\x00")
+	for hasProcessWithEnvironmentEntry(t, entry) {
+		require.NoError(t, ctx.Err(), "the processes of the tmux server end")
+		time.Sleep(recordWaitPeriod)
+	}
+}
+
+// hasProcessWithEnvironmentEntry reports whether the environment of a
+// process holds the entry. The entry ends with a zero byte.
+func hasProcessWithEnvironmentEntry(t *testing.T, entry []byte) bool {
+	t.Helper()
+	paths, err := filepath.Glob("/proc/[0-9]*/environ")
+	require.NoError(t, err)
+	for _, path := range paths {
+		environment, err := os.ReadFile(path)
+		if err == nil && bytes.Contains(environment, entry) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestTmuxSetupPutsTheFullPathOfTheProgramIntoTheHooks(t *testing.T) {
