@@ -9,7 +9,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// RowID names one row: a session, a ticket or an action. It holds only
+// RowID names one row: a session, a ticket, a directory or an action. It holds only
 // letters, digits and the characters "-_.~%+:". So it is safe as a field
 // of a row and as an argument of a command line.
 type RowID string
@@ -18,13 +18,15 @@ type RowID string
 type rowKind string
 
 const (
-	sessionRow      rowKind = "session"
-	ticketRow       rowKind = "ticket"
-	newFreeRow      rowKind = "new-free"
-	newSessionRow   rowKind = "new-session"
-	forgetTicketRow rowKind = "forget-ticket"
-	updateTicketRow rowKind = "update-ticket"
-	kindSeparator           = ":"
+	sessionRow        rowKind = "session"
+	ticketRow         rowKind = "ticket"
+	newFreeRow        rowKind = "new-free"
+	newSessionRow     rowKind = "new-session"
+	forgetTicketRow   rowKind = "forget-ticket"
+	updateTicketRow   rowKind = "update-ticket"
+	directoryRow      rowKind = "directory"
+	allDirectoriesRow rowKind = "all-directories"
+	kindSeparator             = ":"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -43,11 +45,11 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, newSessionRow, forgetTicketRow, updateTicketRow:
+	case sessionRow, ticketRow, newSessionRow, forgetTicketRow, updateTicketRow, directoryRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
-	case newFreeRow:
+	case newFreeRow, allDirectoriesRow:
 		if value != "" {
 			return "", "", fmt.Errorf("%w %q: unexpected ID", errBadRow, row)
 		}
@@ -79,4 +81,12 @@ func forgetTicketRowID(ticket model.TicketID) RowID {
 
 func updateTicketRowID(ticket model.TicketID) RowID {
 	return newRowID(updateTicketRow, string(ticket))
+}
+
+func directoryRowID(path string) RowID {
+	return newRowID(directoryRow, path)
+}
+
+func allDirectoriesRowID() RowID {
+	return newRowID(allDirectoriesRow, "")
 }

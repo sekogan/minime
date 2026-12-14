@@ -79,6 +79,14 @@ var commandTable = []command{
 		run:        runPickerPreview,
 	},
 	{
+		topic:      "picker",
+		word:       "directories",
+		arguments:  "MODE [TICKET]",
+		summary:    "Print the rows of the directory menu. MODE \"recent\" prints the recent directories, first those of TICKET. MODE \"all\" prints all directories under HOME.",
+		isPlumbing: true,
+		run:        runPickerDirectories,
+	},
+	{
 		topic:      "tmux",
 		word:       "setup",
 		summary:    "Set the popup key, the chooser keys and the hooks of tmux.",

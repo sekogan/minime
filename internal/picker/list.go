@@ -284,13 +284,14 @@ type Screen interface {
 
 // List prints the rows and the previews of the picker.
 type List struct {
-	store  Store
-	screen Screen
+	store       Store
+	screen      Screen
+	directories Directories
 }
 
 // NewList returns a list that reads the model from the store.
-func NewList(store Store, screen Screen) *List {
-	return &List{store: store, screen: screen}
+func NewList(store Store, screen Screen, directories Directories) *List {
+	return &List{store: store, screen: screen, directories: directories}
 }
 
 // row is one line of a list before it is sorted. The label names what
@@ -333,12 +334,19 @@ func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, wid
 	}
 	header := row{text: headerText(middle)}
 	for _, r := range append([]row{header}, rows...) {
-		_, err = io.WriteString(w, string(r.id)+FieldSeparator+r.label+FieldSeparator+r.text+"\n")
+		err = writeRow(w, r)
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// writeRow writes the row as one line: the row ID, the field separator,
+// the preview label, the field separator and the text.
+func writeRow(w io.Writer, r row) error {
+	_, err := io.WriteString(w, string(r.id)+FieldSeparator+r.label+FieldSeparator+r.text+"\n")
+	return err
 }
 
 func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
