@@ -71,13 +71,40 @@ type Choice struct {
 	Row RowID
 }
 
+// MenuKind is the kind of a menu of the picker.
+type MenuKind int
+
+const (
+	// MainList shows every session and every ticket.
+	MainList MenuKind = iota + 1
+	// TicketList shows the sessions and the actions of one ticket.
+	TicketList
+)
+
+// Menu describes one menu of the picker.
+type Menu struct {
+	Kind MenuKind
+	// Ticket is the ticket of a ticket list. It is NoTicket in the main
+	// list.
+	Ticket model.TicketID
+}
+
+// listOf returns the ticket list of the ticket. It returns the main list
+// for NoTicket.
+func listOf(ticket model.TicketID) Menu {
+	if ticket == model.NoTicket {
+		return Menu{Kind: MainList}
+	}
+	return Menu{Kind: TicketList, Ticket: ticket}
+}
+
 // Chooser shows one menu to the user.
 type Chooser interface {
-	// Run shows the main list for NoTicket and the ticket list of any
-	// other ticket. The prompt stands before the typed text. The header
-	// lines stand above the column names. An empty line shows as a blank
-	// line. Run returns the choice of the user when the menu closes.
-	Run(ctx context.Context, prompt string, header []string, ticket model.TicketID) (Choice, error)
+	// Run shows the menu. The prompt stands before the typed text. The
+	// header lines stand above the column names. An empty line shows as
+	// a blank line. Run returns the choice of the user when the menu
+	// closes.
+	Run(ctx context.Context, prompt string, header []string, menu Menu) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -149,28 +176,28 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			return err
 		}
 	}
-	ticket := model.NoTicket
+	menu := Menu{Kind: MainList}
 	for {
-		prompt, header, err := p.menuTexts(ctx, ticket)
+		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {
 			return err
 		}
-		choice, err := p.chooser.Run(ctx, prompt, header, ticket)
+		choice, err := p.chooser.Run(ctx, prompt, header, menu)
 		if err != nil {
 			return err
 		}
 		switch choice.Action {
 		case ActionAccept:
 			var isDone bool
-			ticket, isDone, err = p.accept(ctx, choice.Query, choice.Row, now())
+			menu, isDone, err = p.accept(ctx, choice.Query, choice.Row, now())
 			if err != nil || isDone {
 				return err
 			}
 		case ActionBack:
-			if ticket == model.NoTicket {
+			if menu.Kind == MainList {
 				return nil
 			}
-			ticket = model.NoTicket
+			menu = Menu{Kind: MainList}
 		case ActionQuit:
 			return nil
 		default:
@@ -179,14 +206,14 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 }
 
-// menuTexts returns the prompt and the header of the main list for
-// NoTicket and of the ticket list of any other ticket. The prompt of a
-// ticket list names the ticket. Its header shows the ticket. The main
+// menuTexts returns the prompt and the header of the menu. The prompt of
+// a ticket list names the ticket. Its header shows the ticket. The main
 // list has no header. A ticket that the model does not hold is an error.
-func (p *Picker) menuTexts(ctx context.Context, ticket model.TicketID) (prompt string, header []string, err error) {
-	if ticket == model.NoTicket {
+func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
+	if menu.Kind == MainList {
 		return defaultPrompt, nil, nil
 	}
+	ticket := menu.Ticket
 	m, err := p.store.Load(ctx)
 	if err != nil {
 		return "", nil, err
@@ -209,42 +236,43 @@ func ticketPrompt(ticket model.TicketID) string {
 // A session with an instance is shown. A stopped session is resumed and
 // shown. An action row starts a new session and shows it. accept reports
 // that it is done after it shows a window. A ticket row returns its
-// ticket. Typed text in the form of a ticket ID adds the ticket and
-// returns it. The forget row removes its ticket and returns NoTicket.
-// The update row fetches its ticket from Jira again, replaces the stored
-// data and returns the ticket. Unless accept is done, the caller then
-// opens the list of the returned ticket, or the main list for NoTicket.
-func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (next model.TicketID, isDone bool, err error) {
+// ticket list. Typed text in the form of a ticket ID adds the ticket and
+// returns its ticket list. The forget row removes its ticket and returns
+// the main list. The update row fetches its ticket from Jira again,
+// replaces the stored data and returns the ticket list. Unless accept is
+// done, the caller then opens the returned menu.
+func (p *Picker) accept(ctx context.Context, query string, row RowID, now time.Time) (next Menu, isDone bool, err error) {
+	mainList := Menu{Kind: MainList}
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
-		return model.NoTicket, false, err
+		return mainList, false, err
 	}
 	if row == "" {
-		next, err = p.acceptText(ctx, query)
-		return next, false, err
+		ticket, err := p.acceptText(ctx, query)
+		return listOf(ticket), false, err
 	}
 	kind, value, err := parseRowID(row)
 	if err != nil {
-		return model.NoTicket, false, err
+		return mainList, false, err
 	}
 	switch kind {
 	case sessionRow:
-		return model.NoTicket, true, p.showSession(ctx, model.SessionID(value), now)
+		return mainList, true, p.showSession(ctx, model.SessionID(value), now)
 	case ticketRow:
-		return model.TicketID(value), false, nil
+		return listOf(model.TicketID(value)), false, nil
 	case newFreeRow:
-		return model.NoTicket, true, p.startSession(ctx, model.NoTicket, now)
+		return mainList, true, p.startSession(ctx, model.NoTicket, now)
 	case newSessionRow:
-		return model.NoTicket, true, p.startSession(ctx, model.TicketID(value), now)
+		return mainList, true, p.startSession(ctx, model.TicketID(value), now)
 	case forgetTicketRow:
-		return model.NoTicket, false, p.store.Update(ctx, func(m *model.Model) error {
+		return mainList, false, p.store.Update(ctx, func(m *model.Model) error {
 			return m.RemoveTicket(model.TicketID(value))
 		})
 	case updateTicketRow:
 		id := model.TicketID(value)
-		return id, false, p.updateTicket(ctx, id)
+		return listOf(id), false, p.updateTicket(ctx, id)
 	}
-	return model.NoTicket, false, fmt.Errorf("%w %q", errBadRow, row)
+	return mainList, false, fmt.Errorf("%w %q", errBadRow, row)
 }
 
 func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.Time) error {

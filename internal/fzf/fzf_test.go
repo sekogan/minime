@@ -93,10 +93,12 @@ func runHelper(args []string) int {
 	runner, err := New(testConfig(program))
 	if err == nil {
 		var header []string
+		menu := Menu{Kind: MainList}
 		if ticket != model.NoTicket {
 			header = []string{ticketHeader, headerTail, ""}
+			menu = Menu{Kind: TicketList, Ticket: ticket}
 		}
-		result.Choice, err = runner.Run(context.Background(), testPrompt, header, ticket)
+		result.Choice, err = runner.Run(context.Background(), testPrompt, header, menu)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -439,6 +441,18 @@ func TestUnexpectedOutputIsAnError(t *testing.T) {
 		_, err := runner.parseOutput(output)
 		require.ErrorIs(t, err, errBadOutput, "%q", output)
 	}
+}
+
+func TestArgumentsRejectABadMenu(t *testing.T) {
+	t.Parallel()
+	runner, err := New(testConfig("/bin/mm"))
+	require.NoError(t, err)
+	_, err = runner.arguments(testPrompt, nil, Menu{Kind: TicketList})
+	require.ErrorIs(t, err, model.ErrMissingInput)
+	_, err = runner.arguments(testPrompt, nil, Menu{Kind: TicketList, Ticket: "{q}"})
+	require.ErrorIs(t, err, errBadCommand)
+	_, err = runner.arguments(testPrompt, nil, Menu{})
+	require.ErrorIs(t, err, errBadMenu)
 }
 
 func TestNewRejectsABadConfig(t *testing.T) {
