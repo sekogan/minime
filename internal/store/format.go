@@ -21,9 +21,12 @@ type ticketRecord struct {
 	Type     model.TicketType `json:"type"`
 	Kind     model.TicketKind `json:"kind"`
 	Sessions []sessionRecord  `json:"sessions"`
-	// Priority is missing in a file written before it existed. Such a
-	// file loads as a ticket without a priority.
+	// Priority and WorkDir are missing in a file written before they
+	// existed. Such a file loads as a ticket without a priority and
+	// without a work directory. WorkDir is also missing for a ticket
+	// without a work directory.
 	Priority model.Priority `json:"priority,omitempty"`
+	WorkDir  string         `json:"work_dir,omitempty"`
 }
 
 // sessionRecord is one session. It is the content of a file in
@@ -64,6 +67,7 @@ func encodeModel(m *model.Model) (map[string][]byte, error) {
 			Kind:     ticket.Kind,
 			Sessions: []sessionRecord{},
 			Priority: ticket.Priority,
+			WorkDir:  ticket.WorkDir,
 		}
 		for _, session := range m.SessionsOfTicket(ticket.ID) {
 			record.Sessions = append(record.Sessions, recordOfSession(session))
@@ -113,7 +117,7 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 	if err != nil {
 		return model.Ticket{}, nil, fmt.Errorf("ticket %q: %w", record.ID, err)
 	}
-	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind, Priority: priority}
+	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind, Priority: priority, WorkDir: record.WorkDir}
 	sessions := make([]model.Session, 0, len(record.Sessions))
 	for _, sessionRecord := range record.Sessions {
 		session, err := sessionOfRecord(sessionRecord, ticket.ID)
