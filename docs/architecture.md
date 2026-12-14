@@ -280,8 +280,8 @@ followed by the old behavior is such a fallback too.
 
 ## Text from outside
 
-Text from Claude Code, Jira and the window of an instance is
-untrusted. It can hold line breaks, control characters and escape
+Text from Claude Code, Jira, the window of an instance and the names
+of directories is untrusted. It can hold line breaks, control characters and escape
 sequences. The picker cleans such text at one place. It does so just
 before the text goes to the terminal. The model and the store do not
 clean text.
