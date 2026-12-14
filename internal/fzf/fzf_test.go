@@ -3,6 +3,7 @@ package fzf
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ const (
 	rowsMarker     = "minime-fzf-rows"
 	previewMarker  = "minime-fzf-preview"
 	dirsMarker     = "minime-fzf-directories"
+	checkMarker    = "minime-fzf-check"
 	recentHeader   = "TEST-RECENT-HEADER"
 	allHeader      = "TEST-ALL-HEADER"
 	recentMode     = "test-recent"
@@ -51,6 +53,21 @@ const (
 	enterWords     = "TEST-ENTER-WORDS"
 	escWords       = "TEST-ESC-WORDS"
 	tabWords       = "TEST-TAB-WORDS"
+	// rowsFileVariable names the file of the rows that the rows helper
+	// prints in place of its own rows.
+	rowsFileVariable = "TEST_ROWS_FILE"
+	rowsFile         = "rows"
+	// pendingFile next to the rows file makes the check helper report a
+	// change. The rows helper removes it.
+	pendingFile = "pending"
+	// rowsRunsFile and checkRunsFile get one line for each run of the
+	// rows helper and of the check helper.
+	rowsRunsFile  = "rows-runs"
+	checkRunsFile = "check-runs"
+
+	testCheckInterval = 100 * time.Millisecond
+	// noFullReload is a full reload interval that no test outlasts.
+	noFullReload = time.Hour
 )
 
 // testKeys are the keys of every test menu. Ctrl-C has no hint.
@@ -69,6 +86,8 @@ func TestMain(m *testing.M) {
 			os.Exit(printPreview(os.Args[2:]))
 		case dirsMarker:
 			os.Exit(printDirectories(os.Args[2:]))
+		case checkMarker:
+			os.Exit(printCheck(os.Args[2:]))
 		}
 	}
 	os.Exit(m.Run())
@@ -80,8 +99,11 @@ func testConfig(program string) Config {
 			Rows:        []string{program, rowsMarker},
 			Preview:     []string{program, previewMarker},
 			Directories: []string{program, dirsMarker},
+			Check:       []string{program, checkMarker},
 		},
-		FieldSeparator: testSeparator,
+		FieldSeparator:     testSeparator,
+		CheckInterval:      testCheckInterval,
+		FullReloadInterval: noFullReload,
 	}
 }
 
@@ -95,11 +117,11 @@ type runResult struct {
 var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}}, testKeys...)
 
 // runHelper takes the record directory, the kind of the menu, the mode of
-// the directories, the ticket ID and the initial query. It writes the
-// result of Run into the result file. The rename makes the file appear
-// whole.
+// the directories, the ticket ID, the initial query and the full reload
+// interval as a Go duration. It writes the result of Run into the result
+// file. The rename makes the file appear whole.
 func runHelper(args []string) int {
-	if len(args) != 5 {
+	if len(args) != 6 {
 		return 2
 	}
 	kind, err := strconv.Atoi(args[1])
@@ -112,8 +134,13 @@ func runHelper(args []string) int {
 	if err != nil {
 		return 1
 	}
+	config := testConfig(program)
+	config.FullReloadInterval, err = time.ParseDuration(args[5])
+	if err != nil {
+		return 2
+	}
 	var result runResult
-	runner, err := New(testConfig(program))
+	runner, err := New(config)
 	if err == nil {
 		var header []string
 		if menu.Kind == TicketList {
@@ -142,13 +169,33 @@ func runHelper(args []string) int {
 // printRows takes the width and an optional ticket ID. Each row ends
 // with the width. The rows of the main list have a preview label. The
 // header and the row of the ticket list have none. A width that is not
-// a number is an error.
+// a number is an error. If the rows file exists, printRows prints the
+// header and then the content of the file. Each run adds a line to the
+// rows runs file and removes the pending file.
 func printRows(args []string) int {
 	if len(args) < 1 || len(args) > 2 {
 		return 2
 	}
 	if _, err := strconv.Atoi(args[0]); err != nil {
 		return 2
+	}
+	header := headerID + testSeparator + testSeparator + testHeader
+	rowsPath := os.Getenv(rowsFileVariable)
+	if countRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFile)) != nil {
+		return 1
+	}
+	err := os.Remove(filepath.Join(filepath.Dir(rowsPath), pendingFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 1
+	}
+	content, err := os.ReadFile(rowsPath)
+	if err == nil {
+		fmt.Println(header)
+		fmt.Print(string(content))
+		return 0
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return 1
 	}
 	width := widthMark + args[0]
 	rows := []string{
@@ -158,10 +205,41 @@ func printRows(args []string) int {
 	if len(args) == 2 {
 		rows = []string{"id-gamma" + testSeparator + testSeparator + "gamma row of " + args[1] + " " + width}
 	}
-	for _, row := range append([]string{headerID + testSeparator + testSeparator + testHeader}, rows...) {
+	for _, row := range append([]string{header}, rows...) {
 		fmt.Println(row)
 	}
 	return 0
+}
+
+// printCheck takes no arguments. It adds a line to the check runs file.
+// It prints a line if the pending file exists.
+func printCheck(args []string) int {
+	if len(args) != 0 {
+		return 2
+	}
+	directory := filepath.Dir(os.Getenv(rowsFileVariable))
+	if countRun(filepath.Join(directory, checkRunsFile)) != nil {
+		return 1
+	}
+	_, err := os.Stat(filepath.Join(directory, pendingFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		return 1
+	}
+	fmt.Println(pendingFile)
+	return 0
+}
+
+// countRun adds a line to the file.
+func countRun(path string) error {
+	runs, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = runs.WriteString("run\n")
+	return errors.Join(err, runs.Close())
 }
 
 // printDirectories takes the mode and an optional ticket ID. recentMode
@@ -221,6 +299,12 @@ type menu struct {
 // fzf shows its rows.
 func openMenu(t *testing.T, shown Menu, shownText string) menu {
 	t.Helper()
+	return openMenuWithFullReload(t, shown, shownText, noFullReload)
+}
+
+// openMenuWithFullReload is openMenu with this full reload interval.
+func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval time.Duration) menu {
+	t.Helper()
 	for _, program := range []string{"tmux", fzfProgram} {
 		_, err := exec.LookPath(program)
 		require.NoError(t, err, "the tests need %s", program)
@@ -235,7 +319,9 @@ func openMenu(t *testing.T, shown Menu, shownText string) menu {
 	})
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
-		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Directories), string(shown.Ticket), shown.Query)
+		rowsFileVariable+"="+filepath.Join(m.recordDirectory, rowsFile),
+		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Directories), string(shown.Ticket), shown.Query,
+		interval.String())
 	m.waitForScreen(shownText)
 	return m
 }
@@ -650,10 +736,22 @@ func TestNewRejectsABadConfig(t *testing.T) {
 		func(c *Commands) { c.Rows = nil },
 		func(c *Commands) { c.Preview = nil },
 		func(c *Commands) { c.Directories = nil },
+		func(c *Commands) { c.Check = nil },
 	} {
 		missing := good
 		drop(&missing.Commands)
 		_, err = New(missing)
+		require.ErrorIs(t, err, model.ErrMissingInput)
+	}
+
+	for _, interval := range []time.Duration{0, -time.Second} {
+		missingCheck := good
+		missingCheck.CheckInterval = interval
+		_, err = New(missingCheck)
+		require.ErrorIs(t, err, model.ErrMissingInput)
+		missingFullReload := good
+		missingFullReload.FullReloadInterval = interval
+		_, err = New(missingFullReload)
 		require.ErrorIs(t, err, model.ErrMissingInput)
 	}
 
@@ -676,4 +774,157 @@ func TestShellLineKeepsEachArgumentWhole(t *testing.T) {
 	output, err := exec.CommandContext(ctx, "sh", "-c", "printf '[%s]' "+shellLine(args)).Output()
 	require.NoError(t, err)
 	require.Equal(t, `[it's][two words]["$HOME"][a;b][]`, string(output))
+}
+
+// testRow returns a row with the ID "id-<name>", the label and the text
+// "<name> row".
+func testRow(name, label string) string {
+	return "id-" + name + testSeparator + label + testSeparator + name + " row"
+}
+
+// setRows makes the rows helper print the rows from now on. Then the
+// check helper reports a change. The rename makes the file appear whole.
+func (m menu) setRows(rows ...string) {
+	m.t.Helper()
+	m.setRowsUnseen(rows...)
+	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDirectory, pendingFile), nil, 0o600))
+}
+
+// setRowsUnseen makes the rows helper print the rows from now on. The
+// check helper does not report the change.
+func (m menu) setRowsUnseen(rows ...string) {
+	m.t.Helper()
+	path := filepath.Join(m.recordDirectory, rowsFile)
+	require.NoError(m.t, os.WriteFile(path+".new", []byte(strings.Join(rows, "\n")+"\n"), 0o600))
+	require.NoError(m.t, os.Rename(path+".new", path))
+}
+
+// runs returns the number of lines in the runs file.
+func (m menu) runs(name string) int {
+	m.t.Helper()
+	content, err := os.ReadFile(filepath.Join(m.recordDirectory, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	require.NoError(m.t, err)
+	return strings.Count(string(content), "\n")
+}
+
+// waitForChecks waits until the check helper ran count more times.
+func (m menu) waitForChecks(count int) {
+	m.t.Helper()
+	wanted := m.runs(checkRunsFile) + count
+	m.waitFor(fmt.Sprintf("%d runs of the check", wanted), func(string) bool {
+		return m.runs(checkRunsFile) >= wanted
+	})
+}
+
+// waitForOrder waits until the screen shows the rows of the names in
+// this order.
+func (m menu) waitForOrder(names ...string) {
+	m.t.Helper()
+	m.waitFor(fmt.Sprintf("the rows in the order %q", names), func(screen string) bool {
+		last := -1
+		for _, name := range names {
+			index := strings.Index(screen, name+" row")
+			if index <= last {
+				return false
+			}
+			last = index
+		}
+		return true
+	})
+}
+
+func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
+	t.Parallel()
+	for _, shown := range []Menu{{Kind: MainList}, {Kind: TicketList, Ticket: testTicket}} {
+		m := openMenu(t, shown, " row")
+		m.setRows(testRow("delta", ""))
+		m.waitForScreen("delta row")
+		m.pressKey("Enter")
+		require.Equal(t, "id-delta", m.waitForChoice().RowID)
+	}
+}
+
+func TestTypedTextSurvivesARefresh(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m.typeText("eta")
+	m.waitForScreen("1/2")
+	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("zeta", ""))
+	m.waitForScreen("zeta row")
+	require.Contains(t, m.screen(), "2/3")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "eta", RowID: "id-beta"}, m.waitForChoice())
+}
+
+func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m.waitForScreen(alphaLabel)
+	m.setRows(testRow("beta", betaLabel), testRow("alpha", alphaLabel))
+	m.waitForOrder("beta", "alpha")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.waitForScreen(betaLabel)
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-beta", m.waitForChoice().RowID)
+}
+
+func TestCursorFollowsItsRowAfterAMove(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("gamma", ""))
+	m.waitForScreen("gamma row")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.setRows(testRow("beta", ""), testRow("gamma", ""), testRow("alpha", ""))
+	m.waitForOrder("beta", "gamma", "alpha")
+	m.pressKey("C-n")
+	m.waitForScreen(previewPrefix + "id-gamma")
+	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("gamma", ""))
+	m.waitForOrder("alpha", "beta", "gamma")
+	m.setRows(testRow("gamma", ""), testRow("alpha", ""), testRow("beta", ""))
+	m.waitForOrder("gamma", "alpha", "beta")
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
+}
+
+func TestDirectoryMenuDoesNotRefresh(t *testing.T) {
+	t.Parallel()
+	runner, err := New(testConfig("/bin/mm"))
+	require.NoError(t, err)
+	args, _, err := runner.arguments(testPrompt, nil, directoryKeys, recentMenu(model.NoTicket))
+	require.NoError(t, err)
+	for _, argument := range args {
+		require.NotContains(t, argument, "every(")
+	}
+}
+
+func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m.waitForChecks(1)
+	rowsRuns := m.runs(rowsRunsFile)
+	m.waitForChecks(2)
+	require.Equal(t, rowsRuns, m.runs(rowsRunsFile))
+
+	m.setRows(testRow("delta", ""))
+	m.waitForScreen("delta row")
+	rowsRuns = m.runs(rowsRunsFile)
+	m.waitForChecks(2)
+	require.Equal(t, rowsRuns, m.runs(rowsRunsFile), "the rows command ran once for the change")
+}
+
+func TestFullReloadShowsRowsThatTheCheckMissed(t *testing.T) {
+	t.Parallel()
+	interval := 500 * time.Millisecond
+	m := openMenuWithFullReload(t, Menu{Kind: MainList}, "beta row", interval)
+	start := time.Now()
+	m.setRowsUnseen(testRow("delta", ""))
+	m.waitForScreen("delta row")
+	require.Less(t, time.Since(start), 2*interval)
 }

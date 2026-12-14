@@ -29,6 +29,13 @@ const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirectory = "plugin"
 
+// The intervals of the refresh of an open list. A check is cheap. A full
+// reload brings the age of a row and the title of a pane up to date.
+const (
+	listCheckInterval      = time.Second
+	listFullReloadInterval = 10 * time.Second
+)
+
 // The command that starts the container of an instance with Claude Code
 // in it. The search path of the tmux server finds the program.
 const (
@@ -276,8 +283,11 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 			Rows:        []string{program, "picker", "rows"},
 			Preview:     []string{program, "picker", "preview"},
 			Directories: []string{program, "picker", "directories"},
+			Check:       []string{program, "bridge", "check"},
 		},
-		FieldSeparator: picker.FieldSeparator,
+		FieldSeparator:     picker.FieldSeparator,
+		CheckInterval:      listCheckInterval,
+		FullReloadInterval: listFullReloadInterval,
 	})
 	if err != nil {
 		return nil, err
