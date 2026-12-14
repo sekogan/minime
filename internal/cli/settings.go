@@ -29,6 +29,7 @@ const (
 var (
 	errUnsetVariable    = errors.New("required environment variable is unset")
 	errRelativeDataHome = errors.New("the data home is not an absolute path")
+	errRelativeHome     = errors.New("the home directory is not an absolute path")
 )
 
 func requiredVariable(lookup func(string) (string, bool), name string) (string, error) {
@@ -57,4 +58,16 @@ func readDataDirectory(lookup func(string) (string, bool)) (string, error) {
 		return "", fmt.Errorf("%w: %s gives %q", errRelativeDataHome, name, dataHome)
 	}
 	return filepath.Join(dataHome, dataDirectoryName), nil
+}
+
+// readHomeDirectory returns HOME. It must be set and absolute.
+func readHomeDirectory(lookup func(string) (string, bool)) (string, error) {
+	home, err := requiredVariable(lookup, homeVariable)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("%w: %s gives %q", errRelativeHome, homeVariable, home)
+	}
+	return home, nil
 }

@@ -43,6 +43,8 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		{"picker", "preview", "80"},
 		{"picker", "preview", "80", "20"},
 		{"picker", "preview", "80", "20", "a", "b"},
+		{"picker", "directories"},
+		{"picker", "directories", "recent", "PROJ-1", "PROJ-2"},
 	} {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
@@ -63,6 +65,58 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	}
 	err := Run(context.Background(), []string{"picker", "open", "now"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errUnexpectedArguments)
+}
+
+func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
+	t.Parallel()
+	lookupHome := func(home string, isSet bool) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			if name != homeVariable {
+				return "", false
+			}
+			return home, isSet
+		}
+	}
+	home, err := readHomeDirectory(lookupHome("/home/user", true))
+	require.NoError(t, err)
+	require.Equal(t, "/home/user", home)
+	for _, unset := range []func(string) (string, bool){lookupHome("", false), lookupHome("", true)} {
+		_, err = readHomeDirectory(unset)
+		require.ErrorIs(t, err, errUnsetVariable)
+	}
+	for _, relative := range []string{"home/user", "~", "."} {
+		_, err = readHomeDirectory(lookupHome(relative, true))
+		require.ErrorIs(t, err, errRelativeHome, relative)
+	}
+}
+
+func TestDirectoriesCommandFailsWithoutAnAbsoluteHome(t *testing.T) {
+	t.Parallel()
+	program := buildProgram(t)
+	for _, home := range []string{"", "relative/home"} {
+		ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+		defer cancel()
+		command := exec.CommandContext(ctx, program, "picker", "directories", string(picker.RecentDirectories))
+		command.Env = []string{dataHomeVariable + "=" + t.TempDir()}
+		wanted := errUnsetVariable
+		if home != "" {
+			command.Env = append(command.Env, homeVariable+"="+home)
+			wanted = errRelativeHome
+		}
+		output, err := command.CombinedOutput()
+		require.Error(t, err, "HOME %q", home)
+		require.Contains(t, string(output), wanted.Error(), "HOME %q", home)
+	}
+}
+
+func TestDirectoriesCommandIsPlumbing(t *testing.T) {
+	t.Parallel()
+	found, _, err := findCommand([]string{"picker", "directories"})
+	require.NoError(t, err)
+	require.True(t, found.isPlumbing)
+	var output bytes.Buffer
+	require.NoError(t, Run(context.Background(), []string{helpOption}, &output))
+	require.NotContains(t, output.String(), found.name())
 }
 
 func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/sekogan/minime/internal/dirs"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/jira"
 	"github.com/sekogan/minime/internal/launch"
@@ -148,6 +149,25 @@ func runPickerRows(ctx context.Context, args []string) error {
 	return list.Rows(ctx, os.Stdout, ticket, width, time.Now())
 }
 
+func runPickerDirectories(ctx context.Context, args []string) error {
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
+	}
+	home, err := readHomeDirectory(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	ticket := model.NoTicket
+	if len(args) == 2 {
+		ticket = model.TicketID(args[1])
+	}
+	list, err := newList()
+	if err != nil {
+		return err
+	}
+	return list.Directories(ctx, os.Stdout, picker.DirectoryMode(args[0]), ticket, home)
+}
+
 func runPickerPreview(ctx context.Context, args []string) error {
 	if len(args) != 3 {
 		return fmt.Errorf("%w: want a width, a height and one row ID, got %q", errWrongArgumentCount, args)
@@ -208,7 +228,18 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, tmux.New()), nil
+	return picker.NewList(modelStore, tmux.New(), fileDirectories{}), nil
+}
+
+// fileDirectories looks at the directories of the file system.
+type fileDirectories struct{}
+
+func (fileDirectories) IsDirectory(path string) (bool, error) {
+	return dirs.IsDirectory(path)
+}
+
+func (fileDirectories) Walk(ctx context.Context, root string, visit func(path string) error) error {
+	return dirs.Walk(ctx, root, visit)
 }
 
 func newPicker(settings pickerSettings, program string, server *tmux.Server) (*picker.Picker, error) {

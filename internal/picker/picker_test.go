@@ -157,6 +157,40 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 	return s.titles, nil
 }
 
+// fakeDirectories holds every path as a directory except the missing
+// ones. The check of a failing path fails. Walk visits the walked paths
+// in order and records each root.
+type fakeDirectories struct {
+	missing map[string]bool
+	failing map[string]bool
+	walked  []string
+	roots   []string
+	visits  int
+}
+
+func (d *fakeDirectories) IsDirectory(path string) (bool, error) {
+	if d.failing[path] {
+		return false, errFake
+	}
+	return !d.missing[path], nil
+}
+
+func (d *fakeDirectories) Walk(ctx context.Context, root string, visit func(path string) error) error {
+	d.roots = append(d.roots, root)
+	for _, path := range d.walked {
+		err := ctx.Err()
+		if err != nil {
+			return err
+		}
+		d.visits++
+		err = visit(path)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type chooserRun struct {
 	prompt string
 	header []string
@@ -202,26 +236,28 @@ func clock() time.Time {
 }
 
 type fixture struct {
-	store     *fakeStore
-	refresher *fakeRefresher
-	launcher  *fakeLauncher
-	tickets   *fakeTickets
-	screen    *fakeScreen
-	chooser   *fakeChooser
-	picker    *Picker
-	list      *List
+	store       *fakeStore
+	refresher   *fakeRefresher
+	launcher    *fakeLauncher
+	tickets     *fakeTickets
+	screen      *fakeScreen
+	directories *fakeDirectories
+	chooser     *fakeChooser
+	picker      *Picker
+	list        *List
 }
 
 func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) fixture {
 	t.Helper()
 	store := newFakeStore(t, tickets, sessions)
 	f := fixture{
-		store:     store,
-		refresher: &fakeRefresher{},
-		launcher:  &fakeLauncher{store: store},
-		tickets:   &fakeTickets{t: t, store: store, known: map[model.TicketID]model.Ticket{}},
-		screen:    &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
-		chooser:   &fakeChooser{t: t},
+		store:       store,
+		refresher:   &fakeRefresher{},
+		launcher:    &fakeLauncher{store: store},
+		tickets:     &fakeTickets{t: t, store: store, known: map[model.TicketID]model.Ticket{}},
+		screen:      &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
+		directories: &fakeDirectories{missing: map[string]bool{}, failing: map[string]bool{}},
+		chooser:     &fakeChooser{t: t},
 	}
 	var err error
 	f.picker, err = New(testDefaultDir, Parts{
@@ -233,7 +269,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		Chooser:   f.chooser,
 	})
 	require.NoError(t, err)
-	f.list = NewList(f.store, f.screen)
+	f.list = NewList(f.store, f.screen, f.directories)
 	return f
 }
 
@@ -546,7 +582,7 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
 	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)

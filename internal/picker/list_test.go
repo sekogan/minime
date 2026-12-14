@@ -34,14 +34,22 @@ func printTable(t *testing.T, list *List, ticket model.TicketID, width int) (pri
 	var output bytes.Buffer
 	require.NoError(t, list.Rows(context.Background(), &output, ticket, width, testNow))
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
+	rows := parseRows(t, output.String())
+	return rows[0], rows[1:]
+}
+
+// parseRows returns the rows of the printed lines. It fails on a line
+// without three fields and on no lines.
+func parseRows(t *testing.T, output string) []printedRow {
+	t.Helper()
 	var rows []printedRow
-	for _, line := range strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
 		fields := strings.Split(line, FieldSeparator)
 		require.Len(t, fields, 3, "%q", line)
 		rows = append(rows, printedRow{id: RowID(fields[0]), label: fields[1], text: fields[2]})
 	}
 	require.NotEmpty(t, rows)
-	return rows[0], rows[1:]
+	return rows
 }
 
 // tableLines returns the header and the object rows that Rows prints for
