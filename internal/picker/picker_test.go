@@ -353,7 +353,7 @@ func TestNewRejectsAMissingInput(t *testing.T) {
 
 func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T) {
 	t.Parallel()
-	current := session("current", model.NoTicket, model.StateIdle, time.Minute, true)
+	current := session("current", model.NoTicket, model.StateReady, time.Minute, true)
 	f := newFixture(t, nil, []model.Session{current})
 	f.screen.current = current.InstanceID
 
@@ -367,7 +367,7 @@ func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T
 func TestOpenOutsideAWindowOfAnInstanceChangesNoSession(t *testing.T) {
 	t.Parallel()
 	for _, current := range []model.InstanceID{"", "unknown"} {
-		f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateIdle, time.Minute, true)})
+		f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateReady, time.Minute, true)})
 		f.screen.current = current
 		require.NoError(t, f.open(back))
 		require.True(t, f.session(t, "a").IsUnread(), "current %q", current)
@@ -454,7 +454,7 @@ func TestOpenStopsWhenTheChooserFails(t *testing.T) {
 
 func TestEnterOnALiveSessionShowsItsWindowAndMarksItSeen(t *testing.T) {
 	t.Parallel()
-	live := session("live", model.NoTicket, model.StateIdle, time.Minute, true)
+	live := session("live", model.NoTicket, model.StateReady, time.Minute, true)
 	f := newFixture(t, nil, []model.Session{live})
 
 	require.NoError(t, f.open(accept("liv", sessionRowID(live.ID))))
@@ -973,7 +973,7 @@ func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	live := session("live", ticket.ID, model.StateWorking, time.Minute, false)
 	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	free := session("free", model.NoTicket, model.StateIdle, time.Minute, false)
+	free := session("free", model.NoTicket, model.StateReady, time.Minute, false)
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{live, stopped, free})
 
 	lines := previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, 2)
@@ -987,7 +987,7 @@ func TestPreviewDoesNotRepeatTheRow(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Technical task"}
 	live := session("live", ticket.ID, model.StateWorking, time.Minute, false)
-	unreadable := session("unreadable", ticket.ID, model.StateIdle, time.Minute, false)
+	unreadable := session("unreadable", ticket.ID, model.StateReady, time.Minute, false)
 	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{live, unreadable, stopped})
 	f.screen.texts[live.InstanceID] = "window text"

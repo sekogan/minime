@@ -8,7 +8,7 @@ import (
 
 func TestPromptMakesTheSessionWorking(t *testing.T) {
 	t.Parallel()
-	for _, before := range []SessionState{StateIdle, StateAsking, StateWaiting} {
+	for _, before := range []SessionState{StateReady, StateAsking, StateWaiting} {
 		t.Run(string(before), func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
@@ -29,7 +29,7 @@ func moveToState(t *testing.T, m *Model, state SessionState, minutes int) {
 		apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, minutes)})
 	case StateWaiting:
 		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), WaitsFor: []WakeSource{WakeSourceCommand}})
-	case StateIdle:
+	case StateReady:
 		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), ResponseTail: "Done."})
 	default:
 		require.FailNow(t, "no way to reach state", state)
@@ -64,9 +64,9 @@ func TestTurnEndFollowsThePrecedence(t *testing.T) {
 		"background command":               {tail: "Started.", waitsFor: []WakeSource{WakeSourceCommand}, want: StateWaiting},
 		"background subagent":              {tail: "Started.", waitsFor: []WakeSource{WakeSourceAgent}, want: StateWaiting},
 		"scheduled wakeup":                 {tail: "Started.", waitsFor: []WakeSource{WakeSourceWakeup}, want: StateWaiting},
-		"no question and nothing to wake":  {tail: "Done.", want: StateIdle},
-		"question mark inside the message": {tail: "Why? Because.", want: StateIdle},
-		"empty response":                   {want: StateIdle},
+		"no question and nothing to wake":  {tail: "Done.", want: StateReady},
+		"question mark inside the message": {tail: "Why? Because.", want: StateReady},
+		"empty response":                   {want: StateReady},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -93,7 +93,7 @@ func TestWaitingSessionWorksWhenTheAgentIsWoken(t *testing.T) {
 
 func TestSessionWithoutInstanceIsStopped(t *testing.T) {
 	t.Parallel()
-	for _, before := range []SessionState{StateWorking, StateAsking, StateIdle, StateWaiting} {
+	for _, before := range []SessionState{StateWorking, StateAsking, StateReady, StateWaiting} {
 		t.Run(string(before)+" without a window", func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
@@ -118,12 +118,12 @@ func TestStopKeepsSessionsWithALiveInstance(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	m.StopSessionsNotIn([]InstanceID{instanceA}, at(1))
-	require.Equal(t, StateIdle, requireSession(t, m, sessionA).State)
+	require.Equal(t, StateReady, requireSession(t, m, sessionA).State)
 }
 
-func TestSessionThatBecomesAskingOrIdleUnseenIsUnread(t *testing.T) {
+func TestSessionThatBecomesAskingOrReadyUnseenIsUnread(t *testing.T) {
 	t.Parallel()
-	for _, state := range []SessionState{StateAsking, StateIdle} {
+	for _, state := range []SessionState{StateAsking, StateReady} {
 		t.Run(string(state), func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
@@ -140,7 +140,7 @@ func TestSessionThatBecomesAskingOrIdleUnseenIsUnread(t *testing.T) {
 
 func TestSessionThatTheUserLooksAtStaysRead(t *testing.T) {
 	t.Parallel()
-	for _, state := range []SessionState{StateAsking, StateIdle} {
+	for _, state := range []SessionState{StateAsking, StateReady} {
 		t.Run(string(state), func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
@@ -491,7 +491,7 @@ func TestTranscriptTailOfTheModelIsNotTheEventTail(t *testing.T) {
 
 func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {
 	t.Parallel()
-	for _, before := range []SessionState{StateWorking, StateAsking, StateIdle, StateWaiting} {
+	for _, before := range []SessionState{StateWorking, StateAsking, StateReady, StateWaiting} {
 		m := newModelWithLiveSession(t, NoTicket)
 		moveToState(t, m, before, 1)
 		m.StopSessionsNotIn(nil, at(2))

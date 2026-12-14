@@ -308,7 +308,7 @@ func TestLoadRejectsABrokenStore(t *testing.T) {
 	}{
 		"name does not match the ID":  {path: "sessions/other.json", content: `{"id":"free-session","state":"stopped"}`},
 		"broken JSON":                 {path: "tickets/PROJ-9.json", content: `{"id":`},
-		"invalid session":             {path: "sessions/x.json", content: `{"id":"x","state":"idle"}`},
+		"invalid session":             {path: "sessions/x.json", content: `{"id":"x","state":"ready"}`},
 		"bad free session priority":   {path: "sessions/x.json", content: `{"id":"x","state":"stopped","priority":"urgent"}`},
 		"bad tied session priority":   {path: "tickets/PROJ-9.json", content: `{"id":"PROJ-9","sessions":[{"id":"x","state":"stopped","priority":"urgent"}]}`},
 		"ticket in a file of another": {path: "tickets/PROJ-1.json", content: `{"id":"PROJ-2","sessions":[]}`},
@@ -469,4 +469,35 @@ func TestFileWithAnUnknownFieldLoads(t *testing.T) {
 	require.Equal(t, "t", ticket.Title)
 	_, exists = loaded.Session("free")
 	require.True(t, exists)
+}
+
+func TestOldIdleStateLoadsAsReadyAndIsWrittenAsReady(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	files := map[string]string{
+		"tickets/PROJ-9.json": `{"id":"PROJ-9","title":"t","type":"Bug","kind":"bug","sessions":[` +
+			`{"id":"tied","state":"idle","instance_id":"instance-1"}]}`,
+		"sessions/free.json": `{"id":"free","state":"idle","instance_id":"instance-2"}`,
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	store := newStore(t, root)
+	loaded, err := store.Load(context.Background())
+	require.NoError(t, err)
+	for _, id := range []model.SessionID{"tied", "free"} {
+		session, exists := loaded.Session(id)
+		require.True(t, exists)
+		require.Equal(t, model.StateReady, session.State)
+	}
+
+	require.NoError(t, store.Update(context.Background(), func(*model.Model) error { return nil }))
+	for name := range files {
+		content, err := os.ReadFile(filepath.Join(root, name))
+		require.NoError(t, err)
+		require.NotContains(t, string(content), `"idle"`)
+		require.Contains(t, string(content), `"state": "`+string(model.StateReady)+`"`)
+	}
 }

@@ -114,7 +114,7 @@ func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
 	if len(event.WaitsFor) > 0 {
 		return StateWaiting
 	}
-	return StateIdle
+	return StateReady
 }
 
 func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) error {
