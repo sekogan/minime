@@ -1106,3 +1106,32 @@ func TestTicketHeaderCleansAndMarksAMissingDirectory(t *testing.T) {
 	missing := withoutColors(ticketHeader(ticket, testHomeDir, true)[0])
 	require.True(t, strings.HasSuffix(missing, cleanLine(ticket.WorkDir)+markGap+missingMark), "%q", missing)
 }
+
+func TestRowsShowTheModelAfterARefresh(t *testing.T) {
+	t.Parallel()
+	working := session("working", model.NoTicket, model.StateWorking, time.Minute, false)
+	f := newFixture(t, nil, []model.Session{working})
+	f.refresher.change = func() {
+		require.NoError(t, f.store.Update(context.Background(), func(m *model.Model) error {
+			return m.StartSession("added", "/work/added", model.NoTicket, "i-added", testNow)
+		}))
+	}
+
+	rows := printRows(t, f.list, model.NoTicket)
+
+	require.Equal(t, 1, f.refresher.calls)
+	require.Contains(t, rowIDs(rows), sessionRowID("added"))
+}
+
+func TestRowsAfterAFailedRefreshShowTheStoredModelAndReturnTheError(t *testing.T) {
+	t.Parallel()
+	working := session("working", model.NoTicket, model.StateWorking, time.Minute, false)
+	f := newFixture(t, nil, []model.Session{working})
+	f.refresher.err = errFake
+	var output bytes.Buffer
+
+	err := f.list.Rows(context.Background(), &output, model.NoTicket, testWidth, testNow)
+
+	require.ErrorIs(t, err, errFake)
+	require.Contains(t, rowIDs(parseRows(t, output.String())), sessionRowID("working"))
+}

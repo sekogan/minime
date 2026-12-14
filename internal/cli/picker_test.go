@@ -586,3 +586,63 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instance))
 	require.Empty(t, runTmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }
+
+// runMM runs "mm" with the arguments outside tmux. The tmux server of
+// the fixture is its default server. It returns the standard output, the
+// standard error and the error of the run.
+func (f pickerFixture) runMM(t *testing.T, ctx context.Context, args ...string) (string, string, error) {
+	t.Helper()
+	command := exec.CommandContext(ctx, f.config.BinaryPath, args...)
+	command.Env = append(os.Environ(),
+		"TMUX=",
+		"TMUX_TMPDIR="+f.defaultSocketDirectory(t),
+		dataHomeVariable+"="+f.dataHome,
+		homeVariable+"="+t.TempDir())
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	err := command.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+// reportHook feeds the hook input of the test data to the bridge of the
+// instance of the fixture.
+func (f pickerFixture) reportHook(t *testing.T, hook string) {
+	t.Helper()
+	bridgeDirectory := filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))
+	hookPath := filepath.Join("..", "bridge", "testdata", "rebuilt", hook)
+	_, err := reportHookInput(f.config.BinaryPath, bridgeDirectory, hookPath, string(f.session))
+	require.NoError(t, err)
+}
+
+func TestPickerRowsShowAnEventOfTheBridgeLogAfterThePreviousRun(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	rows, _, err := f.runMM(t, ctx, "picker", "rows", "150")
+	require.NoError(t, err)
+	require.Contains(t, rows, string(model.StateAsking))
+
+	f.reportHook(t, "user-prompt-submit-typed.json")
+
+	rows, _, err = f.runMM(t, ctx, "picker", "rows", "150")
+	require.NoError(t, err)
+	require.Contains(t, rows, string(model.StateWorking))
+	require.NotContains(t, rows, string(model.StateAsking))
+}
+
+func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))))
+
+	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", "150")
+
+	require.Error(t, err)
+	require.Contains(t, errorText, string(f.instance))
+	require.Contains(t, rows, standInPaneTitle)
+	require.Contains(t, rows, actionRowText)
+}
