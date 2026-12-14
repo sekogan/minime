@@ -159,10 +159,6 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 	if len(args) < 1 || len(args) > 2 {
 		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
 	}
-	home, err := readHomeDirectory(os.LookupEnv)
-	if err != nil {
-		return err
-	}
 	ticket := model.NoTicket
 	if len(args) == 2 {
 		ticket = model.TicketID(args[1])
@@ -171,7 +167,7 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Directories(ctx, os.Stdout, picker.DirectoryMode(args[0]), ticket, home)
+	return list.Directories(ctx, os.Stdout, picker.DirectoryMode(args[0]), ticket)
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
@@ -234,7 +230,11 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, tmux.New(), fileDirectories{}), nil
+	home, err := readHomeDirectory(os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	return picker.NewList(modelStore, tmux.New(), fileDirectories{}, home), nil
 }
 
 // fileDirectories looks at the directories of the file system.

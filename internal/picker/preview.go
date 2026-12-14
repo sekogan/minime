@@ -33,11 +33,11 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 	case newFreeRow:
 		lines = []string{"Start a new free session in the default directory."}
 	case newSessionRow:
-		lines = []string{fmt.Sprintf("Start a new session for the ticket %s in the default directory.", cleanLine(value))}
+		lines, err = l.newSessionPreview(ctx, model.TicketID(value))
 	case newFreeInRow:
-		lines = []string{"Start a new free session in a directory that you choose."}
+		lines = []string{"Choose a directory. Then start a new free session there."}
 	case newSessionInRow:
-		lines = []string{fmt.Sprintf("Start a new session for the ticket %s in a directory that you choose.", cleanLine(value))}
+		lines = []string{fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there. The directory becomes the directory of the ticket.", cleanLine(value))}
 	case forgetTicketRow:
 		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value))}
 	case updateTicketRow:
@@ -48,6 +48,25 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 	}
 	_, err = io.WriteString(w, strings.Join(lines, "\n")+"\n")
 	return err
+}
+
+// newSessionPreview names the directory where a new session of the
+// ticket starts. It is the work directory of the ticket or else the
+// default directory.
+func (l *List) newSessionPreview(ctx context.Context, id model.TicketID) ([]string, error) {
+	m, err := l.store.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ticket, exists := m.Ticket(id)
+	if !exists {
+		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
+	}
+	directory := "the default directory"
+	if ticket.WorkDir != "" {
+		directory = "its directory " + cleanLine(underHome(ticket.WorkDir, l.home))
+	}
+	return []string{fmt.Sprintf("Start a new session for the ticket %s in %s.", cleanLine(string(id)), directory)}, nil
 }
 
 func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int) ([]string, error) {

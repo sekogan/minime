@@ -717,7 +717,7 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 
 	for _, list := range []model.TicketID{model.NoTicket, ticket.ID} {
 		rows := printRows(t, f.list, list)
-		texts := ticketHeader(ticket)
+		texts := ticketHeader(ticket, testHomeDir, false)
 		for _, row := range rows[:len(rows)-1] {
 			texts = append(texts, row.text)
 		}
@@ -1034,7 +1034,7 @@ func TestQuietRowKeepsTheColorOfItsSymbol(t *testing.T) {
 func TestTicketHeaderShowsTheKindThePriorityAndTheTitleThenABlankLine(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "Checkout drops a promo code", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
-	header := ticketHeader(ticket)
+	header := ticketHeader(ticket, testHomeDir, false)
 	require.Len(t, header, 3)
 	style, word := ticketStyle(ticket)
 	facts := withoutColors(header[0])
@@ -1051,7 +1051,7 @@ func TestTicketHeaderShowsThePriorityInTheColorOfItsCell(t *testing.T) {
 		ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask, Priority: priority}
 		style := priorityStyles[priority]
 		text := strings.TrimSpace(style.symbol + " " + string(priority))
-		require.Contains(t, ticketHeader(ticket)[0], paint(style.color, text), "%q", priority)
+		require.Contains(t, ticketHeader(ticket, testHomeDir, false)[0], paint(style.color, text), "%q", priority)
 	}
 }
 
@@ -1059,12 +1059,50 @@ func TestTicketHeaderWithoutPriorityShowsOnlyTheKind(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask}
 	style, word := ticketStyle(ticket)
-	require.Equal(t, style.glyph+" "+word, ticketHeader(ticket)[0])
+	require.Equal(t, style.glyph+" "+word, ticketHeader(ticket, testHomeDir, false)[0])
 }
 
 func TestTicketHeaderOfTheOtherKindShowsItsType(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Incident", Kind: model.TicketKindOther}
-	facts := ticketHeader(ticket)[0]
+	facts := ticketHeader(ticket, testHomeDir, false)[0]
 	require.True(t, strings.HasPrefix(facts, otherTicketGlyph+" incident"), "%q", facts)
+}
+
+func TestTicketHeaderShowsTheDirectoryAfterThePriorityWithHomeAsTilde(t *testing.T) {
+	t.Parallel()
+	for workDir, wanted := range map[string]string{
+		testHomeDir + "/src/project": "~/src/project",
+		testHomeDir:                  "~",
+		"/opt/tools":                 "/opt/tools",
+		testHomeDir + "x/src":        testHomeDir + "x/src",
+	} {
+		ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask, Priority: model.PriorityCritical, WorkDir: workDir}
+		facts := withoutColors(ticketHeader(ticket, testHomeDir, false)[0])
+		require.True(t, strings.HasSuffix(facts, columnGap+wanted), "%q", facts)
+		require.Less(t, strings.Index(facts, string(ticket.Priority)), strings.LastIndex(facts, wanted), "%q", facts)
+		require.NotContains(t, facts, missingMark)
+	}
+}
+
+func TestTicketHeaderCutsALongDirectoryAtItsStart(t *testing.T) {
+	t.Parallel()
+	end := "/the-end-of-the-path"
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask, WorkDir: "/" + strings.Repeat("long/", 40) + end}
+	facts := ticketHeader(ticket, testHomeDir, false)[0]
+	require.True(t, strings.HasSuffix(facts, end), "%q", facts)
+	shown := facts[strings.LastIndex(facts, columnGap)+len(columnGap):]
+	require.Equal(t, maxHeaderDirectoryWidth, utf8.RuneCountInString(shown), "%q", shown)
+	require.True(t, strings.HasPrefix(shown, ellipsis), "%q", shown)
+}
+
+func TestTicketHeaderCleansAndMarksAMissingDirectory(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Kind: model.TicketKindTask, WorkDir: "/a\nb\x1b[31mred"}
+	clean := ticketHeader(ticket, testHomeDir, false)[0]
+	require.Contains(t, clean, cleanLine(ticket.WorkDir))
+	require.NotContains(t, clean, "\n")
+	require.NotContains(t, clean, missingMark)
+	missing := withoutColors(ticketHeader(ticket, testHomeDir, true)[0])
+	require.True(t, strings.HasSuffix(missing, cleanLine(ticket.WorkDir)+markGap+missingMark), "%q", missing)
 }

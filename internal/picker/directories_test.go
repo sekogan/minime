@@ -14,8 +14,6 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-const testHome = "/home/user"
-
 var errWrite = errors.New("write failed")
 
 // printDirectories returns the header line and the rows that Directories
@@ -24,7 +22,7 @@ var errWrite = errors.New("write failed")
 func printDirectories(t *testing.T, f fixture, mode DirectoryMode, ticket model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticket, testHome))
+	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticket))
 	rows := parseRows(t, output.String())
 	if mode == RecentDirectories {
 		require.GreaterOrEqual(t, len(rows), 2)
@@ -142,7 +140,7 @@ func TestRecentDirectoriesEndWithAGreenActionThatShowsAll(t *testing.T) {
 	for _, sessions := range [][]model.Session{nil, {session("a", model.NoTicket, model.StateIdle, time.Minute, false)}} {
 		f := newFixture(t, nil, sessions)
 		var output bytes.Buffer
-		require.NoError(t, f.list.Directories(context.Background(), &output, RecentDirectories, model.NoTicket, testHome))
+		require.NoError(t, f.list.Directories(context.Background(), &output, RecentDirectories, model.NoTicket))
 		lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
 		require.Len(t, lines, len(sessions)+2)
 		fields := strings.Split(lines[len(lines)-1], FieldSeparator)
@@ -154,15 +152,15 @@ func TestRecentDirectoriesEndWithAGreenActionThatShowsAll(t *testing.T) {
 	}
 }
 
-func TestAllDirectoriesAreTheWalkOfTheRoot(t *testing.T) {
+func TestAllDirectoriesAreTheWalkOfTheHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateIdle, time.Minute, false)})
-	f.directories.walked = []string{testHome, testHome + "/b", testHome + "/a"}
+	f.directories.walked = []string{testHomeDir, testHomeDir + "/b", testHomeDir + "/a"}
 
 	header, rows := printDirectories(t, f, AllDirectories, model.NoTicket)
 	require.Equal(t, allDirectoriesHeader, header.text)
 	require.Equal(t, f.directories.walked, directoryPaths(t, rows))
-	require.Equal(t, []string{testHome}, f.directories.roots)
+	require.Equal(t, []string{testHomeDir}, f.directories.roots)
 }
 
 type failingWriter struct {
@@ -183,17 +181,18 @@ func TestWalkStopsWhenAWriteFails(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	f.directories.walked = []string{"/a", "/b", "/c", "/d"}
 
-	err := f.list.Directories(context.Background(), &failingWriter{failure: 3}, AllDirectories, model.NoTicket, testHome)
+	err := f.list.Directories(context.Background(), &failingWriter{failure: 3}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, errWrite)
 	require.Equal(t, 2, f.directories.visits)
 }
 
-func TestDirectoriesRejectABadModeAndAWalkWithoutARoot(t *testing.T) {
+func TestDirectoriesRejectABadModeAndAWalkWithoutAHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	err := f.list.Directories(context.Background(), &bytes.Buffer{}, "some", model.NoTicket, testHome)
+	err := f.list.Directories(context.Background(), &bytes.Buffer{}, "some", model.NoTicket)
 	require.ErrorIs(t, err, errBadMode)
-	err = f.list.Directories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket, "")
+	withoutHome := NewList(f.store, f.screen, f.directories, "")
+	err = withoutHome.Directories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, model.ErrMissingInput)
 	require.Empty(t, f.directories.roots)
 }
@@ -211,4 +210,22 @@ func TestDirectoryPathCannotBreakARow(t *testing.T) {
 	require.Equal(t, directoryRow, kind)
 	require.Equal(t, strange, path)
 	require.Equal(t, cleanLine(strange), rows[0].text)
+}
+
+func TestDirectoryOfTheTicketComesFirstThenThoseOfItsSessions(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task", WorkDir: "/stored"}
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
+		inDirectory(session("free", model.NoTicket, model.StateIdle, time.Minute, false), "/free"),
+		inDirectory(session("tied", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied"),
+	})
+
+	_, rows := printDirectories(t, f, RecentDirectories, ticket.ID)
+	require.Equal(t, []string{"/stored", "/tied", "/free"}, directoryPaths(t, rows))
+	_, rows = printDirectories(t, f, RecentDirectories, model.NoTicket)
+	require.Equal(t, []string{"/free", "/tied"}, directoryPaths(t, rows), "the free flow does not use the ticket directory")
+
+	f.directories.missing["/stored"] = true
+	_, rows = printDirectories(t, f, RecentDirectories, ticket.ID)
+	require.Equal(t, []string{"/tied", "/free"}, directoryPaths(t, rows))
 }
