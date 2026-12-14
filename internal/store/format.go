@@ -12,6 +12,11 @@ import (
 
 var errFileNameMismatch = errors.New("the file name does not match the ID")
 
+// legacyReadyState is the old name of model.StateReady. Older files
+// hold it. Such a file loads as ready. The next write stores the new
+// name.
+const legacyReadyState model.SessionState = "idle"
+
 // ticketRecord is the content of a file in "tickets/". The sessions in it
 // are tied to the ticket. They are ordered by ID.
 type ticketRecord struct {
@@ -192,7 +197,7 @@ func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session
 		WorkDir:              record.WorkDir,
 		Name:                 record.Name,
 		PromptHead:           record.PromptHead,
-		State:                record.State,
+		State:                stateOfRecord(record.State),
 		StateSince:           record.StateSince,
 		LastSeenAt:           record.LastSeenAt,
 		InstanceID:           record.InstanceID,
@@ -201,4 +206,11 @@ func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session
 		HasStoppedDuringTurn: record.HasStoppedDuringTurn,
 		Priority:             priority,
 	}, nil
+}
+
+func stateOfRecord(state model.SessionState) model.SessionState {
+	if state == legacyReadyState {
+		return model.StateReady
+	}
+	return state
 }

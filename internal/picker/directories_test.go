@@ -76,7 +76,7 @@ func TestRecentDirectoriesTakeTheLatestActivityOfTheirSessions(t *testing.T) {
 	f := newFixture(t, nil, []model.Session{
 		inDirectory(session("old", model.NoTicket, model.StateStopped, 3*time.Hour, false), "/a"),
 		inDirectory(session("middle", model.NoTicket, model.StateStopped, 2*time.Hour, false), "/b"),
-		inDirectory(session("new", model.NoTicket, model.StateIdle, time.Hour, false), "/a"),
+		inDirectory(session("new", model.NoTicket, model.StateReady, time.Hour, false), "/a"),
 	})
 
 	_, rows := printDirectories(t, f, RecentDirectories, model.NoTicket)
@@ -102,7 +102,7 @@ func TestMissingRecentDirectoryIsHiddenAndLeavesItsPlaceToTheNext(t *testing.T) 
 func TestRecentDirectoryWhoseCheckFailsIsHiddenAndTheOthersStay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{
-		inDirectory(session("new", model.NoTicket, model.StateIdle, time.Minute, false), "/new"),
+		inDirectory(session("new", model.NoTicket, model.StateReady, time.Minute, false), "/new"),
 		inDirectory(session("broken", model.NoTicket, model.StateStopped, time.Hour, false), "/broken"),
 		inDirectory(session("old", model.NoTicket, model.StateStopped, 2*time.Hour, false), "/old"),
 	})
@@ -116,10 +116,10 @@ func TestDirectoriesOfTheTicketComeFirst(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
-		inDirectory(session("free", model.NoTicket, model.StateIdle, time.Minute, false), "/free"),
+		inDirectory(session("free", model.NoTicket, model.StateReady, time.Minute, false), "/free"),
 		inDirectory(session("tied-old", ticket.ID, model.StateStopped, 3*time.Hour, false), "/tied-old"),
 		inDirectory(session("tied-new", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied-new"),
-		inDirectory(session("shared", model.NoTicket, model.StateIdle, 2*time.Minute, false), "/tied-old"),
+		inDirectory(session("shared", model.NoTicket, model.StateReady, 2*time.Minute, false), "/tied-old"),
 	})
 
 	_, rows := printDirectories(t, f, RecentDirectories, ticket.ID)
@@ -139,7 +139,7 @@ func TestRecentDirectoriesWithoutSessionsHoldOnlyTheHeader(t *testing.T) {
 
 func TestAllDirectoriesAreTheWalkOfTheHome(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateIdle, time.Minute, false)})
+	f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateReady, time.Minute, false)})
 	f.directories.walked = []string{testHomeDir, testHomeDir + "/b", testHomeDir + "/a"}
 
 	header, rows := printDirectories(t, f, AllDirectories, model.NoTicket)
@@ -201,7 +201,7 @@ func TestDirectoriesOfTheTicketSessionsComeFirst(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
-		inDirectory(session("free", model.NoTicket, model.StateIdle, time.Minute, false), "/free"),
+		inDirectory(session("free", model.NoTicket, model.StateReady, time.Minute, false), "/free"),
 		inDirectory(session("tied", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied"),
 	})
 

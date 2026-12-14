@@ -34,7 +34,7 @@ const (
 	StateStopped SessionState = "stopped"
 	StateWorking SessionState = "working"
 	StateWaiting SessionState = "waiting"
-	StateIdle    SessionState = "idle"
+	StateReady   SessionState = "ready"
 	StateAsking  SessionState = "asking"
 )
 
@@ -82,10 +82,10 @@ func (s Session) IsLive() bool {
 	return s.InstanceID != ""
 }
 
-// IsUnread reports whether the session became asking or idle after the
+// IsUnread reports whether the session became asking or ready after the
 // user last saw it.
 func (s Session) IsUnread() bool {
-	if s.State != StateAsking && s.State != StateIdle {
+	if s.State != StateAsking && s.State != StateReady {
 		return false
 	}
 	return s.StateSince.After(s.LastSeenAt)
@@ -275,7 +275,7 @@ func (m *Model) checkSession(session Session) error {
 		if session.IsLive() {
 			return fmt.Errorf("%w %q: stopped with instance %q", ErrInvalidSession, session.ID, session.InstanceID)
 		}
-	case StateWorking, StateWaiting, StateIdle, StateAsking:
+	case StateWorking, StateWaiting, StateReady, StateAsking:
 		if !session.IsLive() {
 			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, session.ID, session.State)
 		}

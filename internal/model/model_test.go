@@ -83,21 +83,21 @@ func requireInvariants(t *testing.T, m *Model) {
 
 func TestNewRejectsAnInconsistentModel(t *testing.T) {
 	t.Parallel()
-	live := Session{ID: sessionA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA}
+	live := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA}
 	cases := map[string]struct {
 		tickets  []Ticket
 		sessions []Session
 		want     error
 	}{
-		"duplicate ticket":    {tickets: []Ticket{{ID: ticketA}, {ID: ticketA}}, want: ErrDuplicateTicket},
-		"ticket without ID":   {tickets: []Ticket{{Title: "x"}}, want: ErrMissingInput},
-		"duplicate session":   {sessions: []Session{live, live}, want: ErrDuplicateSession},
-		"session without ID":  {sessions: []Session{{State: StateStopped}}, want: ErrMissingInput},
-		"unknown ticket":      {sessions: []Session{{ID: sessionA, TicketID: ticketA, State: StateStopped}}, want: ErrUnknownTicket},
-		"stopped and live":    {sessions: []Session{{ID: sessionA, State: StateStopped, InstanceID: instanceA}}, want: ErrInvalidSession},
-		"idle without window": {sessions: []Session{{ID: sessionA, State: StateIdle}}, want: ErrInvalidSession},
-		"unknown state":       {sessions: []Session{{ID: sessionA, State: "sleeping"}}, want: ErrInvalidSession},
-		"two in one instance": {sessions: []Session{live, {ID: sessionB, State: StateWorking, InstanceID: instanceA}}, want: ErrInstanceInUse},
+		"duplicate ticket":     {tickets: []Ticket{{ID: ticketA}, {ID: ticketA}}, want: ErrDuplicateTicket},
+		"ticket without ID":    {tickets: []Ticket{{Title: "x"}}, want: ErrMissingInput},
+		"duplicate session":    {sessions: []Session{live, live}, want: ErrDuplicateSession},
+		"session without ID":   {sessions: []Session{{State: StateStopped}}, want: ErrMissingInput},
+		"unknown ticket":       {sessions: []Session{{ID: sessionA, TicketID: ticketA, State: StateStopped}}, want: ErrUnknownTicket},
+		"stopped and live":     {sessions: []Session{{ID: sessionA, State: StateStopped, InstanceID: instanceA}}, want: ErrInvalidSession},
+		"ready without window": {sessions: []Session{{ID: sessionA, State: StateReady}}, want: ErrInvalidSession},
+		"unknown state":        {sessions: []Session{{ID: sessionA, State: "sleeping"}}, want: ErrInvalidSession},
+		"two in one instance":  {sessions: []Session{live, {ID: sessionB, State: StateWorking, InstanceID: instanceA}}, want: ErrInstanceInUse},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -115,7 +115,7 @@ func TestLookupReturnsACopy(t *testing.T) {
 	session.State = StateAsking
 	sessions := m.Sessions()
 	sessions[0].State = StateAsking
-	require.Equal(t, StateIdle, requireSession(t, m, sessionA).State)
+	require.Equal(t, StateReady, requireSession(t, m, sessionA).State)
 }
 
 func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
@@ -301,7 +301,7 @@ func TestSessionWithoutPriorityHasTheDefault(t *testing.T) {
 func TestFreeSessionUsesItsOwnPriority(t *testing.T) {
 	t.Parallel()
 	for _, priority := range Priorities {
-		session := Session{ID: sessionA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: priority}
+		session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
 		m, err := New(nil, []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
@@ -321,7 +321,7 @@ func TestRecordedPriorityRejectsAnUnknownValue(t *testing.T) {
 
 func TestNewRejectsASessionWithAnUnknownPriority(t *testing.T) {
 	t.Parallel()
-	session := Session{ID: sessionA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: "urgent"}
+	session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: "urgent"}
 	_, err := New(nil, []Session{session})
 	require.ErrorIs(t, err, ErrInvalidSession)
 }
@@ -329,7 +329,7 @@ func TestNewRejectsASessionWithAnUnknownPriority(t *testing.T) {
 func TestTicketPriorityBeatsTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Priority: PriorityBlocker}
-	session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: PriorityMinor}
+	session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: PriorityMinor}
 	m, err := New([]Ticket{ticket}, []Session{session})
 	require.NoError(t, err)
 	require.Equal(t, PriorityBlocker, m.EffectivePriority(requireSession(t, m, sessionA)))
@@ -339,7 +339,7 @@ func TestTicketWithoutPriorityLeavesTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
 	for _, priority := range Priorities {
-		session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateIdle, InstanceID: instanceA, Priority: priority}
+		session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
 		m, err := New([]Ticket{ticket}, []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))

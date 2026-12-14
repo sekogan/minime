@@ -159,7 +159,7 @@ func (m *Model) checkInstanceIsFree(instance InstanceID) error {
 }
 
 func initialState() SessionState {
-	return StateIdle
+	return StateReady
 }
 
 func (s *Session) setState(state SessionState, now time.Time) {

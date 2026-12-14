@@ -39,7 +39,7 @@ const (
 	askingColor        = "\x1b[30;43m"
 	workingColor       = "\x1b[36m"
 	waitingColor       = "\x1b[34m"
-	idleColor          = "\x1b[32m"
+	readyColor         = "\x1b[32m"
 	unreadColor        = "\x1b[33m"
 	quietColor         = "\x1b[2m"
 	blockerColor       = "\x1b[1;31m"
@@ -115,7 +115,7 @@ var stateStyles = map[model.SessionState]stateStyle{
 	model.StateAsking:  {glyph: "🙋", color: askingColor},
 	model.StateWorking: {glyph: "🤖", color: workingColor},
 	model.StateWaiting: {glyph: "⏳", color: waitingColor},
-	model.StateIdle:    {glyph: "✅", color: idleColor},
+	model.StateReady:   {glyph: "✅", color: readyColor},
 	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
 }
 
@@ -126,7 +126,7 @@ const (
 	// needsActionGroup holds the asking sessions and the unread sessions.
 	// An asking session blocks its agent. A look at it does not clear
 	// the block, so a read asking session stays here. An asking session
-	// is not ranked above an idle one.
+	// is not ranked above a ready one.
 	needsActionGroup = iota
 	// activeGroup holds the other live sessions. An unread session moves
 	// here after the user looks at it, because unread is only a
