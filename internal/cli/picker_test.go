@@ -32,6 +32,10 @@ const (
 	outerWindowWidth  = "200"
 	outerWindowHeight = "50"
 	pickerExitText    = "picker exit status "
+	// checkedChangeDelay is the longest wait for a change that the check
+	// of the bridge logs reports. It is shorter than the full reload
+	// interval of fzf.
+	checkedChangeDelay = 5 * time.Second
 )
 
 func TestPickerCommandsCheckTheirArguments(t *testing.T) {
@@ -672,4 +676,22 @@ func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T)
 	require.Contains(t, errorText, string(f.instance))
 	require.Contains(t, rows, standInPaneTitle)
 	require.Contains(t, rows, actionRowText)
+}
+
+func TestPickerInAPopupShowsAStateChangeWithoutAKeyPress(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	f.openPopup(t)
+	f.waitFor(t, "the list shows the asking session", func() bool {
+		return strings.Contains(f.terminal(t), string(model.StateAsking))
+	})
+
+	f.reportHook(t, "user-prompt-submit-typed.json")
+	reported := time.Now()
+
+	f.waitFor(t, "the list shows the working session", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, string(model.StateWorking)) && !strings.Contains(screen, string(model.StateAsking))
+	})
+	require.Less(t, time.Since(reported), checkedChangeDelay, "the check shows the change before a full reload")
 }

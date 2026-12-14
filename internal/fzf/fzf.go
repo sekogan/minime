@@ -6,13 +6,18 @@
 // text that the user sees. fzf shows the label of the focused row at
 // the left end of the top border of the preview. A label that is not
 // empty gets one space on each side. The directory menu has no preview.
-// The first row names the columns. fzf
+// fzf runs the check command of a list each check interval. It runs the
+// rows command again when the check reports a change and each full
+// reload interval. The typed text stays. The cursor stays at its
+// place until the user moves it. From then on it stays on the row with
+// the same row ID. Typed text that hides this row ends that. The
+// directory menu does not refresh. The first row names the columns. fzf
 // shows it above the other rows and never offers it as a choice. The
 // prompt line also shows the count of the matching rows. No line
 // separates the prompt from the rows. A footer line at the bottom shows
-// the hints of the keys. fzf runs no command
-// on Enter or Esc. It prints the choice of the user and ends. So the
-// caller acts on the choice in its own terminal.
+// the hints of the keys. fzf runs no command on Enter or Esc. It prints
+// the choice of the user and ends. So the caller acts on the choice in
+// its own terminal.
 package fzf
 
 import (
@@ -24,7 +29,9 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sekogan/minime/internal/model"
 )
@@ -35,7 +42,9 @@ const (
 	// noMatchStatus is the exit status of fzf after a key that closes it
 	// while no row matches the typed text.
 	noMatchStatus = 1
-	rowIDField    = "{1}"
+	// rowIDIndex is the index of the row ID among the fields of a row.
+	rowIDIndex = "1"
+	rowIDField = "{" + rowIDIndex + "}"
 	// labelField is the preview label of the row. fzf puts it in single
 	// quotes for the shell.
 	labelField = "{2}"
@@ -74,6 +83,19 @@ var (
 	errUnknownKey         = errors.New("key that fzf cannot offer")
 )
 
+// cursorMoveBinds bind the keys and mouse events that move the cursor of
+// a list. Each makes the cursor follow its row. fzf moves the cursor on a
+// click by itself.
+var cursorMoveBinds = []string{
+	"--bind=up,ctrl-k,scroll-up:up+track-current",
+	"--bind=down,ctrl-j,scroll-down:down+track-current",
+	"--bind=ctrl-p,alt-up:up-match+track-current",
+	"--bind=ctrl-n,alt-down:down-match+track-current",
+	"--bind=page-up:page-up+track-current",
+	"--bind=page-down:page-down+track-current",
+	"--bind=left-click:track-current",
+}
+
 // keyNames are the names of the keys. option is the name in the options
 // and the output of fzf. shown is the name that the footer shows.
 var keyNames = map[Key]struct{ option, shown string }{
@@ -101,6 +123,10 @@ type Commands struct {
 	// appends the ticket ID if the menu has a ticket. fzf shows each row
 	// as soon as the command prints it.
 	Directories []string
+	// Check tells whether the rows of a list are out of date. It prints
+	// nothing and ends well when they are up to date. Any output or a
+	// failure makes fzf run the rows command again.
+	Check []string
 }
 
 // Config describes the menus.
@@ -109,6 +135,13 @@ type Config struct {
 	// FieldSeparator ends the row ID and the preview label at the start
 	// of each row. Neither holds it.
 	FieldSeparator string
+	// CheckInterval is the time between two runs of the check command of
+	// a list.
+	CheckInterval time.Duration
+	// FullReloadInterval is the time between two runs of the rows command
+	// of a list without a check. It shows what changes without a line in
+	// a bridge log, such as the age of a row and the title of a pane.
+	FullReloadInterval time.Duration
 }
 
 // Key is the key that closed a menu.
@@ -179,16 +212,26 @@ type Runner struct {
 	config Config
 }
 
-// New returns a runner. It rejects a missing command, an empty separator
-// and an argument that holds a brace. fzf would read a brace as the start of a field of the row.
+// New returns a runner. It rejects a missing command, a missing interval,
+// an empty separator and an argument that holds a brace. fzf would read a
+// brace as the start of a field of the row.
 func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
+	}
+	for name, interval := range map[string]time.Duration{
+		"check":       config.CheckInterval,
+		"full reload": config.FullReloadInterval,
+	} {
+		if interval <= 0 {
+			return nil, fmt.Errorf("%w: %s interval", model.ErrMissingInput, name)
+		}
 	}
 	for name, command := range map[string][]string{
 		"rows":        config.Commands.Rows,
 		"preview":     config.Commands.Preview,
 		"directories": config.Commands.Directories,
+		"check":       config.Commands.Check,
 	} {
 		if len(command) == 0 || command[0] == "" {
 			return nil, fmt.Errorf("%w: %s command", model.ErrMissingInput, name)
@@ -286,22 +329,35 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 }
 
 // listArguments returns the arguments of the main list and of a ticket
-// list. The rows keep their order. They follow the width of the terminal.
-// Each row has a preview.
+// list. The rows keep their order. They follow the width of the terminal
+// and refresh when the check reports a change and each full reload
+// interval. Each row has a preview. A move of the cursor makes the cursor
+// follow its row.
 func (r *Runner) listArguments(ticketArgument []string) []string {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument
 	if len(ticketArgument) > 0 {
 		rows += " " + shellLine(ticketArgument)
 	}
-	return []string{
+	reload := "reload-sync:" + rows
+	check := "out=$(" + shellLine(commands.Check) + `) && [ -z "$out" ] || printf %s ` + shellLine([]string{reload})
+	args := []string{
 		"--no-sort",
+		"--id-nth=" + rowIDIndex,
 		"--bind=load:unbind(load)+reload:" + rows,
 		"--bind=resize:reload:" + rows,
+		"--bind=every(" + seconds(r.config.CheckInterval) + "):bg-transform:" + check,
+		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
 		"--bind=focus:transform-preview-label:[ -z " + labelField + " ] || printf ' %s ' " + labelField,
 		"--preview-label-pos=" + labelPosition,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
+	return append(args, cursorMoveBinds...)
+}
+
+// seconds returns the duration in seconds as fzf reads it.
+func seconds(duration time.Duration) string {
+	return strconv.FormatFloat(duration.Seconds(), 'f', -1, 64)
 }
 
 // directoryArguments returns the arguments of the directory menu. It
