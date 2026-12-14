@@ -18,15 +18,14 @@ type RowID string
 type rowKind string
 
 const (
-	sessionRow        rowKind = "session"
-	ticketRow         rowKind = "ticket"
-	newFreeRow        rowKind = "new-free"
-	newSessionRow     rowKind = "new-session"
-	forgetTicketRow   rowKind = "forget-ticket"
-	updateTicketRow   rowKind = "update-ticket"
-	directoryRow      rowKind = "directory"
-	allDirectoriesRow rowKind = "all-directories"
-	kindSeparator             = ":"
+	sessionRow      rowKind = "session"
+	ticketRow       rowKind = "ticket"
+	newFreeRow      rowKind = "new-free"
+	newSessionRow   rowKind = "new-session"
+	forgetTicketRow rowKind = "forget-ticket"
+	updateTicketRow rowKind = "update-ticket"
+	directoryRow    rowKind = "directory"
+	kindSeparator           = ":"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -49,7 +48,7 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
-	case newFreeRow, allDirectoriesRow:
+	case newFreeRow:
 		if value != "" {
 			return "", "", fmt.Errorf("%w %q: unexpected ID", errBadRow, row)
 		}
@@ -85,8 +84,4 @@ func updateTicketRowID(ticket model.TicketID) RowID {
 
 func directoryRowID(path string) RowID {
 	return newRowID(directoryRow, path)
-}
-
-func allDirectoriesRowID() RowID {
-	return newRowID(allDirectoriesRow, "")
 }

@@ -54,7 +54,6 @@ type Directories interface {
 // longer exists is left out. So is a path whose check fails. The latest
 // activity of a session in a directory comes first. For a ticket other
 // than NoTicket the directories of its sessions come before the others.
-// The last row is the action that shows all directories.
 //
 // AllDirectories prints the home directory and every directory under it
 // in the order of the walk. Each row is written as soon as the walk finds
@@ -103,7 +102,7 @@ func (l *List) recentDirectories(ctx context.Context, w io.Writer, ticket model.
 		}
 		written++
 	}
-	return writeRow(w, actionRow(allDirectoriesRowID(), "show all directories under ~"))
+	return nil
 }
 
 // workDirectory is the work directory of one or more sessions.

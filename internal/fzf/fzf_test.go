@@ -257,7 +257,7 @@ func printDirectories(args []string) int {
 	var rows []string
 	switch args[0] {
 	case recentMode:
-		rows = []string{recentHeader, "recent-longer-one", "recent-two", "show-all"}
+		rows = []string{recentHeader, "recent-longer-one", "recent-two", "other-three"}
 	case allMode:
 		rows = []string{allHeader, "all-one", "all-two", "all-three"}
 	default:
@@ -611,7 +611,7 @@ func recentMenu(ticket model.TicketID) Menu {
 
 func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, recentMenu(testTicket), "show-all of "+string(testTicket))
+	m := openMenu(t, recentMenu(testTicket), "other-three of "+string(testTicket))
 	screen := m.screen()
 	require.Contains(t, screen, recentHeader)
 	require.NotContains(t, screen, "all-one")
@@ -631,7 +631,7 @@ func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
 
 func TestDirectoryMenuSortsTheRowsByTheMatch(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, recentMenu(model.NoTicket), "show-all of no-ticket")
+	m := openMenu(t, recentMenu(model.NoTicket), "other-three of no-ticket")
 	m.typeText("recent")
 	m.waitForScreen("2/3")
 	m.pressKey("Enter")
@@ -641,7 +641,7 @@ func TestDirectoryMenuSortsTheRowsByTheMatch(t *testing.T) {
 
 func TestDirectoryMenuReturnsTheTypedTextWithoutAMatchingRow(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, recentMenu(model.NoTicket), "show-all of no-ticket")
+	m := openMenu(t, recentMenu(model.NoTicket), "other-three of no-ticket")
 	m.typeText("~/new place")
 	m.waitForScreen("0/3")
 	m.pressKey("Enter")
@@ -651,7 +651,7 @@ func TestDirectoryMenuReturnsTheTypedTextWithoutAMatchingRow(t *testing.T) {
 
 func TestTabEndsTheDirectoryMenuWithTheTypedText(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, recentMenu(model.NoTicket), "show-all of no-ticket")
+	m := openMenu(t, recentMenu(model.NoTicket), "other-three of no-ticket")
 	require.Contains(t, footerLine(m.screen()), "Tab "+tabWords)
 	m.typeText("rec")
 	m.waitForScreen("2/3")
@@ -684,7 +684,7 @@ func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 func TestDirectoryMenuEndsOnEscAndCtrlC(t *testing.T) {
 	t.Parallel()
 	for key, wanted := range map[string]Key{"Escape": Esc, "C-c": Interrupt} {
-		m := openMenu(t, recentMenu(model.NoTicket), "show-all of no-ticket")
+		m := openMenu(t, recentMenu(model.NoTicket), "other-three of no-ticket")
 		m.pressKey(key)
 		require.Equal(t, wanted, m.waitForChoice().Key, key)
 	}
