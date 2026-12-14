@@ -403,3 +403,22 @@ func TestAttentionCountsAddUpOverSessions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 3}, m.AttentionCounts())
 }
+
+func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
+	t.Parallel()
+	unread := func(id SessionID, state SessionState) Session {
+		return Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID("instance-" + id)}
+	}
+	m, err := New(nil, []Session{
+		unread("asking", StateAsking),
+		unread("other-asking", StateAsking),
+		unread("ready", StateReady),
+		unread("other-ready", StateReady),
+	})
+	require.NoError(t, err)
+	all := m.AttentionCounts()
+	require.Equal(t, AttentionCounts{Asking: 1, UnreadReady: 2}, m.AttentionCounts("instance-asking"))
+	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 1}, m.AttentionCounts("instance-ready"))
+	require.Equal(t, AttentionCounts{Asking: 1, UnreadReady: 1}, m.AttentionCounts("instance-asking", "instance-ready"))
+	require.Equal(t, all, m.AttentionCounts("instance-unknown"))
+}

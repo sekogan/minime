@@ -63,8 +63,12 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 }
 
 func runTmuxStatus(ctx context.Context, args []string) error {
-	if len(args) > 0 {
-		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
+	if len(args) > 1 {
+		return fmt.Errorf("%w: want at most one instance ID, got %q", errWrongArgumentCount, args)
+	}
+	var excluded []model.InstanceID
+	if len(args) == 1 && args[0] != "" {
+		excluded = []model.InstanceID{model.InstanceID(args[0])}
 	}
 	dataDirectory, err := readDataDirectory(os.LookupEnv)
 	if err != nil {
@@ -83,7 +87,7 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	if err != nil {
 		return errors.Join(refreshErr, err)
 	}
-	_, err = io.WriteString(os.Stdout, tmux.StatusText(m.AttentionCounts()))
+	_, err = io.WriteString(os.Stdout, tmux.StatusText(m.AttentionCounts(excluded...)))
 	return errors.Join(refreshErr, err)
 }
 

@@ -34,12 +34,17 @@ func TestMarkSeenTakesExactlyOneArgument(t *testing.T) {
 	}
 }
 
-func TestTmuxSetupAndStatusTakeNoArguments(t *testing.T) {
+func TestTmuxSetupTakesNoArguments(t *testing.T) {
 	t.Parallel()
-	for _, word := range []string{"setup", "status"} {
-		err := Run(context.Background(), []string{"tmux", word, "now"}, &bytes.Buffer{})
-		require.ErrorIs(t, err, errUnexpectedArguments, word)
-	}
+	err := Run(context.Background(), []string{"tmux", "setup", "now"}, &bytes.Buffer{})
+	require.ErrorIs(t, err, errUnexpectedArguments)
+}
+
+func TestTmuxStatusTakesAtMostOneArgument(t *testing.T) {
+	t.Parallel()
+	err := Run(context.Background(), []string{"tmux", "status", "k3f9", "m2x7"}, &bytes.Buffer{})
+	require.ErrorIs(t, err, errWrongArgumentCount)
+	require.ErrorContains(t, err, "tmux status")
 }
 
 // runTmux runs tmux on the socket and returns its output.

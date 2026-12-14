@@ -346,10 +346,13 @@ type AttentionCounts struct {
 }
 
 // AttentionCounts counts the sessions that need the user. No other state
-// counts.
-func (m *Model) AttentionCounts() AttentionCounts {
+// counts. It leaves out the sessions of the excluded instances.
+func (m *Model) AttentionCounts(excluded ...InstanceID) AttentionCounts {
 	var counts AttentionCounts
 	for _, session := range m.sessions {
+		if slices.Contains(excluded, session.InstanceID) {
+			continue
+		}
 		switch {
 		case session.State == StateAsking:
 			counts.Asking++
