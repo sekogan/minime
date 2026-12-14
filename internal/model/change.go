@@ -5,15 +5,12 @@ import (
 	"time"
 )
 
-// AddTicket adds the ticket. It replaces the title, the type, the kind
-// and the priority of the stored ticket if the model already holds this
-// ID. The work directory of the ticket is not taken from the argument. A
-// new ticket has none. A stored ticket keeps its own.
+// AddTicket adds the ticket or replaces the stored ticket with the same
+// ID.
 func (m *Model) AddTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	ticket.WorkDir = m.tickets[ticket.ID].WorkDir
 	if err := checkTicket(ticket); err != nil {
 		return err
 	}
@@ -21,46 +18,17 @@ func (m *Model) AddTicket(ticket Ticket) error {
 	return nil
 }
 
-// UpdateTicket replaces the title, the type, the kind and the priority of
-// the stored ticket with this ID. The ticket keeps its work directory. The
-// sessions of the ticket stay tied to it. It returns ErrUnknownTicket for
-// an ID that the model does not hold.
+// UpdateTicket replaces the stored ticket with the same ID. The sessions
+// of the ticket stay tied to it. It returns ErrUnknownTicket for an ID
+// that the model does not hold.
 func (m *Model) UpdateTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	stored, exists := m.tickets[ticket.ID]
-	if !exists {
+	if _, exists := m.tickets[ticket.ID]; !exists {
 		return fmt.Errorf("%w %q", ErrUnknownTicket, ticket.ID)
 	}
-	ticket.WorkDir = stored.WorkDir
-	if err := checkTicket(ticket); err != nil {
-		return err
-	}
-	m.tickets[ticket.ID] = ticket
-	return nil
-}
-
-// SetTicketWorkDir sets the directory where a new session of the ticket
-// starts. The directory must be an absolute path. It returns
-// ErrUnknownTicket for an ID that the model does not hold.
-func (m *Model) SetTicketWorkDir(id TicketID, workDir string) error {
-	switch {
-	case id == NoTicket:
-		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
-	case workDir == "":
-		return fmt.Errorf("%w: work directory", ErrMissingInput)
-	}
-	ticket, exists := m.tickets[id]
-	if !exists {
-		return fmt.Errorf("%w %q", ErrUnknownTicket, id)
-	}
-	ticket.WorkDir = workDir
-	if err := checkTicket(ticket); err != nil {
-		return err
-	}
-	m.tickets[id] = ticket
-	return nil
+	return m.AddTicket(ticket)
 }
 
 // RemoveTicket removes the ticket. It returns ErrUnknownTicket for an ID

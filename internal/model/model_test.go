@@ -212,68 +212,6 @@ func TestUpdateTicketRejectsAnUnknownPriority(t *testing.T) {
 	require.Equal(t, before, after)
 }
 
-func TestSetTicketWorkDirSetsAnAbsoluteDirectoryOfAKnownTicket(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.SetTicketWorkDir(ticketA, workDirA))
-	ticket, _ := m.Ticket(ticketA)
-	require.Equal(t, workDirA, ticket.WorkDir)
-	requireInvariants(t, m)
-
-	require.ErrorIs(t, m.SetTicketWorkDir(ticketA, ""), ErrMissingInput)
-	require.ErrorIs(t, m.SetTicketWorkDir(ticketA, "work/b"), ErrRelativeWorkDir)
-	require.ErrorIs(t, m.SetTicketWorkDir(ticketB, workDirA), ErrUnknownTicket)
-	require.ErrorIs(t, m.SetTicketWorkDir(NoTicket, workDirA), ErrMissingInput)
-	ticket, _ = m.Ticket(ticketA)
-	require.Equal(t, workDirA, ticket.WorkDir, "a rejected directory changes nothing")
-	_, exists := m.Ticket(ticketB)
-	require.False(t, exists)
-}
-
-func TestTicketKeepsItsWorkDirAcrossAnUpdateAndANewAdd(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.SetTicketWorkDir(ticketA, workDirA))
-
-	require.NoError(t, m.UpdateTicket(Ticket{ID: ticketA, Title: "fresh", Type: "Task"}))
-	ticket, _ := m.Ticket(ticketA)
-	require.Equal(t, workDirA, ticket.WorkDir)
-	require.Equal(t, "fresh", ticket.Title)
-
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "again", Type: "Task", WorkDir: "/other"}))
-	ticket, _ = m.Ticket(ticketA)
-	require.Equal(t, workDirA, ticket.WorkDir)
-}
-
-func TestNewTicketStartsWithoutAWorkDir(t *testing.T) {
-	t.Parallel()
-	m := newEmptyModel(t)
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "new", Type: "Bug", WorkDir: workDirA}))
-	ticket, _ := m.Ticket(ticketA)
-	require.Empty(t, ticket.WorkDir)
-}
-
-func TestForgottenTicketTakesItsWorkDirAlong(t *testing.T) {
-	t.Parallel()
-	m := newEmptyModel(t)
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "first", Type: "Bug"}))
-	require.NoError(t, m.SetTicketWorkDir(ticketA, workDirA))
-	require.NoError(t, m.RemoveTicket(ticketA))
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "first", Type: "Bug"}))
-	ticket, _ := m.Ticket(ticketA)
-	require.Empty(t, ticket.WorkDir)
-}
-
-func TestNewRejectsATicketWithARelativeWorkDir(t *testing.T) {
-	t.Parallel()
-	_, err := New([]Ticket{{ID: ticketA, WorkDir: "work/a"}}, nil)
-	require.ErrorIs(t, err, ErrRelativeWorkDir)
-	m, err := New([]Ticket{{ID: ticketA, WorkDir: workDirA}}, nil)
-	require.NoError(t, err)
-	ticket, _ := m.Ticket(ticketA)
-	require.Equal(t, workDirA, ticket.WorkDir)
-}
-
 func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)

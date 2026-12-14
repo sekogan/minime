@@ -210,7 +210,6 @@ type Chooser interface {
 
 // Picker opens the picker and acts on the choice of the user.
 type Picker struct {
-	defaultDir  string
 	home        string
 	store       Store
 	refresher   Refresher
@@ -232,14 +231,9 @@ type Parts struct {
 	Chooser     Chooser
 }
 
-// New returns a picker. A new session starts in defaultDir unless the
-// user chooses another directory. A typed path that starts with "~/" is
-// under home. An empty directory, a relative home and a missing part are
-// errors.
-func New(defaultDir, home string, parts Parts) (*Picker, error) {
-	if defaultDir == "" {
-		return nil, fmt.Errorf("%w: default directory", model.ErrMissingInput)
-	}
+// New returns a picker. A typed path that starts with "~/" is under
+// home. An empty home, a relative home and a missing part are errors.
+func New(home string, parts Parts) (*Picker, error) {
 	if home == "" {
 		return nil, fmt.Errorf("%w: home directory", model.ErrMissingInput)
 	}
@@ -251,7 +245,6 @@ func New(defaultDir, home string, parts Parts) (*Picker, error) {
 		return nil, errMissingPart
 	}
 	return &Picker{
-		defaultDir:  defaultDir,
 		home:        home,
 		store:       parts.Store,
 		refresher:   parts.Refresher,
@@ -266,8 +259,8 @@ func New(defaultDir, home string, parts Parts) (*Picker, error) {
 // Open brings the model up to date. It records that the user saw the
 // session of the current window. Then it shows the main list and acts on
 // each choice of the user. A ticket opens its ticket list. Esc in a
-// ticket list goes back to the main list. An action row that ends with
-// "in..." opens the directory menu with the recent directories. Its action
+// ticket list goes back to the main list. An action row that creates a
+// session opens the directory menu with the recent directories. Its action
 // row opens the menu with all directories. Tab switches the menu between
 // the recent and all directories and keeps the typed text. Esc in all
 // directories goes back to the recent directories. Esc in the recent directories goes back to the list
@@ -359,9 +352,7 @@ func otherMode(mode DirectoryMode) DirectoryMode {
 // the directory menu asks for a directory. The prompt of a menu with a
 // ticket names the ticket. The header of a ticket list shows the ticket.
 // The directory menu and a menu without a ticket have no header. A
-// ticket that the model does not hold is an error. The header marks a
-// work directory that is not a directory now. A failed check leaves the
-// mark out.
+// ticket that the model does not hold is an error.
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
 	ticket := menu.Ticket
 	prompt = defaultPrompt
@@ -382,12 +373,7 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	if menu.Kind == DirectoryMenu {
 		return ticketPrompt(ticket, prompt), nil, nil
 	}
-	isDirectoryMissing := false
-	if found.WorkDir != "" {
-		isDirectory, err := p.directories.IsDirectory(found.WorkDir)
-		isDirectoryMissing = err == nil && !isDirectory
-	}
-	return ticketPrompt(ticket, prompt), ticketHeader(found, p.home, isDirectoryMissing), nil
+	return ticketPrompt(ticket, prompt), ticketHeader(found), nil
 }
 
 // ticketPrompt returns the prompt of a menu of the ticket. It names the
@@ -400,19 +386,17 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // means that no row matched the typed text. Then accept acts on the text.
 //
 // A session with an instance is shown. A stopped session is resumed and
-// shown. An action row starts a new session and shows it. A new session
-// of a ticket starts in the work directory of the ticket. accept reports
-// that it is done after it shows a window. A ticket row returns its
-// ticket list. Typed text in the form of a ticket ID adds the ticket and
-// returns its ticket list. The forget row removes its ticket and returns
-// the main list. The update row fetches its ticket from Jira again,
-// replaces the stored data and returns the ticket list. An action row
-// that ends with "in..." returns the directory menu with the recent
-// directories for its ticket. The action row of that menu returns the
-// menu with all directories. A directory row or a typed path in the
-// directory menu starts a new session for the ticket of the menu in that
-// directory. That directory becomes the work directory of the ticket.
-// Unless accept is done, the caller then opens the returned menu.
+// shown. accept reports that it is done after it shows a window. A
+// ticket row returns its ticket list. Typed text in the form of a ticket
+// ID adds the ticket and returns its ticket list. The forget row removes
+// its ticket and returns the main list. The update row fetches its
+// ticket from Jira again, replaces the stored data and returns the
+// ticket list. An action row that creates a session returns the
+// directory menu with the recent directories for its ticket. The action
+// row of that menu returns the menu with all directories. A directory
+// row or a typed path in the directory menu starts a new session for the
+// ticket of the menu in that directory and shows it. Unless accept is
+// done, the caller then opens the returned menu.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, isDone bool, err error) {
 	mainList := Menu{Kind: MainList}
 	err = p.refresher.Refresh(ctx, now)
@@ -439,13 +423,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return mainList, true, p.showSession(ctx, model.SessionID(value), now)
 	case ticketRow:
 		return listOf(model.TicketID(value)), false, nil
-	case newFreeRow:
-		return mainList, true, p.startSession(ctx, p.defaultDir, model.NoTicket, now)
-	case newSessionRow:
-		return mainList, true, p.startTicketSession(ctx, model.TicketID(value), now)
-	case newFreeInRow:
-		return Menu{Kind: DirectoryMenu, Directories: RecentDirectories}, false, nil
-	case newSessionInRow:
+	case newFreeRow, newSessionRow:
 		return Menu{Kind: DirectoryMenu, Ticket: model.TicketID(value), Directories: RecentDirectories}, false, nil
 	case allDirectoriesRow:
 		if menu.Kind != DirectoryMenu {
@@ -490,42 +468,8 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	})
 }
 
-func (p *Picker) startSession(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) error {
-	instance, err := p.launcher.Start(ctx, workDir, ticket, now)
-	if err != nil {
-		return err
-	}
-	return p.screen.Show(ctx, instance)
-}
-
-// startTicketSession starts a new session of the ticket and shows it. The
-// session starts in the work directory of the ticket. A ticket without
-// one starts in the default directory. A work directory that is not a
-// directory now is an error.
-func (p *Picker) startTicketSession(ctx context.Context, id model.TicketID, now time.Time) error {
-	m, err := p.store.Load(ctx)
-	if err != nil {
-		return err
-	}
-	ticket, exists := m.Ticket(id)
-	if !exists {
-		return fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
-	}
-	if ticket.WorkDir == "" {
-		return p.startSession(ctx, p.defaultDir, id, now)
-	}
-	err = p.checkDirectory(ticket.WorkDir)
-	if err != nil {
-		return fmt.Errorf("the work directory of %s: %w", id, err)
-	}
-	return p.startSession(ctx, ticket.WorkDir, id, now)
-}
-
 // startSessionIn starts a new session in the directory and shows it. A
-// path that is not a directory now is an error. After the show the
-// directory becomes the work directory of the ticket. So a failure to
-// store it leaves the window shown. startSessionIn still returns that
-// failure.
+// path that is not a directory now is an error.
 func (p *Picker) startSessionIn(ctx context.Context, directory string, ticket model.TicketID, now time.Time) error {
 	err := p.checkDirectory(directory)
 	if err != nil {
@@ -535,17 +479,7 @@ func (p *Picker) startSessionIn(ctx context.Context, directory string, ticket mo
 	if err != nil {
 		return err
 	}
-	showErr := p.screen.Show(ctx, instance)
-	if ticket == model.NoTicket {
-		return showErr
-	}
-	storeErr := p.store.Update(ctx, func(m *model.Model) error {
-		return m.SetTicketWorkDir(ticket, directory)
-	})
-	if storeErr != nil {
-		storeErr = fmt.Errorf("store the work directory of %s: %w", ticket, storeErr)
-	}
-	return errors.Join(showErr, storeErr)
+	return p.screen.Show(ctx, instance)
 }
 
 // checkDirectory returns an error if the path is not a directory now.

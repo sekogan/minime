@@ -159,12 +159,11 @@ func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{
-		dataHomeVariable:         "/data",
-		homeVariable:             "/home/user",
-		defaultDirectoryVariable: "/work",
-		jiraURLVariable:          "https://api.atlassian.com/ex/jira/cloud-id",
-		jiraUserVariable:         "user@example.com",
-		jiraTokenPathVariable:    "/secrets/jira-token",
+		dataHomeVariable:      "/data",
+		homeVariable:          "/home/user",
+		jiraURLVariable:       "https://api.atlassian.com/ex/jira/cloud-id",
+		jiraUserVariable:      "user@example.com",
+		jiraTokenPathVariable: "/secrets/jira-token",
 	}
 	lookupWithout := func(missing string) func(string) (string, bool) {
 		return func(name string) (string, bool) {
@@ -176,7 +175,6 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
-	require.Equal(t, "/work", settings.defaultDirectory)
 	require.Equal(t, "/home/user", settings.homeDirectory)
 	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
 	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
@@ -221,7 +219,6 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
 		homeVariable + "=" + t.TempDir(),
 		dataHomeVariable + "=" + t.TempDir(),
-		defaultDirectoryVariable + "=" + t.TempDir(),
 		jiraURLVariable + "=https://api.atlassian.com/ex/jira/cloud-id",
 		jiraUserVariable + "=user@example.com",
 		jiraTokenPathVariable + "=/secrets/jira-token",
@@ -255,12 +252,11 @@ func newPickerServer(t *testing.T) pickerFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{
-		dataHomeVariable:         f.dataHome,
-		defaultDirectoryVariable: t.TempDir(),
-		jiraURLVariable:          f.config.JiraURL,
-		jiraUserVariable:         f.config.JiraUser,
-		jiraTokenPathVariable:    f.config.JiraTokenPath,
-		"PATH":                   installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
+		dataHomeVariable:      f.dataHome,
+		jiraURLVariable:       f.config.JiraURL,
+		jiraUserVariable:      f.config.JiraUser,
+		jiraTokenPathVariable: f.config.JiraTokenPath,
+		"PATH":                installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
 	} {
 		runTmux(t, f.socket, "set-environment", "-g", name, value)
 	}
@@ -433,7 +429,7 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/3") && !strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -456,7 +452,7 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/3") && !strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -467,45 +463,7 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	require.False(t, session.IsUnread())
 }
 
-func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
-	t.Parallel()
-	f := newPickerFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
-	defer cancel()
-	f.openPopup(t)
-
-	f.sendKeys(t, "-l", "free session$")
-	f.waitFor(t, "the typed text filters the rows", func() bool {
-		screen := f.terminal(t)
-		return strings.Contains(screen, "1/3") && !strings.Contains(screen, standInPaneTitle)
-	})
-	f.sendKeys(t, "Enter")
-
-	f.waitForClosedPopup(t)
-	modelStore, err := store.New(f.dataDirectory)
-	require.NoError(t, err)
-	loaded, err := modelStore.Load(ctx)
-	require.NoError(t, err)
-	var started model.Session
-	for _, session := range loaded.LiveSessions() {
-		if session.ID != f.session {
-			started = session
-		}
-	}
-	require.True(t, started.IsLive(), "no new live session")
-	require.True(t, started.IsFree())
-	record := f.waitForRecord(t, started.InstanceID)
-	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
-	mounts, err := parseMounts(record.Arguments)
-	require.NoError(t, err)
-	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDirectory)
-	require.NoError(t, err)
-	require.Equal(t, filepath.Join(f.dataDirectory, pluginDirectory), filepath.Dir(mountedPlugin))
-	require.FileExists(t, filepath.Join(mountedPlugin, plugin.HooksFile))
-	f.waitForClientOn(t, ctx, started.InstanceID)
-}
-
-func TestPickerInAPopupStartsASessionInARecentDirectory(t *testing.T) {
+func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
@@ -513,9 +471,10 @@ func TestPickerInAPopupStartsASessionInARecentDirectory(t *testing.T) {
 	recent := f.loadSession(t, ctx, f.session).WorkDir
 	f.openPopup(t)
 
-	f.sendKeys(t, "-l", "free session in")
+	f.sendKeys(t, "-l", "free session")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/3")
+		screen := f.terminal(t)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, standInPaneTitle)
 	})
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the directory menu shows the recent directory", func() bool {
@@ -536,7 +495,16 @@ func TestPickerInAPopupStartsASessionInARecentDirectory(t *testing.T) {
 		}
 	}
 	require.True(t, started.IsLive(), "no new live session")
+	require.True(t, started.IsFree())
 	require.Equal(t, recent, started.WorkDir)
+	record := f.waitForRecord(t, started.InstanceID)
+	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
+	mounts, err := parseMounts(record.Arguments)
+	require.NoError(t, err)
+	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDirectory)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(f.dataDirectory, pluginDirectory), filepath.Dir(mountedPlugin))
+	require.FileExists(t, filepath.Join(mountedPlugin, plugin.HooksFile))
 	f.waitForClientOn(t, ctx, started.InstanceID)
 }
 
@@ -561,7 +529,7 @@ func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
 
 	f.sendKeys(t, "-l", "nothing-matches-this")
 	f.waitFor(t, "no row matches the typed text", func() bool {
-		return strings.Contains(f.terminal(t), "0/3")
+		return strings.Contains(f.terminal(t), "0/2")
 	})
 	f.sendKeys(t, "Enter")
 

@@ -42,7 +42,6 @@ install: check-prefix build
 	@echo
 	@echo '1. Set these environment variables before tmux starts.'
 	@echo '   The tmux hooks and the popup get the environment of the tmux server.'
-	@echo '   MINIME_DEFAULT_DIR      the directory where a new session starts'
 	@echo '   MINIME_JIRA_URL         https://api.atlassian.com/ex/jira/<cloud ID>'
 	@echo '   MINIME_JIRA_USER        the email of your Atlassian account'
 	@echo '   MINIME_JIRA_TOKEN_PATH  a file with a scoped Jira API token. The scope "read:jira-work" is enough.'

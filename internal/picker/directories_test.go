@@ -212,20 +212,16 @@ func TestDirectoryPathCannotBreakARow(t *testing.T) {
 	require.Equal(t, cleanLine(strange), rows[0].text)
 }
 
-func TestDirectoryOfTheTicketComesFirstThenThoseOfItsSessions(t *testing.T) {
+func TestDirectoriesOfTheTicketSessionsComeFirst(t *testing.T) {
 	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task", WorkDir: "/stored"}
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
 		inDirectory(session("free", model.NoTicket, model.StateIdle, time.Minute, false), "/free"),
 		inDirectory(session("tied", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied"),
 	})
 
 	_, rows := printDirectories(t, f, RecentDirectories, ticket.ID)
-	require.Equal(t, []string{"/stored", "/tied", "/free"}, directoryPaths(t, rows))
-	_, rows = printDirectories(t, f, RecentDirectories, model.NoTicket)
-	require.Equal(t, []string{"/free", "/tied"}, directoryPaths(t, rows), "the free flow does not use the ticket directory")
-
-	f.directories.missing["/stored"] = true
-	_, rows = printDirectories(t, f, RecentDirectories, ticket.ID)
 	require.Equal(t, []string{"/tied", "/free"}, directoryPaths(t, rows))
+	_, rows = printDirectories(t, f, RecentDirectories, model.NoTicket)
+	require.Equal(t, []string{"/free", "/tied"}, directoryPaths(t, rows), "the free flow puts the latest activity first")
 }

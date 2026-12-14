@@ -55,11 +55,10 @@ var (
 // instance. The plugin directory of the launch config is empty. The
 // plugin root holds one plugin directory per version.
 type pickerSettings struct {
-	dataDirectory    string
-	defaultDirectory string
-	homeDirectory    string
-	pluginRoot       string
-	launch           launch.Config
+	dataDirectory string
+	homeDirectory string
+	pluginRoot    string
+	launch        launch.Config
 }
 
 // readPickerSettings reads the settings. Every "MINIME_*" variable is
@@ -76,7 +75,6 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 	}
 	values := map[string]string{}
 	for _, name := range []string{
-		defaultDirectoryVariable,
 		jiraURLVariable,
 		jiraUserVariable,
 		jiraTokenPathVariable,
@@ -88,10 +86,9 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 		values[name] = value
 	}
 	return pickerSettings{
-		dataDirectory:    data,
-		defaultDirectory: values[defaultDirectoryVariable],
-		homeDirectory:    home,
-		pluginRoot:       filepath.Join(data, pluginDirectory),
+		dataDirectory: data,
+		homeDirectory: home,
+		pluginRoot:    filepath.Join(data, pluginDirectory),
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      program,
@@ -300,7 +297,7 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	if err != nil {
 		return nil, err
 	}
-	return picker.New(settings.defaultDirectory, settings.homeDirectory, picker.Parts{
+	return picker.New(settings.homeDirectory, picker.Parts{
 		Store:       modelStore,
 		Refresher:   deadlineRefresher{tracker: tracker},
 		Launcher:    deadlineLauncher{launcher: launcher},
