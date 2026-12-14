@@ -3,6 +3,7 @@ package picker
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -291,15 +292,17 @@ type Screen interface {
 // List prints the rows and the previews of the picker.
 type List struct {
 	store       Store
+	refresher   Refresher
 	screen      Screen
 	directories Directories
 	home        string
 }
 
-// NewList returns a list that reads the model from the store. A preview
-// shows "~" for the home directory. The directory menu walks it.
-func NewList(store Store, screen Screen, directories Directories, home string) *List {
-	return &List{store: store, screen: screen, directories: directories, home: home}
+// NewList returns a list that reads the model from the store. The
+// refresher brings the model up to date before the rows. A preview shows
+// "~" for the home directory. The directory menu walks it.
+func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string) *List {
+	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home}
 }
 
 // row is one line of a list before it is sorted. The label names what
@@ -319,7 +322,16 @@ type row struct {
 // first line is the header that names the
 // columns. The order of the other lines is the order of the list. The
 // header and the object rows fill the width in terminal cells.
+//
+// Rows first brings the model up to date. A failed refresh does not stop
+// the rows. Rows then prints the rows of the stored model and returns
+// the error of the refresh.
 func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
+	refreshErr := l.refresher.Refresh(ctx, now)
+	return errors.Join(l.printRows(ctx, w, ticket, width, now), refreshErr)
+}
+
+func (l *List) printRows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err

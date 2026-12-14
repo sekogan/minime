@@ -234,7 +234,12 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, tmux.New(), fileDirectories{}, home), nil
+	server := tmux.New()
+	tracker, err := newTracker(dataDirectory, server)
+	if err != nil {
+		return nil, err
+	}
+	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home), nil
 }
 
 // fileDirectories looks at the directories of the file system.

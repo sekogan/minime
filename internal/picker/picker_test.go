@@ -73,13 +73,19 @@ func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) e
 	return nil
 }
 
+// fakeRefresher counts its calls and fails with err if it is set. It
+// runs change first if change is set.
 type fakeRefresher struct {
-	calls int
-	err   error
+	calls  int
+	err    error
+	change func()
 }
 
 func (r *fakeRefresher) Refresh(context.Context, time.Time) error {
 	r.calls++
+	if r.change != nil {
+		r.change()
+	}
 	return r.err
 }
 
@@ -280,7 +286,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 	var err error
 	f.picker, err = New(testDefaultDir, testHomeDir, f.parts())
 	require.NoError(t, err)
-	f.list = NewList(f.store, f.screen, f.directories, testHomeDir)
+	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir)
 	return f
 }
 
