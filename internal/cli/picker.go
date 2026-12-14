@@ -50,15 +50,20 @@ var (
 type pickerSettings struct {
 	dataDirectory    string
 	defaultDirectory string
+	homeDirectory    string
 	pluginRoot       string
 	launch           launch.Config
 }
 
 // readPickerSettings reads the settings. Every "MINIME_*" variable is
-// required. The data directory must be known. The program is the path
+// required. The data directory must be known. HOME must be absolute. The program is the path
 // of the running "mm".
 func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
 	data, err := readDataDirectory(lookup)
+	if err != nil {
+		return pickerSettings{}, err
+	}
+	home, err := readHomeDirectory(lookup)
 	if err != nil {
 		return pickerSettings{}, err
 	}
@@ -78,6 +83,7 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 	return pickerSettings{
 		dataDirectory:    data,
 		defaultDirectory: values[defaultDirectoryVariable],
+		homeDirectory:    home,
 		pluginRoot:       filepath.Join(data, pluginDirectory),
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
@@ -279,13 +285,14 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	if err != nil {
 		return nil, err
 	}
-	return picker.New(settings.defaultDirectory, picker.Parts{
-		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: tracker},
-		Launcher:  deadlineLauncher{launcher: launcher},
-		Tickets:   tickets,
-		Screen:    server,
-		Chooser:   fzfChooser{runner: runner},
+	return picker.New(settings.defaultDirectory, settings.homeDirectory, picker.Parts{
+		Store:       modelStore,
+		Refresher:   deadlineRefresher{tracker: tracker},
+		Launcher:    deadlineLauncher{launcher: launcher},
+		Tickets:     tickets,
+		Screen:      server,
+		Directories: fileDirectories{},
+		Chooser:     fzfChooser{runner: runner},
 	})
 }
 
@@ -300,7 +307,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, men
 	if err != nil {
 		return picker.Choice{}, err
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzf.Menu{Kind: kind, Ticket: menu.Ticket})
+	choice, err := c.runner.Run(ctx, prompt, header, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories)})
 	if err != nil {
 		return picker.Choice{}, err
 	}
@@ -321,6 +328,8 @@ func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 		return fzf.MainList, nil
 	case picker.TicketList:
 		return fzf.TicketList, nil
+	case picker.DirectoryMenu:
+		return fzf.DirectoryMenu, nil
 	}
 	return 0, fmt.Errorf("%w %d", errUnknownMenu, kind)
 }

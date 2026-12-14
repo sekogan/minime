@@ -371,7 +371,9 @@ func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]s
 		})
 	}
 	sortRows(rows)
-	return append(rows, actionRow(newFreeRowID(), "create a new free session"))
+	return append(rows,
+		actionRow(newFreeRowID(), "create a new free session"),
+		actionRow(newFreeInRowID(), "create a new free session in..."))
 }
 
 // ticketHeader returns the header lines of the ticket list of the
@@ -400,6 +402,7 @@ func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitl
 	sessions := ticketSessionRows(m, middle, ticket, paneTitles, now)
 	rows := append(sessions,
 		actionRow(newSessionRowID(ticket), "create a new session"),
+		actionRow(newSessionInRowID(ticket), "create a new session in..."),
 		actionRow(updateTicketRowID(ticket), "update from Jira"))
 	if m.CanRemoveTicket(ticket) {
 		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))

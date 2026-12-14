@@ -122,7 +122,7 @@ func TestDirectoriesCommandIsPlumbing(t *testing.T) {
 func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.MenuKind]bool{}
-	for _, kind := range []picker.MenuKind{picker.MainList, picker.TicketList} {
+	for _, kind := range []picker.MenuKind{picker.MainList, picker.TicketList, picker.DirectoryMenu} {
 		converted, err := fzfMenuKind(kind)
 		require.NoError(t, err, "%d", kind)
 		require.False(t, seen[converted], "%d", kind)
@@ -136,6 +136,7 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{
 		dataHomeVariable:         "/data",
+		homeVariable:             "/home/user",
 		defaultDirectoryVariable: "/work",
 		jiraURLVariable:          "https://api.atlassian.com/ex/jira/cloud-id",
 		jiraUserVariable:         "user@example.com",
@@ -152,11 +153,17 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, "/work", settings.defaultDirectory)
+	require.Equal(t, "/home/user", settings.homeDirectory)
 	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
 	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
 
 	for name := range environment {
-		_, err := readPickerSettings(lookupWithout(name), "/bin/mm")
+		settings, err := readPickerSettings(lookupWithout(name), "/bin/mm")
+		if name == dataHomeVariable {
+			require.NoError(t, err)
+			require.Equal(t, filepath.Join("/home/user", defaultDataHome, dataDirectoryName), settings.dataDirectory, "the data home falls back to HOME")
+			continue
+		}
 		require.ErrorIs(t, err, errUnsetVariable, name)
 		require.ErrorContains(t, err, name)
 	}
@@ -188,6 +195,7 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 	command.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
+		homeVariable + "=" + t.TempDir(),
 		dataHomeVariable + "=" + t.TempDir(),
 		defaultDirectoryVariable + "=" + t.TempDir(),
 		jiraURLVariable + "=https://api.atlassian.com/ex/jira/cloud-id",
@@ -401,7 +409,7 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, "1/3") && !strings.Contains(screen, actionRowText)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -424,7 +432,7 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, "1/3") && !strings.Contains(screen, actionRowText)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -442,10 +450,10 @@ func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
 	defer cancel()
 	f.openPopup(t)
 
-	f.sendKeys(t, "-l", "create")
+	f.sendKeys(t, "-l", "free session$")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, standInPaneTitle)
+		return strings.Contains(screen, "1/3") && !strings.Contains(screen, standInPaneTitle)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -473,6 +481,41 @@ func TestPickerInAPopupStartsAFreeSessionThroughCurb(t *testing.T) {
 	f.waitForClientOn(t, ctx, started.InstanceID)
 }
 
+func TestPickerInAPopupStartsASessionInARecentDirectory(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	recent := f.loadSession(t, ctx, f.session).WorkDir
+	f.openPopup(t)
+
+	f.sendKeys(t, "-l", "free session in")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		return strings.Contains(f.terminal(t), "1/3")
+	})
+	f.sendKeys(t, "Enter")
+	f.waitFor(t, "the directory menu shows the recent directory", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "RECENT") && strings.Contains(screen, recent)
+	})
+	f.sendKeys(t, "Enter")
+
+	f.waitForClosedPopup(t)
+	modelStore, err := store.New(f.dataDirectory)
+	require.NoError(t, err)
+	loaded, err := modelStore.Load(ctx)
+	require.NoError(t, err)
+	var started model.Session
+	for _, session := range loaded.LiveSessions() {
+		if session.ID != f.session {
+			started = session
+		}
+	}
+	require.True(t, started.IsLive(), "no new live session")
+	require.Equal(t, recent, started.WorkDir)
+	f.waitForClientOn(t, ctx, started.InstanceID)
+}
+
 func TestPickerInAPopupClosesOnEsc(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
@@ -494,7 +537,7 @@ func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
 
 	f.sendKeys(t, "-l", "nothing-matches-this")
 	f.waitFor(t, "no row matches the typed text", func() bool {
-		return strings.Contains(f.terminal(t), "0/2")
+		return strings.Contains(f.terminal(t), "0/3")
 	})
 	f.sendKeys(t, "Enter")
 

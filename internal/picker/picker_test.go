@@ -19,6 +19,7 @@ import (
 var (
 	testNow        = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	testDefaultDir = "/home/user/work"
+	testHomeDir    = "/home/user"
 	errFake        = errors.New("fake failure")
 )
 
@@ -260,17 +261,22 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		chooser:     &fakeChooser{t: t},
 	}
 	var err error
-	f.picker, err = New(testDefaultDir, Parts{
-		Store:     f.store,
-		Refresher: f.refresher,
-		Launcher:  f.launcher,
-		Tickets:   f.tickets,
-		Screen:    f.screen,
-		Chooser:   f.chooser,
-	})
+	f.picker, err = New(testDefaultDir, testHomeDir, f.parts())
 	require.NoError(t, err)
 	f.list = NewList(f.store, f.screen, f.directories)
 	return f
+}
+
+func (f fixture) parts() Parts {
+	return Parts{
+		Store:       f.store,
+		Refresher:   f.refresher,
+		Launcher:    f.launcher,
+		Tickets:     f.tickets,
+		Screen:      f.screen,
+		Directories: f.directories,
+		Chooser:     f.chooser,
+	}
 }
 
 // open runs Open. The user makes the choices in order.
@@ -318,9 +324,17 @@ func session(id string, ticket model.TicketID, state model.SessionState, ago tim
 func TestNewRejectsAMissingInput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	_, err := New("", Parts{Store: f.store, Refresher: f.refresher, Launcher: f.launcher, Tickets: f.tickets, Screen: f.screen, Chooser: f.chooser})
+	_, err := New("", testHomeDir, f.parts())
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, err = New(testDefaultDir, Parts{Store: f.store})
+	_, err = New(testDefaultDir, "", f.parts())
+	require.ErrorIs(t, err, model.ErrMissingInput)
+	_, err = New(testDefaultDir, "home/user", f.parts())
+	require.ErrorIs(t, err, errRelativeHome)
+	_, err = New(testDefaultDir, testHomeDir, Parts{Store: f.store})
+	require.ErrorIs(t, err, errMissingPart)
+	withoutDirectories := f.parts()
+	withoutDirectories.Directories = nil
+	_, err = New(testDefaultDir, testHomeDir, withoutDirectories)
 	require.ErrorIs(t, err, errMissingPart)
 }
 
@@ -378,7 +392,7 @@ func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
 	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), back, back))
 	require.Equal(t, []chooserRun{
 		{prompt: defaultPrompt, menu: mainList},
-		{prompt: ticketPrompt(ticket.ID), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
 		{prompt: defaultPrompt, menu: mainList},
 	}, f.chooser.runs)
 }
@@ -454,6 +468,135 @@ func TestEnterOnAnActionRowStartsASessionAndShowsIt(t *testing.T) {
 		require.True(t, isHeld)
 		require.Equal(t, want.ticket, started.TicketID)
 		require.Len(t, f.chooser.runs, len(want.choices), "the picker ends after the start")
+	}
+}
+
+func directoryMenu(ticket model.TicketID) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: RecentDirectories}
+}
+
+func allDirectoriesMenu(ticket model.TicketID) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: AllDirectories}
+}
+
+func TestInActionRowOpensTheDirectoryMenuAndEscGoesBackToItsOrigin(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(accept("in", newFreeInRowID()), back, quit))
+	require.Equal(t, []chooserRun{
+		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
+		{prompt: defaultPrompt, menu: mainList},
+	}, f.laterRuns())
+
+	f = newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)), back, quit))
+	require.Equal(t, []chooserRun{
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, directoryPrompt), header: ticketHeader(ticket), menu: directoryMenu(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
+	}, f.laterRuns())
+	require.Empty(t, f.launcher.starts)
+}
+
+func TestShowAllOpensAllDirectoriesAndEscGoesBackToTheRecentOnes(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(accept("in", newFreeInRowID()), accept("all", allDirectoriesRowID()), back, back, quit))
+	require.Equal(t, []chooserRun{
+		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
+		{prompt: directoryPrompt, menu: allDirectoriesMenu(model.NoTicket)},
+		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
+		{prompt: defaultPrompt, menu: mainList},
+	}, f.laterRuns())
+
+	f = newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)), accept("all", allDirectoriesRowID()), back, quit))
+	require.Equal(t, []chooserRun{
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, directoryPrompt), header: ticketHeader(ticket), menu: directoryMenu(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, directoryPrompt), header: ticketHeader(ticket), menu: allDirectoriesMenu(ticket.ID)},
+		{prompt: ticketPrompt(ticket.ID, directoryPrompt), header: ticketHeader(ticket), menu: directoryMenu(ticket.ID)},
+	}, f.laterRuns())
+	require.Empty(t, f.launcher.starts)
+}
+
+func TestShowAllOutsideTheDirectoryMenuIsAnError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.ErrorIs(t, f.open(accept("", allDirectoriesRowID())), errBadRow)
+	require.Empty(t, f.laterRuns())
+}
+
+func TestQuitInTheDirectoryMenuEndsOpen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.NoError(t, f.open(accept("in", newFreeInRowID()), quit))
+	require.Len(t, f.laterRuns(), 1)
+	require.Empty(t, f.launcher.starts)
+}
+
+func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	for _, want := range []struct {
+		choices []Choice
+		ticket  model.TicketID
+	}{
+		{choices: []Choice{accept("in", newFreeInRowID()), accept("proj", directoryRowID("/src/project"))}, ticket: model.NoTicket},
+		{choices: []Choice{accept("", ticketRowID(ticket.ID)), accept("in", newSessionInRowID(ticket.ID)), accept("proj", directoryRowID("/src/project"))}, ticket: ticket.ID},
+	} {
+		f := newFixture(t, []model.Ticket{ticket}, nil)
+		require.NoError(t, f.open(want.choices...))
+		require.Equal(t, []startCall{{workDir: "/src/project", ticket: want.ticket}}, f.launcher.starts)
+		require.Len(t, f.screen.shown, 1)
+		started, isHeld := f.store.model.SessionOfInstance(f.screen.shown[0])
+		require.True(t, isHeld)
+		require.Equal(t, "/src/project", started.WorkDir)
+		require.Len(t, f.chooser.runs, len(want.choices), "the picker ends after the start")
+	}
+}
+
+func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
+	t.Parallel()
+	for query, wanted := range map[string]string{
+		"~/src/new":       testHomeDir + "/src/new",
+		"~/":              testHomeDir,
+		"/opt/tools/":     "/opt/tools",
+		"/opt/../srv/web": "/srv/web",
+	} {
+		for _, opening := range [][]Choice{
+			{accept("in", newFreeInRowID())},
+			{accept("in", newFreeInRowID()), accept("all", allDirectoriesRowID())},
+		} {
+			f := newFixture(t, nil, nil)
+			require.NoError(t, f.open(append(opening, accept(query, ""))...), "%q", query)
+			require.Equal(t, []startCall{{workDir: wanted, ticket: model.NoTicket}}, f.launcher.starts, "%q", query)
+		}
+	}
+}
+
+func TestEnterOnATypedPathThatIsNotAnAbsoluteDirectoryIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{"", "src/project", "~", "~user/src", "./here", "PROJ-1188"} {
+		f := newFixture(t, nil, nil)
+		err := f.open(accept("in", newFreeInRowID()), accept(query, ""))
+		require.ErrorIs(t, err, errBadDirectory, "%q", query)
+		require.Empty(t, f.launcher.starts, "%q", query)
+		require.Empty(t, f.tickets.fetched, "%q", query)
+	}
+}
+
+func TestStartInAMissingDirectoryIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []Choice{accept("~/gone", ""), accept("gone", directoryRowID(testHomeDir+"/gone"))} {
+		f := newFixture(t, nil, nil)
+		f.directories.missing[testHomeDir+"/gone"] = true
+		err := f.open(accept("in", newFreeInRowID()), choice)
+		require.ErrorIs(t, err, errNotDirectory, "%+v", choice)
+		require.Empty(t, f.launcher.starts, "%+v", choice)
+		require.Empty(t, f.screen.shown, "%+v", choice)
 	}
 }
 
@@ -553,7 +696,7 @@ func TestEnterOnATypedTicketIDOfTheModelAsksNoLookup(t *testing.T) {
 
 	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
 	require.Empty(t, f.tickets.fetched)
-	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID), header: ticketHeader(ticket), menu: ticketList(ticket.ID)}}, f.laterRuns())
+	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)}}, f.laterRuns())
 }
 
 func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
@@ -582,7 +725,7 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-free-in:x", "new-session-in:", "all-directories:x"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
 	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)
@@ -650,6 +793,8 @@ func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
 	for row, wanted := range map[RowID]string{
 		newFreeRowID():               "free session",
 		newSessionRowID(ticket.ID):   string(ticket.ID),
+		newFreeInRowID():             "free session",
+		newSessionInRowID(ticket.ID): string(ticket.ID),
 		forgetTicketRowID(ticket.ID): string(ticket.ID),
 		updateTicketRowID(ticket.ID): string(ticket.ID),
 	} {
