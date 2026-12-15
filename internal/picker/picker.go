@@ -82,8 +82,7 @@ type action int
 const (
 	// acceptAction acts on the chosen row or on the typed text.
 	acceptAction action = iota + 1
-	// backAction leaves the menu. A ticket list goes back to the main
-	// list.
+	// backAction leaves a ticket list for the main list.
 	backAction
 	// quitAction closes the picker from any menu.
 	quitAction
@@ -126,8 +125,8 @@ func menuBindings(menu Menu) []binding {
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "start"},
 			{key: KeyTab, action: switchModeAction, words: directoryModeWords[otherMode(menu.Directories)]},
-			{key: KeyEsc, action: backAction, words: "back"},
-			{key: KeyCtrlC, action: quitAction, words: "close"},
+			{key: KeyEsc, action: quitAction, words: "close"},
+			{key: KeyCtrlC, action: quitAction},
 		}
 	}
 	return nil
@@ -262,9 +261,8 @@ func New(home string, parts Parts) (*Picker, error) {
 // ticket list goes back to the main list. An action row that creates a
 // session opens the directory menu with the recent directories. Tab
 // switches the menu between the recent and all directories and keeps the
-// typed text. Esc in all directories goes back to the recent directories.
-// Esc in the recent directories goes back to the list that opened the
-// menu. Open returns when it showed a window, when the user closes the
+// typed text. Esc in the main list and in the directory menu closes the
+// picker. Open returns when it showed a window, when the user closes the
 // picker or after an error. now returns the current time. Open calls it
 // for each step.
 func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
@@ -311,27 +309,13 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 				return err
 			}
 		case backAction:
-			switch menu.Kind {
-			case DirectoryMenu:
-				menu = directoryMenuBack(menu)
-			default:
-				menu = Menu{Kind: MainList}
-			}
+			menu = Menu{Kind: MainList}
 		case quitAction:
 			return nil
 		case switchModeAction:
 			menu = otherDirectoryMode(menu, choice.Query)
 		}
 	}
-}
-
-// directoryMenuBack returns the menu that Esc in the directory menu goes
-// back to.
-func directoryMenuBack(menu Menu) Menu {
-	if menu.Directories == AllDirectories {
-		return Menu{Kind: DirectoryMenu, Ticket: menu.Ticket, Directories: RecentDirectories}
-	}
-	return listOf(menu.Ticket)
 }
 
 // otherDirectoryMode returns the directory menu in the other mode with
