@@ -261,8 +261,8 @@ func newLaunchFixture(t *testing.T) launchFixture {
 		BinaryPath:      buildProgram(t),
 		PluginDir:       installedPlugin,
 		JiraTokenPath:   tokenPath,
-		JiraURL:         "https://api.atlassian.com/ex/jira/cloud-id",
-		JiraUser:        "user@example.com",
+		JiraURL:         testJiraURL,
+		JiraUser:        testJiraUser,
 	}
 	f.launcher, err = newLauncher(f.dataDirectory, f.config, server)
 	require.NoError(t, err)

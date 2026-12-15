@@ -16,6 +16,12 @@ import (
 
 const testifyPath = "github.com/stretchr/testify"
 
+// externalImports are the packages outside the module and outside the
+// standard library that a package may import.
+var externalImports = map[string][]string{
+	"internal/cli": {"go.yaml.in/yaml/v3"},
+}
+
 var allowedImports = map[string][]string{
 	"internal/model":  {},
 	"internal/store":  {"internal/model"},
@@ -88,6 +94,9 @@ func isImportAllowed(modulePath, packageDirectory, importPath string, isTest boo
 		return true
 	}
 	if isTest && (importPath == testifyPath || strings.HasPrefix(importPath, testifyPath+"/")) {
+		return true
+	}
+	if slices.Contains(externalImports[packageDirectory], importPath) {
 		return true
 	}
 	internalPath, isInModule := strings.CutPrefix(importPath, modulePath+"/")

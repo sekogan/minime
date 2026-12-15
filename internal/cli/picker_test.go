@@ -161,41 +161,6 @@ func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	require.ErrorIs(t, err, errUnknownKey)
 }
 
-func TestPickerSettingsRequireEveryVariable(t *testing.T) {
-	t.Parallel()
-	environment := map[string]string{
-		dataHomeVariable:      "/data",
-		homeVariable:          "/home/user",
-		jiraURLVariable:       "https://api.atlassian.com/ex/jira/cloud-id",
-		jiraUserVariable:      "user@example.com",
-		jiraTokenPathVariable: "/secrets/jira-token",
-	}
-	lookupWithout := func(missing string) func(string) (string, bool) {
-		return func(name string) (string, bool) {
-			value, isSet := environment[name]
-			return value, isSet && name != missing
-		}
-	}
-	settings, err := readPickerSettings(lookupWithout(""), noEnviron, "/bin/mm")
-	require.NoError(t, err)
-	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
-	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
-	require.Equal(t, "/home/user", settings.homeDirectory)
-	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
-	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
-
-	for name := range environment {
-		settings, err := readPickerSettings(lookupWithout(name), noEnviron, "/bin/mm")
-		if name == dataHomeVariable {
-			require.NoError(t, err)
-			require.Equal(t, filepath.Join("/home/user", defaultDataHome, dataDirectoryName), settings.dataDirectory, "the data home falls back to HOME")
-			continue
-		}
-		require.ErrorIs(t, err, errUnsetVariable, name)
-		require.ErrorContains(t, err, name)
-	}
-}
-
 func TestPickerNeedsTheTmuxServerOnlyInsideTmux(t *testing.T) {
 	t.Parallel()
 	for _, decision := range []struct {
@@ -224,9 +189,7 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
 		homeVariable + "=" + t.TempDir(),
 		dataHomeVariable + "=" + t.TempDir(),
-		jiraURLVariable + "=https://api.atlassian.com/ex/jira/cloud-id",
-		jiraUserVariable + "=user@example.com",
-		jiraTokenPathVariable + "=/secrets/jira-token",
+		configHomeVariable + "=" + writeConfig(t, jiraConfigText),
 	}
 	output, err := command.CombinedOutput()
 	require.Error(t, err)
@@ -238,6 +201,7 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 // pane is the terminal of the user.
 type pickerFixture struct {
 	launchFixture
+	configHome    string
 	outerSocket   string
 	homePane      string
 	instance      model.InstanceID
@@ -254,14 +218,13 @@ func newPickerServer(t *testing.T) pickerFixture {
 		require.NoError(t, err, "the picker tests need %s", program)
 	}
 	f := pickerFixture{launchFixture: newLaunchFixture(t)}
+	f.configHome = writeConfig(t, jiraConfigFor(f.config.JiraURL, f.config.JiraUser, f.config.JiraTokenPath))
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{
-		dataHomeVariable:      f.dataHome,
-		jiraURLVariable:       f.config.JiraURL,
-		jiraUserVariable:      f.config.JiraUser,
-		jiraTokenPathVariable: f.config.JiraTokenPath,
-		"PATH":                installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
+		dataHomeVariable:   f.dataHome,
+		configHomeVariable: f.configHome,
+		"PATH":             installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
 	} {
 		runTmux(t, f.socket, "set-environment", "-g", name, value)
 	}
@@ -605,6 +568,7 @@ func (f pickerFixture) runMM(t *testing.T, ctx context.Context, args ...string) 
 		"TMUX=",
 		"TMUX_TMPDIR="+f.defaultSocketDirectory(t),
 		dataHomeVariable+"="+f.dataHome,
+		configHomeVariable+"="+f.configHome,
 		homeVariable+"="+t.TempDir())
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -790,44 +754,4 @@ func TestFileDirectoriesReportAMissingDirectoryToThePicker(t *testing.T) {
 	t.Parallel()
 	_, err := fileDirectories{}.Resolve(filepath.Join(t.TempDir(), "missing"))
 	require.ErrorIs(t, err, picker.ErrNotDirectory)
-}
-
-func TestProjectMasksComeFromTheirVariableInOrder(t *testing.T) {
-	t.Parallel()
-	masks, err := readProjectMasks(lookupIn(map[string]string{}))
-	require.NoError(t, err)
-	want, err := picker.ParseProjectMasks([]string{"*.git"})
-	require.NoError(t, err)
-	require.Equal(t, want, masks, "an unset variable gives the default")
-
-	masks, err = readProjectMasks(lookupIn(map[string]string{projectMasksVariable: ""}))
-	require.NoError(t, err)
-	require.Empty(t, masks, "an empty value gives no masks")
-
-	masks, err = readProjectMasks(lookupIn(map[string]string{projectMasksVariable: "acme-*.repo:*.git:*"}))
-	require.NoError(t, err)
-	want, err = picker.ParseProjectMasks([]string{"acme-*.repo", "*.git", "*"})
-	require.NoError(t, err)
-	require.Equal(t, want, masks)
-}
-
-func TestBadProjectMaskIsAnErrorThatNamesTheVariable(t *testing.T) {
-	t.Parallel()
-	for _, value := range []string{"acme", "*.git:", ":*.git", "*.git::*", "a*b*", "*.git:plain"} {
-		_, err := readProjectMasks(lookupIn(map[string]string{projectMasksVariable: value}))
-		require.ErrorContains(t, err, projectMasksVariable, "%q", value)
-	}
-}
-
-func TestPickerSettingsRejectABadProjectMask(t *testing.T) {
-	t.Parallel()
-	environment := map[string]string{
-		homeVariable:          "/home/user",
-		jiraURLVariable:       "https://api.atlassian.com/ex/jira/cloud-id",
-		jiraUserVariable:      "user@example.com",
-		jiraTokenPathVariable: "/secrets/jira-token",
-		projectMasksVariable:  "acme",
-	}
-	_, err := readPickerSettings(lookupIn(environment), noEnviron, "/bin/mm")
-	require.ErrorContains(t, err, projectMasksVariable)
 }

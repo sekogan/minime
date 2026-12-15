@@ -40,13 +40,13 @@ install: check-prefix build
 	@echo
 	@echo 'Next steps. Do them once.'
 	@echo
-	@echo '1. Set these environment variables before tmux starts.'
-	@echo '   The tmux hooks and the popup get the environment of the tmux server.'
-	@echo '   MINIME_JIRA_URL         https://api.atlassian.com/ex/jira/<cloud ID>'
-	@echo '   MINIME_JIRA_USER        the email of your Atlassian account'
-	@echo '   MINIME_JIRA_TOKEN_PATH  a file with a scoped Jira API token. The scope "read:jira-work" is enough.'
-	@echo '   Optional: MINIME_PROJECT_MASKS  the project masks, separated by ":". The default is "*.git". See README.md.'
-	@echo '   Optional: MINIME_TICKET_SESSION_PROMPT_<N>  "name=text", the first message of a new session of a ticket. See README.md.'
+	@echo '1. Create the config file $$XDG_CONFIG_HOME/minime/config.yaml,'
+	@echo '   or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset. It holds:'
+	@echo '   jira:'
+	@echo '     url: https://api.atlassian.com/ex/jira/<cloud ID>'
+	@echo '     user: <the email of your Atlassian account>'
+	@echo '     token-path: <a file with a scoped Jira API token. The scope "read:jira-work" is enough.>'
+	@echo '   The keys "project-masks" and "ticket-session-prompts" are optional. See README.md.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
 	@echo '2. Add this line to ~/.tmux.conf:'

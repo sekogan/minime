@@ -142,13 +142,13 @@ func TestUnsetRequiredVariableIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, environment := range []map[string]string{
 		{},
-		{jiraURLVariable: ""},
+		{homeVariable: ""},
 	} {
-		_, err := requiredVariable(lookupIn(environment), jiraURLVariable)
+		_, err := requiredVariable(lookupIn(environment), homeVariable)
 		require.ErrorIs(t, err, errUnsetVariable)
-		require.ErrorContains(t, err, jiraURLVariable)
+		require.ErrorContains(t, err, homeVariable)
 	}
-	value, err := requiredVariable(func(string) (string, bool) { return "/work", true }, jiraURLVariable)
+	value, err := requiredVariable(func(string) (string, bool) { return "/work", true }, homeVariable)
 	require.NoError(t, err)
 	require.Equal(t, "/work", value)
 }
@@ -158,45 +158,5 @@ func lookupIn(environment map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		value, isSet := environment[name]
 		return value, isSet
-	}
-}
-
-func TestDataDirectoryIsMinimeUnderTheDataHome(t *testing.T) {
-	t.Parallel()
-	for _, environment := range []map[string]string{
-		{dataHomeVariable: "/xdg", homeVariable: "/home/user"},
-		{dataHomeVariable: "/xdg"},
-	} {
-		directory, err := readDataDirectory(lookupIn(environment))
-		require.NoError(t, err)
-		require.Equal(t, filepath.Join("/xdg", dataDirectoryName), directory)
-	}
-	for _, environment := range []map[string]string{
-		{homeVariable: "/home/user"},
-		{dataHomeVariable: "", homeVariable: "/home/user"},
-	} {
-		directory, err := readDataDirectory(lookupIn(environment))
-		require.NoError(t, err)
-		require.Equal(t, filepath.Join("/home/user", defaultDataHome, dataDirectoryName), directory)
-	}
-}
-
-func TestDataDirectoryNeedsAnAbsoluteDataHome(t *testing.T) {
-	t.Parallel()
-	for _, environment := range []map[string]string{
-		{},
-		{dataHomeVariable: "", homeVariable: ""},
-	} {
-		_, err := readDataDirectory(lookupIn(environment))
-		require.ErrorIs(t, err, errUnsetVariable)
-		require.ErrorContains(t, err, homeVariable)
-		require.ErrorContains(t, err, dataHomeVariable)
-	}
-	for _, environment := range []map[string]string{
-		{dataHomeVariable: "xdg", homeVariable: "/home/user"},
-		{homeVariable: "home/user"},
-	} {
-		_, err := readDataDirectory(lookupIn(environment))
-		require.ErrorIs(t, err, errRelativeDataHome)
 	}
 }

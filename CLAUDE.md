@@ -35,7 +35,7 @@ in every container.
 | "tmux", "fzf", "jira" | "model" |
 | "dirs" | nothing |
 | "plugin" | nothing |
-| "cli" | every package above |
+| "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
 
 Tests may also import testify.
@@ -51,8 +51,10 @@ Tests may also import testify.
 - The code that applies bridge logs stays in "track". It does not
   depend on "picker".
 - The code holds no local path and no personal detail of a user. Such
-  values come from "MINIME_*" environment variables. Only "cli" reads
-  them. A required variable that is unset is an error.
+  values come from the config file "minime/config.yaml" under the user
+  config directory of "os.UserConfigDir". Only "cli" reads it. A
+  missing file or a missing required key is an error. An unknown key
+  is an error.
 - A method that can block takes a "context.Context" first.
 - "model" and the application layer do not read the system clock.
   The caller passes the current time in.

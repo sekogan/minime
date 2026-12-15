@@ -38,20 +38,36 @@ A session can be tied to a Jira ticket.
 3. Find the cloud ID of your Jira site. The address
    "https://<site>.atlassian.net/_edge/tenant_info" returns it.
 
-4. Set these environment variables. Set them before tmux starts. The
-   tmux hooks and the popup get the environment of the tmux server.
+4. Create the config file "minime/config.yaml" in the user config
+   directory. That is "$XDG_CONFIG_HOME/minime/config.yaml". If
+   "XDG_CONFIG_HOME" is unset, the file is
+   "~/.config/minime/config.yaml". Each "mm" reads the file when it
+   needs it. A change takes effect without a restart of tmux. A missing
+   file, a missing required key and an unknown key are errors.
 
-   | Variable | Value |
-   |---|---|
-   | "MINIME_JIRA_URL" | "https://api.atlassian.com/ex/jira/<cloud ID>" |
-   | "MINIME_JIRA_USER" | the email of your Atlassian account |
-   | "MINIME_JIRA_TOKEN_PATH" | the path of the token file |
+   ```yaml
+   # Required. The access to Jira.
+   jira:
+     # "https://api.atlassian.com/ex/jira/" and the cloud ID of step 3.
+     url: https://api.atlassian.com/ex/jira/<cloud ID>
+     # The email of your Atlassian account.
+     user: user@example.com
+     # The path of the token file of step 2.
+     token-path: /home/user/.config/minime/jira-token
 
-   This variable is optional.
+   # Optional. The project masks, in order.
+   project-masks:
+     - "acme-*.repo"
+     - "*.git"
 
-   | Variable | Value |
-   |---|---|
-   | "MINIME_PROJECT_MASKS" | the project masks, separated by ":" |
+   # Optional. The session prompts, in order.
+   ticket-session-prompts:
+     - name: develop
+       prompt: /start-ticket-dev {ticket}
+     - name: review
+       prompt: |
+         Review {ticket}.
+   ```
 
    The picker shows the project of each session. The project comes
    from the last part of the session directory. A mask holds exactly
@@ -59,29 +75,16 @@ A session can be tied to a Jira ticket.
    has its text before and after "*" and something between. The text
    that "*" matches is the project. The first matching mask wins. With
    no matching mask the project is the whole name. For example, the
-   mask "acme-*.repo" turns "acme-api.repo" into "api". The default
-   is "*.git". An empty value turns the masks off.
+   mask "acme-*.repo" turns "acme-api.repo" into "api". Without the key
+   "project-masks" the masks are "*.git". An empty list turns the masks
+   off.
 
-   These variables are optional too. Each one adds a session prompt.
-
-   | Variable | Value |
-   |---|---|
-   | "MINIME_TICKET_SESSION_PROMPT_<N>" | "name=text" |
-
-   "<N>" is a decimal number. The numbers order the prompts. They can
-   have gaps. Two variables with the same number are an error. The name
-   ends at the first "=". The text is the rest. "{ticket}" in the text
-   stands for the ticket ID. No other "{...}" is allowed. The text must
-   not end in ";". For example:
-
-   ```
-   MINIME_TICKET_SESSION_PROMPT_1='develop=/start-ticket-dev {ticket}'
-   MINIME_TICKET_SESSION_PROMPT_2='explore=read {ticket}'
-   ```
-
-   Each prompt adds a row "create a new session: <name>..." to the
-   screen of a ticket. The new session gets the text as its first
-   message.
+   Each session prompt adds a row "create a new session: <name>..." to
+   the screen of a ticket. The new session gets the prompt as its first
+   message. The order of the list is the order of the rows. Two prompts
+   must not have the same name. "{ticket}" in a prompt stands for the
+   ticket ID. No other "{...}" is allowed. A prompt must not end in
+   ";".
 
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime".
