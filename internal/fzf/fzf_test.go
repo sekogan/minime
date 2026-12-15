@@ -36,8 +36,6 @@ const (
 	ticketHeader   = "TEST-TICKET-HEADER"
 	headerTail     = "TEST-HEADER-TAIL"
 	headerID       = "id-header"
-	alphaLabel     = "alpha 'label' {q} $(x)/"
-	betaLabel      = "beta-label/"
 	borderCorner   = "╭"
 	borderLine     = "─"
 	borderVertical = "│"
@@ -175,9 +173,7 @@ func runHelper(args []string) int {
 }
 
 // printRows takes the width, the mode and an optional ticket ID. Each
-// row ends with the width and the mode. The rows of the main list have a
-// preview label. The header and the row of the ticket list have none. A
-// width that is not a number is an error. So is an empty mode. If the
+// row ends with the width and the mode. A width that is not a number is an error. So is an empty mode. If the
 // rows file exists, printRows prints the header and then the content of
 // the file. Each run adds a line to the rows runs file and removes the
 // pending file.
@@ -188,7 +184,7 @@ func printRows(args []string) int {
 	if _, err := strconv.Atoi(args[0]); err != nil || args[1] == "" {
 		return 2
 	}
-	header := headerID + testSeparator + testSeparator + testHeader
+	header := headerID + testSeparator + testHeader
 	rowsPath := os.Getenv(rowsFileVariable)
 	if countRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFile)) != nil {
 		return 1
@@ -208,11 +204,11 @@ func printRows(args []string) int {
 	}
 	sizeAndMode := widthMark + args[0] + " " + modeMark + args[1]
 	rows := []string{
-		"id-alpha" + testSeparator + alphaLabel + testSeparator + "alpha row " + sizeAndMode,
-		"id-beta" + testSeparator + betaLabel + testSeparator + "beta row " + sizeAndMode,
+		"id-alpha" + testSeparator + "alpha row " + sizeAndMode,
+		"id-beta" + testSeparator + "beta row " + sizeAndMode,
 	}
 	if len(args) == 3 {
-		rows = []string{"id-gamma" + testSeparator + testSeparator + "gamma row of " + args[2] + " " + sizeAndMode}
+		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[2] + " " + sizeAndMode}
 	}
 	for _, row := range append([]string{header}, rows...) {
 		fmt.Println(row)
@@ -277,7 +273,7 @@ func printDirectories(args []string) int {
 		if i == 0 {
 			id, text = headerID, row
 		}
-		fmt.Println(id + testSeparator + testSeparator + text)
+		fmt.Println(id + testSeparator + text)
 	}
 	return 0
 }
@@ -411,20 +407,6 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	require.NotContains(t, screen, headerID)
 	require.Less(t, strings.Index(screen, testHeader), strings.Index(screen, "alpha row"), "the header is above the rows")
 	require.Less(t, strings.Index(screen, "alpha row"), strings.Index(screen, "beta row"), "the first row is on top")
-	m.pressKey("Escape")
-	require.Equal(t, Esc, m.waitForChoice().Key)
-}
-
-func TestPreviewLabelShowsTheHiddenLabelOfTheFocusedRow(t *testing.T) {
-	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
-	m.waitForScreen(alphaLabel)
-	require.Equal(t, 1, strings.Count(m.screen(), alphaLabel))
-	require.Contains(t, m.screen(), borderCorner+" "+alphaLabel+" "+borderLine, "the label is padded at the left corner")
-	require.NotContains(t, m.screen(), betaLabel, "the list hides the label")
-	m.pressKey("Down")
-	m.waitForScreen(betaLabel)
-	require.NotContains(t, m.screen(), alphaLabel)
 	m.pressKey("Escape")
 	require.Equal(t, Esc, m.waitForChoice().Key)
 }
@@ -612,7 +594,6 @@ func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, ticketList, "gamma row of "+string(testTicket))
 	require.NotContains(t, m.screen(), "alpha row")
-	require.Contains(t, m.screen(), borderCorner+borderLine, "an empty label leaves no gap in the border")
 	lines := screenLines(m.screen())
 	require.Contains(t, lines[1], ticketHeader, "the header follows the prompt: %q", lines)
 	require.Contains(t, lines[2], headerTail, "%q", lines)
@@ -797,10 +778,10 @@ func TestShellLineKeepsEachArgumentWhole(t *testing.T) {
 	require.Equal(t, `[it's][two words]["$HOME"][a;b][]`, string(output))
 }
 
-// testRow returns a row with the ID "id-<name>", the label and the text
+// testRow returns a row with the ID "id-<name>" and the text
 // "<name> row".
-func testRow(name, label string) string {
-	return "id-" + name + testSeparator + label + testSeparator + name + " row"
+func testRow(name string) string {
+	return "id-" + name + testSeparator + name + " row"
 }
 
 // setRows makes the rows helper print the rows from now on. Then the
@@ -861,7 +842,7 @@ func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
 	t.Parallel()
 	for _, shown := range []Menu{mainList, ticketList} {
 		m := openMenu(t, shown, " row")
-		m.setRows(testRow("delta", ""))
+		m.setRows(testRow("delta"))
 		m.waitForScreen("delta row")
 		m.pressKey("Enter")
 		require.Equal(t, "id-delta", m.waitForChoice().RowID)
@@ -873,7 +854,7 @@ func TestTypedTextSurvivesARefresh(t *testing.T) {
 	m := openMenu(t, mainList, "beta row")
 	m.typeText("eta")
 	m.waitForScreen("1/2")
-	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("zeta", ""))
+	m.setRows(testRow("alpha"), testRow("beta"), testRow("zeta"))
 	m.waitForScreen("zeta row")
 	require.Contains(t, m.screen(), "2/3")
 	m.pressKey("Enter")
@@ -884,11 +865,10 @@ func TestTypedTextSurvivesARefresh(t *testing.T) {
 func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, mainList, "beta row")
-	m.waitForScreen(alphaLabel)
-	m.setRows(testRow("beta", betaLabel), testRow("alpha", alphaLabel))
+	m.waitForScreen(previewPrefix + "id-alpha")
+	m.setRows(testRow("beta"), testRow("alpha"))
 	m.waitForOrder("beta", "alpha")
 	m.waitForScreen(previewPrefix + "id-beta")
-	m.waitForScreen(betaLabel)
 	m.pressKey("Enter")
 
 	require.Equal(t, "id-beta", m.waitForChoice().RowID)
@@ -897,17 +877,17 @@ func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 func TestCursorFollowsItsRowAfterAMove(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, mainList, "beta row")
-	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("gamma", ""))
+	m.setRows(testRow("alpha"), testRow("beta"), testRow("gamma"))
 	m.waitForScreen("gamma row")
 	m.pressKey("Down")
 	m.waitForScreen(previewPrefix + "id-beta")
-	m.setRows(testRow("beta", ""), testRow("gamma", ""), testRow("alpha", ""))
+	m.setRows(testRow("beta"), testRow("gamma"), testRow("alpha"))
 	m.waitForOrder("beta", "gamma", "alpha")
 	m.pressKey("C-n")
 	m.waitForScreen(previewPrefix + "id-gamma")
-	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("gamma", ""))
+	m.setRows(testRow("alpha"), testRow("beta"), testRow("gamma"))
 	m.waitForOrder("alpha", "beta", "gamma")
-	m.setRows(testRow("gamma", ""), testRow("alpha", ""), testRow("beta", ""))
+	m.setRows(testRow("gamma"), testRow("alpha"), testRow("beta"))
 	m.waitForOrder("gamma", "alpha", "beta")
 	m.pressKey("Enter")
 
@@ -933,7 +913,7 @@ func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
 	m.waitForChecks(2)
 	require.Equal(t, rowsRuns, m.runs(rowsRunsFile))
 
-	m.setRows(testRow("delta", ""))
+	m.setRows(testRow("delta"))
 	m.waitForScreen("delta row")
 	rowsRuns = m.runs(rowsRunsFile)
 	m.waitForChecks(2)
@@ -945,7 +925,7 @@ func TestFullReloadShowsRowsThatTheCheckMissed(t *testing.T) {
 	interval := 500 * time.Millisecond
 	m := openMenuWithFullReload(t, mainList, "beta row", interval)
 	start := time.Now()
-	m.setRowsUnseen(testRow("delta", ""))
+	m.setRowsUnseen(testRow("delta"))
 	m.waitForScreen("delta row")
 	require.Less(t, time.Since(start), 2*interval)
 }

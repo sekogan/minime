@@ -25,6 +25,9 @@ const directoryPrompt = "directory? > "
 // homePrefix starts a typed path under the home directory.
 const homePrefix = "~/"
 
+// ErrNotDirectory tells that a path does not name a directory.
+var ErrNotDirectory = errors.New("not a directory")
+
 var (
 	errNoAction         = errors.New("no row matches and the text is not a ticket ID")
 	errBadChoice        = errors.New("bad choice from the menu")
@@ -33,7 +36,6 @@ var (
 	errUnexpectedTicket = errors.New("unexpected ticket from the lookup")
 	errRelativeHome     = errors.New("the home directory is not an absolute path")
 	errBadDirectory     = errors.New("no row matches and the text is not an absolute path or a path under ~/")
-	errNotDirectory     = errors.New("not a directory")
 	errBadMode          = errors.New("bad mode of the menu")
 )
 
@@ -500,30 +502,19 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	})
 }
 
-// startSessionIn starts a new session in the directory and shows it. A
+// startSessionIn starts a new session in the directory and shows it. The
+// session works in the directory with every symbolic link resolved. A
 // path that is not a directory now is an error.
 func (p *Picker) startSessionIn(ctx context.Context, directory string, ticket model.TicketID, now time.Time) error {
-	err := p.checkDirectory(directory)
+	resolved, err := p.directories.Resolve(directory)
 	if err != nil {
 		return err
 	}
-	instance, err := p.launcher.Start(ctx, directory, ticket, now)
+	instance, err := p.launcher.Start(ctx, resolved, ticket, now)
 	if err != nil {
 		return err
 	}
 	return p.screen.Show(ctx, instance)
-}
-
-// checkDirectory returns an error if the path is not a directory now.
-func (p *Picker) checkDirectory(path string) error {
-	isDirectory, err := p.directories.IsDirectory(path)
-	if err != nil {
-		return err
-	}
-	if !isDirectory {
-		return fmt.Errorf("%w: %q", errNotDirectory, path)
-	}
-	return nil
 }
 
 // typedDirectory returns the path that the user typed in the directory

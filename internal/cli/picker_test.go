@@ -785,3 +785,9 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line of every client")
 	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
 }
+
+func TestFileDirectoriesReportAMissingDirectoryToThePicker(t *testing.T) {
+	t.Parallel()
+	_, err := fileDirectories{}.Resolve(filepath.Join(t.TempDir(), "missing"))
+	require.ErrorIs(t, err, picker.ErrNotDirectory)
+}

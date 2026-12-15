@@ -4,6 +4,7 @@ package dirs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 )
 
 const hiddenPrefix = "."
+
+// ErrNotDirectory tells that a path does not name a directory.
+var ErrNotDirectory = errors.New("not a directory")
 
 // IsDirectory reports whether the path names a directory. It follows
 // symbolic links. A path that does not exist is not a directory. Any
@@ -25,6 +29,21 @@ func IsDirectory(path string) (bool, error) {
 		return false, err
 	}
 	return info.IsDir(), nil
+}
+
+// Resolve returns the path of a directory with every symbolic link in it
+// replaced by its target, as "pwd -P" does. A path that is not a
+// directory is an error that wraps ErrNotDirectory. A path that does not
+// exist is not a directory.
+func Resolve(path string) (string, error) {
+	isDirectory, err := IsDirectory(path)
+	if err != nil {
+		return "", err
+	}
+	if !isDirectory {
+		return "", fmt.Errorf("%w: %q", ErrNotDirectory, path)
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 // Walk calls visit for the root and for every directory under it. It

@@ -253,6 +253,14 @@ func (fileDirectories) IsDirectory(path string) (bool, error) {
 	return dirs.IsDirectory(path)
 }
 
+func (fileDirectories) Resolve(path string) (string, error) {
+	resolved, err := dirs.Resolve(path)
+	if errors.Is(err, dirs.ErrNotDirectory) {
+		return "", fmt.Errorf("%w: %q", picker.ErrNotDirectory, path)
+	}
+	return resolved, err
+}
+
 func (fileDirectories) Walk(ctx context.Context, root string, visit func(path string) error) error {
 	return dirs.Walk(ctx, root, visit)
 }

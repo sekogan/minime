@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,10 +15,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// FieldSeparator ends each of the two hidden fields at the start of a
-// row. The first field is the row ID. The second is the preview label.
-// The rest of the row is the text that the user sees. No field holds
-// the separator.
+// FieldSeparator ends the hidden row ID at the start of a row. The rest
+// of the row is the text that the user sees. The row ID never holds the
+// separator.
 const FieldSeparator = "\t"
 
 const (
@@ -145,6 +143,7 @@ type rowCells struct {
 	isUnread bool
 	priority model.Priority
 	ticket   string
+	project  string
 	sessions string
 	name     string
 	age      string
@@ -164,6 +163,7 @@ const (
 	kindHeader     = "KIND"
 	priorityHeader = "P"
 	ticketIDHeader = "TICKET"
+	projectHeader  = "PROJECT"
 	sessionsHeader = "SESSIONS"
 	nameHeader     = "NAME"
 	titleHeader    = "TITLE"
@@ -182,10 +182,12 @@ type table struct {
 }
 
 // sessionsTable returns the table of the sessions view. Its lines fill
-// the width in terminal cells.
-func sessionsTable(m *model.Model, width int) table {
+// the width in terminal cells. The projects are the project names of its
+// sessions.
+func sessionsTable(m *model.Model, projects map[model.SessionID]string, width int) table {
 	ticket := ticketColumn(m)
-	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{ticket, lastColumn(nameHeader, width, ticket)}}
+	project := projectColumn(projects)
+	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{ticket, project, lastColumn(nameHeader, width, ticket, project)}}
 }
 
 // ticketsTable returns the table of the tickets view. Its lines fill the
@@ -199,8 +201,9 @@ func ticketsTable(m *model.Model, width int) table {
 
 // ticketListTable returns the table of the ticket list. Its lines fill
 // the width in terminal cells.
-func ticketListTable(width int) table {
-	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{lastColumn(nameHeader, width)}}
+func ticketListTable(projects map[model.SessionID]string, width int) table {
+	project := projectColumn(projects)
+	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{project, lastColumn(nameHeader, width, project)}}
 }
 
 // ticketColumn returns the column of the ticket IDs.
@@ -326,11 +329,9 @@ func NewList(store Store, refresher Refresher, screen Screen, directories Direct
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home}
 }
 
-// row is one line of a list before it is sorted. The label names what
-// the preview shows. It can be empty.
+// row is one line of a list before it is sorted.
 type row struct {
 	id       RowID
-	label    string
 	text     string
 	group    int
 	priority model.Priority
@@ -341,10 +342,9 @@ type row struct {
 // sessions and the action that creates a free session. TicketsView
 // prints the tickets. For a ticket other than NoTicket Rows prints the
 // ticket list of that ticket in either view. A mode that is not a view
-// is an error. Each line is the row ID, the field separator, the preview
-// label, the field separator and the text. The first line is the header
-// that names the columns. The order of the other lines is the order of
-// the list. The header and the object rows fill the width in terminal
+// is an error. Each line is the row ID, the field separator and the
+// text. The first line is the header that names the columns. The order
+// of the other lines is the order of the list. The header and the object rows fill the width in terminal
 // cells.
 //
 // Rows first brings the model up to date. A failed refresh does not stop
@@ -371,8 +371,9 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket mod
 		if err != nil {
 			return err
 		}
-		shape = ticketListTable(width)
-		rows, err = ticketRows(m, shape.middle, ticket, paneTitles, now)
+		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsOfTicket(ticket))}
+		shape = ticketListTable(names.projects, width)
+		rows, err = ticketRows(m, shape.middle, ticket, names, now)
 		if err != nil {
 			return err
 		}
@@ -381,8 +382,9 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket mod
 		if err != nil {
 			return err
 		}
-		shape = sessionsTable(m, width)
-		rows = sessionsViewRows(m, shape.middle, paneTitles, now)
+		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.Sessions())}
+		shape = sessionsTable(m, names.projects, width)
+		rows = sessionsViewRows(m, shape.middle, names, now)
 	case view == TicketsView:
 		shape = ticketsTable(m, width)
 		rows = ticketsViewRows(m, shape.middle, now)
@@ -399,17 +401,17 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket mod
 	return nil
 }
 
-// writeRow writes the row as one line: the row ID, the field separator,
-// the preview label, the field separator and the text.
+// writeRow writes the row as one line: the row ID, the field separator
+// and the text.
 func writeRow(w io.Writer, r row) error {
-	_, err := io.WriteString(w, string(r.id)+FieldSeparator+r.label+FieldSeparator+r.text+"\n")
+	_, err := io.WriteString(w, string(r.id)+FieldSeparator+r.text+"\n")
 	return err
 }
 
-func sessionsViewRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
+func sessionsViewRows(m *model.Model, middle []column, names sessionNames, now time.Time) []row {
 	var rows []row
 	for _, session := range m.Sessions() {
-		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), paneTitles, now))
+		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), names, now))
 	}
 	sortRows(rows)
 	return append(rows, actionRow(newFreeRowID(), "create a new free session..."))
@@ -462,11 +464,11 @@ func ticketHeader(ticket model.Ticket) []string {
 	return []string{facts, cleanLine(ticket.Title), ""}
 }
 
-func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) ([]row, error) {
+func ticketRows(m *model.Model, middle []column, ticket model.TicketID, names sessionNames, now time.Time) ([]row, error) {
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	sessions := ticketSessionRows(m, middle, ticket, paneTitles, now)
+	sessions := ticketSessionRows(m, middle, ticket, names, now)
 	rows := append(sessions,
 		actionRow(newSessionRowID(ticket), "create a new session..."),
 		actionRow(updateTicketRowID(ticket), "update from Jira"))
@@ -476,41 +478,43 @@ func ticketRows(m *model.Model, middle []column, ticket model.TicketID, paneTitl
 	return rows, nil
 }
 
-func ticketSessionRows(m *model.Model, middle []column, ticket model.TicketID, paneTitles map[model.InstanceID]string, now time.Time) []row {
+func ticketSessionRows(m *model.Model, middle []column, ticket model.TicketID, names sessionNames, now time.Time) []row {
 	var rows []row
 	for _, session := range m.SessionsOfTicket(ticket) {
-		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), paneTitles, now))
+		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), names, now))
 	}
 	sortRows(rows)
 	return rows
 }
 
-func sessionListRow(middle []column, session model.Session, priority model.Priority, paneTitles map[model.InstanceID]string, now time.Time) row {
+// sessionNames are the names that the rows of sessions show and that
+// do not come from the sessions alone. The pane titles name the live
+// sessions. The projects map holds the project name of each session.
+type sessionNames struct {
+	paneTitles map[model.InstanceID]string
+	projects   map[model.SessionID]string
+}
+
+func sessionListRow(middle []column, session model.Session, priority model.Priority, names sessionNames, now time.Time) row {
 	ticket := noTicketMark
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
 	}
 	return row{
-		id:    sessionRowID(session.ID),
-		label: sessionLabel(session),
+		id: sessionRowID(session.ID),
 		text: rowText(middle, stateStyles[session.State], rowCells{
 			word:     string(session.State),
 			isUnread: session.IsUnread(),
 			priority: priority,
 			ticket:   ticket,
-			name:     cleanLine(sessionDisplayName(session, paneTitles)),
+			project:  names.projects[session.ID],
+			name:     cleanLine(sessionDisplayName(session, names.paneTitles)),
 			age:      age(session.StateSince, now),
 		}),
 		group:    sessionGroup(session),
 		priority: priority,
 		activity: session.StateSince,
 	}
-}
-
-// sessionLabel returns the preview label of a session. It names the
-// last element of its work directory with a slash at the end.
-func sessionLabel(session model.Session) string {
-	return "directory: " + cleanLine(strings.TrimSuffix(filepath.Base(session.WorkDir), "/")) + "/"
 }
 
 // sessionDisplayName returns the pane title of a live session, as tmux

@@ -35,7 +35,6 @@ func directoryPaths(t *testing.T, rows []printedRow) []string {
 		kind, path, err := parseRowID(row.id)
 		require.NoError(t, err)
 		require.Equal(t, directoryRow, kind, "%q", row.id)
-		require.Empty(t, row.label, "%q", row.id)
 		require.Equal(t, path, row.text, "%q", row.id)
 		paths = append(paths, path)
 	}

@@ -27,6 +27,11 @@ type Directories interface {
 	// IsDirectory reports whether the path names a directory. A path that
 	// does not exist is not a directory.
 	IsDirectory(path string) (bool, error)
+	// Resolve returns the path of a directory with every symbolic link in
+	// it replaced by its target. A path that is not a directory is an
+	// error that wraps ErrNotDirectory. A path that does not exist is not
+	// a directory.
+	Resolve(path string) (string, error)
 	// Walk calls visit for the root and for every directory under it. It
 	// stops with the error of visit or of the context.
 	Walk(ctx context.Context, root string, visit func(path string) error) error
@@ -34,7 +39,7 @@ type Directories interface {
 
 // Directories prints the rows of the directory menu in the form of Rows.
 // The first line is the header. It names the mode. Each other line is the
-// row of one directory. It has no preview label. Its text is the path.
+// row of one directory. Its text is the path.
 //
 // RecentDirectories prints the distinct work directories of the sessions.
 // It prints at most maxRecentDirectories of them. A directory that no
