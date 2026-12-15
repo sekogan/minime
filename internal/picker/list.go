@@ -82,7 +82,8 @@ var kindWords = map[model.TicketKind]string{
 const otherTicketGlyph = "🎫"
 
 // ticketStyle returns the look of a ticket row and the word of its kind.
-// The word takes the place of a state word.
+// The word stands in the word column. It is dim. The rest of the row is
+// not quiet, because the tickets view holds only tickets.
 func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 	glyph, hasGlyph := kindGlyphs[ticket.Kind]
 	word := kindWords[ticket.Kind]
@@ -90,7 +91,7 @@ func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 		glyph = otherTicketGlyph
 		word = strings.ToLower(cleanLine(string(ticket.Type)))
 	}
-	return stateStyle{glyph: glyph, color: quietColor, isQuiet: true}, word
+	return stateStyle{glyph: glyph, color: quietColor}, word
 }
 
 // priorityStyle is the look of the priority cell of a row. The symbol
@@ -132,8 +133,7 @@ const (
 	// here after the user looks at it, because unread is only a
 	// notification.
 	activeGroup
-	// pastGroup holds the tickets and the stopped sessions. It is a log
-	// of past activity.
+	// pastGroup holds the stopped sessions. It is a log of past activity.
 	pastGroup
 	actionGroup
 )
@@ -141,10 +141,11 @@ const (
 // rowCells are the texts of one object row. A table shows those that
 // its middle columns pick.
 type rowCells struct {
-	state    string
+	word     string
 	isUnread bool
 	priority model.Priority
 	ticket   string
+	sessions string
 	name     string
 	age      string
 }
@@ -160,47 +161,74 @@ type column struct {
 
 const (
 	stateHeader    = "STATE"
+	kindHeader     = "KIND"
 	priorityHeader = "P"
+	ticketIDHeader = "TICKET"
+	sessionsHeader = "SESSIONS"
 	nameHeader     = "NAME"
+	titleHeader    = "TITLE"
 	ageHeader      = "AGE"
 )
 
 var markWidth = utf8.RuneCountInString(unreadMark)
 
-// mainColumns returns the middle columns of the main list. Its lines
-// fill the width in terminal cells.
-func mainColumns(m *model.Model, width int) []column {
-	ticketColumn := column{name: "TICKET", width: ticketColumnWidth(m), text: func(cells rowCells) string { return cells.ticket }}
-	return []column{ticketColumn, nameColumn(width, ticketColumn)}
+// table is the shape of one table. wordHeader names the word column
+// after the glyph. markHeader names the mark column. The middle columns
+// come after the age.
+type table struct {
+	wordHeader string
+	markHeader string
+	middle     []column
 }
 
-// ticketListColumns returns the middle columns of the ticket list. Its
-// lines fill the width in terminal cells.
-func ticketListColumns(width int) []column {
-	return []column{nameColumn(width)}
+// sessionsTable returns the table of the sessions view. Its lines fill
+// the width in terminal cells.
+func sessionsTable(m *model.Model, width int) table {
+	ticket := ticketColumn(m)
+	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{ticket, lastColumn(nameHeader, width, ticket)}}
 }
 
-// nameColumn returns the name column of a table of the width. It is the
-// last column. The fixed middle columns come before it. The name column
-// takes the cells that the rest of a line leaves. It is never narrower
-// than minimumNameWidth.
-func nameColumn(width int, fixed ...column) column {
+// ticketsTable returns the table of the tickets view. Its lines fill the
+// width in terminal cells. The word column shows the kind of a ticket. A
+// ticket is never unread. So the mark column has no name.
+func ticketsTable(m *model.Model, width int) table {
+	ticket := ticketColumn(m)
+	sessions := column{name: sessionsHeader, width: utf8.RuneCountInString(sessionsHeader), text: func(cells rowCells) string { return cells.sessions }}
+	return table{wordHeader: kindHeader, middle: []column{ticket, sessions, lastColumn(titleHeader, width, ticket, sessions)}}
+}
+
+// ticketListTable returns the table of the ticket list. Its lines fill
+// the width in terminal cells.
+func ticketListTable(width int) table {
+	return table{wordHeader: stateHeader, markHeader: unreadMark, middle: []column{lastColumn(nameHeader, width)}}
+}
+
+// ticketColumn returns the column of the ticket IDs.
+func ticketColumn(m *model.Model) column {
+	return column{name: ticketIDHeader, width: ticketColumnWidth(m), text: func(cells rowCells) string { return cells.ticket }}
+}
+
+// lastColumn returns the last column of a table of the width. It has the
+// name and shows the name cell of a row. The fixed middle columns come
+// before it. The last column takes the cells that the rest of a line
+// leaves. It is never narrower than minimumNameWidth.
+func lastColumn(name string, width int, fixed ...column) column {
 	texts := make([]string, 0, len(fixed)+1)
 	for _, c := range fixed {
 		texts = append(texts, fit(c.name, c.width))
 	}
 	used := utf8.RuneCountInString(tableLine{middle: append(texts, "")}.text())
-	return column{name: nameHeader, width: max(width-used, minimumNameWidth), text: func(cells rowCells) string { return cells.name }}
+	return column{name: name, width: max(width-used, minimumNameWidth), text: func(cells rowCells) string { return cells.name }}
 }
 
 // tableLine is one line of a table: the header or an object row. Every
 // line has the same frame before the middle columns. The glyph, the
-// state, the mark, the priority and the age come first. The middle
+// word, the mark, the priority and the age come first. The middle
 // columns come last.
 type tableLine struct {
 	glyph         string
-	state         string
-	stateColor    string
+	word          string
+	wordColor     string
 	mark          string
 	markColor     string
 	priority      string
@@ -212,15 +240,15 @@ type tableLine struct {
 }
 
 // text returns the line. Each part has its own color, so no reset cuts
-// another color short. Only the state word has the state color, not its
+// another color short. Only the word has the word color, not its
 // padding. The age is right-aligned. The mark and the priority each
 // have markGap on both sides. All other columns have columnGap between
 // them.
 func (l tableLine) text() string {
-	word := cut(l.state, stateWordWidth)
+	word := cut(l.word, stateWordWidth)
 	ageText := cut(l.age, ageWidth)
 	return columns(
-		glyphCell(l.glyph)+" "+paint(l.stateColor, word)+padding(word, stateWordWidth)+
+		glyphCell(l.glyph)+" "+paint(l.wordColor, word)+padding(word, stateWordWidth)+
 			markGap+paint(l.markColor, fit(l.mark, markWidth))+markGap+
 			paint(l.priorityColor, fit(l.priority, priorityWidth))+markGap+
 			paint(l.ageColor, padding(ageText, ageWidth)+ageText),
@@ -228,14 +256,13 @@ func (l tableLine) text() string {
 	)
 }
 
-// headerText returns the header of a table with the middle columns. It
-// names the columns. The mark column shows the unread mark.
-func headerText(middle []column) string {
-	names := make([]string, 0, len(middle))
-	for _, c := range middle {
+// header returns the header line of the table. It names the columns.
+func (t table) header() string {
+	names := make([]string, 0, len(t.middle))
+	for _, c := range t.middle {
 		names = append(names, fit(c.name, c.width))
 	}
-	return tableLine{state: stateHeader, mark: unreadMark, priority: priorityHeader, age: ageHeader, middle: names}.text()
+	return tableLine{word: t.wordHeader, mark: t.markHeader, priority: priorityHeader, age: ageHeader, middle: names}.text()
 }
 
 // glyphCell returns the glyph. An empty glyph becomes blank cells of the
@@ -310,43 +337,59 @@ type row struct {
 	activity time.Time
 }
 
-// Rows prints the main list. For a ticket other than NoTicket it prints
-// the ticket list of that ticket. Each line is the row ID, the field
-// separator, the preview label, the field separator and the text. The
-// first line is the header that names the
-// columns. The order of the other lines is the order of the list. The
-// header and the object rows fill the width in terminal cells.
+// Rows prints the main list in the view. SessionsView prints the
+// sessions and the action that creates a free session. TicketsView
+// prints the tickets. For a ticket other than NoTicket Rows prints the
+// ticket list of that ticket in either view. A mode that is not a view
+// is an error. Each line is the row ID, the field separator, the preview
+// label, the field separator and the text. The first line is the header
+// that names the columns. The order of the other lines is the order of
+// the list. The header and the object rows fill the width in terminal
+// cells.
 //
 // Rows first brings the model up to date. A failed refresh does not stop
 // the rows. Rows then prints the rows of the stored model and returns
 // the error of the refresh.
-func (l *List) Rows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
+func (l *List) Rows(ctx context.Context, w io.Writer, view Mode, ticket model.TicketID, width int, now time.Time) error {
+	if !isView(view) {
+		return fmt.Errorf("%w %q", errBadMode, view)
+	}
 	refreshErr := l.refresher.Refresh(ctx, now)
-	return errors.Join(l.printRows(ctx, w, ticket, width, now), refreshErr)
+	return errors.Join(l.printRows(ctx, w, view, ticket, width, now), refreshErr)
 }
 
-func (l *List) printRows(ctx context.Context, w io.Writer, ticket model.TicketID, width int, now time.Time) error {
+func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket model.TicketID, width int, now time.Time) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err
 	}
-	paneTitles, err := l.screen.PaneTitles(ctx)
-	if err != nil {
-		return err
-	}
-	var middle []column
+	var shape table
 	var rows []row
-	if ticket == model.NoTicket {
-		middle = mainColumns(m, width)
-		rows = mainRows(m, middle, paneTitles, now)
-	} else {
-		middle = ticketListColumns(width)
-		rows, err = ticketRows(m, middle, ticket, paneTitles, now)
+	switch {
+	case ticket != model.NoTicket:
+		paneTitles, err := l.screen.PaneTitles(ctx)
 		if err != nil {
 			return err
 		}
+		shape = ticketListTable(width)
+		rows, err = ticketRows(m, shape.middle, ticket, paneTitles, now)
+		if err != nil {
+			return err
+		}
+	case view == SessionsView:
+		paneTitles, err := l.screen.PaneTitles(ctx)
+		if err != nil {
+			return err
+		}
+		shape = sessionsTable(m, width)
+		rows = sessionsViewRows(m, shape.middle, paneTitles, now)
+	case view == TicketsView:
+		shape = ticketsTable(m, width)
+		rows = ticketsViewRows(m, shape.middle, now)
+	default:
+		return fmt.Errorf("%w %q", errBadMode, view)
 	}
-	header := row{text: headerText(middle)}
+	header := row{text: shape.header()}
 	for _, r := range append([]row{header}, rows...) {
 		err = writeRow(w, r)
 		if err != nil {
@@ -363,29 +406,41 @@ func writeRow(w io.Writer, r row) error {
 	return err
 }
 
-func mainRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
+func sessionsViewRows(m *model.Model, middle []column, paneTitles map[model.InstanceID]string, now time.Time) []row {
 	var rows []row
 	for _, session := range m.Sessions() {
 		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), paneTitles, now))
 	}
+	sortRows(rows)
+	return append(rows, actionRow(newFreeRowID(), "create a new free session..."))
+}
+
+// ticketsViewRows returns a row for each ticket. The ticket with the
+// latest activity comes first. A row shows the number of the sessions of
+// its ticket.
+func ticketsViewRows(m *model.Model, middle []column, now time.Time) []row {
+	var rows []row
 	for _, ticket := range m.Tickets() {
-		activity := ticketActivity(m.SessionsOfTicket(ticket.ID))
+		sessions := m.SessionsOfTicket(ticket.ID)
+		activity := ticketActivity(sessions)
 		style, word := ticketStyle(ticket)
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
 			text: rowText(middle, style, rowCells{
-				state:    word,
+				word:     word,
 				priority: ticket.Priority,
 				ticket:   cleanLine(string(ticket.ID)),
+				sessions: strconv.Itoa(len(sessions)),
 				name:     cleanLine(ticket.Title),
 				age:      age(activity, now),
 			}),
-			group:    pastGroup,
 			activity: activity,
 		})
 	}
-	sortRows(rows)
-	return append(rows, actionRow(newFreeRowID(), "create a new free session..."))
+	slices.SortStableFunc(rows, func(a, b row) int {
+		return b.activity.Compare(a.activity)
+	})
+	return rows
 }
 
 // ticketHeader returns the header lines of the ticket list of the
@@ -439,7 +494,7 @@ func sessionListRow(middle []column, session model.Session, priority model.Prior
 		id:    sessionRowID(session.ID),
 		label: sessionLabel(session),
 		text: rowText(middle, stateStyles[session.State], rowCells{
-			state:    string(session.State),
+			word:     string(session.State),
 			isUnread: session.IsUnread(),
 			priority: priority,
 			ticket:   ticket,
@@ -542,8 +597,8 @@ func rowText(middle []column, style stateStyle, cells rowCells) string {
 	}
 	return tableLine{
 		glyph:         style.glyph,
-		state:         cells.state,
-		stateColor:    style.color,
+		word:          cells.word,
+		wordColor:     style.color,
 		mark:          mark,
 		markColor:     markColor,
 		priority:      priority.symbol,

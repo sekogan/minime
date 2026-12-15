@@ -29,6 +29,8 @@ const (
 	allHeader      = "TEST-ALL-HEADER"
 	recentMode     = "test-recent"
 	allMode        = "test-all"
+	listMode       = "test-view"
+	modeMark       = "mode="
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
 	ticketHeader   = "TEST-TICKET-HEADER"
@@ -68,6 +70,12 @@ const (
 	testCheckInterval = 100 * time.Millisecond
 	// noFullReload is a full reload interval that no test outlasts.
 	noFullReload = time.Hour
+)
+
+// The lists of the tests. Both have a mode.
+var (
+	mainList   = Menu{Kind: MainList, Mode: listMode}
+	ticketList = Menu{Kind: TicketList, Ticket: testTicket, Mode: listMode}
 )
 
 // testKeys are the keys of every test menu. Ctrl-C has no hint.
@@ -129,7 +137,7 @@ func runHelper(args []string) int {
 		return 2
 	}
 	recordDirectory := args[0]
-	menu := Menu{Kind: MenuKind(kind), Directories: DirectoryMode(args[2]), Ticket: model.TicketID(args[3]), Query: args[4]}
+	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), Ticket: model.TicketID(args[3]), Query: args[4]}
 	program, err := os.Executable()
 	if err != nil {
 		return 1
@@ -166,17 +174,18 @@ func runHelper(args []string) int {
 	return 0
 }
 
-// printRows takes the width and an optional ticket ID. Each row ends
-// with the width. The rows of the main list have a preview label. The
-// header and the row of the ticket list have none. A width that is not
-// a number is an error. If the rows file exists, printRows prints the
-// header and then the content of the file. Each run adds a line to the
-// rows runs file and removes the pending file.
+// printRows takes the width, the mode and an optional ticket ID. Each
+// row ends with the width and the mode. The rows of the main list have a
+// preview label. The header and the row of the ticket list have none. A
+// width that is not a number is an error. So is an empty mode. If the
+// rows file exists, printRows prints the header and then the content of
+// the file. Each run adds a line to the rows runs file and removes the
+// pending file.
 func printRows(args []string) int {
-	if len(args) < 1 || len(args) > 2 {
+	if len(args) < 2 || len(args) > 3 {
 		return 2
 	}
-	if _, err := strconv.Atoi(args[0]); err != nil {
+	if _, err := strconv.Atoi(args[0]); err != nil || args[1] == "" {
 		return 2
 	}
 	header := headerID + testSeparator + testSeparator + testHeader
@@ -197,13 +206,13 @@ func printRows(args []string) int {
 	if !errors.Is(err, os.ErrNotExist) {
 		return 1
 	}
-	width := widthMark + args[0]
+	sizeAndMode := widthMark + args[0] + " " + modeMark + args[1]
 	rows := []string{
-		"id-alpha" + testSeparator + alphaLabel + testSeparator + "alpha row " + width,
-		"id-beta" + testSeparator + betaLabel + testSeparator + "beta row " + width,
+		"id-alpha" + testSeparator + alphaLabel + testSeparator + "alpha row " + sizeAndMode,
+		"id-beta" + testSeparator + betaLabel + testSeparator + "beta row " + sizeAndMode,
 	}
-	if len(args) == 2 {
-		rows = []string{"id-gamma" + testSeparator + testSeparator + "gamma row of " + args[1] + " " + width}
+	if len(args) == 3 {
+		rows = []string{"id-gamma" + testSeparator + testSeparator + "gamma row of " + args[2] + " " + sizeAndMode}
 	}
 	for _, row := range append([]string{header}, rows...) {
 		fmt.Println(row)
@@ -320,7 +329,7 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		rowsFileVariable+"="+filepath.Join(m.recordDirectory, rowsFile),
-		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Directories), string(shown.Ticket), shown.Query,
+		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.Ticket), shown.Query,
 		interval.String())
 	m.waitForScreen(shownText)
 	return m
@@ -392,7 +401,7 @@ func (m menu) waitForChoice() Choice {
 
 func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	screen := m.screen()
 	require.Contains(t, screen, "alpha row")
@@ -408,7 +417,7 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 
 func TestPreviewLabelShowsTheHiddenLabelOfTheFocusedRow(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForScreen(alphaLabel)
 	require.Equal(t, 1, strings.Count(m.screen(), alphaLabel))
 	require.Contains(t, m.screen(), borderCorner+" "+alphaLabel+" "+borderLine, "the label is padded at the left corner")
@@ -422,7 +431,7 @@ func TestPreviewLabelShowsTheHiddenLabelOfTheFocusedRow(t *testing.T) {
 
 func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.typeText("nothing matches")
 	m.waitForScreen("0/2")
 	require.Contains(t, m.screen(), testHeader, "typed text does not filter the header")
@@ -462,7 +471,7 @@ func (m menu) requireShownNumber(screen, text string) int {
 
 func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	screen := m.screen()
 	listWidth := m.requireShownNumber(screen, "alpha row "+widthMark)
@@ -485,7 +494,7 @@ func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
 
 func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")
@@ -495,7 +504,7 @@ func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
 
 func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.typeText("PROJ-1 'x")
 	m.waitForScreen("0/2")
 	m.pressKey("Enter")
@@ -505,7 +514,7 @@ func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
 
 func TestRowsKeepTheirOrderWhileTheUserTypes(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.typeText("row")
 	m.waitForScreen("2/2")
 	m.pressKey("Enter")
@@ -518,7 +527,7 @@ func TestEscReturnsEscWithAndWithoutAMatchingRow(t *testing.T) {
 	for _, typed := range []string{"", "nothing matches"} {
 		t.Run(typed, func(t *testing.T) {
 			t.Parallel()
-			m := openMenu(t, Menu{Kind: MainList}, "beta row")
+			m := openMenu(t, mainList, "beta row")
 			if typed != "" {
 				m.typeText(typed)
 				m.waitForScreen("0/2")
@@ -531,7 +540,7 @@ func TestEscReturnsEscWithAndWithoutAMatchingRow(t *testing.T) {
 
 func TestCtrlCReturnsInterrupt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.pressKey("C-c")
 
 	require.Equal(t, Interrupt, m.waitForChoice().Key)
@@ -549,7 +558,7 @@ func screenLines(screen string) []string {
 
 func TestPromptLineShowsTheCountAndTheHeaderFollowsIt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForScreen("2/2")
 	lines := screenLines(m.screen())
 	require.Contains(t, lines[0], strings.TrimSpace(testPrompt), "%q", lines)
@@ -572,7 +581,7 @@ func footerLine(screen string) string {
 
 func TestFooterShowsTheHintOfEachKeyWithWordsInOrder(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{{Kind: MainList}, recentMenu(model.NoTicket)} {
+	for _, shown := range []Menu{mainList, recentMenu(model.NoTicket)} {
 		m := openMenu(t, shown, "TEST-")
 		m.waitFor("the footer", func(screen string) bool {
 			return strings.Contains(screen, enterWords)
@@ -589,9 +598,19 @@ func TestFooterShowsTheHintOfEachKeyWithWordsInOrder(t *testing.T) {
 	}
 }
 
+func TestListsPassTheirModeToTheRowsCommand(t *testing.T) {
+	t.Parallel()
+	for _, shown := range []Menu{mainList, ticketList} {
+		m := openMenu(t, shown, " row")
+		m.waitForScreen(modeMark + listMode)
+		m.pressKey("Escape")
+		require.Equal(t, Esc, m.waitForChoice().Key)
+	}
+}
+
 func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: TicketList, Ticket: testTicket}, "gamma row of "+string(testTicket))
+	m := openMenu(t, ticketList, "gamma row of "+string(testTicket))
 	require.NotContains(t, m.screen(), "alpha row")
 	require.Contains(t, m.screen(), borderCorner+borderLine, "an empty label leaves no gap in the border")
 	lines := screenLines(m.screen())
@@ -606,7 +625,7 @@ func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 }
 
 func recentMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: recentMode}
+	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: recentMode}
 }
 
 func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
@@ -618,7 +637,7 @@ func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
 	require.NotContains(t, screen, previewPrefix, "the directory menu has no preview")
 	require.NotContains(t, screen, borderCorner, "the directory menu has no preview")
 
-	m = openMenu(t, Menu{Kind: DirectoryMenu, Ticket: testTicket, Directories: allMode}, "all-three of "+string(testTicket))
+	m = openMenu(t, Menu{Kind: DirectoryMenu, Ticket: testTicket, Mode: allMode}, "all-three of "+string(testTicket))
 	screen = m.screen()
 	require.Contains(t, screen, allHeader)
 	require.NotContains(t, screen, "recent-two")
@@ -662,7 +681,7 @@ func TestTabEndsTheDirectoryMenuWithTheTypedText(t *testing.T) {
 
 func TestMenuStartsWithTheQuery(t *testing.T) {
 	t.Parallel()
-	shown := Menu{Kind: DirectoryMenu, Directories: allMode, Query: "two"}
+	shown := Menu{Kind: DirectoryMenu, Mode: allMode, Query: "two"}
 	m := openMenu(t, shown, "all-two of no-ticket")
 	m.waitForScreen("1/3")
 	m.pressKey("Enter")
@@ -672,7 +691,7 @@ func TestMenuStartsWithTheQuery(t *testing.T) {
 
 func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.pressKey("Tab")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
@@ -706,23 +725,25 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Ticket: "{q}"})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Ticket: "{q}", Mode: listMode})
 	require.ErrorIs(t, err, errBadCommand)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Mode: listMode})
 	require.ErrorIs(t, err, errBadMenu)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: DirectoryMenu})
-	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: DirectoryMenu, Directories: "{q}"})
-	require.ErrorIs(t, err, errBadCommand)
+	for _, kind := range []MenuKind{MainList, TicketList, DirectoryMenu} {
+		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, Ticket: testTicket})
+		require.ErrorIs(t, err, model.ErrMissingInput, "kind %d", kind)
+		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, Ticket: testTicket, Mode: "{q}"})
+		require.ErrorIs(t, err, errBadCommand, "kind %d", kind)
+	}
 }
 
 func TestArgumentsRejectABadKey(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, Menu{Kind: MainList})
+	_, _, err = runner.arguments(testPrompt, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, mainList)
 	require.ErrorIs(t, err, errUnknownKey)
 }
 
@@ -838,7 +859,7 @@ func (m menu) waitForOrder(names ...string) {
 
 func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{{Kind: MainList}, {Kind: TicketList, Ticket: testTicket}} {
+	for _, shown := range []Menu{mainList, ticketList} {
 		m := openMenu(t, shown, " row")
 		m.setRows(testRow("delta", ""))
 		m.waitForScreen("delta row")
@@ -849,7 +870,7 @@ func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
 
 func TestTypedTextSurvivesARefresh(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.typeText("eta")
 	m.waitForScreen("1/2")
 	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("zeta", ""))
@@ -862,7 +883,7 @@ func TestTypedTextSurvivesARefresh(t *testing.T) {
 
 func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForScreen(alphaLabel)
 	m.setRows(testRow("beta", betaLabel), testRow("alpha", alphaLabel))
 	m.waitForOrder("beta", "alpha")
@@ -875,7 +896,7 @@ func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 
 func TestCursorFollowsItsRowAfterAMove(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.setRows(testRow("alpha", ""), testRow("beta", ""), testRow("gamma", ""))
 	m.waitForScreen("gamma row")
 	m.pressKey("Down")
@@ -906,7 +927,7 @@ func TestDirectoryMenuDoesNotRefresh(t *testing.T) {
 
 func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: MainList}, "beta row")
+	m := openMenu(t, mainList, "beta row")
 	m.waitForChecks(1)
 	rowsRuns := m.runs(rowsRunsFile)
 	m.waitForChecks(2)
@@ -922,7 +943,7 @@ func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
 func TestFullReloadShowsRowsThatTheCheckMissed(t *testing.T) {
 	t.Parallel()
 	interval := 500 * time.Millisecond
-	m := openMenuWithFullReload(t, Menu{Kind: MainList}, "beta row", interval)
+	m := openMenuWithFullReload(t, mainList, "beta row", interval)
 	start := time.Now()
 	m.setRowsUnseen(testRow("delta", ""))
 	m.waitForScreen("delta row")
