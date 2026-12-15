@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sekogan/minime/internal/model"
 )
@@ -36,12 +37,20 @@ const (
 	PluginDirOption   = "--plugin-dir"
 	SessionIDOption   = "--session-id"
 	ResumeOption      = "--resume"
+	NameOption        = "--name"
 	ReadWriteMode     = "rw"
 	ReadOnlyMode      = "ro"
 	mountSeparator    = ":"
 )
 
 const instanceIDBytes = 4
+
+// maxNameRunes is the most runes in a session name, the number included.
+// nameEllipsis ends a title that is cut to fit.
+const (
+	maxNameRunes = 60
+	nameEllipsis = "…"
+)
 
 var errBadHostPath = errors.New("bad host path")
 
@@ -152,15 +161,22 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 // written. A bridge directory that Start created then stays until the
 // next refresh removes it. If the window opens and the write of the
 // model fails, the window runs without a session in the model.
+//
+// A session tied to a ticket gets a name for Claude Code. The name is the
+// cleaned ticket title. A number keeps it apart from the names of the
+// other sessions of the ticket. A free session gets no name. The name is
+// not critical. A title that cleans to nothing gives no name, and the
+// start still succeeds.
 func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
 	session := newSessionID()
 	instance := newInstanceID()
 	err := l.store.Update(ctx, func(m *model.Model) error {
+		name := newSessionName(m, ticket)
 		err := m.StartSession(session, workDir, ticket, instance, now)
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session})
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session}, name)
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
@@ -188,7 +204,7 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true})
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true}, "")
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume session %q: %w", session, err)
@@ -196,7 +212,7 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 	return instance, nil
 }
 
-func (l *Launcher) openInstance(ctx context.Context, window Window) error {
+func (l *Launcher) openInstance(ctx context.Context, window Window, name string) error {
 	bridgeDir, err := l.bridges.CreateBridge(window.Instance, ContainerSettings{
 		JiraURL:  l.config.JiraURL,
 		JiraUser: l.config.JiraUser,
@@ -208,11 +224,11 @@ func (l *Launcher) openInstance(ctx context.Context, window Window) error {
 	if err != nil {
 		return err
 	}
-	window.Command = l.command(bridgeDir, window)
+	window.Command = l.command(bridgeDir, window, name)
 	return l.windows.OpenWindow(ctx, window)
 }
 
-func (l *Launcher) command(bridgeDir string, window Window) []string {
+func (l *Launcher) command(bridgeDir string, window Window, name string) []string {
 	sessionOption := SessionIDOption
 	if window.IsResume {
 		sessionOption = ResumeOption
@@ -227,7 +243,72 @@ func (l *Launcher) command(bridgeDir string, window Window) []string {
 		PluginDirOption, ContainerPluginDirectory,
 		sessionOption, string(window.Session),
 	)
+	if name != "" {
+		command = append(command, NameOption+"="+name)
+	}
 	return command
+}
+
+// newSessionName returns the name for a new session of the ticket. A
+// session of the ticket without a name holds the first free name. Its
+// name may not have reached the model yet.
+func newSessionName(m *model.Model, ticket model.TicketID) string {
+	stored, exists := m.Ticket(ticket)
+	if !exists {
+		return ""
+	}
+	title := cleanTitle(stored.Title)
+	if title == "" {
+		return ""
+	}
+	taken := map[string]bool{}
+	unnamed := 0
+	for _, session := range m.SessionsOfTicket(ticket) {
+		if session.Name == "" {
+			unnamed++
+			continue
+		}
+		taken[session.Name] = true
+	}
+	var name string
+	for range unnamed + 1 {
+		name = firstFreeName(title, taken)
+		taken[name] = true
+	}
+	return name
+}
+
+func firstFreeName(title string, taken map[string]bool) string {
+	name := numberedName(title, "")
+	for number := 2; taken[name]; number++ {
+		name = numberedName(title, fmt.Sprintf(" (%d)", number))
+	}
+	return name
+}
+
+// numberedName returns the title with the ASCII suffix. It cuts the title
+// so that the name fits maxNameRunes.
+func numberedName(title, suffix string) string {
+	room := maxNameRunes - len(suffix)
+	runes := []rune(title)
+	if len(runes) > room {
+		title = strings.TrimRight(string(runes[:room-1]), " ") + nameEllipsis
+	}
+	return title + suffix
+}
+
+// cleanTitle turns a ticket title into one line of visible text. It drops
+// characters that are not visible and joins runs of white space into one
+// space. The result does not end in ";" because tmux reads such an
+// argument as the end of a command.
+func cleanTitle(title string) string {
+	visible := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsGraphic(r) {
+			return r
+		}
+		return -1
+	}, title)
+	return strings.TrimRight(strings.Join(strings.Fields(visible), " "), "; ")
 }
 
 func mount(hostPath, containerPath, mode string) string {
