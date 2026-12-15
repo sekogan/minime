@@ -171,14 +171,30 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 }
 
 // fakeDirectories holds every path as a directory except the missing
-// ones. The check of a failing path fails. Walk visits the walked paths
-// in order and records each root.
+// ones. The check and the resolve of a failing path fail. A link resolves
+// to its target. Any other directory resolves to itself. Walk visits the
+// walked paths in order and records each root.
 type fakeDirectories struct {
 	missing map[string]bool
 	failing map[string]bool
+	links   map[string]string
 	walked  []string
 	roots   []string
 	visits  int
+}
+
+func (d *fakeDirectories) Resolve(path string) (string, error) {
+	if d.failing[path] {
+		return "", errFake
+	}
+	if d.missing[path] {
+		return "", fmt.Errorf("%w: %q", ErrNotDirectory, path)
+	}
+	target, isLink := d.links[path]
+	if isLink {
+		return target, nil
+	}
+	return path, nil
 }
 
 func (d *fakeDirectories) IsDirectory(path string) (bool, error) {
@@ -280,7 +296,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		launcher:    &fakeLauncher{store: store},
 		tickets:     &fakeTickets{t: t, store: store, known: map[model.TicketID]model.Ticket{}},
 		screen:      &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
-		directories: &fakeDirectories{missing: map[string]bool{}, failing: map[string]bool{}},
+		directories: &fakeDirectories{missing: map[string]bool{}, failing: map[string]bool{}, links: map[string]string{}},
 		chooser:     &fakeChooser{t: t},
 	}
 	var err error
@@ -670,6 +686,29 @@ func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 	}
 }
 
+func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []Choice{accept("~/link", ""), accept("link", directoryRowID(testHomeDir+"/link"))} {
+		f := newFixture(t, nil, nil)
+		f.directories.links[testHomeDir+"/link"] = "/srv/target"
+		require.NoError(t, f.open(accept("", newFreeRowID()), choice), "%+v", choice)
+		require.Equal(t, []startCall{{workDir: "/srv/target", ticket: model.NoTicket}}, f.launcher.starts, "%+v", choice)
+		started, isHeld := f.store.model.SessionOfInstance(f.screen.shown[0])
+		require.True(t, isHeld)
+		require.Equal(t, "/srv/target", started.WorkDir)
+	}
+}
+
+func TestFailedResolveStartsNoSession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	f.directories.failing[testHomeDir+"/link"] = true
+	err := f.open(accept("", newFreeRowID()), accept("~/link", ""))
+	require.ErrorIs(t, err, errFake)
+	require.Empty(t, f.launcher.starts)
+	require.Empty(t, f.screen.shown)
+}
+
 func TestEnterOnATypedPathThatIsNotAnAbsoluteDirectoryIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, query := range []string{"", "src/project", "~", "~user/src", "./here", "PROJ-1188"} {
@@ -687,7 +726,7 @@ func TestStartInAMissingDirectoryIsAnError(t *testing.T) {
 		f := newFixture(t, nil, nil)
 		f.directories.missing[testHomeDir+"/gone"] = true
 		err := f.open(accept("", newFreeRowID()), choice)
-		require.ErrorIs(t, err, errNotDirectory, "%+v", choice)
+		require.ErrorIs(t, err, ErrNotDirectory, "%+v", choice)
 		require.Empty(t, f.launcher.starts, "%+v", choice)
 		require.Empty(t, f.screen.shown, "%+v", choice)
 	}
@@ -1021,7 +1060,7 @@ func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
 
 	lines := previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, 2)
 	require.Len(t, lines, 3, "the table is never cut to the height")
-	require.Equal(t, ticketListTable(testWidth).header(), lines[0])
+	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), lines[0])
 	require.Contains(t, lines[1], stateStyles[model.StateWorking].glyph)
 	require.Contains(t, lines[2], stopped.PromptHead)
 }

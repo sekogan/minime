@@ -133,3 +133,26 @@ func TestIsDirectoryTellsADirectoryFromOtherPaths(t *testing.T) {
 		require.Equal(t, isWanted, isDirectory, path)
 	}
 }
+
+func TestResolveReplacesEverySymbolicLinkByItsTarget(t *testing.T) {
+	t.Parallel()
+	root, err := Resolve(t.TempDir())
+	require.NoError(t, err)
+	makeDirectories(t, root, "real/project")
+	require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")))
+	resolved, err := Resolve(filepath.Join(root, "link", "project"))
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "real", "project"), resolved)
+}
+
+func TestResolveFailsOnAPathThatIsNotADirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	file := filepath.Join(root, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	require.NoError(t, os.Symlink(file, filepath.Join(root, "link")))
+	for _, path := range []string{file, filepath.Join(root, "link"), filepath.Join(root, "missing"), filepath.Join(file, "below")} {
+		_, err := Resolve(path)
+		require.ErrorIs(t, err, ErrNotDirectory, path)
+	}
+}

@@ -2,10 +2,8 @@
 // program.
 //
 // fzf reads its rows from a command. Each row is a hidden row ID, the
-// field separator, a hidden preview label, the field separator and the
-// text that the user sees. fzf shows the label of the focused row at
-// the left end of the top border of the preview. A label that is not
-// empty gets one space on each side. The directory menu has no preview.
+// field separator and the text that the user sees. The directory menu
+// has no preview.
 // fzf runs the check command of a list each check interval. It runs the
 // rows command again when the check reports a change and each full
 // reload interval. The typed text stays. The cursor stays at its
@@ -45,14 +43,8 @@ const (
 	// rowIDIndex is the index of the row ID among the fields of a row.
 	rowIDIndex = "1"
 	rowIDField = "{" + rowIDIndex + "}"
-	// labelField is the preview label of the row. fzf puts it in single
-	// quotes for the shell.
-	labelField = "{2}"
-	// labelPosition is the column of the preview label on the top border.
-	// The first column holds the corner of the border.
-	labelPosition = "2"
 	// visibleFields are the fields of the row that the user sees.
-	visibleFields = "3.."
+	visibleFields = "2.."
 	// listWidthArgument is the shell expression for the width of the row
 	// text in cells. fzf knows it on "load" and "resize" but not on
 	// "start". The row text does not get the 5 cells left of the preview
@@ -132,8 +124,8 @@ type Commands struct {
 // Config describes the menus.
 type Config struct {
 	Commands Commands
-	// FieldSeparator ends the row ID and the preview label at the start
-	// of each row. Neither holds it.
+	// FieldSeparator ends the row ID at the start of each row. The row
+	// ID never holds it.
 	FieldSeparator string
 	// CheckInterval is the time between two runs of the check command of
 	// a list.
@@ -348,8 +340,6 @@ func (r *Runner) listArguments(menuArguments []string) []string {
 		"--bind=resize:reload:" + rows,
 		"--bind=every(" + seconds(r.config.CheckInterval) + "):bg-transform:" + check,
 		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
-		"--bind=focus:transform-preview-label:[ -z " + labelField + " ] || printf ' %s ' " + labelField,
-		"--preview-label-pos=" + labelPosition,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
 	return append(args, cursorMoveBinds...)
