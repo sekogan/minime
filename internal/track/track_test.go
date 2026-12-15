@@ -174,7 +174,7 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 func (f fixture) startSession(t *testing.T, id model.SessionID, instance model.InstanceID) {
 	t.Helper()
 	require.NoError(t, f.store.Update(context.Background(), func(m *model.Model) error {
-		return m.StartSession(id, workDir, model.NoTicket, instance, at(0))
+		return m.StartSession(id, workDir, model.NoTicket, "", instance, at(0))
 	}))
 	f.logs.bridges[instance] = nil
 }

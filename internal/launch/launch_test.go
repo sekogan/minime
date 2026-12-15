@@ -208,6 +208,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Regexp(t, instancePattern, string(instance))
 	require.Equal(t, testTicketID, session.TicketID)
 	require.Equal(t, testWorkDir, session.WorkDir)
+	require.Equal(t, "Fix timeout", session.Name)
 	require.Equal(t, at(5), session.LastSeenAt)
 	require.Equal(t, []model.InstanceID{instance}, f.bridges.created)
 	requireJiraSettings(t, f.bridges.settings)
@@ -221,7 +222,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instance)))
-	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, SessionIDOption, string(session.ID), NameOption + "=Fix timeout (2)"},
+	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, SessionIDOption, string(session.ID), NameOption + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
 
@@ -368,15 +369,17 @@ func nameArguments(command []string) []string {
 
 func startedName(t *testing.T, f fixture) string {
 	t.Helper()
-	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
+	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
 	require.NoError(t, err)
 	window := f.windows.opened[len(f.windows.opened)-1]
 	names := nameArguments(claudeArguments(t, window.Command))
-	if len(names) == 0 {
-		return ""
+	name := ""
+	if len(names) > 0 {
+		require.Len(t, names, 1)
+		name = strings.TrimPrefix(names[0], NameOption+"=")
 	}
-	require.Len(t, names, 1)
-	return strings.TrimPrefix(names[0], NameOption+"=")
+	require.Equal(t, name, f.store.sessionOf(t, instance).Name)
+	return name
 }
 
 func withTitle(f fixture, title string) fixture {
@@ -384,20 +387,14 @@ func withTitle(f fixture, title string) fixture {
 	return f
 }
 
-func TestStartFromATicketNamesTheSessionAfterTheTitle(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.store.sessions = f.store.sessions[1:]
-	require.Equal(t, "Fix timeout", startedName(t, f))
-}
-
 func TestNoNameForAResumeOrAFreeSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, err := f.launcher.Resume(context.Background(), stoppedSession, at(5))
 	require.NoError(t, err)
-	_, err = f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	free, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
 	require.NoError(t, err)
+	require.Empty(t, f.store.sessionOf(t, free).Name)
 	require.Len(t, f.windows.opened, 2)
 	for _, window := range f.windows.opened {
 		require.Empty(t, nameArguments(window.Command))
@@ -421,7 +418,6 @@ func TestNameIsOneLineOfVisibleText(t *testing.T) {
 		"Fix a ; ; ":                     "Fix a",
 	} {
 		f := withTitle(newFixture(t), title)
-		f.store.sessions = nil
 		require.Equal(t, want, startedName(t, f), "%q", title)
 	}
 }
@@ -429,7 +425,6 @@ func TestNameIsOneLineOfVisibleText(t *testing.T) {
 func TestNameIsOneArgumentEvenForATitleThatLooksLikeAnOption(t *testing.T) {
 	t.Parallel()
 	f := withTitle(newFixture(t), "-x")
-	f.store.sessions = nil
 	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
 	require.NoError(t, err)
 	arguments := claudeArguments(t, f.windows.opened[0].Command)
@@ -442,12 +437,10 @@ func TestLongTitleIsCutAndKeepsTheNumber(t *testing.T) {
 	t.Parallel()
 	title := strings.Repeat("é", maxNameRunes+10)
 	f := withTitle(newFixture(t), title)
-	f.store.sessions = nil
 	first := startedName(t, f)
 	require.Equal(t, maxNameRunes, utf8.RuneCountInString(first))
 	require.True(t, utf8.ValidString(first))
 	require.True(t, strings.HasSuffix(first, nameEllipsis))
-	f.store.sessions[0].Name = first
 	second := startedName(t, f)
 	require.Equal(t, maxNameRunes, utf8.RuneCountInString(second))
 	require.True(t, strings.HasSuffix(second, nameEllipsis+" (2)"))
@@ -473,8 +466,7 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 		"after a removed one":  {[]string{"Fix timeout", "Fix timeout (3)"}, "Fix timeout (2)"},
 		"after the first gone": {[]string{"Fix timeout (2)"}, "Fix timeout"},
 		"renamed by the user":  {[]string{"My work", "Fix timeout"}, "Fix timeout (2)"},
-		"no name reported yet": {[]string{"", "Fix timeout"}, "Fix timeout (3)"},
-		"two without names":    {[]string{"", ""}, "Fix timeout (3)"},
+		"without a name":       {[]string{""}, "Fix timeout"},
 	} {
 		f := newFixture(t)
 		f.store.sessions = nil
@@ -506,7 +498,6 @@ func TestSessionsOfOtherTicketsDoNotTakeNames(t *testing.T) {
 func TestStartsOneAfterAnotherGetDistinctNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.store.sessions = nil
 	first := startedName(t, f)
 	second := startedName(t, f)
 	require.Equal(t, "Fix timeout", first)

@@ -219,7 +219,7 @@ func TestClearInheritsThePriorityOfThePreviousSession(t *testing.T) {
 func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	err := m.Apply(instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceClear})
 	require.ErrorIs(t, err, ErrSessionExists)
 }
@@ -228,7 +228,7 @@ func TestResumeOfAKnownSessionKeepsItsOwnTie(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
-	require.NoError(t, m.StartSession(sessionB, "/work/b", ticketB, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, "/work/b", ticketB, "", instanceB, at(1)))
 	m.StopSessionsNotIn([]InstanceID{instanceA}, at(2))
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 3), Source: StartSourceResume})
 
@@ -263,7 +263,7 @@ func TestResumeOfAnUnknownSessionHasNoPriority(t *testing.T) {
 func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
 
 	moved := requireSession(t, m, sessionA)
@@ -295,7 +295,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	before := m.Sessions()
 	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceStartup})
@@ -307,7 +307,7 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 func TestPriorityOfAnotherSessionChangesNothing(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	before := m.Sessions()
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 2), Priority: PriorityBlocker})
 	require.Equal(t, before, m.Sessions())
@@ -315,13 +315,13 @@ func TestPriorityOfAnotherSessionChangesNothing(t *testing.T) {
 
 func TestEndOfTheSessionSetsItsNameIfSet(t *testing.T) {
 	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1), SessionName: "named"})
+	m := newEmptyModel(t)
+	require.NoError(t, m.StartSession(sessionA, workDirA, NoTicket, "named", instanceA, at(0)))
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), SessionName: "renamed"})
 	require.Equal(t, "renamed", requireSession(t, m, sessionA).Name)
 
-	m = newModelWithLiveSession(t, NoTicket)
-	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1), SessionName: "named"})
+	m = newEmptyModel(t)
+	require.NoError(t, m.StartSession(sessionA, workDirA, NoTicket, "named", instanceA, at(0)))
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2)})
 	require.Equal(t, "named", requireSession(t, m, sessionA).Name)
 }
@@ -329,7 +329,7 @@ func TestEndOfTheSessionSetsItsNameIfSet(t *testing.T) {
 func TestEndWithoutTranscriptRemovesOnlyTheHeldSession(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionB, 2), HasNoTranscript: true})
 	requireSession(t, m, sessionA)
 	requireSession(t, m, sessionB)
@@ -534,7 +534,7 @@ func TestStartOrResumeClearsTheStopDuringATurn(t *testing.T) {
 	moveToState(t, m, StateWorking, 3)
 	m.StopSessionsNotIn(nil, at(4))
 	require.True(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(5)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(5)))
 	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 6), Source: StartSourceResume})
 	require.True(t, requireSession(t, m, sessionA).IsLive())
 	require.False(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)

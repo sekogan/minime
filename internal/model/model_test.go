@@ -41,7 +41,7 @@ func newModelWithLiveSession(t *testing.T, ticket TicketID) *Model {
 	if ticket != NoTicket {
 		require.NoError(t, m.AddTicket(Ticket{ID: ticket, Title: "title of " + string(ticket), Type: "Bug"}))
 	}
-	require.NoError(t, m.StartSession(sessionA, workDirA, ticket, instanceA, at(0)))
+	require.NoError(t, m.StartSession(sessionA, workDirA, ticket, "", instanceA, at(0)))
 	requireInvariants(t, m)
 	return m
 }
@@ -108,6 +108,15 @@ func TestNewRejectsAnInconsistentModel(t *testing.T) {
 	}
 }
 
+func TestStartSessionStoresTheName(t *testing.T) {
+	t.Parallel()
+	m := newEmptyModel(t)
+	require.NoError(t, m.StartSession(sessionA, workDirA, NoTicket, "given", instanceA, at(0)))
+	require.Equal(t, "given", requireSession(t, m, sessionA).Name)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(0)))
+	require.Empty(t, requireSession(t, m, sessionB).Name)
+}
+
 func TestLookupReturnsACopy(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
@@ -121,7 +130,7 @@ func TestLookupReturnsACopy(t *testing.T) {
 func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, instanceB, at(1)))
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	m.StopSessionsNotIn([]InstanceID{instanceA}, at(2))
 	requireInvariants(t, m)
 
@@ -233,12 +242,12 @@ func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
 func TestStartSessionRejectsMissingOrConflictingInput(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.ErrorIs(t, m.StartSession("", workDirA, NoTicket, instanceB, at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, "", NoTicket, instanceB, at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, ticketB, instanceB, at(1)), ErrUnknownTicket)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, instanceA, at(1)), ErrInstanceInUse)
-	require.ErrorIs(t, m.StartSession(sessionA, workDirA, NoTicket, instanceB, at(1)), ErrSessionExists)
+	require.ErrorIs(t, m.StartSession("", workDirA, NoTicket, "", instanceB, at(1)), ErrMissingInput)
+	require.ErrorIs(t, m.StartSession(sessionB, "", NoTicket, "", instanceB, at(1)), ErrMissingInput)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", "", at(1)), ErrMissingInput)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, ticketB, "", instanceB, at(1)), ErrUnknownTicket)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceA, at(1)), ErrInstanceInUse)
+	require.ErrorIs(t, m.StartSession(sessionA, workDirA, NoTicket, "", instanceB, at(1)), ErrSessionExists)
 	requireInvariants(t, m)
 	require.Len(t, m.Sessions(), 1)
 }

@@ -49,8 +49,8 @@ func (m *Model) RemoveTicket(id TicketID) error {
 }
 
 // StartSession adds a new session in a new instance. The user sees the
-// session from now on.
-func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, instance InstanceID, now time.Time) error {
+// session from now on. The name can be empty.
+func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, name string, instance InstanceID, now time.Time) error {
 	switch {
 	case id == "":
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
@@ -75,6 +75,7 @@ func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, inst
 		ID:         id,
 		TicketID:   ticket,
 		WorkDir:    workDir,
+		Name:       name,
 		State:      initialState(),
 		StateSince: now,
 		LastSeenAt: now,

@@ -43,8 +43,8 @@ type Session struct {
 	ID       SessionID
 	TicketID TicketID
 	WorkDir  string
-	// Name is the session name from Claude Code. It is the name that the
-	// user set, or else the title that Claude Code generated. It can be empty.
+	// Name is the session name. StartSession sets it. A hook report with
+	// a non-empty name replaces it. It can be empty.
 	Name string
 	// PromptHead is the start of the first prompt of the session.
 	PromptHead string
