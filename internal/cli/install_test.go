@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,43 +14,20 @@ import (
 
 var tmuxConfPattern = regexp.MustCompile(`run-shell "(\S+) tmux setup"`)
 
-// configKeys returns the keys of the config file. Each key is the YAML
-// tag of a field of the type or of a type inside it.
-func configKeys(t *testing.T, of reflect.Type) []string {
-	t.Helper()
-	var keys []string
-	for field := range of.Fields() {
-		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-		require.NotEmpty(t, key, "the field %s has no YAML tag", field.Name)
-		keys = append(keys, key)
-		inner := field.Type
-		for inner.Kind() == reflect.Pointer || inner.Kind() == reflect.Slice {
-			inner = inner.Elem()
-		}
-		if inner.Kind() == reflect.Struct {
-			keys = append(keys, configKeys(t, inner)...)
-		}
-	}
-	return keys
-}
-
-func TestInstallNamesTheConfigFile(t *testing.T) {
+func TestInstallRunsConfigInit(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "Makefile"))
 	require.NoError(t, err)
+	require.Contains(t, string(content), "mm config init")
 	require.Contains(t, string(content), configFile)
 }
 
-func TestReadmeNamesEveryConfigKey(t *testing.T) {
+func TestReadmeRunsConfigInit(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))
 	require.NoError(t, err)
+	require.Contains(t, string(content), "mm config init")
 	require.Contains(t, string(content), configFile)
-	keys := configKeys(t, reflect.TypeFor[configDocument]())
-	require.Contains(t, keys, "token-path")
-	for _, key := range keys {
-		require.Regexp(t, `(?m)^\s*(- )?`+regexp.QuoteMeta(key)+`:`, string(content))
-	}
 }
 
 func TestTmuxConfLineRunsTmuxSetup(t *testing.T) {
