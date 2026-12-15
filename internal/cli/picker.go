@@ -59,15 +59,16 @@ type pickerSettings struct {
 	homeDirectory string
 	pluginRoot    string
 	launch        launch.Config
+	prompts       []picker.SessionPrompt
 }
 
 // readPickerSettings reads the settings. The "MINIME_JIRA_*" variables
-// are required. The project masks must be valid. The rows command needs
-// them, but fzf hides the error text of that command. So a bad value
-// stops the picker before its first menu. The data directory must be
-// known. HOME must be absolute. The program is the path of the running
-// "mm".
-func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
+// are required. The project masks and the session prompts must be valid.
+// The rows command needs them, but fzf hides the error text of that
+// command. So a bad value stops the picker before its first menu. The
+// data directory must be known. HOME must be absolute. The program is
+// the path of the running "mm".
+func readPickerSettings(lookup func(string) (string, bool), environ func() []string, program string) (pickerSettings, error) {
 	data, err := readDataDirectory(lookup)
 	if err != nil {
 		return pickerSettings{}, err
@@ -77,6 +78,10 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 		return pickerSettings{}, err
 	}
 	_, err = readProjectMasks(lookup)
+	if err != nil {
+		return pickerSettings{}, err
+	}
+	prompts, err := readSessionPrompts(environ)
 	if err != nil {
 		return pickerSettings{}, err
 	}
@@ -103,6 +108,7 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 			JiraURL:         values[jiraURLVariable],
 			JiraUser:        values[jiraUserVariable],
 		},
+		prompts: prompts,
 	}, nil
 }
 
@@ -228,7 +234,7 @@ func programAndSettings() (string, pickerSettings, error) {
 	if err != nil {
 		return "", pickerSettings{}, fmt.Errorf("path of %q: %w", programName, err)
 	}
-	settings, err := readPickerSettings(os.LookupEnv, program)
+	settings, err := readPickerSettings(os.LookupEnv, os.Environ, program)
 	return program, settings, err
 }
 
@@ -249,12 +255,16 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
+	prompts, err := readSessionPrompts(os.Environ)
+	if err != nil {
+		return nil, err
+	}
 	server := tmux.New()
 	tracker, err := newTracker(dataDirectory, server)
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, masks), nil
+	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, masks, prompts), nil
 }
 
 // fileDirectories looks at the directories of the file system.
@@ -317,13 +327,14 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 		return nil, err
 	}
 	return picker.New(settings.homeDirectory, picker.Parts{
-		Store:       modelStore,
-		Refresher:   deadlineRefresher{tracker: tracker},
-		Launcher:    deadlineLauncher{launcher: launcher},
-		Tickets:     tickets,
-		Screen:      server,
-		Directories: fileDirectories{},
-		Chooser:     fzfChooser{runner: runner},
+		Store:          modelStore,
+		Refresher:      deadlineRefresher{tracker: tracker},
+		Launcher:       deadlineLauncher{launcher: launcher},
+		Tickets:        tickets,
+		Screen:         server,
+		Directories:    fileDirectories{},
+		Chooser:        fzfChooser{runner: runner},
+		SessionPrompts: settings.prompts,
 	})
 }
 
@@ -414,10 +425,10 @@ type deadlineLauncher struct {
 	launcher *launch.Launcher
 }
 
-func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
+func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
-	return l.launcher.Start(ctx, workDir, ticket, now)
+	return l.launcher.Start(ctx, workDir, ticket, prompt, now)
 }
 
 func (l deadlineLauncher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {

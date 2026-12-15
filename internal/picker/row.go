@@ -22,10 +22,12 @@ const (
 	ticketRow       rowKind = "ticket"
 	newFreeRow      rowKind = "new-free"
 	newSessionRow   rowKind = "new-session"
+	promptedRow     rowKind = "new-prompted"
 	forgetTicketRow rowKind = "forget-ticket"
 	updateTicketRow rowKind = "update-ticket"
 	directoryRow    rowKind = "directory"
 	kindSeparator           = ":"
+	partSeparator           = "/"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -44,7 +46,7 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, newSessionRow, forgetTicketRow, updateTicketRow, directoryRow:
+	case sessionRow, ticketRow, newSessionRow, promptedRow, forgetTicketRow, updateTicketRow, directoryRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
@@ -84,4 +86,22 @@ func updateTicketRowID(ticket model.TicketID) RowID {
 
 func directoryRowID(path string) RowID {
 	return newRowID(directoryRow, path)
+}
+
+// promptedRowID returns the ID of the row that creates a session of the
+// ticket with the named session prompt. The ticket ID comes first. A
+// ticket ID never holds partSeparator. So the first one ends the ID.
+func promptedRowID(ticket model.TicketID, prompt string) RowID {
+	return newRowID(promptedRow, string(ticket)+partSeparator+prompt)
+}
+
+// parsePromptedValue returns the ticket and the prompt name of the value
+// of a row of the kind promptedRow. A bad ticket ID and an empty name are
+// errors.
+func parsePromptedValue(value string) (model.TicketID, string, error) {
+	ticket, prompt, isCut := strings.Cut(value, partSeparator)
+	if !isCut || !ticketIDPattern.MatchString(ticket) || prompt == "" {
+		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID, %q and a prompt name", errBadRow, value, partSeparator)
+	}
+	return model.TicketID(ticket), prompt, nil
 }

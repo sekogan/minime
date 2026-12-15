@@ -176,7 +176,7 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 			return value, isSet && name != missing
 		}
 	}
-	settings, err := readPickerSettings(lookupWithout(""), "/bin/mm")
+	settings, err := readPickerSettings(lookupWithout(""), noEnviron, "/bin/mm")
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
@@ -185,7 +185,7 @@ func TestPickerSettingsRequireEveryVariable(t *testing.T) {
 	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
 
 	for name := range environment {
-		settings, err := readPickerSettings(lookupWithout(name), "/bin/mm")
+		settings, err := readPickerSettings(lookupWithout(name), noEnviron, "/bin/mm")
 		if name == dataHomeVariable {
 			require.NoError(t, err)
 			require.Equal(t, filepath.Join("/home/user", defaultDataHome, dataDirectoryName), settings.dataDirectory, "the data home falls back to HOME")
@@ -270,7 +270,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 	}
 
 	var err error
-	f.instance, err = f.launcher.Start(ctx, t.TempDir(), model.NoTicket, time.Now())
+	f.instance, err = f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
 	f.session = f.sessionOfInstance(t, ctx, f.instance).ID
 	f.waitForRecord(t, f.instance)
@@ -828,6 +828,6 @@ func TestPickerSettingsRejectABadProjectMask(t *testing.T) {
 		jiraTokenPathVariable: "/secrets/jira-token",
 		projectMasksVariable:  "acme",
 	}
-	_, err := readPickerSettings(lookupIn(environment), "/bin/mm")
+	_, err := readPickerSettings(lookupIn(environment), noEnviron, "/bin/mm")
 	require.ErrorContains(t, err, projectMasksVariable)
 }

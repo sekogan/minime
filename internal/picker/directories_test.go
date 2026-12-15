@@ -175,7 +175,7 @@ func TestDirectoriesRejectABadModeAndAWalkWithoutAHome(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	err := f.list.Directories(context.Background(), &bytes.Buffer{}, "some", model.NoTicket)
 	require.ErrorIs(t, err, errBadMode)
-	withoutHome := NewList(f.store, f.refresher, f.screen, f.directories, "", nil)
+	withoutHome := NewList(f.store, f.refresher, f.screen, f.directories, "", nil, nil)
 	err = withoutHome.Directories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, model.ErrMissingInput)
 	require.Empty(t, f.directories.roots)

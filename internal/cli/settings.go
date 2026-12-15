@@ -3,7 +3,11 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/sekogan/minime/internal/picker"
 )
@@ -34,10 +38,20 @@ const (
 	defaultProjectMasks  = "*.git"
 )
 
+// The settings of the session prompts. They are optional. Each variable
+// is sessionPromptPrefix, "_" and a decimal number. The number orders the
+// prompts. The value is "name=text".
+const (
+	sessionPromptPrefix    = "MINIME_TICKET_SESSION_PROMPT"
+	sessionPromptSeparator = "_"
+)
+
 var (
-	errUnsetVariable    = errors.New("required environment variable is unset")
-	errRelativeDataHome = errors.New("the data home is not an absolute path")
-	errRelativeHome     = errors.New("the home directory is not an absolute path")
+	errBadPromptVariable  = errors.New("bad name of a session prompt variable")
+	errRepeatedPromptName = errors.New("repeated name of a session prompt")
+	errUnsetVariable      = errors.New("required environment variable is unset")
+	errRelativeDataHome   = errors.New("the data home is not an absolute path")
+	errRelativeHome       = errors.New("the home directory is not an absolute path")
 )
 
 func requiredVariable(lookup func(string) (string, bool), name string) (string, error) {
@@ -93,4 +107,54 @@ func readProjectMasks(lookup func(string) (string, bool)) ([]picker.ProjectMask,
 		return nil, fmt.Errorf("%s: %w", projectMasksVariable, err)
 	}
 	return masks, nil
+}
+
+// readSessionPrompts returns the session prompts of the environment in
+// the order of their numbers. The numbers can have gaps. A variable that
+// starts with sessionPromptPrefix and has another form is an error. Two
+// variables with the same number are an error. A bad value is an error.
+// So is a name that repeats. No such variable gives no prompts.
+func readSessionPrompts(environ func() []string) ([]picker.SessionPrompt, error) {
+	entries := map[uint64]string{}
+	for _, entry := range environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		rest, hasPrefix := strings.CutPrefix(name, sessionPromptPrefix)
+		if !hasPrefix {
+			continue
+		}
+		number, err := parsePromptNumber(rest)
+		if err != nil {
+			return nil, fmt.Errorf("%w %s: %w", errBadPromptVariable, name, err)
+		}
+		if other, isTaken := entries[number]; isTaken {
+			otherName, _, _ := strings.Cut(other, "=")
+			return nil, fmt.Errorf("%w %s: %s has the same number", errBadPromptVariable, name, otherName)
+		}
+		entries[number] = entry
+	}
+	prompts := make([]picker.SessionPrompt, 0, len(entries))
+	variableOfName := map[string]string{}
+	for _, number := range slices.Sorted(maps.Keys(entries)) {
+		name, value, _ := strings.Cut(entries[number], "=")
+		prompt, err := picker.ParseSessionPrompt(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if other, isTaken := variableOfName[prompt.Name()]; isTaken {
+			return nil, fmt.Errorf("%s: %w %q: %s has it too", name, errRepeatedPromptName, prompt.Name(), other)
+		}
+		variableOfName[prompt.Name()] = name
+		prompts = append(prompts, prompt)
+	}
+	return prompts, nil
+}
+
+// parsePromptNumber returns the number in the rest of the name of a
+// session prompt variable. The rest is "_" and a decimal number.
+func parsePromptNumber(rest string) (uint64, error) {
+	digits, hasSeparator := strings.CutPrefix(rest, sessionPromptSeparator)
+	if !hasSeparator {
+		return 0, fmt.Errorf("want %q and a number after %s", sessionPromptSeparator, sessionPromptPrefix)
+	}
+	return strconv.ParseUint(digits, 10, 64)
 }

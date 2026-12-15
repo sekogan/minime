@@ -62,6 +62,27 @@ A session can be tied to a Jira ticket.
    mask "acme-*.repo" turns "acme-api.repo" into "api". The default
    is "*.git". An empty value turns the masks off.
 
+   These variables are optional too. Each one adds a session prompt.
+
+   | Variable | Value |
+   |---|---|
+   | "MINIME_TICKET_SESSION_PROMPT_<N>" | "name=text" |
+
+   "<N>" is a decimal number. The numbers order the prompts. They can
+   have gaps. Two variables with the same number are an error. The name
+   ends at the first "=". The text is the rest. "{ticket}" in the text
+   stands for the ticket ID. No other "{...}" is allowed. The text must
+   not end in ";". For example:
+
+   ```
+   MINIME_TICKET_SESSION_PROMPT_1='develop=/start-ticket-dev {ticket}'
+   MINIME_TICKET_SESSION_PROMPT_2='explore=read {ticket}'
+   ```
+
+   Each prompt adds a row "create a new session: <name>..." to the
+   screen of a ticket. The new session gets the text as its first
+   message.
+
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime".
 

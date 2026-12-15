@@ -321,14 +321,16 @@ type List struct {
 	directories Directories
 	home        string
 	masks       []ProjectMask
+	prompts     []SessionPrompt
 }
 
 // NewList returns a list that reads the model from the store. The
 // refresher brings the model up to date before the rows. The directory
 // menu walks the home directory. The masks give the project names of the
-// sessions. The first mask that matches wins.
-func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask) *List {
-	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home, masks: masks}
+// sessions. The first mask that matches wins. Each session prompt adds
+// a row to a ticket list.
+func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask, prompts []SessionPrompt) *List {
+	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home, masks: masks, prompts: prompts}
 }
 
 // row is one line of a list before it is sorted.
@@ -375,7 +377,7 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket mod
 		}
 		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsOfTicket(ticket))}
 		shape = ticketListTable(names.projects, width)
-		rows, err = ticketRows(m, shape.middle, ticket, names, now)
+		rows, err = ticketRows(m, shape.middle, ticket, l.prompts, names, now)
 		if err != nil {
 			return err
 		}
@@ -466,14 +468,19 @@ func ticketHeader(ticket model.Ticket) []string {
 	return []string{facts, cleanLine(ticket.Title), ""}
 }
 
-func ticketRows(m *model.Model, middle []column, ticket model.TicketID, names sessionNames, now time.Time) ([]row, error) {
+// ticketRows returns the rows of the ticket list. The sessions come
+// first. The action rows follow. A row for each session prompt comes
+// right before the row that creates a plain session.
+func ticketRows(m *model.Model, middle []column, ticket model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
 	if _, exists := m.Ticket(ticket); !exists {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
-	sessions := ticketSessionRows(m, middle, ticket, names, now)
-	rows := append(sessions,
-		actionRow(newSessionRowID(ticket), "create a new session..."),
-		actionRow(updateTicketRowID(ticket), "update from Jira"))
+	rows := ticketSessionRows(m, middle, ticket, names, now)
+	for _, prompt := range prompts {
+		rows = append(rows, actionRow(promptedRowID(ticket, prompt.name), "create a new session: "+cleanLine(prompt.name)+"..."))
+	}
+	rows = append(rows, actionRow(newSessionRowID(ticket), "create a new session..."))
+	rows = append(rows, actionRow(updateTicketRowID(ticket), "update from Jira"))
 	if m.CanRemoveTicket(ticket) {
 		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))
 	}

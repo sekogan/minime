@@ -46,6 +46,7 @@ install: check-prefix build
 	@echo '   MINIME_JIRA_USER        the email of your Atlassian account'
 	@echo '   MINIME_JIRA_TOKEN_PATH  a file with a scoped Jira API token. The scope "read:jira-work" is enough.'
 	@echo '   Optional: MINIME_PROJECT_MASKS  the project masks, separated by ":". The default is "*.git". See README.md.'
+	@echo '   Optional: MINIME_TICKET_SESSION_PROMPT_<N>  "name=text", the first message of a new session of a ticket. See README.md.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
 	@echo '2. Add this line to ~/.tmux.conf:'

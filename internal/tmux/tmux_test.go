@@ -217,6 +217,20 @@ func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
 	}
 }
 
+func TestCommandArgumentsReachTheProgramUnchanged(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	arguments := []string{"read {ticket}", "#{session_name}", "a#b ##c #S", "--", "-x", "$HOME ~", "a;b", "{}"}
+	command := append([]string{"sh", "-c", "sleep 300; :", "sh"}, arguments...)
+	server.open(testInstance, model.NoTicket, command...)
+
+	pid := server.tmux("display-message", "-p", "-t", server.pane(testInstance).ID, "#{pane_pid}")
+	require.Eventually(t, func() bool {
+		cmdline, err := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
+		return err == nil && slices.Equal(command, strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00"))
+	}, commandTimeout, 10*time.Millisecond, "the program did not get the arguments")
+}
+
 func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)

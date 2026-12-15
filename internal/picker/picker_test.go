@@ -84,6 +84,7 @@ func (r *fakeRefresher) Refresh(context.Context, time.Time) error {
 type startCall struct {
 	workDir string
 	ticket  model.TicketID
+	prompt  string
 }
 
 // fakeLauncher starts and resumes sessions in the fake store. A start
@@ -101,8 +102,8 @@ func (l *fakeLauncher) newInstance() model.InstanceID {
 	return model.InstanceID(fmt.Sprintf("new%d", l.next))
 }
 
-func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
-	l.starts = append(l.starts, startCall{workDir: workDir, ticket: ticket})
+func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
+	l.starts = append(l.starts, startCall{workDir: workDir, ticket: ticket, prompt: prompt})
 	if l.err != nil {
 		return "", l.err
 	}
@@ -302,7 +303,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 	var err error
 	f.picker, err = New(testHomeDir, f.parts())
 	require.NoError(t, err)
-	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, nil)
+	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, nil, nil)
 	return f
 }
 

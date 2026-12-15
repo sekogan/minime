@@ -378,7 +378,7 @@ func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
 	defer cancel()
 
-	instance, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, time.Now())
+	instance, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
 	session := f.sessionOfInstance(t, ctx, instance)
 	record := f.waitForRecord(t, instance)
@@ -393,7 +393,7 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
 	defer cancel()
 
-	first, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, time.Now())
+	first, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
 	session := f.sessionOfInstance(t, ctx, first)
 	f.waitForRecord(t, first)

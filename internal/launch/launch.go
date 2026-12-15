@@ -30,7 +30,8 @@ const (
 
 // The arguments of the instance command line. MountOption takes one
 // mount in the form "<host path>:<container path>:<mode>". The arguments
-// after ArgumentSeparator go to Claude Code.
+// after the first ArgumentSeparator go to Claude Code. A second
+// ArgumentSeparator ends the options of Claude Code.
 const (
 	MountOption       = "--mount"
 	ArgumentSeparator = "--"
@@ -167,7 +168,11 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 // ticket. Start stores the name in the model and passes it to Claude
 // Code. A free session gets no name. A title that cleans to nothing
 // gives no name, and the start still succeeds.
-func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
+//
+// A prompt that is not empty is the first message of the session. It
+// stands after a second ArgumentSeparator. So Claude Code never reads it
+// as an option. The prompt does not change the name.
+func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	session := newSessionID()
 	instance := newInstanceID()
 	err := l.store.Update(ctx, func(m *model.Model) error {
@@ -176,7 +181,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.Ticke
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session}, name)
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session}, claudeStart{name: name, prompt: prompt})
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
@@ -204,7 +209,7 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true}, "")
+		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true}, claudeStart{})
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume session %q: %w", session, err)
@@ -212,7 +217,14 @@ func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time
 	return instance, nil
 }
 
-func (l *Launcher) openInstance(ctx context.Context, window Window, name string) error {
+// claudeStart holds the session name and the first message that a new
+// session passes to Claude Code. A resume passes neither.
+type claudeStart struct {
+	name   string
+	prompt string
+}
+
+func (l *Launcher) openInstance(ctx context.Context, window Window, start claudeStart) error {
 	bridgeDir, err := l.bridges.CreateBridge(window.Instance, ContainerSettings{
 		JiraURL:  l.config.JiraURL,
 		JiraUser: l.config.JiraUser,
@@ -224,11 +236,11 @@ func (l *Launcher) openInstance(ctx context.Context, window Window, name string)
 	if err != nil {
 		return err
 	}
-	window.Command = l.command(bridgeDir, window, name)
+	window.Command = l.command(bridgeDir, window, start)
 	return l.windows.OpenWindow(ctx, window)
 }
 
-func (l *Launcher) command(bridgeDir string, window Window, name string) []string {
+func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) []string {
 	sessionOption := SessionIDOption
 	if window.IsResume {
 		sessionOption = ResumeOption
@@ -243,8 +255,11 @@ func (l *Launcher) command(bridgeDir string, window Window, name string) []strin
 		PluginDirOption, ContainerPluginDirectory,
 		sessionOption, string(window.Session),
 	)
-	if name != "" {
-		command = append(command, NameOption+"="+name)
+	if start.name != "" {
+		command = append(command, NameOption+"="+start.name)
+	}
+	if start.prompt != "" {
+		command = append(command, ArgumentSeparator, start.prompt)
 	}
 	return command
 }

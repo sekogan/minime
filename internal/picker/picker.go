@@ -48,8 +48,9 @@ type Refresher interface {
 // Launcher starts and resumes instances.
 type Launcher interface {
 	// Start starts a new session in a new instance and returns the
-	// instance. NoTicket starts a free session.
-	Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error)
+	// instance. NoTicket starts a free session. A prompt that is not
+	// empty is the first message of the session.
+	Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error)
 	// Resume gives a stopped session a new instance and returns it. For a
 	// session that has an instance it returns that instance.
 	Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error)
@@ -223,6 +224,9 @@ type Menu struct {
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
+	// FirstMessage is the first message of the new session in a directory
+	// menu. It is empty for a session without one.
+	FirstMessage string
 }
 
 // listOf returns the ticket list of the ticket in the view. It returns
@@ -254,6 +258,7 @@ type Picker struct {
 	screen      Screen
 	directories Directories
 	chooser     Chooser
+	prompts     []SessionPrompt
 }
 
 // Parts are the parts that a picker works with.
@@ -265,6 +270,9 @@ type Parts struct {
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
+	// SessionPrompts are the session prompts of the ticket lists. The
+	// list can be empty.
+	SessionPrompts []SessionPrompt
 }
 
 // New returns a picker. A typed path that starts with "~/" is under
@@ -289,6 +297,7 @@ func New(home string, parts Parts) (*Picker, error) {
 		screen:      parts.Screen,
 		directories: parts.Directories,
 		chooser:     parts.Chooser,
+		prompts:     parts.SessionPrompts,
 	}, nil
 }
 
@@ -358,7 +367,9 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 
 // otherMode returns the same menu in the other mode with the typed text.
 func otherMode(menu Menu, query string) Menu {
-	return Menu{Kind: menu.Kind, Ticket: menu.Ticket, Mode: otherModes[menu.Mode], Query: query}
+	menu.Mode = otherModes[menu.Mode]
+	menu.Query = query
+	return menu
 }
 
 // menuTexts returns the prompt and the header of the menu. The prompt of
@@ -421,11 +432,12 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // the main list in that view. The update row fetches its ticket from
 // Jira again, replaces the stored data and returns the ticket list. An
 // action row that creates a session returns the directory menu with the
-// recent directories for its ticket. A directory row or a typed path in
-// the directory menu starts a new session for the ticket of the menu in
-// that directory and shows it. Unless accept is done, the caller then
-// opens the returned menu. After an error or when accept is done, the
-// returned menu is empty.
+// recent directories for its ticket. A row with a session prompt puts
+// the text of the prompt for the ticket into that menu. A directory row
+// or a typed path in the directory menu starts a new session for the
+// ticket of the menu in that directory and shows it. Unless accept is
+// done, the caller then opens the returned menu. After an error or when
+// accept is done, the returned menu is empty.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, isDone bool, err error) {
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
@@ -436,7 +448,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return Menu{}, true, p.startSessionIn(ctx, directory, menu.Ticket, now)
+		return Menu{}, true, p.startSessionIn(ctx, directory, menu, now)
 	}
 	if row == "" {
 		ticket, err := p.acceptText(ctx, query)
@@ -456,8 +468,14 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return listOf(model.TicketID(value), menu.Mode), false, nil
 	case newFreeRow, newSessionRow:
 		return Menu{Kind: DirectoryMenu, Ticket: model.TicketID(value), Mode: RecentDirectories}, false, nil
+	case promptedRow:
+		ticket, prompt, err := promptOfRow(p.prompts, value)
+		if err != nil {
+			return Menu{}, false, err
+		}
+		return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticket)}, false, nil
 	case directoryRow:
-		return Menu{}, true, p.startSessionIn(ctx, value, menu.Ticket, now)
+		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:
 		err = p.store.Update(ctx, func(m *model.Model) error {
 			return m.RemoveTicket(model.TicketID(value))
@@ -502,15 +520,16 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	})
 }
 
-// startSessionIn starts a new session in the directory and shows it. The
-// session works in the directory with every symbolic link resolved. A
-// path that is not a directory now is an error.
-func (p *Picker) startSessionIn(ctx context.Context, directory string, ticket model.TicketID, now time.Time) error {
+// startSessionIn starts a new session for the ticket of the directory
+// menu in the directory and shows it. The session works in the directory
+// with every symbolic link resolved. A path that is not a directory now
+// is an error. The session gets the first message of the menu.
+func (p *Picker) startSessionIn(ctx context.Context, directory string, menu Menu, now time.Time) error {
 	resolved, err := p.directories.Resolve(directory)
 	if err != nil {
 		return err
 	}
-	instance, err := p.launcher.Start(ctx, resolved, ticket, now)
+	instance, err := p.launcher.Start(ctx, resolved, menu.Ticket, menu.FirstMessage, now)
 	if err != nil {
 		return err
 	}
