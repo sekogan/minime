@@ -1,0 +1,136 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/picker"
+)
+
+// configKeys returns the keys of the config file. Each key is the YAML
+// tag of a field of the type or of a type inside it.
+func configKeys(t *testing.T, of reflect.Type) []string {
+	t.Helper()
+	var keys []string
+	for field := range of.Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		require.NotEmpty(t, key, "the field %s has no YAML tag", field.Name)
+		keys = append(keys, key)
+		inner := field.Type
+		for inner.Kind() == reflect.Pointer || inner.Kind() == reflect.Slice {
+			inner = inner.Elem()
+		}
+		if inner.Kind() == reflect.Struct {
+			keys = append(keys, configKeys(t, inner)...)
+		}
+	}
+	return keys
+}
+
+// uncommentBlock removes the "#" in front of the commented key and in
+// front of each line after it that starts with "#" and two spaces.
+func uncommentBlock(t *testing.T, text, key string) string {
+	t.Helper()
+	var lines []string
+	isInBlock, isFound := false, false
+	for line := range strings.Lines(text) {
+		switch {
+		case line == "#"+key+":\n":
+			isInBlock, isFound = true, true
+			line = strings.TrimPrefix(line, "#")
+		case isInBlock && strings.HasPrefix(line, "#  "):
+			line = strings.TrimPrefix(line, "#")
+		default:
+			isInBlock = false
+		}
+		lines = append(lines, line)
+	}
+	require.True(t, isFound, "the example has no commented key %q", key)
+	return strings.Join(lines, "")
+}
+
+func TestConfigInitWritesTheExample(t *testing.T) {
+	t.Parallel()
+	configHome := filepath.Join(t.TempDir(), "config")
+	var output bytes.Buffer
+	require.NoError(t, initConfig(lookupIn(map[string]string{configHomeVariable: configHome}), &output))
+	path := filepath.Join(configHome, configFile)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, exampleConfig, content)
+	require.Contains(t, output.String(), path)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, configFileMode, info.Mode().Perm())
+	info, err = os.Stat(filepath.Dir(path))
+	require.NoError(t, err)
+	require.Equal(t, configDirectoryMode, info.Mode().Perm())
+}
+
+func TestConfigInitLeavesAnExistingFile(t *testing.T) {
+	t.Parallel()
+	configHome := writeConfig(t, jiraConfigText)
+	path := filepath.Join(configHome, configFile)
+	var output bytes.Buffer
+	err := initConfig(lookupIn(map[string]string{configHomeVariable: configHome}), &output)
+	require.ErrorIs(t, err, os.ErrExist)
+	require.ErrorContains(t, err, path)
+	require.Empty(t, output.String())
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, jiraConfigText, string(content))
+}
+
+func TestConfigInitTakesNoArguments(t *testing.T) {
+	t.Parallel()
+	err := Run(context.Background(), []string{"config", "init", "extra"}, &bytes.Buffer{})
+	require.ErrorIs(t, err, errUnexpectedArguments)
+	found, _, err := findCommand([]string{"config", "init"})
+	require.NoError(t, err)
+	require.False(t, found.isPlumbing)
+}
+
+func TestExampleConfigNeedsTheJiraKeys(t *testing.T) {
+	t.Parallel()
+	_, err := parseConfig(exampleConfig)
+	require.ErrorIs(t, err, errMissingConfigKey)
+	require.ErrorContains(t, err, jiraURLKey)
+}
+
+func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
+	t.Parallel()
+	parsed := mustParseConfig(t, uncommentBlock(t, string(exampleConfig), "jira"))
+	require.Equal(t, jiraConfig{
+		URL:       "https://api.atlassian.com/ex/jira/<cloud ID>",
+		User:      "user@example.com",
+		TokenPath: "/home/user/.config/minime/jira-token",
+	}, parsed.jira)
+	want, err := picker.ParseProjectMasks(defaultProjectMasks)
+	require.NoError(t, err)
+	require.Equal(t, want, parsed.projectMasks)
+	require.Empty(t, parsed.sessionPrompts)
+}
+
+func TestExampleConfigSamplePromptsAreValid(t *testing.T) {
+	t.Parallel()
+	text := uncommentBlock(t, string(exampleConfig), "jira")
+	text = uncommentBlock(t, text, ticketSessionPromptKey)
+	require.Equal(t, []string{"develop", "review"}, promptNames(mustParseConfig(t, text).sessionPrompts))
+}
+
+func TestExampleConfigNamesEveryKey(t *testing.T) {
+	t.Parallel()
+	keys := configKeys(t, reflect.TypeFor[configDocument]())
+	require.Contains(t, keys, "token-path")
+	for _, key := range keys {
+		require.Regexp(t, `(?m)^#?\s*(- )?`+regexp.QuoteMeta(key)+`:`, string(exampleConfig))
+	}
+}

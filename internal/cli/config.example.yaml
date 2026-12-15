@@ -1,0 +1,41 @@
+# The config file of minime. Each "mm" reads it when it needs a setting.
+# A missing required key is an error. So is an unknown key.
+
+# Required. The access to Jira. Remove the "#" at the start of each
+# "jira" line below. Then fill in your values.
+#jira:
+#  # "https://api.atlassian.com/ex/jira/" and the cloud ID of your Jira
+#  # site. The address "https://<site>.atlassian.net/_edge/tenant_info"
+#  # returns the cloud ID.
+#  url: https://api.atlassian.com/ex/jira/<cloud ID>
+#  # The email of your Atlassian account.
+#  user: user@example.com
+#  # The path of a file with a Jira API token. Create a token with
+#  # scopes. The scope "read:jira-work" is enough. Only you should be
+#  # able to read the file.
+#  token-path: /home/user/.config/minime/jira-token
+
+# Optional. The project masks, in order. The picker shows the project of
+# each session. The project comes from the last part of the session
+# directory. A mask holds exactly one "*". All other characters are
+# plain. The text that "*" matches is the project. The first matching
+# mask wins. With no matching mask the project is the whole name. For
+# example, the mask "acme-*.repo" turns "acme-api.repo" into "api".
+# Without this key the masks are "*.git". An empty list turns the masks
+# off.
+project-masks:
+  - "*.git"
+
+# Optional. The session prompts, in order. Each prompt adds a row
+# "create a new session: <name>..." to the screen of a ticket. The new
+# session gets the prompt as its first message. Two prompts must not
+# have the same name. "{ticket}" stands for the ticket ID. No other
+# "{...}" is allowed. A prompt must not end in ";". Without this key
+# there are no prompts. Remove the "#" at the start of each line below
+# to use the samples.
+#ticket-session-prompts:
+#  - name: develop
+#    prompt: /start-ticket-dev {ticket}
+#  - name: review
+#    prompt: |
+#      Review {ticket}.

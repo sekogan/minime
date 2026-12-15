@@ -40,13 +40,8 @@ install: check-prefix build
 	@echo
 	@echo 'Next steps. Do them once.'
 	@echo
-	@echo '1. Create the config file $$XDG_CONFIG_HOME/minime/config.yaml,'
-	@echo '   or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset. It holds:'
-	@echo '   jira:'
-	@echo '     url: https://api.atlassian.com/ex/jira/<cloud ID>'
-	@echo '     user: <the email of your Atlassian account>'
-	@echo '     token-path: <a file with a scoped Jira API token. The scope "read:jira-work" is enough.>'
-	@echo '   The keys "project-masks" and "ticket-session-prompts" are optional. See README.md.'
+	@echo '1. Run "$(PREFIX)/bin/mm config init". Then fill in the jira keys in the file that it prints.'
+	@echo '   That file is $$XDG_CONFIG_HOME/minime/config.yaml, or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
 	@echo '2. Add this line to ~/.tmux.conf:'

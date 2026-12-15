@@ -44,6 +44,12 @@ var commandTable = []command{
 		run:     runPickerOpen,
 	},
 	{
+		topic:   "config",
+		word:    "init",
+		summary: "Write an example config file. An existing file stays as it is.",
+		run:     runConfigInit,
+	},
+	{
 		topic:     "session",
 		word:      "tie",
 		arguments: "TICKET",

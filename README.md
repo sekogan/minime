@@ -38,53 +38,33 @@ A session can be tied to a Jira ticket.
 3. Find the cloud ID of your Jira site. The address
    "https://<site>.atlassian.net/_edge/tenant_info" returns it.
 
-4. Create the config file "minime/config.yaml" in the user config
-   directory. That is "$XDG_CONFIG_HOME/minime/config.yaml". If
-   "XDG_CONFIG_HOME" is unset, the file is
-   "~/.config/minime/config.yaml". Each "mm" reads the file when it
-   needs it. A change takes effect without a restart of tmux. A missing
-   file, a missing required key and an unknown key are errors.
+4. Create the config file:
 
-   ```yaml
-   # Required. The access to Jira.
-   jira:
-     # "https://api.atlassian.com/ex/jira/" and the cloud ID of step 3.
-     url: https://api.atlassian.com/ex/jira/<cloud ID>
-     # The email of your Atlassian account.
-     user: user@example.com
-     # The path of the token file of step 2.
-     token-path: /home/user/.config/minime/jira-token
-
-   # Optional. The project masks, in order.
-   project-masks:
-     - "acme-*.repo"
-     - "*.git"
-
-   # Optional. The session prompts, in order.
-   ticket-session-prompts:
-     - name: develop
-       prompt: /start-ticket-dev {ticket}
-     - name: review
-       prompt: |
-         Review {ticket}.
+   ```
+   mm config init
    ```
 
-   The picker shows the project of each session. The project comes
-   from the last part of the session directory. A mask holds exactly
-   one "*". All other characters are plain. A mask matches a name that
-   has its text before and after "*" and something between. The text
-   that "*" matches is the project. The first matching mask wins. With
-   no matching mask the project is the whole name. For example, the
-   mask "acme-*.repo" turns "acme-api.repo" into "api". Without the key
-   "project-masks" the masks are "*.git". An empty list turns the masks
-   off.
+   The command writes an example to "minime/config.yaml" in the user
+   config directory. That is "$XDG_CONFIG_HOME/minime/config.yaml". If
+   "XDG_CONFIG_HOME" is unset, the file is
+   "~/.config/minime/config.yaml". The command prints the path. It
+   leaves an existing file as it is.
 
-   Each session prompt adds a row "create a new session: <name>..." to
-   the screen of a ticket. The new session gets the prompt as its first
-   message. The order of the list is the order of the rows. Two prompts
-   must not have the same name. "{ticket}" in a prompt stands for the
-   ticket ID. No other "{...}" is allowed. A prompt must not end in
-   ";".
+   Fill in the "jira" keys with the values of steps 2 and 3. Remove the
+   "#" in front of them. Until then "mm" fails with a missing
+   "jira.url". The comments in the file explain each key.
+
+   | Key | Value |
+   |---|---|
+   | "jira.url" | required. "https://api.atlassian.com/ex/jira/<cloud ID>" |
+   | "jira.user" | required. The email of your Atlassian account |
+   | "jira.token-path" | required. The path of the token file |
+   | "project-masks" | optional. The masks that take the project out of a directory name |
+   | "ticket-session-prompts" | optional. The first messages of new sessions of a ticket |
+
+   Each "mm" reads the file when it needs it. A change takes effect
+   without a restart of tmux. A missing file is an error. So are a
+   missing required key and an unknown key.
 
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime".
