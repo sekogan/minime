@@ -162,17 +162,17 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 // next refresh removes it. If the window opens and the write of the
 // model fails, the window runs without a session in the model.
 //
-// A session tied to a ticket gets a name for Claude Code. The name is the
-// cleaned ticket title. A number keeps it apart from the names of the
-// other sessions of the ticket. A free session gets no name. The name is
-// not critical. A title that cleans to nothing gives no name, and the
-// start still succeeds.
+// A session tied to a ticket gets a name from the cleaned ticket title.
+// A number keeps it apart from the names of the other sessions of the
+// ticket. Start stores the name in the model and passes it to Claude
+// Code. A free session gets no name. A title that cleans to nothing
+// gives no name, and the start still succeeds.
 func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, now time.Time) (model.InstanceID, error) {
 	session := newSessionID()
 	instance := newInstanceID()
 	err := l.store.Update(ctx, func(m *model.Model) error {
 		name := newSessionName(m, ticket)
-		err := m.StartSession(session, workDir, ticket, instance, now)
+		err := m.StartSession(session, workDir, ticket, name, instance, now)
 		if err != nil {
 			return err
 		}
@@ -249,9 +249,7 @@ func (l *Launcher) command(bridgeDir string, window Window, name string) []strin
 	return command
 }
 
-// newSessionName returns the name for a new session of the ticket. A
-// session of the ticket without a name holds the first free name. Its
-// name may not have reached the model yet.
+// newSessionName returns the name for a new session of the ticket.
 func newSessionName(m *model.Model, ticket model.TicketID) string {
 	stored, exists := m.Ticket(ticket)
 	if !exists {
@@ -262,23 +260,9 @@ func newSessionName(m *model.Model, ticket model.TicketID) string {
 		return ""
 	}
 	taken := map[string]bool{}
-	unnamed := 0
 	for _, session := range m.SessionsOfTicket(ticket) {
-		if session.Name == "" {
-			unnamed++
-			continue
-		}
 		taken[session.Name] = true
 	}
-	var name string
-	for range unnamed + 1 {
-		name = firstFreeName(title, taken)
-		taken[name] = true
-	}
-	return name
-}
-
-func firstFreeName(title string, taken map[string]bool) string {
 	name := numberedName(title, "")
 	for number := 2; taken[name]; number++ {
 		name = numberedName(title, fmt.Sprintf(" (%d)", number))

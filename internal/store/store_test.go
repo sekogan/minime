@@ -38,11 +38,11 @@ func addTicketAndTwoSessions(m *model.Model) error {
 	if err != nil {
 		return err
 	}
-	err = m.StartSession(tiedID, "/work/tied", ticketID, tiedInstance, startTime)
+	err = m.StartSession(tiedID, "/work/tied", ticketID, "", tiedInstance, startTime)
 	if err != nil {
 		return err
 	}
-	err = m.StartSession(freeID, "/work/free", model.NoTicket, freeInstance, startTime)
+	err = m.StartSession(freeID, "/work/free", model.NoTicket, "", freeInstance, startTime)
 	if err != nil {
 		return err
 	}

@@ -108,7 +108,7 @@ func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticket model.T
 	}
 	instance := l.newInstance()
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		return m.StartSession(model.SessionID("session-"+string(instance)), workDir, ticket, instance, now)
+		return m.StartSession(model.SessionID("session-"+string(instance)), workDir, ticket, "", instance, now)
 	})
 	return instance, err
 }
