@@ -500,24 +500,22 @@ func allDirectoriesMenu(ticket model.TicketID) Menu {
 	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: AllDirectories}
 }
 
-func TestCreateRowOpensTheDirectoryMenuAndEscGoesBackToItsOrigin(t *testing.T) {
+func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", newFreeRowID()), back, quit))
-	require.Equal(t, []chooserRun{
-		{prompt: directoryPrompt, menu: directoryMenu(model.NoTicket)},
-		{prompt: defaultPrompt, menu: mainList},
-	}, f.laterRuns())
-
-	f = newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), back, quit))
-	require.Equal(t, []chooserRun{
-		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
-		{prompt: ticketPrompt(ticket.ID, directoryPrompt), menu: directoryMenu(ticket.ID)},
-		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
-	}, f.laterRuns())
-	require.Empty(t, f.launcher.starts)
+	for _, opening := range [][]Choice{
+		{accept("", newFreeRowID())},
+		{accept("", newFreeRowID()), switchMode},
+		{accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID))},
+		{accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), switchMode},
+	} {
+		f := newFixture(t, []model.Ticket{ticket}, nil)
+		require.NoError(t, f.open(append(opening, back)...))
+		require.Len(t, f.chooser.runs, len(opening)+1)
+		require.Equal(t, DirectoryMenu, f.chooser.runs[len(opening)].menu.Kind)
+		require.Empty(t, f.launcher.starts)
+		require.Empty(t, f.screen.shown)
+	}
 }
 
 var switchMode = Choice{Key: KeyTab}
@@ -528,7 +526,7 @@ func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	toAll := Choice{Key: KeyTab, Query: "proj"}
 	toRecent := Choice{Key: KeyTab, Query: "projects/a"}
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), toAll, toRecent, switchMode, back, back, quit))
+	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), toAll, toRecent, switchMode, back))
 	withQuery := func(menu Menu, query string) Menu {
 		menu.Query = query
 		return menu
@@ -539,8 +537,6 @@ func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
 		withQuery(allDirectoriesMenu(ticket.ID), "proj"),
 		withQuery(directoryMenu(ticket.ID), "projects/a"),
 		allDirectoriesMenu(ticket.ID),
-		directoryMenu(ticket.ID),
-		ticketList(ticket.ID),
 	}, menusOf(f.laterRuns()))
 	require.Empty(t, f.launcher.starts)
 }
