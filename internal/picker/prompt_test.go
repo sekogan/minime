@@ -3,6 +3,7 @@ package picker
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,14 +13,18 @@ import (
 
 var promptTicket = model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 
+// parsePrompts returns the session prompts of the values. A value is
+// "name=text". The name ends at the first "=".
 func parsePrompts(t *testing.T, values ...string) []SessionPrompt {
 	t.Helper()
-	prompts := make([]SessionPrompt, 0, len(values))
+	entries := make([]SessionPromptEntry, 0, len(values))
 	for _, value := range values {
-		prompt, err := ParseSessionPrompt(value)
-		require.NoError(t, err)
-		prompts = append(prompts, prompt)
+		name, text, isCut := strings.Cut(value, "=")
+		require.True(t, isCut, "%q", value)
+		entries = append(entries, SessionPromptEntry{Name: name, Text: text})
 	}
+	prompts, err := NewSessionPrompts(entries)
+	require.NoError(t, err)
 	return prompts
 }
 
@@ -40,20 +45,56 @@ func TestSessionPromptTextGetsTheTicketIDForEachPlaceholder(t *testing.T) {
 	require.Equal(t, "/start-ticket-dev PROJ-1 then PROJ-1 }y{", prompts[0].textFor("PROJ-1"))
 }
 
-func TestSessionPromptSplitsAtTheFirstEqualSign(t *testing.T) {
+func TestSessionPromptKeepsItsNameAndText(t *testing.T) {
 	t.Parallel()
-	prompt, err := ParseSessionPrompt("develop=/start {ticket} a=b")
+	prompts, err := NewSessionPrompts([]SessionPromptEntry{{Name: "a=b", Text: "/start {ticket} a=b\n"}})
 	require.NoError(t, err)
-	require.Equal(t, "develop", prompt.Name())
-	require.Equal(t, "/start PROJ-1 a=b", prompt.textFor("PROJ-1"))
+	require.Equal(t, "a=b", prompts[0].Name())
+	require.Equal(t, "/start PROJ-1 a=b\n", prompts[0].textFor("PROJ-1"))
 }
 
-func TestBadSessionPromptIsAnError(t *testing.T) {
+func TestSessionPromptsKeepTheOrderOfTheEntries(t *testing.T) {
 	t.Parallel()
-	for _, value := range []string{"", "develop", "=text", "develop=", "develop=a {title}", "develop=a {}", "develop=a {ticket};"} {
-		_, err := ParseSessionPrompt(value)
-		require.ErrorIs(t, err, errBadSessionPrompt, "%q", value)
+	prompts, err := NewSessionPrompts([]SessionPromptEntry{{Name: "b", Text: "x"}, {Name: "a", Text: "y"}, {Name: "c", Text: "z"}})
+	require.NoError(t, err)
+	names := make([]string, 0, len(prompts))
+	for _, prompt := range prompts {
+		names = append(names, prompt.Name())
 	}
+	require.Equal(t, []string{"b", "a", "c"}, names)
+
+	prompts, err = NewSessionPrompts(nil)
+	require.NoError(t, err)
+	require.Empty(t, prompts)
+}
+
+func TestBadSessionPromptIsAnErrorWithItsIndex(t *testing.T) {
+	t.Parallel()
+	good := SessionPromptEntry{Name: "good", Text: "go"}
+	for _, entry := range []SessionPromptEntry{
+		{Name: "", Text: ""},
+		{Name: "develop", Text: ""},
+		{Name: "", Text: "text"},
+		{Name: "develop", Text: "a {title}"},
+		{Name: "develop", Text: "a {}"},
+		{Name: "develop", Text: "a {ticket};"},
+	} {
+		_, err := NewSessionPrompts([]SessionPromptEntry{good, entry})
+		require.ErrorIs(t, err, errBadSessionPrompt, "%+v", entry)
+		var bad *BadSessionPromptError
+		require.ErrorAs(t, err, &bad, "%+v", entry)
+		require.Equal(t, 1, bad.Index, "%+v", entry)
+	}
+}
+
+func TestRepeatedSessionPromptNameIsAnError(t *testing.T) {
+	t.Parallel()
+	_, err := NewSessionPrompts([]SessionPromptEntry{{Name: "a", Text: "b"}, {Name: "c", Text: "d"}, {Name: "a", Text: "e"}})
+	require.ErrorIs(t, err, errRepeatedPromptName)
+	var bad *BadSessionPromptError
+	require.ErrorAs(t, err, &bad)
+	require.Equal(t, 2, bad.Index)
+	require.ErrorContains(t, err, "entry 0")
 }
 
 func TestPromptedRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {

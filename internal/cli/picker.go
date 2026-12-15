@@ -62,13 +62,13 @@ type pickerSettings struct {
 	prompts       []picker.SessionPrompt
 }
 
-// readPickerSettings reads the settings. The "MINIME_JIRA_*" variables
-// are required. The project masks and the session prompts must be valid.
-// The rows command needs them, but fzf hides the error text of that
-// command. So a bad value stops the picker before its first menu. The
-// data directory must be known. HOME must be absolute. The program is
-// the path of the running "mm".
-func readPickerSettings(lookup func(string) (string, bool), environ func() []string, program string) (pickerSettings, error) {
+// readPickerSettings reads the settings. The config file must exist and
+// be valid. The rows command needs its project masks and session
+// prompts, but fzf hides the error text of that command. So a bad value
+// stops the picker before its first menu. The data directory must be
+// known. HOME must be absolute. The program is the path of the running
+// "mm".
+func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
 	data, err := readDataDirectory(lookup)
 	if err != nil {
 		return pickerSettings{}, err
@@ -77,25 +77,9 @@ func readPickerSettings(lookup func(string) (string, bool), environ func() []str
 	if err != nil {
 		return pickerSettings{}, err
 	}
-	_, err = readProjectMasks(lookup)
+	settings, err := readConfig(lookup)
 	if err != nil {
 		return pickerSettings{}, err
-	}
-	prompts, err := readSessionPrompts(environ)
-	if err != nil {
-		return pickerSettings{}, err
-	}
-	values := map[string]string{}
-	for _, name := range []string{
-		jiraURLVariable,
-		jiraUserVariable,
-		jiraTokenPathVariable,
-	} {
-		value, err := requiredVariable(lookup, name)
-		if err != nil {
-			return pickerSettings{}, err
-		}
-		values[name] = value
 	}
 	return pickerSettings{
 		dataDirectory: data,
@@ -104,11 +88,11 @@ func readPickerSettings(lookup func(string) (string, bool), environ func() []str
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      program,
-			JiraTokenPath:   values[jiraTokenPathVariable],
-			JiraURL:         values[jiraURLVariable],
-			JiraUser:        values[jiraUserVariable],
+			JiraTokenPath:   settings.jira.TokenPath,
+			JiraURL:         settings.jira.URL,
+			JiraUser:        settings.jira.User,
 		},
-		prompts: prompts,
+		prompts: settings.sessionPrompts,
 	}, nil
 }
 
@@ -234,7 +218,7 @@ func programAndSettings() (string, pickerSettings, error) {
 	if err != nil {
 		return "", pickerSettings{}, fmt.Errorf("path of %q: %w", programName, err)
 	}
-	settings, err := readPickerSettings(os.LookupEnv, os.Environ, program)
+	settings, err := readPickerSettings(os.LookupEnv, program)
 	return program, settings, err
 }
 
@@ -251,11 +235,7 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	masks, err := readProjectMasks(os.LookupEnv)
-	if err != nil {
-		return nil, err
-	}
-	prompts, err := readSessionPrompts(os.Environ)
+	settings, err := readConfig(os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +244,7 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, masks, prompts), nil
+	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, settings.projectMasks, settings.sessionPrompts), nil
 }
 
 // fileDirectories looks at the directories of the file system.

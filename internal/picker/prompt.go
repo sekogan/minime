@@ -13,10 +13,9 @@ import (
 // prompt.
 const ticketPlaceholder = "{ticket}"
 
-const promptNameSeparator = "="
-
 var (
 	errBadSessionPrompt     = errors.New("bad session prompt")
+	errRepeatedPromptName   = errors.New("repeated name of a session prompt")
 	errUnknownSessionPrompt = errors.New("unknown session prompt")
 	placeholderPattern      = regexp.MustCompile(`\{[^{}]*\}`)
 )
@@ -28,16 +27,54 @@ type SessionPrompt struct {
 	text string
 }
 
-// ParseSessionPrompt returns the session prompt in a value of the form
-// "name=text". The name ends at the first "=". An empty name and an
-// empty text are errors. The only placeholder in a text is "{ticket}".
-// A text must not end in ";". The window of an instance takes no such
-// argument.
-func ParseSessionPrompt(value string) (SessionPrompt, error) {
-	name, text, isCut := strings.Cut(value, promptNameSeparator)
+// SessionPromptEntry is the name and the text of a session prompt
+// before the check.
+type SessionPromptEntry struct {
+	Name string
+	Text string
+}
+
+// BadSessionPromptError tells which entry of a list of session prompts
+// is bad and why.
+type BadSessionPromptError struct {
+	Index int
+	Err   error
+}
+
+// Error returns the index and the reason.
+func (e *BadSessionPromptError) Error() string {
+	return fmt.Sprintf("entry %d: %v", e.Index, e.Err)
+}
+
+// Unwrap returns the reason.
+func (e *BadSessionPromptError) Unwrap() error {
+	return e.Err
+}
+
+// NewSessionPrompts returns the session prompts of the entries in their
+// order. A bad entry is a *BadSessionPromptError with its index. An
+// empty name and an empty text are bad. The only placeholder in a text
+// is "{ticket}". A text must not end in ";". The window of an instance
+// takes no such argument. A name that an earlier entry has is bad too.
+func NewSessionPrompts(entries []SessionPromptEntry) ([]SessionPrompt, error) {
+	prompts := make([]SessionPrompt, 0, len(entries))
+	indexOfName := map[string]int{}
+	for index, entry := range entries {
+		prompt, err := newSessionPrompt(entry.Name, entry.Text)
+		if err != nil {
+			return nil, &BadSessionPromptError{Index: index, Err: err}
+		}
+		if other, isTaken := indexOfName[entry.Name]; isTaken {
+			return nil, &BadSessionPromptError{Index: index, Err: fmt.Errorf("%w %q: entry %d has it too", errRepeatedPromptName, entry.Name, other)}
+		}
+		indexOfName[entry.Name] = index
+		prompts = append(prompts, prompt)
+	}
+	return prompts, nil
+}
+
+func newSessionPrompt(name, text string) (SessionPrompt, error) {
 	switch {
-	case !isCut:
-		return SessionPrompt{}, fmt.Errorf("%w: no %q between the name and the text", errBadSessionPrompt, promptNameSeparator)
 	case name == "":
 		return SessionPrompt{}, fmt.Errorf("%w: empty name", errBadSessionPrompt)
 	case text == "":

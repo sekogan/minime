@@ -1,6 +1,11 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -8,14 +13,48 @@ import (
 	"github.com/sekogan/minime/internal/picker"
 )
 
-func noEnviron() []string {
-	return nil
+const (
+	testJiraURL       = "https://api.atlassian.com/ex/jira/cloud-id"
+	testJiraUser      = "user@example.com"
+	testJiraTokenPath = "/secrets/jira-token"
+)
+
+// jiraConfigText is a "jira" section with every required key.
+var jiraConfigText = jiraConfigFor(testJiraURL, testJiraUser, testJiraTokenPath)
+
+// jiraConfigFor returns a "jira" section with the values.
+func jiraConfigFor(url, user, tokenPath string) string {
+	return fmt.Sprintf("jira:\n  url: %q\n  user: %q\n  token-path: %q\n", url, user, tokenPath)
 }
 
-func environOf(entries ...string) func() []string {
-	return func() []string {
-		return entries
-	}
+// writeConfig writes the content into the config file under a new config
+// home. It returns the config home.
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	configHome := t.TempDir()
+	path := filepath.Join(configHome, configFile)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return configHome
+}
+
+// settingsLookup returns a lookup with a home directory, a data home and
+// a config home whose config file has the content.
+func settingsLookup(t *testing.T, content string) func(string) (string, bool) {
+	t.Helper()
+	return lookupIn(map[string]string{
+		homeVariable:       "/home/user",
+		dataHomeVariable:   "/data",
+		configHomeVariable: writeConfig(t, content),
+	})
+}
+
+// mustParseConfig returns the config of the text. The text must be valid.
+func mustParseConfig(t *testing.T, text string) config {
+	t.Helper()
+	parsed, err := parseConfig([]byte(text))
+	require.NoError(t, err, "%q", text)
+	return parsed
 }
 
 func promptNames(prompts []picker.SessionPrompt) []string {
@@ -26,67 +65,209 @@ func promptNames(prompts []picker.SessionPrompt) []string {
 	return names
 }
 
-func TestSessionPromptsAreOrderedByTheirNumber(t *testing.T) {
+func TestBaseHomeIsTheVariableOrAFallbackUnderHome(t *testing.T) {
 	t.Parallel()
-	prompts, err := readSessionPrompts(environOf(
-		"HOME=/home/user",
-		"MINIME_TICKET_SESSION_PROMPT_10=tenth=ten",
-		"MINIME_TICKET_SESSION_PROMPT_9=ninth=nine",
-		"MINIME_TICKET_SESSION_PROMPT_007=seventh=seven",
-		"MINIME_JIRA_URL=https://example.com",
-	))
-	require.NoError(t, err)
-	require.Equal(t, []string{"seventh", "ninth", "tenth"}, promptNames(prompts))
-}
-
-func TestNoSessionPromptVariableGivesNoPrompts(t *testing.T) {
-	t.Parallel()
-	prompts, err := readSessionPrompts(environOf("HOME=/home/user"))
-	require.NoError(t, err)
-	require.Empty(t, prompts)
-}
-
-func TestBadSessionPromptVariableIsAnError(t *testing.T) {
-	t.Parallel()
-	for name, entries := range map[string][]string{
-		"no number":    {"MINIME_TICKET_SESSION_PROMPT=a=b"},
-		"no separator": {"MINIME_TICKET_SESSION_PROMPT1=a=b"},
-		"empty number": {"MINIME_TICKET_SESSION_PROMPT_=a=b"},
-		"letters":      {"MINIME_TICKET_SESSION_PROMPT_A=a=b"},
-		"other suffix": {"MINIME_TICKET_SESSION_PROMPTS_1=a=b"},
-		"sign":         {"MINIME_TICKET_SESSION_PROMPT_+1=a=b"},
-		"too large":    {"MINIME_TICKET_SESSION_PROMPT_99999999999999999999999=a=b"},
-		"same number":  {"MINIME_TICKET_SESSION_PROMPT_1=a=b", "MINIME_TICKET_SESSION_PROMPT_01=c=d"},
+	const variable, fallback = "XDG_TEST_HOME", "fallback"
+	for _, test := range []struct {
+		environment map[string]string
+		want        string
+		err         error
+	}{
+		{environment: map[string]string{variable: "/xdg", homeVariable: "/home/user"}, want: "/xdg"},
+		{environment: map[string]string{variable: "/xdg"}, want: "/xdg"},
+		{environment: map[string]string{homeVariable: "/home/user"}, want: "/home/user/fallback"},
+		{environment: map[string]string{variable: "", homeVariable: "/home/user"}, want: "/home/user/fallback"},
+		{environment: map[string]string{}, err: errUnsetVariable},
+		{environment: map[string]string{variable: "", homeVariable: ""}, err: errUnsetVariable},
+		{environment: map[string]string{variable: "xdg", homeVariable: "/home/user"}, err: errRelativeBaseHome},
+		{environment: map[string]string{homeVariable: "home/user"}, err: errRelativeBaseHome},
 	} {
-		_, err := readSessionPrompts(environOf(entries...))
-		require.ErrorIs(t, err, errBadPromptVariable, name)
-		require.ErrorContains(t, err, "MINIME_TICKET_SESSION_PROMPT", name)
+		baseHome, err := readBaseHome(lookupIn(test.environment), variable, fallback)
+		require.ErrorIs(t, err, test.err, "%v", test.environment)
+		require.Equal(t, test.want, baseHome, "%v", test.environment)
+		if errors.Is(test.err, errUnsetVariable) {
+			require.ErrorContains(t, err, variable)
+			require.ErrorContains(t, err, homeVariable)
+		}
 	}
 }
 
-func TestBadOrRepeatedSessionPromptNamesItsVariable(t *testing.T) {
+func TestDataDirectoryIsMinimeUnderTheDataHome(t *testing.T) {
 	t.Parallel()
-	_, err := readSessionPrompts(environOf("MINIME_TICKET_SESSION_PROMPT_1=a=b", "MINIME_TICKET_SESSION_PROMPT_2=develop"))
-	require.ErrorContains(t, err, "MINIME_TICKET_SESSION_PROMPT_2")
-
-	_, err = readSessionPrompts(environOf("MINIME_TICKET_SESSION_PROMPT_1=a=b", "MINIME_TICKET_SESSION_PROMPT_2=a=c"))
-	require.ErrorIs(t, err, errRepeatedPromptName)
-	require.ErrorContains(t, err, "MINIME_TICKET_SESSION_PROMPT_1")
-	require.ErrorContains(t, err, "MINIME_TICKET_SESSION_PROMPT_2")
-}
-
-func TestPickerSettingsRejectABadSessionPrompt(t *testing.T) {
-	t.Parallel()
-	environment := map[string]string{
-		homeVariable:          "/home/user",
-		jiraURLVariable:       "https://api.atlassian.com/ex/jira/cloud-id",
-		jiraUserVariable:      "user@example.com",
-		jiraTokenPathVariable: "/secrets/jira-token",
-	}
-	_, err := readPickerSettings(lookupIn(environment), environOf("MINIME_TICKET_SESSION_PROMPT_1=develop"), "/bin/mm")
-	require.ErrorContains(t, err, "MINIME_TICKET_SESSION_PROMPT_1")
-
-	settings, err := readPickerSettings(lookupIn(environment), environOf("MINIME_TICKET_SESSION_PROMPT_1=develop=go"), "/bin/mm")
+	directory, err := readDataDirectory(lookupIn(map[string]string{homeVariable: "/home/user"}))
 	require.NoError(t, err)
+	require.Equal(t, "/home/user/.local/share/minime", directory)
+}
+
+func TestConfigPathIsUnderTheConfigHome(t *testing.T) {
+	t.Parallel()
+	path, err := readConfigPath(lookupIn(map[string]string{homeVariable: "/home/user"}))
+	require.NoError(t, err)
+	require.Equal(t, "/home/user/.config/minime/config.yaml", path)
+}
+
+func TestMissingConfigFileIsAnErrorThatNamesThePath(t *testing.T) {
+	t.Parallel()
+	configHome := t.TempDir()
+	_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHome}))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.ErrorContains(t, err, filepath.Join(configHome, configFile))
+}
+
+func TestEveryConfigErrorNamesThePath(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		"jira: [",
+		"",
+		"project-masks: []\n",
+		jiraConfigText + "project-masks: [acme]\n",
+		jiraConfigText + "ticket-session-prompts:\n  - name: develop\n",
+	} {
+		configHome := writeConfig(t, content)
+		_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHome}))
+		require.ErrorContains(t, err, "config file "+filepath.Join(configHome, configFile)+":", "%q", content)
+	}
+}
+
+func TestConfigGivesItsValues(t *testing.T) {
+	t.Parallel()
+	parsed := mustParseConfig(t, jiraConfigText+`project-masks:
+  - "acme-*.repo"
+  - "*"
+ticket-session-prompts:
+  - name: review
+    prompt: |
+      Review {ticket}.
+  - name: develop
+    prompt: /start-ticket-dev {ticket}
+`)
+	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, parsed.jira)
+	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
+	require.NoError(t, err)
+	require.Equal(t, masks, parsed.projectMasks)
+	prompts, err := picker.NewSessionPrompts([]picker.SessionPromptEntry{
+		{Name: "review", Text: "Review {ticket}.\n"},
+		{Name: "develop", Text: "/start-ticket-dev {ticket}"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, prompts, parsed.sessionPrompts, "the list order is the order of the prompts")
+}
+
+func TestMissingRequiredKeyIsAnErrorThatNamesIt(t *testing.T) {
+	t.Parallel()
+	for content, key := range map[string]string{
+		"jira:\n  user: user@example.com\n  token-path: /home/user/token\n":                 jiraURLKey,
+		"jira:\n  url: https://example.com\n  token-path: /home/user/token\n":               jiraUserKey,
+		"jira:\n  url: https://example.com\n  user: user@example.com\n":                     jiraTokenPathKey,
+		"jira:\n  url: \"\"\n  user: user@example.com\n  token-path: /home/user/token\n":    jiraURLKey,
+		"jira:\n  url: https://example.com\n  user: \"\"\n  token-path: /home/user/token\n": jiraUserKey,
+		"jira:\n  url: https://example.com\n  user: user@example.com\n  token-path: \"\"\n": jiraTokenPathKey,
+	} {
+		_, err := parseConfig([]byte(content))
+		require.ErrorIs(t, err, errMissingConfigKey, "%q", content)
+		require.ErrorContains(t, err, key, "%q", content)
+	}
+}
+
+func TestUnknownKeyIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		jiraConfigText + "unknown: 1\n",
+		jiraConfigText + "  unknown: 1\n",
+		jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n    unknown: c\n",
+	} {
+		_, err := parseConfig([]byte(content))
+		require.ErrorContains(t, err, "unknown", "%q", content)
+	}
+}
+
+func TestEmptyConfigIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{"", "\n", "# only a comment\n"} {
+		_, err := parseConfig([]byte(content))
+		require.ErrorIs(t, err, errEmptyConfig, "%q", content)
+	}
+}
+
+func TestSecondYAMLDocumentIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, second := range []string{"---\n" + jiraConfigText, "---\nunknown: 1\n", "---\n"} {
+		_, err := parseConfig([]byte(jiraConfigText + second))
+		require.ErrorIs(t, err, errManyConfigs, "%q", second)
+	}
+}
+
+func TestOptionalKeysHaveTheirDefaults(t *testing.T) {
+	t.Parallel()
+	defaults, err := picker.ParseProjectMasks(defaultProjectMasks)
+	require.NoError(t, err)
+	for _, content := range []string{jiraConfigText, jiraConfigText + "project-masks:\n"} {
+		parsed := mustParseConfig(t, content)
+		require.Equal(t, defaults, parsed.projectMasks, "%q", content)
+		require.Empty(t, parsed.sessionPrompts, "%q", content)
+	}
+	require.Empty(t, mustParseConfig(t, jiraConfigText+"project-masks: []\n").projectMasks, "an empty list gives no masks")
+}
+
+func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		"project-masks: [acme]\n",
+		"project-masks: [\"*.git\", \"\"]\n",
+		"project-masks: [\"a*b*\"]\n",
+	} {
+		_, err := parseConfig([]byte(jiraConfigText + content))
+		require.ErrorContains(t, err, projectMasksKey, "%q", content)
+	}
+	for _, content := range []string{"project-masks: \"*.git\"\n", "project-masks: {a: b}\n"} {
+		_, err := parseConfig([]byte(jiraConfigText + content))
+		require.ErrorContains(t, err, "cannot unmarshal", "the decoder rejects a value that is not a list: %q", content)
+	}
+}
+
+func TestBadSessionPromptNamesItsItem(t *testing.T) {
+	t.Parallel()
+	for _, item := range []string{
+		"  - name: develop\n",
+		"  - prompt: go\n",
+		"  - name: develop\n    prompt: \"\"\n",
+		"  - name: develop\n    prompt: go {title}\n",
+		"  - name: develop\n    prompt: go;\n",
+		"  - name: a\n    prompt: c\n",
+	} {
+		_, err := parseConfig([]byte(jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n" + item))
+		require.ErrorContains(t, err, ticketSessionPromptKey+"[1]:", "%q", item)
+	}
+}
+
+func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
+	t.Parallel()
+	settings, err := readPickerSettings(settingsLookup(t, jiraConfigText+"ticket-session-prompts:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
+	require.NoError(t, err)
+	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
+	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
+	require.Equal(t, testJiraURL, settings.launch.JiraURL)
+	require.Equal(t, testJiraUser, settings.launch.JiraUser)
+	require.Equal(t, testJiraTokenPath, settings.launch.JiraTokenPath)
+	require.Equal(t, "/home/user", settings.homeDirectory)
+	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
+	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
 	require.Equal(t, []string{"develop"}, promptNames(settings.prompts))
+}
+
+func TestPickerSettingsRejectABadConfigFile(t *testing.T) {
+	t.Parallel()
+	for content, key := range map[string]string{
+		"jira:\n  url: " + testJiraURL + "\n":                           jiraUserKey,
+		jiraConfigText + "project-masks: [acme]\n":                      projectMasksKey,
+		jiraConfigText + "ticket-session-prompts:\n  - name: develop\n": ticketSessionPromptKey,
+	} {
+		_, err := readPickerSettings(settingsLookup(t, content), "/bin/mm")
+		require.ErrorContains(t, err, key, "%q", content)
+	}
+	_, err := readPickerSettings(lookupIn(map[string]string{
+		homeVariable:       "/home/user",
+		configHomeVariable: t.TempDir(),
+	}), "/bin/mm")
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

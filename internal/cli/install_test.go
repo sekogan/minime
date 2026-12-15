@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -12,51 +13,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var (
-	variablePattern = regexp.MustCompile(`"(MINIME_[A-Z_]+)"`)
-	tmuxConfPattern = regexp.MustCompile(`run-shell "(\S+) tmux setup"`)
-)
+var tmuxConfPattern = regexp.MustCompile(`run-shell "(\S+) tmux setup"`)
 
-// readVariables returns the names of the environment variables that the
-// code of this package names.
-func readVariables(t *testing.T) []string {
+// configKeys returns the keys of the config file. Each key is the YAML
+// tag of a field of the type or of a type inside it.
+func configKeys(t *testing.T, of reflect.Type) []string {
 	t.Helper()
-	sources, err := filepath.Glob("*.go")
-	require.NoError(t, err)
-	seen := map[string]bool{}
-	var names []string
-	for _, source := range sources {
-		if strings.HasSuffix(source, "_test.go") {
-			continue
+	var keys []string
+	for field := range of.Fields() {
+		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		require.NotEmpty(t, key, "the field %s has no YAML tag", field.Name)
+		keys = append(keys, key)
+		inner := field.Type
+		for inner.Kind() == reflect.Pointer || inner.Kind() == reflect.Slice {
+			inner = inner.Elem()
 		}
-		content, err := os.ReadFile(source)
-		require.NoError(t, err)
-		for _, match := range variablePattern.FindAllStringSubmatch(string(content), -1) {
-			if !seen[match[1]] {
-				seen[match[1]] = true
-				names = append(names, match[1])
-			}
+		if inner.Kind() == reflect.Struct {
+			keys = append(keys, configKeys(t, inner)...)
 		}
 	}
-	require.Contains(t, names, jiraURLVariable)
-	return names
+	return keys
 }
 
-func TestInstallNamesEveryVariable(t *testing.T) {
+func TestInstallNamesTheConfigFile(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "Makefile"))
 	require.NoError(t, err)
-	for _, name := range readVariables(t) {
-		require.Contains(t, string(content), name)
-	}
+	require.Contains(t, string(content), configFile)
 }
 
-func TestReadmeNamesEveryVariable(t *testing.T) {
+func TestReadmeNamesEveryConfigKey(t *testing.T) {
 	t.Parallel()
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))
 	require.NoError(t, err)
-	for _, name := range readVariables(t) {
-		require.Contains(t, string(content), name)
+	require.Contains(t, string(content), configFile)
+	keys := configKeys(t, reflect.TypeFor[configDocument]())
+	require.Contains(t, keys, "token-path")
+	for _, key := range keys {
+		require.Regexp(t, `(?m)^\s*(- )?`+regexp.QuoteMeta(key)+`:`, string(content))
 	}
 }
 

@@ -266,10 +266,11 @@ This breaks the shape:
 ## Settings and the environment
 
 The code holds no local path and no personal detail of a user. Only
-"cli" reads settings from the environment. The application layer
-reads no environment variable. Reason: the repository is shared. The
-values differ per user. A constant in a compiled binary needs a new
-build to change.
+"cli" reads settings. They come from the config file
+"minime/config.yaml" under the user config directory. The application
+layer reads no file and no environment variable. Reason: the
+repository is shared. The values differ per user. A constant in a
+compiled binary needs a new build to change.
 
 ## Errors
 
