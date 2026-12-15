@@ -61,15 +61,22 @@ type pickerSettings struct {
 	launch        launch.Config
 }
 
-// readPickerSettings reads the settings. Every "MINIME_*" variable is
-// required. The data directory must be known. HOME must be absolute. The program is the path
-// of the running "mm".
+// readPickerSettings reads the settings. The "MINIME_JIRA_*" variables
+// are required. The project masks must be valid. The rows command needs
+// them, but fzf hides the error text of that command. So a bad value
+// stops the picker before its first menu. The data directory must be
+// known. HOME must be absolute. The program is the path of the running
+// "mm".
 func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
 	data, err := readDataDirectory(lookup)
 	if err != nil {
 		return pickerSettings{}, err
 	}
 	home, err := readHomeDirectory(lookup)
+	if err != nil {
+		return pickerSettings{}, err
+	}
+	_, err = readProjectMasks(lookup)
 	if err != nil {
 		return pickerSettings{}, err
 	}
@@ -238,12 +245,16 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
+	masks, err := readProjectMasks(os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
 	server := tmux.New()
 	tracker, err := newTracker(dataDirectory, server)
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home), nil
+	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, masks), nil
 }
 
 // fileDirectories looks at the directories of the file system.

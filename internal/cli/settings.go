@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+
+	"github.com/sekogan/minime/internal/picker"
 )
 
 // The variables that place the data directory. The data directory holds
@@ -23,6 +25,13 @@ const (
 	jiraURLVariable       = "MINIME_JIRA_URL"
 	jiraUserVariable      = "MINIME_JIRA_USER"
 	jiraTokenPathVariable = "MINIME_JIRA_TOKEN_PATH"
+)
+
+// The setting of the project names. It is optional. Its value is a list
+// of project masks. A colon separates two masks.
+const (
+	projectMasksVariable = "MINIME_PROJECT_MASKS"
+	defaultProjectMasks  = "*.git"
 )
 
 var (
@@ -69,4 +78,19 @@ func readHomeDirectory(lookup func(string) (string, bool)) (string, error) {
 		return "", fmt.Errorf("%w: %s gives %q", errRelativeHome, homeVariable, home)
 	}
 	return home, nil
+}
+
+// readProjectMasks returns the project masks of MINIME_PROJECT_MASKS in
+// their order. An unset variable gives defaultProjectMasks. An empty
+// value gives no masks. A bad mask is an error.
+func readProjectMasks(lookup func(string) (string, bool)) ([]picker.ProjectMask, error) {
+	value, isSet := lookup(projectMasksVariable)
+	if !isSet {
+		value = defaultProjectMasks
+	}
+	masks, err := picker.ParseProjectMasks(filepath.SplitList(value))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", projectMasksVariable, err)
+	}
+	return masks, nil
 }
