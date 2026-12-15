@@ -141,22 +141,22 @@ func shouldSetupTmux(isInsideTmux, isRunning bool) (bool, error) {
 }
 
 func runPickerRows(ctx context.Context, args []string) error {
-	if len(args) < 1 || len(args) > 2 {
-		return fmt.Errorf("%w: want a width and at most one ticket ID, got %q", errWrongArgumentCount, args)
+	if len(args) < 2 || len(args) > 3 {
+		return fmt.Errorf("%w: want a width, a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
 	}
 	width, err := parseWidth(args[0])
 	if err != nil {
 		return err
 	}
 	ticket := model.NoTicket
-	if len(args) == 2 {
-		ticket = model.TicketID(args[1])
+	if len(args) == 3 {
+		ticket = model.TicketID(args[2])
 	}
 	list, err := newList()
 	if err != nil {
 		return err
 	}
-	return list.Rows(ctx, os.Stdout, ticket, width, time.Now())
+	return list.Rows(ctx, os.Stdout, picker.Mode(args[1]), ticket, width, time.Now())
 }
 
 func runPickerDirectories(ctx context.Context, args []string) error {
@@ -171,7 +171,7 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Directories(ctx, os.Stdout, picker.DirectoryMode(args[0]), ticket)
+	return list.Directories(ctx, os.Stdout, picker.Mode(args[0]), ticket)
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
@@ -326,7 +326,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Directories: fzf.DirectoryMode(menu.Directories), Query: menu.Query})
+	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Mode: fzf.Mode(menu.Mode), Query: menu.Query})
 	if err != nil {
 		return picker.Choice{}, err
 	}

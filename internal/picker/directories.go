@@ -3,23 +3,12 @@ package picker
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"time"
 
 	"github.com/sekogan/minime/internal/model"
-)
-
-// DirectoryMode selects the rows of the directory menu.
-type DirectoryMode string
-
-const (
-	// RecentDirectories are the work directories of the sessions.
-	RecentDirectories DirectoryMode = "recent"
-	// AllDirectories are the home directory and all directories under it.
-	AllDirectories DirectoryMode = "all"
 )
 
 // maxRecentDirectories is the most rows of the recent directories. The
@@ -32,8 +21,6 @@ const (
 	recentDirectoriesHeader = "RECENT"
 	allDirectoriesHeader    = "ALL UNDER ~"
 )
-
-var errBadMode = errors.New("bad mode of the directory menu")
 
 // Directories looks at the directories of the user.
 type Directories interface {
@@ -58,8 +45,8 @@ type Directories interface {
 // AllDirectories prints the home directory and every directory under it
 // in the order of the walk. Each row is written as soon as the walk finds
 // it. The walk stops when a write fails. The ticket is not used. An empty
-// home directory is an error.
-func (l *List) Directories(ctx context.Context, w io.Writer, mode DirectoryMode, ticket model.TicketID) error {
+// home directory is an error. So is any other mode.
+func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticket model.TicketID) error {
 	switch mode {
 	case RecentDirectories:
 		return l.recentDirectories(ctx, w, ticket)

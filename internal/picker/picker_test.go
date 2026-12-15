@@ -238,13 +238,21 @@ func accept(query string, row RowID) Choice {
 }
 
 var (
-	back     = Choice{Key: KeyEsc}
-	quit     = Choice{Key: KeyCtrlC}
-	mainList = Menu{Kind: MainList}
+	back         = Choice{Key: KeyEsc}
+	quit         = Choice{Key: KeyCtrlC}
+	switchMode   = Choice{Key: KeyTab}
+	sessionsMenu = Menu{Kind: MainList, Mode: SessionsView}
+	ticketsMenu  = Menu{Kind: MainList, Mode: TicketsView}
 )
 
-func ticketList(ticket model.TicketID) Menu {
-	return Menu{Kind: TicketList, Ticket: ticket}
+// withQuery returns the menu with the typed text.
+func withQuery(menu Menu, query string) Menu {
+	menu.Query = query
+	return menu
+}
+
+func ticketList(ticket model.TicketID, view Mode) Menu {
+	return Menu{Kind: TicketList, Ticket: ticket, Mode: view}
 }
 
 func clock() time.Time {
@@ -361,7 +369,7 @@ func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T
 	require.Equal(t, 1, f.refresher.calls)
 	require.False(t, f.session(t, current.ID).IsUnread())
 	require.Equal(t, testNow, f.session(t, current.ID).LastSeenAt)
-	require.Equal(t, []chooserRun{{prompt: defaultPrompt, menu: mainList}}, f.chooser.runs)
+	require.Equal(t, []chooserRun{{prompt: viewPrompt(SessionsView), menu: sessionsMenu}}, f.chooser.runs)
 }
 
 func TestOpenOutsideAWindowOfAnInstanceChangesNoSession(t *testing.T) {
@@ -391,23 +399,65 @@ func TestQuitEndsOpenWithoutAnErrorInEveryMenu(t *testing.T) {
 	require.Len(t, f.chooser.runs, 1)
 
 	f = newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), quit))
+	require.NoError(t, f.open(switchMode, quit))
 	require.Len(t, f.chooser.runs, 2)
+
+	f = newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), quit))
+	require.Len(t, f.chooser.runs, 3)
 	require.Empty(t, f.screen.shown)
 	require.Empty(t, f.launcher.starts)
 }
 
-func TestEscInATicketListGoesBackToTheMainList(t *testing.T) {
+func TestEscInEitherViewOfTheMainListClosesThePicker(t *testing.T) {
+	t.Parallel()
+	for _, opening := range [][]Choice{{}, {switchMode}, {switchMode, switchMode}} {
+		f := newFixture(t, nil, nil)
+		require.NoError(t, f.open(append(opening, back)...))
+		require.Len(t, f.chooser.runs, len(opening)+1)
+		require.Equal(t, MainList, f.chooser.runs[len(opening)].menu.Kind)
+	}
+}
+
+func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
-
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), back, back))
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), back, quit))
 	require.Equal(t, []chooserRun{
-		{prompt: defaultPrompt, menu: mainList},
-		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)},
-		{prompt: defaultPrompt, menu: mainList},
+		{prompt: viewPrompt(SessionsView), menu: sessionsMenu},
+		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, TicketsView)},
+		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
 	}, f.chooser.runs)
+
+	for _, opening := range [][]Choice{{}, {switchMode}} {
+		f = newFixture(t, []model.Ticket{ticket}, nil)
+		require.NoError(t, f.open(append(opening, accept(string(ticket.ID), ""), back, quit)...))
+		view := f.chooser.runs[len(opening)].menu
+		require.Equal(t, []Menu{ticketList(ticket.ID, view.Mode), view}, menusOf(f.chooser.runs[len(opening)+1:]))
+	}
+}
+
+func TestTabSwitchesTheViewOfTheMainListAndKeepsTheTypedText(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.NoError(t, f.open(Choice{Key: KeyTab, Query: "proj"}, Choice{Key: KeyTab, Query: "build"}, quit))
+	require.Equal(t, []Menu{sessionsMenu, withQuery(ticketsMenu, "proj"), withQuery(sessionsMenu, "build")}, menusOf(f.chooser.runs))
+}
+
+func TestEachViewOfTheMainListNamesItselfAndTheOtherView(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.NoError(t, f.open(switchMode, quit))
+	for i, want := range map[int]struct{ own, other string }{0: {"sessions", "tickets"}, 1: {"tickets", "sessions"}} {
+		run := f.chooser.runs[i]
+		require.Contains(t, run.prompt, want.own)
+		require.NotContains(t, run.prompt, want.other)
+		keys := f.chooser.keys[i]
+		require.Equal(t, []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}, keysOf(keys))
+		require.Equal(t, want.other, hintWords(t, keys)[KeyTab])
+	}
 }
 
 func TestOpenRejectsAKeyThatTheMenuDoesNotHave(t *testing.T) {
@@ -433,9 +483,9 @@ func TestEveryMenuOffersEnterAndEscWithAHint(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)),
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)),
 		switchMode, quit))
-	require.Equal(t, []Menu{mainList, ticketList(ticket.ID), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
+	require.Equal(t, []Menu{sessionsMenu, ticketsMenu, ticketList(ticket.ID, TicketsView), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
 		menusOf(f.chooser.runs))
 	for i, keys := range f.chooser.keys {
 		words := hintWords(t, keys)
@@ -484,20 +534,20 @@ func TestEnterOnATicketOpensItsTicketList(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), quit))
-	require.Len(t, f.laterRuns(), 1)
-	require.Equal(t, ticketList(ticket.ID), f.laterRuns()[0].menu)
-	require.True(t, strings.HasPrefix(f.laterRuns()[0].prompt, string(ticket.ID)), "%q", f.laterRuns()[0].prompt)
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), quit))
+	require.Len(t, f.laterRuns(), 2)
+	require.Equal(t, ticketList(ticket.ID, TicketsView), f.laterRuns()[1].menu)
+	require.True(t, strings.HasPrefix(f.laterRuns()[1].prompt, string(ticket.ID)), "%q", f.laterRuns()[1].prompt)
 	require.Empty(t, f.screen.shown)
 	require.Empty(t, f.launcher.starts)
 }
 
 func directoryMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: RecentDirectories}
+	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: RecentDirectories}
 }
 
 func allDirectoriesMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Directories: AllDirectories}
+	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: AllDirectories}
 }
 
 func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
@@ -506,8 +556,8 @@ func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
 	for _, opening := range [][]Choice{
 		{accept("", newFreeRowID())},
 		{accept("", newFreeRowID()), switchMode},
-		{accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID))},
-		{accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), switchMode},
+		{switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID))},
+		{switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), switchMode},
 	} {
 		f := newFixture(t, []model.Ticket{ticket}, nil)
 		require.NoError(t, f.open(append(opening, back)...))
@@ -518,21 +568,16 @@ func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
 	}
 }
 
-var switchMode = Choice{Key: KeyTab}
-
 func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	toAll := Choice{Key: KeyTab, Query: "proj"}
 	toRecent := Choice{Key: KeyTab, Query: "projects/a"}
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), toAll, toRecent, switchMode, back))
-	withQuery := func(menu Menu, query string) Menu {
-		menu.Query = query
-		return menu
-	}
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), toAll, toRecent, switchMode, back))
 	require.Equal(t, []Menu{
-		ticketList(ticket.ID),
+		ticketsMenu,
+		ticketList(ticket.ID, TicketsView),
 		directoryMenu(ticket.ID),
 		withQuery(allDirectoriesMenu(ticket.ID), "proj"),
 		withQuery(directoryMenu(ticket.ID), "projects/a"),
@@ -552,17 +597,13 @@ func TestDirectoryMenuHintsNameTheOtherModeInKeyOrder(t *testing.T) {
 	}
 }
 
-func TestTabOutsideTheDirectoryMenuIsAnError(t *testing.T) {
+func TestTabInATicketListIsAnError(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.ErrorIs(t, f.open(switchMode), errBadChoice)
-
-	f = newFixture(t, []model.Ticket{ticket}, nil)
-	require.ErrorIs(t, f.open(accept("", ticketRowID(ticket.ID)), switchMode), errBadChoice)
-	for _, keys := range f.chooser.keys {
-		require.NotContains(t, keysOf(keys), KeyTab)
-	}
+	require.ErrorIs(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), switchMode), errBadChoice)
+	require.Len(t, f.chooser.keys, 3)
+	require.NotContains(t, keysOf(f.chooser.keys[2]), KeyTab)
 }
 
 func menusOf(runs []chooserRun) []Menu {
@@ -597,7 +638,7 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 		ticket  model.TicketID
 	}{
 		{choices: []Choice{accept("", newFreeRowID()), accept("proj", directoryRowID("/src/project"))}, ticket: model.NoTicket},
-		{choices: []Choice{accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), accept("proj", directoryRowID("/src/project"))}, ticket: ticket.ID},
+		{choices: []Choice{switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), accept("proj", directoryRowID("/src/project"))}, ticket: ticket.ID},
 	} {
 		f := newFixture(t, []model.Ticket{ticket}, nil)
 		require.NoError(t, f.open(want.choices...))
@@ -663,16 +704,19 @@ func TestFailedStartInAChosenDirectoryShowsNothing(t *testing.T) {
 	require.Empty(t, f.screen.shown)
 }
 
-func TestForgetRemovesTheTicketAndGoesBackToTheMainList(t *testing.T) {
+func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)), quit))
-	_, exists := f.store.model.Ticket(ticket.ID)
-	require.False(t, exists)
-	require.Len(t, f.laterRuns(), 2)
-	require.Equal(t, mainList, f.laterRuns()[1].menu)
+	for _, opening := range [][]Choice{{switchMode, accept("", ticketRowID(ticket.ID))}, {accept(string(ticket.ID), "")}} {
+		f := newFixture(t, []model.Ticket{ticket}, nil)
+		require.NoError(t, f.open(append(opening, accept("forget", forgetTicketRowID(ticket.ID)), quit)...))
+		_, exists := f.store.model.Ticket(ticket.ID)
+		require.False(t, exists)
+		runs := f.chooser.runs
+		require.Len(t, runs, len(opening)+2)
+		require.Equal(t, MainList, runs[len(runs)-1].menu.Kind)
+		require.Equal(t, runs[len(runs)-2].menu.Mode, runs[len(runs)-1].menu.Mode)
+	}
 }
 
 func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
@@ -696,15 +740,15 @@ func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
 	fresh := model.Ticket{ID: ticket.ID, Title: "Add export to JSON", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
 	f.tickets.known[ticket.ID] = fresh
 
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)), quit))
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)), quit))
 	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
 	stored, exists := f.store.model.Ticket(ticket.ID)
 	require.True(t, exists)
 	require.Equal(t, fresh, stored)
 	require.Equal(t, ticket.ID, f.session(t, tied.ID).TicketID)
-	require.Len(t, f.laterRuns(), 2)
-	require.Equal(t, ticketList(ticket.ID), f.laterRuns()[1].menu)
-	require.Equal(t, ticketHeader(fresh), f.laterRuns()[1].header, "the header shows the new data")
+	require.Len(t, f.laterRuns(), 3)
+	require.Equal(t, ticketList(ticket.ID, TicketsView), f.laterRuns()[2].menu)
+	require.Equal(t, ticketHeader(fresh), f.laterRuns()[2].header, "the header shows the new data")
 }
 
 func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
@@ -712,13 +756,13 @@ func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 
-	err := f.open(accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
+	err := f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
 	require.ErrorIs(t, err, model.ErrUnknownTicket)
 	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
 	stored, _ := f.store.model.Ticket(ticket.ID)
 	require.Equal(t, ticket, stored)
 	require.Zero(t, f.store.updates)
-	require.Len(t, f.laterRuns(), 1)
+	require.Len(t, f.laterRuns(), 2)
 }
 
 func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
@@ -734,21 +778,24 @@ func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
 	require.Zero(t, f.store.updates)
 }
 
-func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsList(t *testing.T) {
+func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsListInBothViews(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1310", Title: "Update docs", Type: "Bug"}
 	for _, query := range []string{"PROJ-1310", " proj-1310 "} {
-		f := newFixture(t, nil, nil)
-		f.tickets.known[ticket.ID] = ticket
+		for view, opening := range map[Mode][]Choice{SessionsView: nil, TicketsView: {switchMode}} {
+			f := newFixture(t, nil, nil)
+			f.tickets.known[ticket.ID] = ticket
 
-		require.NoError(t, f.open(accept(query, ""), quit))
-		require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-		stored, exists := f.store.model.Ticket(ticket.ID)
-		require.True(t, exists)
-		require.Equal(t, ticket, stored)
-		require.Len(t, f.laterRuns(), 1)
-		require.Equal(t, ticketList(ticket.ID), f.laterRuns()[0].menu)
-		require.Contains(t, f.laterRuns()[0].prompt, string(ticket.ID))
+			require.NoError(t, f.open(append(opening, accept(query, ""), quit)...))
+			require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
+			stored, exists := f.store.model.Ticket(ticket.ID)
+			require.True(t, exists)
+			require.Equal(t, ticket, stored)
+			runs := f.chooser.runs
+			require.Len(t, runs, len(opening)+2)
+			require.Equal(t, ticketList(ticket.ID, view), runs[len(runs)-1].menu)
+			require.Contains(t, runs[len(runs)-1].prompt, string(ticket.ID))
+		}
 	}
 }
 
@@ -759,7 +806,7 @@ func TestEnterOnATypedTicketIDOfTheModelAsksNoLookup(t *testing.T) {
 
 	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
 	require.Empty(t, f.tickets.fetched)
-	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID)}}, f.laterRuns())
+	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, SessionsView)}}, f.laterRuns())
 }
 
 func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
@@ -974,7 +1021,7 @@ func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
 
 	lines := previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, 2)
 	require.Len(t, lines, 3, "the table is never cut to the height")
-	require.Equal(t, headerText(ticketListColumns(testWidth)), lines[0])
+	require.Equal(t, ticketListTable(testWidth).header(), lines[0])
 	require.Contains(t, lines[1], stateStyles[model.StateWorking].glyph)
 	require.Contains(t, lines[2], stopped.PromptHead)
 }
@@ -1055,13 +1102,15 @@ func previewOfHeight(t *testing.T, f fixture, row RowID, width, height int) []st
 	return strings.Split(strings.TrimSuffix(withoutColors(output.String()), "\n"), "\n")
 }
 
-func TestDirectoryMenuOfATicketHasNoHeaderAndTheTicketListHasOne(t *testing.T) {
+func TestOnlyTheTicketListHasAHeader(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), quit))
-	runs := f.laterRuns()
-	require.Len(t, runs, 2)
-	require.NotEmpty(t, runs[0].header)
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), quit))
+	runs := f.chooser.runs
+	require.Len(t, runs, 4)
+	require.Empty(t, runs[0].header)
 	require.Empty(t, runs[1].header)
+	require.NotEmpty(t, runs[2].header)
+	require.Empty(t, runs[3].header)
 }

@@ -71,6 +71,8 @@ A session can be tied to a Jira ticket.
 
 - The prefix key and then "j" open the picker. "mm" in a terminal
   opens it too.
+- The picker shows the sessions first. Tab switches it to the tickets
+  and back.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.

@@ -110,8 +110,8 @@ var keyNames = map[Key]struct{ option, shown string }{
 // cells. It is a decimal number.
 type Commands struct {
 	// Rows prints the header line and then the rows. The adapter appends
-	// the width of the row text. Then it appends the ticket ID if the menu
-	// is the ticket list of a ticket.
+	// the width of the row text and the mode of the menu. Then it appends
+	// the ticket ID if the menu is the ticket list of a ticket.
 	Rows []string
 	// Preview prints the preview of a row. The adapter appends the width
 	// of the preview text, the height of the preview in lines and then
@@ -180,7 +180,8 @@ type Choice struct {
 type MenuKind int
 
 const (
-	// MainList is the list of all sessions and tickets.
+	// MainList is the list of all sessions or of all tickets. Its mode
+	// selects which.
 	MainList MenuKind = iota + 1
 	// TicketList is the list of one ticket.
 	TicketList
@@ -190,9 +191,10 @@ const (
 	DirectoryMenu
 )
 
-// DirectoryMode selects the rows of a directory menu. It is the mode
-// argument of the directories command. The adapter passes it on as it is.
-type DirectoryMode string
+// Mode selects the rows of a menu. It is the mode argument of the rows
+// command or of the directories command. The adapter passes it on as it
+// is.
+type Mode string
 
 // Menu describes the menu that fzf shows.
 type Menu struct {
@@ -200,9 +202,8 @@ type Menu struct {
 	// Ticket is the ticket of a ticket list. A directory menu may have a
 	// ticket too.
 	Ticket model.TicketID
-	// Directories is the mode of a directory menu. Other menus do not use
-	// it.
-	Directories DirectoryMode
+	// Mode is the mode of the menu. Every menu needs one.
+	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
 }
@@ -250,8 +251,8 @@ func New(config Config) (*Runner, error) {
 // header lines show nothing. The keys close the menu. Other keys that
 // close fzf make it fail. The footer shows the name of each key in bold
 // and then its words. Run returns the choice of the user when fzf ends. fzf that fails
-// is an error. So is a ticket list without a ticket, a directory menu
-// without a mode and a menu of an unknown kind. A key that fzf cannot
+// is an error. So is a menu without a mode, a ticket list without a
+// ticket and a menu of an unknown kind. A key that fzf cannot
 // offer is an error.
 func (r *Runner) Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
 	args, names, err := r.arguments(prompt, header, keys, menu)
@@ -283,24 +284,25 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	if err != nil {
 		return nil, nil, err
 	}
+	if menu.Mode == "" {
+		return nil, nil, fmt.Errorf("%w: mode of the menu", model.ErrMissingInput)
+	}
+	menuArguments := append([]string{string(menu.Mode)}, ticketArgument...)
+	err = checkArguments(menuArguments)
+	if err != nil {
+		return nil, nil, err
+	}
 	var menuArgs []string
 	switch menu.Kind {
 	case MainList:
-		menuArgs = r.listArguments(nil)
+		menuArgs = r.listArguments(menuArguments)
 	case TicketList:
 		if len(ticketArgument) == 0 {
 			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
 		}
-		menuArgs = r.listArguments(ticketArgument)
+		menuArgs = r.listArguments(menuArguments)
 	case DirectoryMenu:
-		if menu.Directories == "" {
-			return nil, nil, fmt.Errorf("%w: mode of the directory menu", model.ErrMissingInput)
-		}
-		err = checkArguments([]string{string(menu.Directories)})
-		if err != nil {
-			return nil, nil, err
-		}
-		menuArgs = r.directoryArguments(menu.Directories, ticketArgument)
+		menuArgs = r.directoryArguments(menuArguments)
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
@@ -329,16 +331,14 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 }
 
 // listArguments returns the arguments of the main list and of a ticket
-// list. The rows keep their order. They follow the width of the terminal
+// list. The rows command gets the width and then the menu arguments. The
+// rows keep their order. They follow the width of the terminal
 // and refresh when the check reports a change and each full reload
 // interval. Each row has a preview. A move of the cursor makes the cursor
 // follow its row.
-func (r *Runner) listArguments(ticketArgument []string) []string {
+func (r *Runner) listArguments(menuArguments []string) []string {
 	commands := r.config.Commands
-	rows := shellLine(commands.Rows) + " " + listWidthArgument
-	if len(ticketArgument) > 0 {
-		rows += " " + shellLine(ticketArgument)
-	}
+	rows := shellLine(commands.Rows) + " " + listWidthArgument + " " + shellLine(menuArguments)
 	reload := "reload-sync:" + rows
 	check := "out=$(" + shellLine(commands.Check) + `) && [ -z "$out" ] || printf %s ` + shellLine([]string{reload})
 	args := []string{
@@ -360,10 +360,10 @@ func seconds(duration time.Duration) string {
 	return strconv.FormatFloat(duration.Seconds(), 'f', -1, 64)
 }
 
-// directoryArguments returns the arguments of the directory menu. It
-// loads the directories of the mode on start.
-func (r *Runner) directoryArguments(mode DirectoryMode, ticketArgument []string) []string {
-	rows := append(append(slices.Clone(r.config.Commands.Directories), string(mode)), ticketArgument...)
+// directoryArguments returns the arguments of the directory menu. On
+// start it runs the directories command with the menu arguments.
+func (r *Runner) directoryArguments(menuArguments []string) []string {
+	rows := append(slices.Clone(r.config.Commands.Directories), menuArguments...)
 	return []string{"--bind=start:reload:" + shellLine(rows)}
 }
 
