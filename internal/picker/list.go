@@ -320,13 +320,15 @@ type List struct {
 	screen      Screen
 	directories Directories
 	home        string
+	masks       []ProjectMask
 }
 
 // NewList returns a list that reads the model from the store. The
 // refresher brings the model up to date before the rows. The directory
-// menu walks the home directory.
-func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string) *List {
-	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home}
+// menu walks the home directory. The masks give the project names of the
+// sessions. The first mask that matches wins.
+func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask) *List {
+	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home, masks: masks}
 }
 
 // row is one line of a list before it is sorted.

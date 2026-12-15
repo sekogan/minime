@@ -791,3 +791,43 @@ func TestFileDirectoriesReportAMissingDirectoryToThePicker(t *testing.T) {
 	_, err := fileDirectories{}.Resolve(filepath.Join(t.TempDir(), "missing"))
 	require.ErrorIs(t, err, picker.ErrNotDirectory)
 }
+
+func TestProjectMasksComeFromTheirVariableInOrder(t *testing.T) {
+	t.Parallel()
+	masks, err := readProjectMasks(lookupIn(map[string]string{}))
+	require.NoError(t, err)
+	want, err := picker.ParseProjectMasks([]string{"*.git"})
+	require.NoError(t, err)
+	require.Equal(t, want, masks, "an unset variable gives the default")
+
+	masks, err = readProjectMasks(lookupIn(map[string]string{projectMasksVariable: ""}))
+	require.NoError(t, err)
+	require.Empty(t, masks, "an empty value gives no masks")
+
+	masks, err = readProjectMasks(lookupIn(map[string]string{projectMasksVariable: "acme-*.repo:*.git:*"}))
+	require.NoError(t, err)
+	want, err = picker.ParseProjectMasks([]string{"acme-*.repo", "*.git", "*"})
+	require.NoError(t, err)
+	require.Equal(t, want, masks)
+}
+
+func TestBadProjectMaskIsAnErrorThatNamesTheVariable(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"acme", "*.git:", ":*.git", "*.git::*", "a*b*", "*.git:plain"} {
+		_, err := readProjectMasks(lookupIn(map[string]string{projectMasksVariable: value}))
+		require.ErrorContains(t, err, projectMasksVariable, "%q", value)
+	}
+}
+
+func TestPickerSettingsRejectABadProjectMask(t *testing.T) {
+	t.Parallel()
+	environment := map[string]string{
+		homeVariable:          "/home/user",
+		jiraURLVariable:       "https://api.atlassian.com/ex/jira/cloud-id",
+		jiraUserVariable:      "user@example.com",
+		jiraTokenPathVariable: "/secrets/jira-token",
+		projectMasksVariable:  "acme",
+	}
+	_, err := readPickerSettings(lookupIn(environment), "/bin/mm")
+	require.ErrorContains(t, err, projectMasksVariable)
+}

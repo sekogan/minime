@@ -302,7 +302,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 	var err error
 	f.picker, err = New(testHomeDir, f.parts())
 	require.NoError(t, err)
-	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir)
+	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, nil)
 	return f
 }
 

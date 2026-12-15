@@ -47,6 +47,21 @@ A session can be tied to a Jira ticket.
    | "MINIME_JIRA_USER" | the email of your Atlassian account |
    | "MINIME_JIRA_TOKEN_PATH" | the path of the token file |
 
+   This variable is optional.
+
+   | Variable | Value |
+   |---|---|
+   | "MINIME_PROJECT_MASKS" | the project masks, separated by ":" |
+
+   The picker shows the project of each session. The project comes
+   from the last part of the session directory. A mask holds exactly
+   one "*". All other characters are plain. A mask matches a name that
+   has its text before and after "*" and something between. The text
+   that "*" matches is the project. The first matching mask wins. With
+   no matching mask the project is the whole name. For example, the
+   mask "acme-*.repo" turns "acme-api.repo" into "api". The default
+   is "*.git". An empty value turns the masks off.
+
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime".
 
