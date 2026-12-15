@@ -199,7 +199,7 @@ func requireJiraSettings(t *testing.T, settings []ContainerSettings) {
 func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
+	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	f.requireBridgeAndWindowInsideTheUpdate(t)
 
@@ -229,9 +229,9 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 func TestEachStartGetsNewIDs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	first, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	first, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.NoError(t, err)
-	second, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	second, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.NoError(t, err)
 	require.NotEqual(t, first, second)
 	require.NotEqual(t, f.store.sessionOf(t, first).ID, f.store.sessionOf(t, second).ID)
@@ -280,7 +280,7 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 	t.Parallel()
 	for name, launch := range map[string]func(*Launcher) (model.InstanceID, error){
 		"start": func(l *Launcher) (model.InstanceID, error) {
-			return l.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+			return l.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 		},
 		"resume": func(l *Launcher) (model.InstanceID, error) {
 			return l.Resume(context.Background(), stoppedSession, at(5))
@@ -302,7 +302,7 @@ func TestBridgeThatFailsOpensNoWindowAndWritesNothing(t *testing.T) {
 	f := newFixture(t)
 	f.bridges.err = errInjected
 	before := slices.Clone(f.store.sessions)
-	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.ErrorIs(t, err, errInjected)
 	require.Empty(t, f.windows.opened)
 	require.Equal(t, before, f.store.sessions)
@@ -311,9 +311,9 @@ func TestBridgeThatFailsOpensNoWindowAndWritesNothing(t *testing.T) {
 func TestSessionThatTheModelRejectsGetsNoWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	_, err := f.launcher.Start(context.Background(), testWorkDir, "PROJ-9999", at(5))
+	_, err := f.launcher.Start(context.Background(), testWorkDir, "PROJ-9999", "", at(5))
 	require.ErrorIs(t, err, model.ErrUnknownTicket)
-	_, err = f.launcher.Start(context.Background(), "", model.NoTicket, at(5))
+	_, err = f.launcher.Start(context.Background(), "", model.NoTicket, "", at(5))
 	require.ErrorIs(t, err, model.ErrMissingInput)
 	_, err = f.launcher.Resume(context.Background(), "2ab00538-0000-4000-8000-000000000009", at(5))
 	require.ErrorIs(t, err, model.ErrUnknownSession)
@@ -346,7 +346,7 @@ func TestBridgeDirectoryThatCannotBeMountedOpensNoWindow(t *testing.T) {
 	f := newFixture(t)
 	launcher, err := New(testConfig(), f.store, relativeBridges{}, f.windows)
 	require.NoError(t, err)
-	_, err = launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	_, err = launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.ErrorIs(t, err, errBadHostPath)
 	require.Empty(t, f.windows.opened)
 }
@@ -369,7 +369,7 @@ func nameArguments(command []string) []string {
 
 func startedName(t *testing.T, f fixture) string {
 	t.Helper()
-	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
+	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	window := f.windows.opened[len(f.windows.opened)-1]
 	names := nameArguments(claudeArguments(t, window.Command))
@@ -392,7 +392,7 @@ func TestNoNameForAResumeOrAFreeSession(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.launcher.Resume(context.Background(), stoppedSession, at(5))
 	require.NoError(t, err)
-	free, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, at(5))
+	free, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.NoError(t, err)
 	require.Empty(t, f.store.sessionOf(t, free).Name)
 	require.Len(t, f.windows.opened, 2)
@@ -425,7 +425,7 @@ func TestNameIsOneLineOfVisibleText(t *testing.T) {
 func TestNameIsOneArgumentEvenForATitleThatLooksLikeAnOption(t *testing.T) {
 	t.Parallel()
 	f := withTitle(newFixture(t), "-x")
-	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, at(5))
+	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	arguments := claudeArguments(t, f.windows.opened[0].Command)
 	require.Contains(t, arguments, NameOption+"=-x")
@@ -502,4 +502,43 @@ func TestStartsOneAfterAnotherGetDistinctNames(t *testing.T) {
 	second := startedName(t, f)
 	require.Equal(t, "Fix timeout", first)
 	require.Equal(t, "Fix timeout (2)", second)
+}
+
+func TestPromptStandsAfterASecondSeparatorAtTheEnd(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		ticket model.TicketID
+		prompt string
+		name   string
+	}{
+		{ticket: testTicketID, prompt: "/start-ticket-dev PROJ-1234", name: "Fix timeout"},
+		{ticket: testTicketID, prompt: "-x --resume", name: "Fix timeout"},
+		{ticket: testTicketID, prompt: "--", name: "Fix timeout"},
+		{ticket: model.NoTicket, prompt: "hello"},
+	} {
+		f := newFixture(t)
+		instance, err := f.launcher.Start(context.Background(), testWorkDir, test.ticket, test.prompt, at(5))
+		require.NoError(t, err)
+		arguments := claudeArguments(t, f.windows.opened[0].Command)
+		require.Equal(t, []string{ArgumentSeparator, test.prompt}, arguments[len(arguments)-2:], "%q", test.prompt)
+		names := nameArguments(arguments)
+		if test.name == "" {
+			require.Empty(t, names, "%q", test.prompt)
+		} else {
+			require.Equal(t, []string{NameOption + "=" + test.name}, names, "%q", test.prompt)
+		}
+		require.Equal(t, test.name, f.store.sessionOf(t, instance).Name)
+	}
+}
+
+func TestNoPromptAddsNoSeparator(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
+	require.NoError(t, err)
+	_, err = f.launcher.Resume(context.Background(), stoppedSession, at(5))
+	require.NoError(t, err)
+	for _, window := range f.windows.opened {
+		require.NotContains(t, claudeArguments(t, window.Command), ArgumentSeparator)
+	}
 }
