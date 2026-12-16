@@ -32,11 +32,9 @@ func oneEventOfEachType() []model.SessionEvent {
 		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
 		model.WorkStartedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
 		model.DialogOpenedEvent{EventHeader: header(3), Tool: "AskUserQuestion"},
-		model.TurnEndedEvent{EventHeader: header(4), ResponseTail: "Should I file it?", WaitsFor: []model.WakeSource{
-			model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup,
-		}},
-		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "", WaitsFor: []model.WakeSource{}},
-		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "Done.", WaitsFor: []model.WakeSource{}, TranscriptTail: []model.TranscriptMessage{
+		model.TurnEndedEvent{EventHeader: header(4), ResponseTail: "Should I file it?", IsWaiting: true},
+		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: ""},
+		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "Done.", TranscriptTail: []model.TranscriptMessage{
 			{Role: model.MessageRoleUser, Text: "fix it\nnow"},
 			{Role: model.MessageRoleAssistant, Text: "Done."},
 		}},
@@ -129,11 +127,13 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"unknown field":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
 		"start, no source":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
 		"dialog, no tool":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog"}`,
-		"turn-end, no list": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
-		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waits-for":[]}`,
-		"turn-end, strange": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":["user"]}`,
-		"tail, odd role":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":[],"transcript-tail":[{"role":"tool","text":"x"}]}`,
-		"tail, odd field":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":[],"transcript-tail":[{"role":"user","color":"red"}]}`,
+		"turn-end, no flag": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
+		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waiting":false}`,
+		"turn-end, both":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":true,"waits-for":["command"]}`,
+		"turn-end, odd old": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":"command"}`,
+		"turn-end, odd new": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":"yes"}`,
+		"tail, odd role":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
 		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
 		"ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","kind":"chore"}`,
 		"ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","priority":"urgent"}`,
@@ -145,9 +145,29 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 
 func TestTurnEndLineWithoutATranscriptTailGivesAnEmptyTail(t *testing.T) {
 	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waits-for":[]}`))
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waiting":false}`))
 	require.NoError(t, err)
 	require.Empty(t, decoded.(model.TurnEndedEvent).TranscriptTail)
+}
+
+func TestOldTurnEndLineWaitsWhenItsListIsNotEmpty(t *testing.T) {
+	t.Parallel()
+	for list, wantIsWaiting := range map[string]bool{
+		`[]`:                         false,
+		`[{"type":"remote"},7,null]`: true,
+	} {
+		text := `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waits-for":` + list + `}`
+		decoded, err := decodeLine([]byte(text))
+		require.NoError(t, err, list)
+		require.Equal(t, wantIsWaiting, decoded.(model.TurnEndedEvent).IsWaiting, list)
+	}
+}
+
+func TestTurnEndLineHasOnlyTheNewFlag(t *testing.T) {
+	t.Parallel()
+	text, err := encodeLine(model.TurnEndedEvent{EventHeader: header(1), IsWaiting: true})
+	require.NoError(t, err)
+	require.NotContains(t, string(text), "waits-for")
 }
 
 func TestTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {

@@ -52,16 +52,6 @@ type DialogOpenedEvent struct {
 	Tool string
 }
 
-// WakeSource is a thing that can wake a waiting agent.
-type WakeSource string
-
-// The things that can wake a waiting agent.
-const (
-	WakeSourceCommand WakeSource = "command"
-	WakeSourceAgent   WakeSource = "agent"
-	WakeSourceWakeup  WakeSource = "wakeup"
-)
-
 // MessageRole is the author of a transcript message.
 type MessageRole string
 
@@ -86,8 +76,8 @@ type TurnEndedEvent struct {
 	EventHeader
 	// ResponseTail holds the last characters of the last response.
 	ResponseTail string
-	// WaitsFor is empty when nothing is set to wake the agent.
-	WaitsFor []WakeSource
+	// IsWaiting is true when something is set to wake the agent.
+	IsWaiting bool
 	// TranscriptTail holds the last messages of the transcript, oldest
 	// first. The oldest message can miss its start. It can be empty.
 	TranscriptTail []TranscriptMessage

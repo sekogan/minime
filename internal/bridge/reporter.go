@@ -26,9 +26,6 @@ const (
 	hookInterrupt         = "Interrupt"
 	hookSessionEnd        = "SessionEnd"
 
-	backgroundTaskShell    = "shell"
-	backgroundTaskSubagent = "subagent"
-
 	endReasonClear  = "clear"
 	endReasonResume = "resume"
 
@@ -71,15 +68,10 @@ type hookInput struct {
 	Prompt               *string           `json:"prompt"`
 	ToolName             string            `json:"tool_name"`
 	LastAssistantMessage string            `json:"last_assistant_message"`
-	BackgroundTasks      []backgroundTask  `json:"background_tasks"`
+	BackgroundTasks      []json.RawMessage `json:"background_tasks"`
 	SessionCrons         []json.RawMessage `json:"session_crons"`
 	Reason               string            `json:"reason"`
 	AgentID              string            `json:"agent_id"`
-}
-
-// backgroundTask is one entry of "background_tasks" in a hook input.
-type backgroundTask struct {
-	Type string `json:"type"`
 }
 
 // Report reads one hook input of Claude Code and appends its event to
@@ -205,13 +197,12 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		}
 		return model.WorkStartedEvent{EventHeader: header, SessionName: input.SessionTitle}, true, nil
 	case hookStop, hookInterrupt:
-		waitsFor, err := wakeSourcesOf(input)
 		return model.TurnEndedEvent{
 			EventHeader:    header,
 			ResponseTail:   messageTail(input.LastAssistantMessage),
-			WaitsFor:       waitsFor,
+			IsWaiting:      len(input.BackgroundTasks) > 0 || len(input.SessionCrons) > 0,
 			TranscriptTail: transcriptTail(input.TranscriptPath, input.LastAssistantMessage),
-		}, true, err
+		}, true, nil
 	case hookSessionEnd:
 		if input.Reason == "" {
 			return nil, false, fmt.Errorf("%w: no reason", errBadHookInput)
@@ -224,30 +215,6 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 	default:
 		return nil, false, nil
 	}
-}
-
-// wakeSourcesOf returns the wake sources of the known entries. An entry
-// of an unknown type gives an error too.
-func wakeSourcesOf(input hookInput) ([]model.WakeSource, error) {
-	waitsFor := []model.WakeSource{}
-	var unknownTypes []string
-	for _, task := range input.BackgroundTasks {
-		switch task.Type {
-		case backgroundTaskShell:
-			waitsFor = append(waitsFor, model.WakeSourceCommand)
-		case backgroundTaskSubagent:
-			waitsFor = append(waitsFor, model.WakeSourceAgent)
-		default:
-			unknownTypes = append(unknownTypes, task.Type)
-		}
-	}
-	for range input.SessionCrons {
-		waitsFor = append(waitsFor, model.WakeSourceWakeup)
-	}
-	if len(unknownTypes) > 0 {
-		return waitsFor, fmt.Errorf("%w: background tasks of unknown types %q", errBadHookInput, unknownTypes)
-	}
-	return waitsFor, nil
 }
 
 // transcriptEntry holds the fields of a transcript entry that the bridge

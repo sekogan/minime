@@ -28,7 +28,7 @@ func moveToState(t *testing.T, m *Model, state SessionState, minutes int) {
 	case StateAsking:
 		apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, minutes)})
 	case StateWaiting:
-		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), WaitsFor: []WakeSource{WakeSourceCommand}})
+		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), IsWaiting: true})
 	case StateReady:
 		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), ResponseTail: "Done."})
 	default:
@@ -51,19 +51,15 @@ func TestDialogMakesTheSessionAskingWhateverRuns(t *testing.T) {
 
 func TestTurnEndFollowsThePrecedence(t *testing.T) {
 	t.Parallel()
-	allSources := []WakeSource{WakeSourceCommand, WakeSourceAgent, WakeSourceWakeup}
 	cases := map[string]struct {
-		tail     string
-		waitsFor []WakeSource
-		want     SessionState
+		tail      string
+		isWaiting bool
+		want      SessionState
 	}{
 		"question":                         {tail: "Shall I go on?", want: StateAsking},
 		"question with space after it":     {tail: "Shall I go on?\n", want: StateAsking},
-		"question while a command runs":    {tail: "Shall I go on?", waitsFor: []WakeSource{WakeSourceCommand}, want: StateAsking},
-		"question with every wake source":  {tail: "Shall I go on?", waitsFor: allSources, want: StateAsking},
-		"background command":               {tail: "Started.", waitsFor: []WakeSource{WakeSourceCommand}, want: StateWaiting},
-		"background subagent":              {tail: "Started.", waitsFor: []WakeSource{WakeSourceAgent}, want: StateWaiting},
-		"scheduled wakeup":                 {tail: "Started.", waitsFor: []WakeSource{WakeSourceWakeup}, want: StateWaiting},
+		"question while the agent waits":   {tail: "Shall I go on?", isWaiting: true, want: StateAsking},
+		"agent waits":                      {tail: "Started.", isWaiting: true, want: StateWaiting},
 		"no question and nothing to wake":  {tail: "Done.", want: StateReady},
 		"question mark inside the message": {tail: "Why? Because.", want: StateReady},
 		"empty response":                   {want: StateReady},
@@ -76,7 +72,7 @@ func TestTurnEndFollowsThePrecedence(t *testing.T) {
 			apply(t, m, instanceA, TurnEndedEvent{
 				EventHeader:  header(sessionA, 2),
 				ResponseTail: testCase.tail,
-				WaitsFor:     testCase.waitsFor,
+				IsWaiting:    testCase.isWaiting,
 			})
 			require.Equal(t, testCase.want, requireSession(t, m, sessionA).State)
 		})

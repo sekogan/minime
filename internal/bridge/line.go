@@ -13,12 +13,14 @@
 //   - "working" has "prompt" and "name", each only if set.
 //   - "dialog" has "tool", the tool that opened the dialog.
 //   - "turn-end" has "message", the end of the last message of the
-//     agent. It also has "waits-for", a list of "command", "agent" and
-//     "wakeup". The list is empty when nothing is set to wake the agent.
-//     It has "transcript-tail" when the tail holds a message. It is a
-//     list of the last messages, oldest first. Each message has "role",
-//     "user" or "assistant", and "text". The text of all messages is at
-//     most 4 KiB of UTF-8. The oldest message can miss its start.
+//     agent. It also has "waiting", true when something is set to wake
+//     the agent. An old line has "waits-for" instead. It is a list of
+//     any values. A list that is not empty means "waiting" is true.
+//     A line with both fields is bad. It has "transcript-tail" when the
+//     tail holds a message. It is a list of the last messages, oldest
+//     first. Each message has "role", "user" or "assistant", and "text".
+//     The text of all messages is at most 4 KiB of UTF-8. The oldest
+//     message can miss its start.
 //   - "ticket" has "ticket", "title" and "type" as Jira names them.
 //     It has "priority" if Jira gave a priority with a mapping. It is
 //     one of "minor", "major", "critical" and "blocker".
@@ -31,7 +33,7 @@
 // Example:
 //
 //	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","source":"startup"}
-//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waits-for":[],"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Should I file it?"}]}
+//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waiting":false,"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Should I file it?"}]}
 package bridge
 
 import (
@@ -63,8 +65,6 @@ var (
 	errMissingPath = errors.New("missing path")
 )
 
-var wakeSources = []model.WakeSource{model.WakeSourceCommand, model.WakeSourceAgent, model.WakeSourceWakeup}
-
 type line struct {
 	Time           time.Time           `json:"time"`
 	Session        model.SessionID     `json:"session"`
@@ -74,7 +74,8 @@ type line struct {
 	Prompt         string              `json:"prompt,omitempty"`
 	Tool           string              `json:"tool,omitempty"`
 	Message        *string             `json:"message,omitempty"`
-	WaitsFor       *[]model.WakeSource `json:"waits-for,omitempty"`
+	Waiting        *bool               `json:"waiting,omitempty"`
+	OldWaitsFor    *[]json.RawMessage  `json:"waits-for,omitempty"`
 	Ticket         model.TicketID      `json:"ticket,omitempty"`
 	Title          string              `json:"title,omitempty"`
 	Type           model.TicketType    `json:"type,omitempty"`
@@ -126,9 +127,9 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 	case model.TurnEndedEvent:
 		return newLine(typed.EventHeader, eventTurnEnd, func(encoded *line) {
 			message := typed.ResponseTail
-			waitsFor := append([]model.WakeSource{}, typed.WaitsFor...)
+			isWaiting := typed.IsWaiting
 			encoded.Message = &message
-			encoded.WaitsFor = &waitsFor
+			encoded.Waiting = &isWaiting
 			for _, tailMessage := range typed.TranscriptTail {
 				encoded.TranscriptTail = append(encoded.TranscriptTail, transcriptMessage(tailMessage))
 			}
@@ -211,13 +212,12 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		}
 		return model.DialogOpenedEvent{EventHeader: header, Tool: decoded.Tool}, nil
 	case eventTurnEnd:
-		if decoded.Message == nil || decoded.WaitsFor == nil {
-			return nil, fmt.Errorf("%w: no message or no waits-for in a %q line", errBadLine, decoded.Event)
+		if decoded.Message == nil {
+			return nil, fmt.Errorf("%w: no message in a %q line", errBadLine, decoded.Event)
 		}
-		for _, source := range *decoded.WaitsFor {
-			if !slices.Contains(wakeSources, source) {
-				return nil, fmt.Errorf("%w: unknown waits-for value %q", errBadLine, source)
-			}
+		isWaiting, err := isWaitingOfLine(decoded)
+		if err != nil {
+			return nil, err
 		}
 		var transcriptTail []model.TranscriptMessage
 		for _, tailMessage := range decoded.TranscriptTail {
@@ -229,7 +229,7 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		return model.TurnEndedEvent{
 			EventHeader:    header,
 			ResponseTail:   *decoded.Message,
-			WaitsFor:       *decoded.WaitsFor,
+			IsWaiting:      isWaiting,
 			TranscriptTail: transcriptTail,
 		}, nil
 	case eventTicket:
@@ -261,5 +261,18 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:
 		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
+	}
+}
+
+func isWaitingOfLine(decoded line) (bool, error) {
+	switch {
+	case decoded.Waiting != nil && decoded.OldWaitsFor != nil:
+		return false, fmt.Errorf("%w: both waiting and waits-for in a %q line", errBadLine, decoded.Event)
+	case decoded.Waiting != nil:
+		return *decoded.Waiting, nil
+	case decoded.OldWaitsFor != nil:
+		return len(*decoded.OldWaitsFor) > 0, nil
+	default:
+		return false, fmt.Errorf("%w: no waiting in a %q line", errBadLine, decoded.Event)
 	}
 }

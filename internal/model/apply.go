@@ -111,7 +111,7 @@ func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
 	if strings.HasSuffix(strings.TrimRightFunc(event.ResponseTail, unicode.IsSpace), "?") {
 		return StateAsking
 	}
-	if len(event.WaitsFor) > 0 {
+	if event.IsWaiting {
 		return StateWaiting
 	}
 	return StateReady
