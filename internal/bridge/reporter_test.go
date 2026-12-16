@@ -251,23 +251,23 @@ func TestReadLastLineSkipsALineWithoutNewline(t *testing.T) {
 
 func TestTurnEndLineForStopAndInterrupt(t *testing.T) {
 	t.Parallel()
-	for name, wantWaitsFor := range map[string][]model.WakeSource{
-		"stop-plain":                  {},
-		"stop-question":               {},
-		"stop-background-shell":       {model.WakeSourceCommand},
-		"stop-background-subagent":    {model.WakeSourceAgent},
-		"stop-session-cron":           {model.WakeSourceWakeup},
-		"stop-question-and-shell":     {model.WakeSourceCommand},
-		"interrupt-stop":              {},
-		"interrupt-permission-denied": {},
+	for name, wantIsWaiting := range map[string]bool{
+		"stop-plain":                  false,
+		"stop-question":               false,
+		"stop-background-shell":       true,
+		"stop-background-subagent":    true,
+		"stop-session-cron":           true,
+		"stop-question-and-shell":     true,
+		"interrupt-stop":              false,
+		"interrupt-permission-denied": false,
 	} {
 		log := newReportedLog(t)
 		log.report(t, name, 1)
 		line, event := log.onlyLine(t, eventTurnEnd)
 		require.Contains(t, line, "message", name)
-		require.Contains(t, line, "waits-for", name)
+		require.Contains(t, line, "waiting", name)
 		ended := event.(model.TurnEndedEvent)
-		require.Equal(t, wantWaitsFor, ended.WaitsFor, name)
+		require.Equal(t, wantIsWaiting, ended.IsWaiting, name)
 		message, _ := hookField(t, readHookInput(t, name), "last_assistant_message").(string)
 		require.True(t, strings.HasSuffix(strings.TrimSpace(message), ended.ResponseTail), name)
 		require.LessOrEqual(t, utf8.RuneCountInString(ended.ResponseTail), maxMessageTailRunes, name)
@@ -285,31 +285,19 @@ func TestMessageTailOfALongMessageKeepsTheQuestionMark(t *testing.T) {
 	require.True(t, strings.HasSuffix(event.(model.TurnEndedEvent).ResponseTail, "?"))
 }
 
-func TestTurnEndNamesEachThingThatCanWakeTheAgent(t *testing.T) {
+func TestTurnEndWaitsWhenAnyTaskOrCronIsSet(t *testing.T) {
 	t.Parallel()
-	input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"ok",` +
-		`"background_tasks":[{"type":"shell"},{"type":"subagent"},{"type":"shell"}],"session_crons":[{"id":"1"},{"id":"2"}]}`
-	log := newReportedLog(t)
-	require.NoError(t, log.reporter.Report(strings.NewReader(input), at(1)))
-	_, event := log.onlyLine(t, eventTurnEnd)
-	require.ElementsMatch(t, []model.WakeSource{
-		model.WakeSourceCommand, model.WakeSourceCommand, model.WakeSourceAgent,
-		model.WakeSourceWakeup, model.WakeSourceWakeup,
-	}, event.(model.TurnEndedEvent).WaitsFor)
-}
-
-func TestTurnEndWithAnUnknownBackgroundTaskWritesTheLineAndFails(t *testing.T) {
-	t.Parallel()
-	input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Should I go on?",` +
-		`"background_tasks":[{"type":"remote"},{"type":"shell"}],"session_crons":[{"id":"1"}]}`
-	log := newReportedLog(t)
-	err := log.reporter.Report(strings.NewReader(input), at(1))
-	require.ErrorIs(t, err, errBadHookInput)
-	require.ErrorContains(t, err, "remote")
-	_, event := log.onlyLine(t, eventTurnEnd)
-	ended := event.(model.TurnEndedEvent)
-	require.Equal(t, "Should I go on?", ended.ResponseTail)
-	require.ElementsMatch(t, []model.WakeSource{model.WakeSourceCommand, model.WakeSourceWakeup}, ended.WaitsFor)
+	for lists, wantIsWaiting := range map[string]bool{
+		`"background_tasks":[],"session_crons":[]`:                             false,
+		`"background_tasks":[{"id":"m1","type":"monitor","status":"running"}]`: true,
+		`"session_crons":[]`: false,
+	} {
+		input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"ok",` + lists + `}`
+		log := newReportedLog(t)
+		require.NoError(t, log.reporter.Report(strings.NewReader(input), at(1)), lists)
+		_, event := log.onlyLine(t, eventTurnEnd)
+		require.Equal(t, wantIsWaiting, event.(model.TurnEndedEvent).IsWaiting, lists)
+	}
 }
 
 func TestEndLineForEveryReasonButClearAndResume(t *testing.T) {
