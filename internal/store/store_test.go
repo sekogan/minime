@@ -393,6 +393,25 @@ func TestSessionFileWithoutNewerFieldsLoadsWithEmptyValues(t *testing.T) {
 	require.Empty(t, session.TranscriptTail)
 	require.False(t, session.HasStoppedDuringTurn)
 	require.Equal(t, model.NoPriority, session.Priority)
+	require.Empty(t, session.StateBeforeDialog)
+}
+
+func TestStoreReadsBackTheStateBeforeADialog(t *testing.T) {
+	t.Parallel()
+	written, err := model.New(nil, []model.Session{{
+		ID: freeID, State: model.StateAsking, StateBeforeDialog: model.StateWaiting, InstanceID: "instance-1",
+	}})
+	require.NoError(t, err)
+	files, err := encodeModel(written)
+	require.NoError(t, err)
+	store := newStore(t, t.TempDir())
+	require.NoError(t, store.write(nil, files))
+
+	loaded, err := store.Load(context.Background())
+	require.NoError(t, err)
+	session, exists := loaded.Session(freeID)
+	require.True(t, exists)
+	require.Equal(t, model.StateWaiting, session.StateBeforeDialog)
 }
 
 func TestStoreReadsBackTheSessionPriority(t *testing.T) {

@@ -32,6 +32,9 @@ func oneEventOfEachType() []model.SessionEvent {
 		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
 		model.WorkStartedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
 		model.DialogOpenedEvent{EventHeader: header(3), Tool: "AskUserQuestion"},
+		model.DialogOpenedEvent{EventHeader: header(3), Tool: "Bash", AgentID: "a297f25adbc9bb043"},
+		model.DialogClosedEvent{EventHeader: header(3), AgentID: "a297f25adbc9bb043"},
+		model.DialogClosedEvent{EventHeader: header(3)},
 		model.TurnEndedEvent{EventHeader: header(4), ResponseTail: "Should I file it?", IsWaiting: true},
 		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: ""},
 		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "Done.", TranscriptTail: []model.TranscriptMessage{

@@ -43,13 +43,15 @@ type sessionRecord struct {
 	LastSeenAt time.Time          `json:"last_seen_at"`
 	InstanceID model.InstanceID   `json:"instance_id"`
 	LogOffset  model.LogOffset    `json:"log_offset"`
-	// TranscriptTail, HasStoppedDuringTurn and Priority are missing in
-	// a file written before they existed. Such a file loads with an
-	// empty tail, without a stop during a turn and without a session
-	// priority.
-	TranscriptTail       []messageRecord `json:"transcript_tail,omitempty"`
-	HasStoppedDuringTurn bool            `json:"has_stopped_during_turn,omitempty"`
-	Priority             model.Priority  `json:"priority,omitempty"`
+	// TranscriptTail, HasStoppedDuringTurn, Priority and
+	// StateBeforeDialog are missing in a file written before they
+	// existed. Such a file loads with an empty tail, without a stop
+	// during a turn, without a session priority and without a state
+	// before a dialog.
+	TranscriptTail       []messageRecord    `json:"transcript_tail,omitempty"`
+	HasStoppedDuringTurn bool               `json:"has_stopped_during_turn,omitempty"`
+	Priority             model.Priority     `json:"priority,omitempty"`
+	StateBeforeDialog    model.SessionState `json:"state_before_dialog,omitempty"`
 }
 
 // messageRecord is one message of the transcript tail of a session.
@@ -167,6 +169,7 @@ func recordOfSession(session model.Session) sessionRecord {
 		TranscriptTail:       recordsOfMessages(session.TranscriptTail),
 		HasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		Priority:             session.Priority,
+		StateBeforeDialog:    session.StateBeforeDialog,
 	}
 }
 
@@ -205,6 +208,7 @@ func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session
 		TranscriptTail:       messagesOfRecords(record.TranscriptTail),
 		HasStoppedDuringTurn: record.HasStoppedDuringTurn,
 		Priority:             priority,
+		StateBeforeDialog:    record.StateBeforeDialog,
 	}, nil
 }
 

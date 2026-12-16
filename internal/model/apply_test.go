@@ -49,6 +49,90 @@ func TestDialogMakesTheSessionAskingWhateverRuns(t *testing.T) {
 	}
 }
 
+func TestClosedDialogRestoresTheStateBeforeIt(t *testing.T) {
+	t.Parallel()
+	for name, testCase := range map[string]struct {
+		before SessionState
+		agent  string
+	}{
+		"main agent":        {before: StateWorking},
+		"subagent, working": {before: StateWorking, agent: "agent-1"},
+		"subagent, waiting": {before: StateWaiting, agent: "agent-1"},
+		"subagent, ready":   {before: StateReady, agent: "agent-1"},
+	} {
+		before := testCase.before
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, before, 1)
+			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: testCase.agent})
+			require.Equal(t, StateAsking, requireSession(t, m, sessionA).State)
+			apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 3), AgentID: testCase.agent})
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, before, session.State)
+			require.Equal(t, at(3), session.StateSince)
+			require.Empty(t, session.StateBeforeDialog)
+		})
+	}
+}
+
+func TestSecondDialogKeepsTheStateBeforeTheFirst(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateWaiting, 1)
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 3), Tool: "Bash", AgentID: "agent-2"})
+	apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-2"})
+	require.Equal(t, StateWaiting, requireSession(t, m, sessionA).State)
+}
+
+func TestClosedDialogKeepsAQuestionAsking(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), ResponseTail: "Shall I go on?", IsWaiting: true})
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 3), Tool: "Bash", AgentID: "agent-1"})
+	apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-1"})
+	session := requireSession(t, m, sessionA)
+	require.Equal(t, StateAsking, session.State)
+	require.Equal(t, at(2), session.StateSince)
+}
+
+func TestClosedDialogChangesNothingAfterAnotherEventChangedTheState(t *testing.T) {
+	t.Parallel()
+	cases := map[string]SessionEvent{
+		"prompt":   WorkStartedEvent{EventHeader: header(sessionA, 3), PromptHead: "go on"},
+		"turn end": TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "Done."},
+		"question": TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "Shall I go on?"},
+	}
+	for name, event := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, NoTicket)
+			moveToState(t, m, StateWorking, 1)
+			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
+			apply(t, m, instanceA, event)
+			want := requireSession(t, m, sessionA)
+			require.Empty(t, want.StateBeforeDialog)
+			apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-1"})
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, want.State, session.State)
+			require.Equal(t, want.StateSince, session.StateSince)
+		})
+	}
+}
+
+func TestStopForgetsTheStateBeforeADialog(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateWaiting, 1)
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 3)})
+	session := requireSession(t, m, sessionA)
+	require.Equal(t, StateStopped, session.State)
+	require.Empty(t, session.StateBeforeDialog)
+}
+
 func TestTurnEndFollowsThePrecedence(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {

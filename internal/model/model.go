@@ -50,7 +50,12 @@ type Session struct {
 	PromptHead string
 	State      SessionState
 	StateSince time.Time
-	LastSeenAt time.Time
+	// StateBeforeDialog is the state that the session had when a dialog
+	// made it asking. It is empty when the session is not asking because
+	// of a dialog. It is also empty when the session was already asking
+	// for another reason.
+	StateBeforeDialog SessionState
+	LastSeenAt        time.Time
 	// InstanceID is empty for a stopped session.
 	InstanceID InstanceID
 	// LogOffset is the offset up to which the bridge log of the instance is applied.
@@ -282,7 +287,21 @@ func (m *Model) checkSession(session Session) error {
 	default:
 		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, session.ID, session.State)
 	}
-	return nil
+	return checkStateBeforeDialog(session)
+}
+
+func checkStateBeforeDialog(session Session) error {
+	switch session.StateBeforeDialog {
+	case "":
+		return nil
+	case StateWorking, StateWaiting, StateReady:
+		if session.State != StateAsking {
+			return fmt.Errorf("%w %q: state before a dialog while %s", ErrInvalidSession, session.ID, session.State)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w %q: unknown state before a dialog %q", ErrInvalidSession, session.ID, session.StateBeforeDialog)
+	}
 }
 
 // EffectivePriority returns the priority that the picker sorts the

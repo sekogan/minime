@@ -170,16 +170,22 @@ func TestDialogLineNamesTheTool(t *testing.T) {
 	}
 }
 
-func TestToolHookRightAfterADialogWritesWorking(t *testing.T) {
+func TestToolHookRightAfterADialogOfItsAgentWritesDialogEnd(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"post-tool-use", "post-tool-batch"} {
+	for name, dialog := range map[string]string{
+		"post-tool-use":                   "permission-request-bash",
+		"post-tool-batch":                 "permission-request-bash",
+		"post-tool-use-subagent":          "permission-request-bash-subagent",
+		"post-tool-batch-subagent":        "permission-request-bash-subagent",
+		"post-tool-batch-subagent-denied": "permission-request-bash-subagent",
+	} {
 		log := newReportedLog(t)
-		log.report(t, "permission-request-bash", 1)
+		log.report(t, dialog, 1)
 		log.report(t, name, 2)
 		lines := log.rawLines(t)
 		require.Len(t, lines, 2, name)
-		require.Equal(t, eventWorking, lines[1]["event"], name)
-		require.NotContains(t, lines[1], "prompt", name)
+		require.Equal(t, eventDialogEnd, lines[1]["event"], name)
+		require.Equal(t, lines[0]["agent"], lines[1]["agent"], name)
 
 		log.report(t, name, 3)
 		require.Len(t, log.rawLines(t), 2, name)
@@ -199,16 +205,42 @@ func TestToolHookWithoutADialogWritesNoLine(t *testing.T) {
 	}
 }
 
-func TestToolHookOfASubagentAfterADialogWritesNoLine(t *testing.T) {
+func TestDialogLineOfASubagentNamesTheAgent(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"post-tool-use-subagent", "post-tool-batch-subagent"} {
-		require.NotEmpty(t, hookField(t, readHookInput(t, name), "agent_id"), name)
+	log := newReportedLog(t)
+	log.report(t, "permission-request-bash-subagent", 1)
+	line, _ := log.onlyLine(t, eventDialog)
+	require.Equal(t, hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id"), line["agent"])
+}
+
+func TestDialogLineOfTheMainAgentNamesNoAgent(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.report(t, "permission-request-bash", 1)
+	line, _ := log.onlyLine(t, eventDialog)
+	require.NotContains(t, line, "agent")
+}
+
+func TestToolHookAfterTheDialogOfAnotherAgentWritesNoLine(t *testing.T) {
+	t.Parallel()
+	subagent, isText := hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id").(string)
+	require.True(t, isText)
+	for _, testCase := range []struct{ hook, dialogAgent string }{
+		{hook: "post-tool-use", dialogAgent: subagent},
+		{hook: "post-tool-batch", dialogAgent: subagent},
+		{hook: "post-tool-use-subagent", dialogAgent: ""},
+		{hook: "post-tool-batch-subagent", dialogAgent: ""},
+		{hook: "post-tool-use-subagent", dialogAgent: "another-agent"},
+		{hook: "post-tool-batch-subagent", dialogAgent: "another-agent"},
+	} {
+		session, isText := hookField(t, readHookInput(t, testCase.hook), "session_id").(string)
+		require.True(t, isText, testCase.hook)
 		log := newReportedLog(t)
-		log.report(t, "permission-request-bash", 1)
-		log.report(t, name, 2)
-		lines := log.rawLines(t)
-		require.Len(t, lines, 1, name)
-		require.Equal(t, eventDialog, lines[0]["event"], name)
+		appendEvents(t, log.path, model.DialogOpenedEvent{
+			EventHeader: model.EventHeader{Time: at(1), SessionID: model.SessionID(session)}, Tool: "Bash", AgentID: testCase.dialogAgent,
+		})
+		log.report(t, testCase.hook, 2)
+		require.Len(t, log.rawLines(t), 1, testCase)
 	}
 }
 
@@ -234,7 +266,7 @@ func TestToolHookFindsADialogAfterALongLine(t *testing.T) {
 	log.report(t, "post-tool-use", 3)
 	events := log.events(t)
 	require.Len(t, events, 3)
-	require.IsType(t, model.WorkStartedEvent{}, events[2])
+	require.IsType(t, model.DialogClosedEvent{}, events[2])
 }
 
 func TestReadLastLineSkipsALineWithoutNewline(t *testing.T) {

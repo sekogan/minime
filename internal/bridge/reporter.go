@@ -76,8 +76,10 @@ type hookInput struct {
 
 // Report reads one hook input of Claude Code and appends its event to
 // the log. A hook without an event appends nothing. PostToolUse and
-// PostToolBatch of the main agent have an event only right after a
-// dialog of the session.
+// PostToolBatch have an event only right after a dialog of the same
+// session and the same agent. The event is "dialog-end". Claude Code runs
+// PostToolBatch of a subagent after the user answers its dialog with a
+// yes or a no.
 func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if r.logPath == "" {
 		return fmt.Errorf("%w: bridge log", errMissingPath)
@@ -185,17 +187,13 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		if input.ToolName == "" {
 			return nil, false, fmt.Errorf("%w: no tool_name", errBadHookInput)
 		}
-		return model.DialogOpenedEvent{EventHeader: header, Tool: input.ToolName}, true, nil
+		return model.DialogOpenedEvent{EventHeader: header, Tool: input.ToolName, AgentID: input.AgentID}, true, nil
 	case hookPostToolUse, hookPostToolBatch:
-		// TODO(design): the exact rule for a hook of a subagent after a dialog. Today such a hook writes no line.
-		if input.AgentID != "" {
-			return nil, false, nil
-		}
-		isAfterDialog, err := r.isAfterDialog(input.SessionID)
+		isAfterDialog, err := r.isAfterDialog(input.SessionID, input.AgentID)
 		if err != nil || !isAfterDialog {
 			return nil, false, err
 		}
-		return model.WorkStartedEvent{EventHeader: header, SessionName: input.SessionTitle}, true, nil
+		return model.DialogClosedEvent{EventHeader: header, AgentID: input.AgentID}, true, nil
 	case hookStop, hookInterrupt:
 		return model.TurnEndedEvent{
 			EventHeader:    header,
@@ -298,7 +296,7 @@ func lastRunes(text string, count int) string {
 	return string(runes[len(runes)-count:])
 }
 
-func (r *Reporter) isAfterDialog(session model.SessionID) (bool, error) {
+func (r *Reporter) isAfterDialog(session model.SessionID, agent string) (bool, error) {
 	last, err := readLastLine(r.logPath)
 	if err != nil || last == nil {
 		return false, err
@@ -308,7 +306,7 @@ func (r *Reporter) isAfterDialog(session model.SessionID) (bool, error) {
 		return false, fmt.Errorf("%s: last line %q: %w", r.logPath, last, err)
 	}
 	dialog, isDialog := event.(model.DialogOpenedEvent)
-	return isDialog && dialog.SessionID == session, nil
+	return isDialog && dialog.SessionID == session && dialog.AgentID == agent, nil
 }
 
 func (r *Reporter) appendEvent(event model.SessionEvent) error {

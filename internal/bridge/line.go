@@ -11,7 +11,10 @@
 //     "event" (the kind of the line).
 //   - "start" has "source" as Claude Code names it, and "name" if set.
 //   - "working" has "prompt" and "name", each only if set.
-//   - "dialog" has "tool", the tool that opened the dialog.
+//   - "dialog" has "tool", the tool that opened the dialog. It has
+//     "agent", the ID of the subagent that asked, if a subagent asked.
+//   - "dialog-end" says that the user answered a dialog. It has "agent"
+//     as the "dialog" line has it.
 //   - "turn-end" has "message", the end of the last message of the
 //     agent. It also has "waiting", true when something is set to wake
 //     the agent. An old line has "waits-for" instead. It is a list of
@@ -49,15 +52,16 @@ import (
 )
 
 const (
-	eventStart    = "start"
-	eventWorking  = "working"
-	eventDialog   = "dialog"
-	eventTurnEnd  = "turn-end"
-	eventTicket   = "ticket"
-	eventUntie    = "untie"
-	eventPriority = "priority"
-	eventEnd      = "end"
-	lineSeparator = '\n'
+	eventStart     = "start"
+	eventWorking   = "working"
+	eventDialog    = "dialog"
+	eventDialogEnd = "dialog-end"
+	eventTurnEnd   = "turn-end"
+	eventTicket    = "ticket"
+	eventUntie     = "untie"
+	eventPriority  = "priority"
+	eventEnd       = "end"
+	lineSeparator  = '\n'
 )
 
 var (
@@ -73,6 +77,7 @@ type line struct {
 	Name           string              `json:"name,omitempty"`
 	Prompt         string              `json:"prompt,omitempty"`
 	Tool           string              `json:"tool,omitempty"`
+	Agent          string              `json:"agent,omitempty"`
 	Message        *string             `json:"message,omitempty"`
 	Waiting        *bool               `json:"waiting,omitempty"`
 	OldWaitsFor    *[]json.RawMessage  `json:"waits-for,omitempty"`
@@ -123,6 +128,11 @@ func lineOfEvent(event model.SessionEvent) (line, error) {
 		}
 		return newLine(typed.EventHeader, eventDialog, func(encoded *line) {
 			encoded.Tool = typed.Tool
+			encoded.Agent = typed.AgentID
+		})
+	case model.DialogClosedEvent:
+		return newLine(typed.EventHeader, eventDialogEnd, func(encoded *line) {
+			encoded.Agent = typed.AgentID
 		})
 	case model.TurnEndedEvent:
 		return newLine(typed.EventHeader, eventTurnEnd, func(encoded *line) {
@@ -210,7 +220,9 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Tool == "" {
 			return nil, fmt.Errorf("%w: no tool in a %q line", errBadLine, decoded.Event)
 		}
-		return model.DialogOpenedEvent{EventHeader: header, Tool: decoded.Tool}, nil
+		return model.DialogOpenedEvent{EventHeader: header, Tool: decoded.Tool, AgentID: decoded.Agent}, nil
+	case eventDialogEnd:
+		return model.DialogClosedEvent{EventHeader: header, AgentID: decoded.Agent}, nil
 	case eventTurnEnd:
 		if decoded.Message == nil {
 			return nil, fmt.Errorf("%w: no message in a %q line", errBadLine, decoded.Event)

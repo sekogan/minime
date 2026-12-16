@@ -97,7 +97,15 @@ func TestNewRejectsAnInconsistentModel(t *testing.T) {
 		"stopped and live":     {sessions: []Session{{ID: sessionA, State: StateStopped, InstanceID: instanceA}}, want: ErrInvalidSession},
 		"ready without window": {sessions: []Session{{ID: sessionA, State: StateReady}}, want: ErrInvalidSession},
 		"unknown state":        {sessions: []Session{{ID: sessionA, State: "sleeping"}}, want: ErrInvalidSession},
-		"two in one instance":  {sessions: []Session{live, {ID: sessionB, State: StateWorking, InstanceID: instanceA}}, want: ErrInstanceInUse},
+		"dialog while ready": {
+			sessions: []Session{{ID: sessionA, State: StateReady, StateBeforeDialog: StateWorking, InstanceID: instanceA}},
+			want:     ErrInvalidSession,
+		},
+		"asking before dialog": {
+			sessions: []Session{{ID: sessionA, State: StateAsking, StateBeforeDialog: StateAsking, InstanceID: instanceA}},
+			want:     ErrInvalidSession,
+		},
+		"two in one instance": {sessions: []Session{live, {ID: sessionB, State: StateWorking, InstanceID: instanceA}}, want: ErrInstanceInUse},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

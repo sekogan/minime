@@ -3,7 +3,7 @@ package model
 import "time"
 
 // SessionEvent is one line of a bridge log, already parsed. It is one of
-// the eight event types below. Only a type that embeds EventHeader
+// the nine event types below. Only a type that embeds EventHeader
 // satisfies it.
 type SessionEvent interface {
 	header() EventHeader
@@ -50,6 +50,18 @@ type DialogOpenedEvent struct {
 	EventHeader
 	// Tool is the tool that opened the dialog, as Claude Code names it.
 	Tool string
+	// AgentID names the subagent that asked, as Claude Code names it.
+	// It is empty for the main agent.
+	AgentID string
+}
+
+// DialogClosedEvent says that the user answered a dialog. The answer can
+// be a yes or a no.
+type DialogClosedEvent struct {
+	EventHeader
+	// AgentID names the subagent that asked, as Claude Code names it.
+	// It is empty for the main agent.
+	AgentID string
 }
 
 // MessageRole is the author of a transcript message.
