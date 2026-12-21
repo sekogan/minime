@@ -23,7 +23,7 @@ in every container.
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
 | "docs" | documents about the architecture |
-| "curb.conf" | the curb configuration |
+| "curb.yaml" | the curb configuration |
 | "Containerfile" | the image of the development container |
 
 ## Allowed imports

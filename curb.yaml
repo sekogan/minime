@@ -1,0 +1,20 @@
+# curb2 settings
+# Flags on the command line take precedence over this file.
+
+# Base image to build each tool on.
+# It must be Debian or Ubuntu (apt-get) or RHEL, Fedora or UBI (dnf) compatible.
+# Each distinct base image gets its own cached container image.
+base-image: localhost/minime-dev
+
+# Check for a new release of the tool at each start.
+# Rebuild the tool layer when there is one. Set to false to turn this off.
+# auto-update: true
+
+# Extra host paths to mount into the container. They are read-only unless :rw.
+#   SRC[:DEST][:ro|rw]    DEST defaults to the physical path of SRC.
+# A leading ~/ in SRC means your home. A relative SRC is relative to the workspace.
+# These mounts add to the mounts of ~/.config/curb2.yaml. They never replace them.
+# The -m and --mount flags add to this list.
+# Mounts are relabelled for SELinux. Do not mount shared system directories.
+mounts:
+  - ~/.local/share/minime:/mnt/minime:ro
