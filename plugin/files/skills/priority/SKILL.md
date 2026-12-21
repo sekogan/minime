@@ -1,9 +1,8 @@
 ---
 name: priority
-description: Set the priority of this session. minime then sorts the session by it.
+description: Set the priority of this session. minime then sorts the session by it. Use when the user asks to set or change the priority of this session.
 argument-hint: minor|major|critical|blocker
 allowed-tools: Bash(/usr/local/bin/mm session priority *)
-disable-model-invocation: true
 ---
 
 Set the priority of this session to "$ARGUMENTS".

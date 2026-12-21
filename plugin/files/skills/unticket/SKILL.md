@@ -1,8 +1,7 @@
 ---
 name: unticket
-description: Untie this session from its Jira ticket. minime then shows the session as a free session.
+description: Untie this session from its Jira ticket. minime then shows the session as a free session. Use when the user asks to untie or detach this session from its ticket.
 allowed-tools: Bash(/usr/local/bin/mm session untie)
-disable-model-invocation: true
 ---
 
 Run this command with the Bash tool:
