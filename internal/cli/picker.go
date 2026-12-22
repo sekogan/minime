@@ -23,8 +23,8 @@ import (
 
 // lockedTmuxTimeout is the deadline of a refresh and of a start or a
 // resume of an instance. Each holds the store lock while it calls tmux.
-// A tmux server that does not answer then cannot block the other "mm"
-// commands for longer. A healthy tmux answers in milliseconds.
+// A tmux server that does not answer then cannot block the changes of the
+// other "mm" commands for longer. A healthy tmux answers in milliseconds.
 const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirectory = "plugin"

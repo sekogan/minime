@@ -173,7 +173,8 @@ This breaks the shape:
 - a hook that computes a state instead of reporting a fact
 - a line whose content decides which instance it belongs to
 - an offset kept outside the model
-- a log read outside the locked change
+- a change of the model by a log line that was read before that locked
+  change
 
 ## tmux knows what runs
 

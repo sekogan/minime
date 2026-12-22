@@ -118,10 +118,9 @@ var TicketKinds = []TicketKind{
 	TicketKindBug, TicketKindTask, TicketKindStory, TicketKindEpic, TicketKindSubtask, TicketKindOther,
 }
 
-// RecordedTicketKind returns the kind that a stored ticket or a log line
-// holds. A record written before tickets had a kind holds none. Such a
-// ticket is of the kind TicketKindOther. A kind that is not in
-// TicketKinds is an error that wraps ErrUnknownTicketKind.
+// RecordedTicketKind returns the kind that a ticket or a log line names.
+// An empty kind means TicketKindOther. A kind that is not in TicketKinds
+// is an error that wraps ErrUnknownTicketKind.
 func RecordedTicketKind(kind TicketKind) (TicketKind, error) {
 	if kind == "" {
 		return TicketKindOther, nil
@@ -151,10 +150,9 @@ var Priorities = []Priority{PriorityMinor, PriorityMajor, PriorityCritical, Prio
 // priority.
 const DefaultPriority = PriorityMajor
 
-// RecordedPriority returns the priority that a stored record or a log
-// line holds. A record written before priorities existed holds none.
-// It returns NoPriority then. A priority that is not in Priorities is
-// an error that wraps ErrUnknownPriority.
+// RecordedPriority returns the priority that a session, a ticket or a log
+// line names. An empty priority is NoPriority. A priority that is not in
+// Priorities is an error that wraps ErrUnknownPriority.
 func RecordedPriority(priority Priority) (Priority, error) {
 	if priority == NoPriority {
 		return NoPriority, nil
