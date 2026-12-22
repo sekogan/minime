@@ -10,6 +10,7 @@ in every container.
 | Path | Content |
 |---|---|
 | "cmd/mm" | the program entry. It calls "cli" and nothing else. |
+| "cmd/mm-import" | the program that imports the JSON files into the database |
 | "internal/model" | sessions, tickets, states and their rules |
 | "internal/jsonstore" | the JSON files of the model and the lock |
 | "internal/store" | the SQLite database of the model |
@@ -39,6 +40,7 @@ in every container.
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
+| "cmd/mm-import" | "model", "store", "jsonstore" |
 
 Tests may also import testify.
 

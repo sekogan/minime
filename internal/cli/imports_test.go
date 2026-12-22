@@ -49,7 +49,8 @@ var allowedImports = map[string][]string{
 		"internal/dirs",
 		"plugin",
 	},
-	"cmd/mm": {"internal/cli"},
+	"cmd/mm":        {"internal/cli"},
+	"cmd/mm-import": {"internal/model", "internal/store", "internal/jsonstore"},
 }
 
 func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
