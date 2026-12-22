@@ -375,6 +375,48 @@ func TestLiveSessionWithoutBridgeIsAnError(t *testing.T) {
 	require.Empty(t, f.logs.removed)
 }
 
+func TestSessionWithoutBridgeAndWithoutPaneStops(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.startSession(t, secondSession, secondInstance)
+	delete(f.logs.bridges, secondInstance)
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
+	require.Equal(t, model.StateStopped, f.store.session(t, secondSession).State)
+	require.True(t, f.store.session(t, firstSession).IsLive())
+}
+
+func TestUnreadableLogWithoutPaneFailsOnlyOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, secondInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.startSession(t, secondSession, secondInstance)
+	f.logs.badLog[firstInstance] = true
+	f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(1, secondSession), PromptHead: "fix it"})
+
+	err := f.tracker.Refresh(context.Background(), at(2))
+	require.ErrorIs(t, err, errInjected)
+	require.ErrorContains(t, err, string(firstInstance))
+	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
+	require.Equal(t, model.StateWorking, f.store.session(t, secondSession).State)
+	require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+}
+
+func TestInvalidEventWithoutPaneWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance, model.TicketTiedEvent{EventHeader: header(1, firstSession)})
+	before := slices.Clone(f.store.sessions)
+
+	require.Error(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Equal(t, before, f.store.sessions)
+	require.Empty(t, f.logs.removed)
+}
+
 func TestMarkSeenRecordsTheTimeOnlyForAVisibleSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance, secondInstance)
@@ -456,17 +498,27 @@ func TestPendingInstancesNameTheLogsThatTheNextRefreshReads(t *testing.T) {
 	require.Empty(t, pending, "the refresh applied the new line")
 }
 
-func TestPendingInstancesFailWhereTheRefreshFails(t *testing.T) {
+func TestPendingInstancesFailOnAnUnreadableLog(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.logs.badLog[firstInstance] = true
 	_, err := f.tracker.PendingInstances(context.Background())
 	require.ErrorIs(t, err, errInjected)
+}
 
-	f.logs.badLog[firstInstance] = false
+func TestPendingInstancesNameAnInstanceWithoutBridge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.startSession(t, firstSession, firstInstance)
 	delete(f.logs.bridges, firstInstance)
-	_, err = f.tracker.PendingInstances(context.Background())
-	require.ErrorIs(t, err, errMissingBridge)
-	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errMissingBridge)
+
+	pending, err := f.tracker.PendingInstances(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []model.InstanceID{firstInstance}, pending)
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
+	pending, err = f.tracker.PendingInstances(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, pending)
 }

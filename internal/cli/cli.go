@@ -135,7 +135,7 @@ var commandTable = []command{
 	{
 		topic:      "bridge",
 		word:       "check",
-		summary:    "Print the instances whose bridge logs hold lines that the model lacks. Print nothing if there are none.",
+		summary:    "Print the instances that the next refresh has work for. Print nothing if there are none.",
 		isPlumbing: true,
 		run:        runBridgeCheck,
 	},
