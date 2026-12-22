@@ -6,7 +6,7 @@ import (
 )
 
 // AddTicket adds the ticket or replaces the stored ticket with the same
-// ID.
+// ID. It rejects an unknown kind and an unknown priority.
 func (m *Model) AddTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
@@ -20,7 +20,7 @@ func (m *Model) AddTicket(ticket Ticket) error {
 
 // UpdateTicket replaces the stored ticket with the same ID. The sessions
 // of the ticket stay tied to it. It returns ErrUnknownTicket for an ID
-// that the model does not hold.
+// that the model does not hold. It rejects the same values as AddTicket.
 func (m *Model) UpdateTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)

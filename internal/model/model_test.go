@@ -365,6 +365,27 @@ func TestTicketWithoutPriorityLeavesTheSessionPriority(t *testing.T) {
 	require.Equal(t, DefaultPriority, m.EffectivePriority(requireSession(t, m, sessionA)))
 }
 
+func TestUnknownTicketKindIsRejectedAndAnEmptyOneIsNot(t *testing.T) {
+	t.Parallel()
+	for _, kind := range append([]TicketKind{""}, TicketKinds...) {
+		ticket := Ticket{ID: ticketA, Kind: kind}
+		m, err := New([]Ticket{ticket}, nil)
+		require.NoError(t, err)
+		require.NoError(t, m.AddTicket(ticket))
+		require.NoError(t, m.UpdateTicket(ticket))
+	}
+
+	unknown := Ticket{ID: ticketA, Title: "fresh", Kind: "chore"}
+	_, err := New([]Ticket{unknown}, nil)
+	require.ErrorIs(t, err, ErrUnknownTicketKind)
+	m := newModelWithLiveSession(t, ticketA)
+	before := m.Tickets()
+	require.ErrorIs(t, m.UpdateTicket(unknown), ErrUnknownTicketKind)
+	unknown.ID = ticketB
+	require.ErrorIs(t, m.AddTicket(unknown), ErrUnknownTicketKind)
+	require.Equal(t, before, m.Tickets())
+}
+
 func TestNewRejectsATicketWithAnUnknownPriority(t *testing.T) {
 	t.Parallel()
 	_, err := New([]Ticket{{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}}, nil)

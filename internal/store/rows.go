@@ -223,10 +223,6 @@ func (r *ticketRow) columns() []any {
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
-	kind, err := model.RecordedTicketKind(model.TicketKind(r.kind))
-	if err != nil {
-		return model.Ticket{}, err
-	}
 	priority, err := priorityOfNumber(r.priority)
 	if err != nil {
 		return model.Ticket{}, err
@@ -235,7 +231,7 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 		ID:       model.TicketID(r.id),
 		Title:    r.title,
 		Type:     model.TicketType(r.ticketType),
-		Kind:     kind,
+		Kind:     model.TicketKind(r.kind),
 		Priority: priority,
 	}, nil
 }

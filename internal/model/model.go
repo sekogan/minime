@@ -186,7 +186,9 @@ type Ticket struct {
 	ID    TicketID
 	Title string
 	Type  TicketType
-	Kind  TicketKind
+	// Kind is one of TicketKinds or empty. Empty means the same as
+	// TicketKindOther.
+	Kind TicketKind
 	// Priority is the ticket priority. NoPriority means that Jira gave
 	// no priority with a mapping.
 	Priority Priority
@@ -216,7 +218,8 @@ type Model struct {
 
 // New builds a model. It rejects a duplicate ID, a session with an unknown
 // ticket and a session whose state does not fit its instance. It also
-// rejects two sessions in one instance.
+// rejects two sessions in one instance, an unknown ticket kind and an
+// unknown priority.
 func New(tickets []Ticket, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:  make(map[TicketID]Ticket, len(tickets)),
@@ -257,6 +260,9 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 }
 
 func checkTicket(ticket Ticket) error {
+	if _, err := RecordedTicketKind(ticket.Kind); err != nil {
+		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
+	}
 	if _, err := RecordedPriority(ticket.Priority); err != nil {
 		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
 	}

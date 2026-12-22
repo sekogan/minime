@@ -630,6 +630,16 @@ func TestTicketOfTheOtherKindShowsItsTypeAndALongTypeIsCutInPlace(t *testing.T) 
 	require.Len(t, cells(text), len(cells(header.text)), "%q", text)
 }
 
+func TestTicketWithoutAKindLooksLikeOneOfTheOtherKind(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Incident"}
+	style, word := ticketStyle(ticket)
+	ticket.Kind = model.TicketKindOther
+	otherStyle, otherWord := ticketStyle(ticket)
+	require.Equal(t, otherStyle, style)
+	require.Equal(t, otherWord, word)
+}
+
 func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)

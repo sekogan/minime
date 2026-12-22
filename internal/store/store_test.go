@@ -120,6 +120,7 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 		[]model.Ticket{
 			{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker},
 			{ID: "PROJ-2", Title: "", Type: "", Kind: model.TicketKindOther},
+			{ID: "PROJ-3", Title: "a ticket without a kind"},
 		},
 		[]model.Session{
 			{
