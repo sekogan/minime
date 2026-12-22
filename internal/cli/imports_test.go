@@ -19,12 +19,14 @@ const testifyPath = "github.com/stretchr/testify"
 // externalImports are the packages outside the module and outside the
 // standard library that a package may import.
 var externalImports = map[string][]string{
-	"internal/cli": {"go.yaml.in/yaml/v3"},
+	"internal/cli":   {"go.yaml.in/yaml/v3"},
+	"internal/store": {"modernc.org/sqlite"},
 }
 
 var allowedImports = map[string][]string{
 	"internal/model":     {},
 	"internal/jsonstore": {"internal/model"},
+	"internal/store":     {"internal/model"},
 	"internal/bridge":    {"internal/model"},
 	"internal/track":     {"internal/model"},
 	"internal/launch":    {"internal/model"},
