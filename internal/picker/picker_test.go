@@ -31,15 +31,17 @@ const (
 type fakeStore struct {
 	t          *testing.T
 	model      *model.Model
+	tails      map[model.SessionID][]model.TranscriptMessage
 	isUpdating bool
 	updates    int
+	tailErr    error
 }
 
 func newFakeStore(t *testing.T, tickets []model.Ticket, sessions []model.Session) *fakeStore {
 	t.Helper()
 	m, err := model.New(tickets, sessions)
 	require.NoError(t, err)
-	return &fakeStore{t: t, model: m}
+	return &fakeStore{t: t, model: m, tails: map[model.SessionID][]model.TranscriptMessage{}}
 }
 
 func (s *fakeStore) copyModel() *model.Model {
@@ -50,6 +52,13 @@ func (s *fakeStore) copyModel() *model.Model {
 
 func (s *fakeStore) Load(context.Context) (*model.Model, error) {
 	return s.copyModel(), nil
+}
+
+func (s *fakeStore) TranscriptTail(_ context.Context, id model.SessionID) ([]model.TranscriptMessage, error) {
+	if s.tailErr != nil {
+		return nil, s.tailErr
+	}
+	return s.tails[id], nil
 }
 
 func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
@@ -955,19 +964,18 @@ func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
 	require.ErrorIs(t, err, errBadRow)
 }
 
-func stoppedWithTail(id string, tail ...model.TranscriptMessage) model.Session {
-	stopped := session(id, model.NoTicket, model.StateStopped, time.Hour, false)
-	stopped.TranscriptTail = tail
-	return stopped
+func stoppedSession(id string) model.Session {
+	return session(id, model.NoTicket, model.StateStopped, time.Hour, false)
 }
 
 func TestPreviewOfAStoppedSessionIsItsCleanTailThenTheResumeSentence(t *testing.T) {
 	t.Parallel()
-	stopped := stoppedWithTail("stopped",
-		model.TranscriptMessage{Role: model.MessageRoleUser, Text: "fix\x1b[31m the\x1b[0m bug\n"},
-		model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: "\nFixed it.\nAll tests pass.\a"},
-	)
+	stopped := stoppedSession("stopped")
 	f := newFixture(t, nil, []model.Session{stopped})
+	f.store.tails[stopped.ID] = []model.TranscriptMessage{
+		{Role: model.MessageRoleUser, Text: "fix\x1b[31m the\x1b[0m bug\n"},
+		{Role: model.MessageRoleAssistant, Text: "\nFixed it.\nAll tests pass.\a"},
+	}
 
 	var output bytes.Buffer
 	require.NoError(t, f.list.Preview(context.Background(), &output, sessionRowID(stopped.ID), testWidth, testHeight, testNow))
@@ -986,7 +994,7 @@ func TestPreviewOfAStoppedSessionIsItsCleanTailThenTheResumeSentence(t *testing.
 
 func TestPreviewOfAStoppedSessionWithoutATailSaysSo(t *testing.T) {
 	t.Parallel()
-	stopped := stoppedWithTail("stopped")
+	stopped := stoppedSession("stopped")
 	f := newFixture(t, nil, []model.Session{stopped})
 	lines := previewOf(t, f, sessionRowID(stopped.ID), testWidth)
 	require.Len(t, lines, 2)
@@ -997,12 +1005,26 @@ func TestPreviewOfAStoppedSessionWithoutATailSaysSo(t *testing.T) {
 	}
 }
 
+func TestPreviewOfAStoppedSessionFailsWithTheReadOfItsTail(t *testing.T) {
+	t.Parallel()
+	stopped := stoppedSession("stopped")
+	live := session("live", model.NoTicket, model.StateWorking, time.Minute, false)
+	f := newFixture(t, nil, []model.Session{stopped, live})
+	f.store.tailErr = errFake
+	err := f.list.Preview(context.Background(), &bytes.Buffer{}, sessionRowID(stopped.ID), testWidth, testHeight, testNow)
+	require.ErrorIs(t, err, errFake)
+	require.NotEmpty(t, previewOf(t, f, sessionRowID(live.ID), testWidth), "a live session needs no tail")
+}
+
 func TestPreviewOfASessionThatStoppedDuringATurnSaysTheTailMayMissItsEnd(t *testing.T) {
 	t.Parallel()
-	crashed := stoppedWithTail("crashed", model.TranscriptMessage{Role: model.MessageRoleUser, Text: "go"})
+	crashed := stoppedSession("crashed")
 	crashed.HasStoppedDuringTurn = true
-	clean := stoppedWithTail("clean", model.TranscriptMessage{Role: model.MessageRoleUser, Text: "go"})
+	clean := stoppedSession("clean")
 	f := newFixture(t, nil, []model.Session{crashed, clean})
+	tail := []model.TranscriptMessage{{Role: model.MessageRoleUser, Text: "go"}}
+	f.store.tails[crashed.ID] = tail
+	f.store.tails[clean.ID] = tail
 
 	crashedLines := previewOf(t, f, sessionRowID(crashed.ID), testWidth)
 	cleanLines := previewOf(t, f, sessionRowID(clean.ID), testWidth)
@@ -1017,8 +1039,9 @@ func TestPreviewOfALongTailShowsItsLastLinesABlankLineAndTheResumeSentence(t *te
 	for i := range 10 {
 		texts = append(texts, fmt.Sprintf("reply %d", i))
 	}
-	stopped := stoppedWithTail("stopped", model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: strings.Join(texts, "\n")})
+	stopped := stoppedSession("stopped")
 	f := newFixture(t, nil, []model.Session{stopped})
+	f.store.tails[stopped.ID] = []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: strings.Join(texts, "\n")}}
 
 	for _, height := range []int{1, 3, 11, 25} {
 		lines := previewOfHeight(t, f, sessionRowID(stopped.ID), testWidth, height)
@@ -1036,11 +1059,12 @@ func TestPreviewOfALongTailShowsItsLastLinesABlankLineAndTheResumeSentence(t *te
 func TestPreviewOfATailWrapsLongLinesAtTheWidth(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("ё", 25)
-	stopped := stoppedWithTail("stopped",
-		model.TranscriptMessage{Role: model.MessageRoleUser, Text: long},
-		model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: long},
-	)
+	stopped := stoppedSession("stopped")
 	f := newFixture(t, nil, []model.Session{stopped})
+	f.store.tails[stopped.ID] = []model.TranscriptMessage{
+		{Role: model.MessageRoleUser, Text: long},
+		{Role: model.MessageRoleAssistant, Text: long},
+	}
 	const width = 10
 	lines := previewOf(t, f, sessionRowID(stopped.ID), width)
 	var tailText strings.Builder

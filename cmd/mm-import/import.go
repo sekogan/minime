@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -213,6 +214,16 @@ func writeDatabase(ctx context.Context, directory string, m *model.Model) error 
 	}
 	if !reflect.DeepEqual(m.Tickets(), written.Tickets()) || !reflect.DeepEqual(withStoredTimes(m.Sessions()), written.Sessions()) {
 		return errDifference
+	}
+	tails := m.NewTranscriptTails()
+	for _, session := range m.Sessions() {
+		tail, err := newStore.TranscriptTail(ctx, session.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(tails[session.ID], tail) {
+			return errDifference
+		}
 	}
 	return nil
 }

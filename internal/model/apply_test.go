@@ -520,53 +520,70 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 	}
 }
 
-func TestEveryTurnEndReplacesTheTranscriptTail(t *testing.T) {
+func TestLastTurnEndGivesTheNewTranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
+	require.Empty(t, m.NewTranscriptTails())
 	first := []TranscriptMessage{{Role: MessageRoleUser, Text: "go"}, {Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: first})
-	require.Equal(t, first, requireSession(t, m, sessionA).TranscriptTail)
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: first}, m.NewTranscriptTails())
 
 	second := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Next?"}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), TranscriptTail: second})
-	require.Equal(t, second, requireSession(t, m, sessionA).TranscriptTail)
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: second}, m.NewTranscriptTails())
 
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 3)})
-	require.Empty(t, requireSession(t, m, sessionA).TranscriptTail)
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: nil}, m.NewTranscriptTails())
 }
 
-func TestTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
+func TestOnlyATurnEndOfTheHeldSessionGivesATranscriptTail(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionB, 2), TranscriptTail: tail})
+	m.StopSessionsNotIn(nil, at(3))
+	require.Empty(t, m.NewTranscriptTails())
+}
+
+func TestNewTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 2)})
 	m.StopSessionsNotIn(nil, at(3))
-	require.Equal(t, tail, requireSession(t, m, sessionA).TranscriptTail)
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: tail}, m.NewTranscriptTails())
 }
 
-func TestLookedUpTranscriptTailIsACopy(t *testing.T) {
+func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
-	looked, _ := m.Session(sessionA)
-	looked.TranscriptTail[0].Text = "changed"
-	held, _ := m.SessionOfInstance(instanceA)
-	held.TranscriptTail[0].Text = "changed"
-	m.Sessions()[0].TranscriptTail[0].Text = "changed"
-	m.LiveSessions()[0].TranscriptTail[0].Text = "changed"
-	m.FreeSessions()[0].TranscriptTail[0].Text = "changed"
-	require.Equal(t, tail, requireSession(t, m, sessionA).TranscriptTail)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: nil}, m.NewTranscriptTails())
 }
 
-func TestTranscriptTailOfTheModelIsNotTheEventTail(t *testing.T) {
+func TestSetTranscriptTailGivesANewTailToAHeldSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	require.NoError(t, m.SetTranscriptTail(sessionA, tail))
+	require.ErrorIs(t, m.SetTranscriptTail(sessionB, tail), ErrUnknownSession)
+	tail[0].Text = "changed"
+	wanted := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: wanted}, m.NewTranscriptTails())
+}
+
+func TestTranscriptTailOfTheModelIsACopy(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
 	tail[0].Text = "changed"
-	require.Equal(t, "Done.", requireSession(t, m, sessionA).TranscriptTail[0].Text)
+	m.NewTranscriptTails()[sessionA][0].Text = "changed"
+	require.Equal(t, "Done.", m.NewTranscriptTails()[sessionA][0].Text)
 }
 
 func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {

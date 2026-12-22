@@ -60,7 +60,11 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
-		return lastLines(stoppedSessionLines(session, width), height), nil
+		tail, err := l.store.TranscriptTail(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return lastLines(stoppedSessionLines(session, tail, width), height), nil
 	}
 	text, err := l.screen.Capture(ctx, session.InstanceID)
 	if err != nil {
@@ -69,9 +73,9 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 	return lastLines(strings.Split(cleanText(strings.TrimRight(text, "\n")), "\n"), height), nil
 }
 
-func stoppedSessionLines(session model.Session, width int) []string {
+func stoppedSessionLines(session model.Session, tail []model.TranscriptMessage, width int) []string {
 	var lines []string
-	for i, message := range session.TranscriptTail {
+	for i, message := range tail {
 		if i > 0 {
 			lines = append(lines, "")
 		}

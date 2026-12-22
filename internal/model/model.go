@@ -60,21 +60,12 @@ type Session struct {
 	InstanceID InstanceID
 	// LogOffset is the offset up to which the bridge log of the instance is applied.
 	LogOffset LogOffset
-	// TranscriptTail holds the last messages of the transcript at the
-	// last end of a turn, oldest first. It is empty if no end of a turn
-	// carried one.
-	TranscriptTail []TranscriptMessage
 	// HasStoppedDuringTurn is true when the session stopped while it
 	// was working. Its transcript tail can then miss the end of the turn.
 	HasStoppedDuringTurn bool
 	// Priority is the session priority. NoPriority means that the user
 	// set none.
 	Priority Priority
-}
-
-func (s Session) copied() Session {
-	s.TranscriptTail = slices.Clone(s.TranscriptTail)
-	return s
 }
 
 // IsFree reports whether the session is tied to no ticket.
@@ -214,6 +205,7 @@ var (
 type Model struct {
 	tickets  map[TicketID]Ticket
 	sessions map[SessionID]Session
+	newTails map[SessionID][]TranscriptMessage
 }
 
 // New builds a model. It rejects a duplicate ID, a session with an unknown
@@ -224,6 +216,7 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:  make(map[TicketID]Ticket, len(tickets)),
 		sessions: make(map[SessionID]Session, len(sessions)),
+		newTails: map[SessionID][]TranscriptMessage{},
 	}
 	for _, ticket := range tickets {
 		if ticket.ID == NoTicket {
@@ -334,7 +327,7 @@ func (m *Model) Ticket(id TicketID) (Ticket, bool) {
 // Session returns the session with this ID.
 func (m *Model) Session(id SessionID) (Session, bool) {
 	session, exists := m.sessions[id]
-	return session.copied(), exists
+	return session, exists
 }
 
 // SessionOfInstance returns the session that the instance holds.
@@ -344,10 +337,33 @@ func (m *Model) SessionOfInstance(id InstanceID) (Session, bool) {
 	}
 	for _, session := range m.sessions {
 		if session.InstanceID == id {
-			return session.copied(), true
+			return session, true
 		}
 	}
 	return Session{}, false
+}
+
+// NewTranscriptTails returns the transcript tails that changed since New.
+// A tail holds the last messages of the transcript at the last end of a
+// turn, oldest first. An empty tail also replaces the tail before it. The
+// tail of a removed session is empty. The model does not know the tails
+// that did not change.
+func (m *Model) NewTranscriptTails() map[SessionID][]TranscriptMessage {
+	tails := make(map[SessionID][]TranscriptMessage, len(m.newTails))
+	for id, tail := range m.newTails {
+		tails[id] = slices.Clone(tail)
+	}
+	return tails
+}
+
+// SetTranscriptTail gives the session a new transcript tail. It returns
+// ErrUnknownSession for an ID that the model does not hold.
+func (m *Model) SetTranscriptTail(id SessionID, tail []TranscriptMessage) error {
+	if _, exists := m.sessions[id]; !exists {
+		return fmt.Errorf("%w %q", ErrUnknownSession, id)
+	}
+	m.newTails[id] = slices.Clone(tail)
+	return nil
 }
 
 // Tickets returns all tickets ordered by ID.
@@ -415,7 +431,7 @@ func (m *Model) sessionsWhere(isWanted func(Session) bool) []Session {
 	var found []Session
 	for _, session := range m.sessions {
 		if isWanted(session) {
-			found = append(found, session.copied())
+			found = append(found, session)
 		}
 	}
 	slices.SortFunc(found, func(a, b Session) int {

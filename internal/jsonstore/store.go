@@ -55,7 +55,8 @@ func New(root string) (*Store, error) {
 	return &Store{root: root}, nil
 }
 
-// Load returns the stored model. It waits for the lock until the context
+// Load returns the stored model. NewTranscriptTails of the model returns
+// all stored transcript tails. Load waits for the lock until the context
 // ends.
 func (s *Store) Load(ctx context.Context) (*model.Model, error) {
 	unlock, err := s.lock(ctx, lockShared)
@@ -70,7 +71,7 @@ func (s *Store) Load(ctx context.Context) (*model.Model, error) {
 	return loaded.model, nil
 }
 
-// Update loads the model, calls change on it and writes the files that
+// Update loads the model like Load, calls change on it and writes the files that
 // differ. It holds the lock until all files are written. It writes nothing
 // if change returns an error. It waits for the lock until the context ends.
 func (s *Store) Update(ctx context.Context, change func(*model.Model) error) error {
@@ -103,6 +104,11 @@ func (s *Store) read() (readResult, error) {
 	files := make(map[string][]byte)
 	var tickets []model.Ticket
 	var sessions []model.Session
+	tails := make(map[model.SessionID][]model.TranscriptMessage)
+	addSession := func(stored storedSession) {
+		sessions = append(sessions, stored.session)
+		tails[stored.session.ID] = stored.tail
+	}
 	isTied := make(map[model.SessionID]bool)
 	err := s.readDirectory(ticketsDirectory, files, func(name string, content []byte) error {
 		ticket, tiedSessions, err := decodeTicketFile(name, content)
@@ -110,22 +116,22 @@ func (s *Store) read() (readResult, error) {
 			return err
 		}
 		tickets = append(tickets, ticket)
-		for _, session := range tiedSessions {
-			isTied[session.ID] = true
+		for _, stored := range tiedSessions {
+			isTied[stored.session.ID] = true
+			addSession(stored)
 		}
-		sessions = append(sessions, tiedSessions...)
 		return nil
 	})
 	if err != nil {
 		return readResult{}, err
 	}
 	err = s.readDirectory(sessionsDirectory, files, func(name string, content []byte) error {
-		session, err := decodeSessionFile(name, content)
+		stored, err := decodeSessionFile(name, content)
 		if err != nil {
 			return err
 		}
-		if !isTied[session.ID] {
-			sessions = append(sessions, session)
+		if !isTied[stored.session.ID] {
+			addSession(stored)
 		}
 		return nil
 	})
@@ -135,6 +141,12 @@ func (s *Store) read() (readResult, error) {
 	loaded, err := model.New(tickets, sessions)
 	if err != nil {
 		return readResult{}, fmt.Errorf("store %s: %w", s.root, err)
+	}
+	for id, tail := range tails {
+		err = loaded.SetTranscriptTail(id, tail)
+		if err != nil {
+			return readResult{}, fmt.Errorf("store %s: %w", s.root, err)
+		}
 	}
 	return readResult{model: loaded, files: files}, nil
 }

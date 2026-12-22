@@ -126,12 +126,7 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 			{
 				ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a\x00name", PromptHead: "a prompt",
 				State: model.StateAsking, StateSince: since, StateBeforeDialog: model.StateWaiting, LastSeenAt: seen,
-				InstanceID: tiedInstance, LogOffset: 1 << 40,
-				TranscriptTail: []model.TranscriptMessage{
-					{Role: model.MessageRoleUser, Text: "fix it\nnow"},
-					{Role: model.MessageRoleAssistant, Text: "\x1b[31mDone.\x1b[0m ё \x00"},
-				},
-				Priority: model.PriorityMinor,
+				InstanceID: tiedInstance, LogOffset: 1 << 40, Priority: model.PriorityMinor,
 			},
 			{ID: freeID, State: model.StateStopped, StateSince: since, LastSeenAt: seen, HasStoppedDuringTurn: true},
 		})
@@ -341,6 +336,210 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 	}
 }
 
+var firstTail = []model.TranscriptMessage{
+	{Role: model.MessageRoleUser, Text: "fix it\nnow"},
+	{Role: model.MessageRoleAssistant, Text: "\x1b[31mDone.\x1b[0m ё \x00"},
+}
+
+var secondTail = []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Next?"}}
+
+func eventHeader(id model.SessionID) model.EventHeader {
+	return model.EventHeader{Time: startTime.Add(time.Minute), SessionID: id}
+}
+
+func applyEvents(t *testing.T, store *Store, instance model.InstanceID, events ...model.SessionEvent) {
+	t.Helper()
+	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+		for _, event := range events {
+			err := m.Apply(instance, event)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+}
+
+func requireTail(t *testing.T, store *Store, id model.SessionID, wanted []model.TranscriptMessage) {
+	t.Helper()
+	tail, err := store.TranscriptTail(context.Background(), id)
+	require.NoError(t, err)
+	require.Equal(t, wanted, tail)
+}
+
+func newStoreWithTails(t *testing.T) *Store {
+	t.Helper()
+	store := newStore(t, t.TempDir())
+	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
+	applyEvents(t, store, tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: firstTail})
+	applyEvents(t, store, freeInstance, model.TurnEndedEvent{EventHeader: eventHeader(freeID), TranscriptTail: secondTail})
+	return store
+}
+
+func TestTranscriptTailSurvivesEveryOtherChange(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*model.Model) error{
+		"seen": func(m *model.Model) error {
+			return m.MarkSeen(tiedID, startTime.Add(time.Hour))
+		},
+		"log offset": func(m *model.Model) error {
+			m.AdvanceLog(tiedInstance, 7)
+			return nil
+		},
+		"untie": func(m *model.Model) error {
+			return m.Apply(tiedInstance, model.TicketUntiedEvent{EventHeader: eventHeader(tiedID)})
+		},
+		"tie to a new ticket": func(m *model.Model) error {
+			return m.Apply(tiedInstance, model.TicketTiedEvent{EventHeader: eventHeader(tiedID), Ticket: model.Ticket{ID: "PROJ-2"}})
+		},
+		"new data of its ticket": func(m *model.Model) error {
+			return m.UpdateTicket(model.Ticket{ID: ticketID, Title: "new title"})
+		},
+		"stop": func(m *model.Model) error {
+			m.StopSessionsNotIn(nil, startTime.Add(time.Hour))
+			return nil
+		},
+		"stop and resume in another instance": func(m *model.Model) error {
+			m.StopSessionsNotIn(nil, startTime.Add(time.Hour))
+			return m.ResumeSession(tiedID, "instance-3", startTime.Add(time.Hour))
+		},
+		"instance moves to a new session": func(m *model.Model) error {
+			return m.Apply(tiedInstance, model.SessionStartedEvent{EventHeader: eventHeader("new"), Source: model.StartSourceClear})
+		},
+		"instance moves to the other session": func(m *model.Model) error {
+			return m.Apply(tiedInstance, model.SessionStartedEvent{EventHeader: eventHeader(freeID), Source: model.StartSourceResume})
+		},
+		"instance comes from the other session": func(m *model.Model) error {
+			return m.Apply(freeInstance, model.SessionStartedEvent{EventHeader: eventHeader(tiedID), Source: model.StartSourceResume})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := newStoreWithTails(t)
+			before := loadModel(t, store)
+			require.NoError(t, store.Update(context.Background(), change))
+			require.NotEqual(t, before, loadModel(t, store))
+			requireTail(t, store, tiedID, firstTail)
+			requireTail(t, store, freeID, secondTail)
+		})
+	}
+}
+
+func TestTwoSessionsSwapTheirInstancesAndKeepTheirTails(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+		m.StopSessionsNotIn(nil, startTime.Add(time.Hour))
+		return errors.Join(
+			m.ResumeSession(tiedID, freeInstance, startTime.Add(time.Hour)),
+			m.ResumeSession(freeID, tiedInstance, startTime.Add(time.Hour)),
+		)
+	}))
+
+	loaded := loadModel(t, store)
+	tied, _ := loaded.Session(tiedID)
+	free, _ := loaded.Session(freeID)
+	require.Equal(t, freeInstance, tied.InstanceID)
+	require.Equal(t, tiedInstance, free.InstanceID)
+	requireTail(t, store, tiedID, firstTail)
+	requireTail(t, store, freeID, secondTail)
+}
+
+func TestTurnEndReplacesTheTailOfItsSessionOnly(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	applyEvents(t, store, tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: secondTail})
+	requireTail(t, store, tiedID, secondTail)
+	applyEvents(t, store, tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID)})
+	requireTail(t, store, tiedID, nil)
+	requireTail(t, store, freeID, secondTail)
+}
+
+func TestTwoTurnEndsInOneUpdateKeepTheLastTail(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	last := []model.TranscriptMessage{{Role: model.MessageRoleUser, Text: "the last one"}}
+	applyEvents(t, store, tiedInstance,
+		model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: secondTail},
+		model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: last},
+	)
+	requireTail(t, store, tiedID, last)
+}
+
+func TestTailOfANewSessionArrivesInItsFirstUpdate(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	applyEvents(t, store, tiedInstance,
+		model.SessionStartedEvent{EventHeader: eventHeader("new"), Source: model.StartSourceClear},
+		model.TurnEndedEvent{EventHeader: eventHeader("new"), TranscriptTail: secondTail},
+	)
+	requireTail(t, store, "new", secondTail)
+	requireTail(t, store, tiedID, firstTail)
+}
+
+func TestTailAndStateOfATurnEndArriveTogetherOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	endTurn := func(m *model.Model) error {
+		return m.Apply(tiedInstance, model.TurnEndedEvent{
+			EventHeader: eventHeader(tiedID), ResponseTail: "Next?", TranscriptTail: secondTail,
+		})
+	}
+	before := loadModel(t, store)
+	executeRaw(t, store, `CREATE TRIGGER fail BEFORE UPDATE OF transcript_tail ON sessions
+BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
+	require.ErrorContains(t, store.Update(context.Background(), endTurn), "injected failure")
+	require.Equal(t, before, loadModel(t, store))
+	requireTail(t, store, tiedID, firstTail)
+
+	executeRaw(t, store, "DROP TRIGGER fail")
+	require.NoError(t, store.Update(context.Background(), endTurn))
+	session, exists := loadModel(t, store).Session(tiedID)
+	require.True(t, exists)
+	require.Equal(t, model.StateAsking, session.State)
+	requireTail(t, store, tiedID, secondTail)
+}
+
+func TestRemovedSessionLeavesNoTail(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	end := model.SessionEndedEvent{EventHeader: eventHeader(tiedID), HasNoTranscript: true}
+	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+		return errors.Join(
+			m.Apply(tiedInstance, end),
+			m.Apply(freeInstance, model.SessionStartedEvent{EventHeader: eventHeader(tiedID), Source: model.StartSourceResume}),
+		)
+	}))
+	requireTail(t, store, tiedID, nil)
+
+	applyEvents(t, store, freeInstance, end)
+	_, err := store.TranscriptTail(context.Background(), tiedID)
+	require.ErrorIs(t, err, model.ErrUnknownSession)
+	requireTail(t, store, freeID, secondTail)
+}
+
+func TestCreateWritesTheNewTailsOfTheModel(t *testing.T) {
+	t.Parallel()
+	m := newModel(t, nil, nil)
+	require.NoError(t, addTicketAndTwoSessions(m))
+	require.NoError(t, m.Apply(tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: firstTail}))
+	store := newStore(t, t.TempDir())
+	require.NoError(t, Create(context.Background(), store.root, m))
+	requireTail(t, store, tiedID, firstTail)
+	requireTail(t, store, freeID, nil)
+}
+
+func TestBadTranscriptTailFailsOnlyItsOwnRead(t *testing.T) {
+	t.Parallel()
+	store := newStoreWithTails(t)
+	executeRaw(t, store, "UPDATE sessions SET transcript_tail = '{}' WHERE id = '"+string(tiedID)+"'")
+	require.Len(t, loadModel(t, store).Sessions(), 2)
+	requireTail(t, store, freeID, secondTail)
+	_, err := store.TranscriptTail(context.Background(), tiedID)
+	require.ErrorContains(t, err, store.path())
+	require.ErrorContains(t, err, string(tiedID))
+}
+
 func TestTicketAndItsSessionArriveAndGoInOneUpdate(t *testing.T) {
 	t.Parallel()
 	store := newStore(t, t.TempDir())
@@ -402,7 +601,6 @@ func TestStoreRejectsRowsThatBreakTheModel(t *testing.T) {
 		"unknown ticket priority":  "UPDATE tickets SET priority = 15",
 		"unknown session priority": "UPDATE sessions SET priority = 15",
 		"unknown state":            "UPDATE sessions SET state = 'idle'",
-		"bad transcript tail":      "UPDATE sessions SET transcript_tail = '{}'",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

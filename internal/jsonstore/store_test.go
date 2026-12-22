@@ -372,10 +372,17 @@ func TestStoreReadsBackTheTranscriptTailAndTheStopDuringATurn(t *testing.T) {
 	require.Equal(t, written.Sessions(), loaded.Sessions())
 	tied, exists := loaded.Session(tiedID)
 	require.True(t, exists)
-	require.Equal(t, tail, tied.TranscriptTail)
+	require.Equal(t, tail, loaded.NewTranscriptTails()[tied.ID])
 	free, exists := loaded.Session(freeID)
 	require.True(t, exists)
 	require.True(t, free.HasStoppedDuringTurn)
+
+	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+		return m.MarkSeen(tiedID, startTime.Add(time.Hour))
+	}))
+	loaded, err = store.Load(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, tail, loaded.NewTranscriptTails()[tied.ID])
 }
 
 func TestSessionFileWithoutNewerFieldsLoadsWithEmptyValues(t *testing.T) {
@@ -390,7 +397,7 @@ func TestSessionFileWithoutNewerFieldsLoadsWithEmptyValues(t *testing.T) {
 	require.NoError(t, err)
 	session, exists := loaded.Session("old")
 	require.True(t, exists)
-	require.Empty(t, session.TranscriptTail)
+	require.Empty(t, loaded.NewTranscriptTails()[session.ID])
 	require.False(t, session.HasStoppedDuringTurn)
 	require.Equal(t, model.NoPriority, session.Priority)
 	require.Empty(t, session.StateBeforeDialog)

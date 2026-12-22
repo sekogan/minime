@@ -55,9 +55,10 @@ func New(root string) (*Store, error) {
 	return &Store{root: root}, nil
 }
 
-// Load returns the model of the last finished Update. It does not wait
-// for a running Update. A wait for another lock of the database ends with
-// the context. Without a deadline it ends after 60 seconds at most.
+// Load returns the model of the last finished Update. The model holds no
+// transcript tails. TranscriptTail reads them. Load does not wait for a
+// running Update. A wait for another lock of the database ends with the
+// context. Without a deadline it ends after 60 seconds at most.
 func (s *Store) Load(ctx context.Context) (*model.Model, error) {
 	db, err := s.open(ctx)
 	if err != nil {
@@ -71,9 +72,9 @@ func (s *Store) Load(ctx context.Context) (*model.Model, error) {
 	return loaded, nil
 }
 
-// Update loads the model, calls change on it and writes the difference in
-// one transaction. No other Update runs from the load to the write. If
-// change returns an error, nothing is written.
+// Update loads the model, calls change on it and writes the difference and
+// the new transcript tails in one transaction. No other Update runs from
+// the load to the write. If change returns an error, nothing is written.
 //
 // Update waits for a running Update until the context ends. Without a
 // deadline it waits 60 seconds at most. A context that ends after the
@@ -120,6 +121,31 @@ func (s *Store) Update(ctx context.Context, change func(*model.Model) error) err
 		return s.withPath(err)
 	}
 	return nil
+}
+
+// TranscriptTail returns the transcript tail of the session as the last
+// finished Update left it. The tail is empty if the last end of a turn
+// carried none or if no turn ended yet. An unknown session is an error
+// that wraps model.ErrUnknownSession. TranscriptTail waits like Load.
+func (s *Store) TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error) {
+	db, err := s.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	var encoded string
+	err = db.QueryRowContext(ctx, selectTranscriptTail, string(id)).Scan(&encoded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
+	}
+	if err != nil {
+		return nil, s.withPath(err)
+	}
+	tail, err := decodeTranscriptTail(encoded)
+	if err != nil {
+		return nil, s.withPath(fmt.Errorf("transcript tail of session %q: %w", id, err))
+	}
+	return tail, nil
 }
 
 func load(ctx context.Context, db *sql.DB) (*model.Model, error) {

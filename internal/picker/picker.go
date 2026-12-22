@@ -39,6 +39,16 @@ var (
 	errBadMode          = errors.New("bad mode of the menu")
 )
 
+// Store keeps the model.
+type Store interface {
+	// Load returns the stored model for reading. A change of it is never
+	// written.
+	Load(ctx context.Context) (*model.Model, error)
+	// Update loads the model under the lock, runs change and writes the
+	// changes. If change returns an error, nothing is written.
+	Update(ctx context.Context, change func(*model.Model) error) error
+}
+
 // Refresher brings the stored model up to date with the bridge logs and
 // the windows of the instances.
 type Refresher interface {

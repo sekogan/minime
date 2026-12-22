@@ -288,14 +288,14 @@ func ticketColumnWidth(m *model.Model) int {
 	return width
 }
 
-// Store keeps the model.
-type Store interface {
-	// Load returns the stored model for reading. A change of it is never
-	// written.
+// StoreReader reads the stored model.
+type StoreReader interface {
+	// Load returns the stored model. A change of it is never written.
 	Load(ctx context.Context) (*model.Model, error)
-	// Update loads the model under the lock, runs change and writes the
-	// changes. If change returns an error, nothing is written.
-	Update(ctx context.Context, change func(*model.Model) error) error
+	// TranscriptTail returns the last messages of the transcript at the
+	// last end of a turn, oldest first. It can be empty. An unknown
+	// session is an error that wraps model.ErrUnknownSession.
+	TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error)
 }
 
 // Screen shows the windows of instances to the user.
@@ -315,7 +315,7 @@ type Screen interface {
 
 // List prints the rows and the previews of the picker.
 type List struct {
-	store       Store
+	store       StoreReader
 	refresher   Refresher
 	screen      Screen
 	directories Directories
@@ -329,7 +329,7 @@ type List struct {
 // menu walks the home directory. The masks give the project names of the
 // sessions. The first mask that matches wins. Each session prompt adds
 // a row to a ticket list.
-func NewList(store Store, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask, prompts []SessionPrompt) *List {
+func NewList(store StoreReader, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask, prompts []SessionPrompt) *List {
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home, masks: masks, prompts: prompts}
 }
 

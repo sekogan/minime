@@ -101,6 +101,17 @@ func TestImportMovesAllData(t *testing.T) {
 	require.Equal(t, withStoredTimes(wanted.Sessions()), loaded.Sessions())
 	tied, exists := loaded.Session("tied")
 	require.True(t, exists)
+	newStore, err := store.New(root)
+	require.NoError(t, err)
+	tail, err := newStore.TranscriptTail(context.Background(), "tied")
+	require.NoError(t, err)
+	require.Equal(t, []model.TranscriptMessage{
+		{Role: model.MessageRoleUser, Text: "fix\nit"},
+		{Role: model.MessageRoleAssistant, Text: "Done."},
+	}, tail)
+	freeTail, err := newStore.TranscriptTail(context.Background(), "free")
+	require.NoError(t, err)
+	require.Empty(t, freeTail)
 	require.Equal(t, time.Date(2026, 12, 11, 9, 0, 0, 123000000, time.UTC), tied.StateSince)
 	require.Equal(t, time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC), tied.LastSeenAt)
 	for name, content := range oldData() {

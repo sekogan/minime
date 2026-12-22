@@ -54,6 +54,12 @@ type sessionRecord struct {
 	StateBeforeDialog    model.SessionState `json:"state_before_dialog,omitempty"`
 }
 
+// storedSession is a session of a file with its transcript tail.
+type storedSession struct {
+	session model.Session
+	tail    []model.TranscriptMessage
+}
+
 // messageRecord is one message of the transcript tail of a session.
 type messageRecord struct {
 	Role model.MessageRole `json:"role"`
@@ -62,6 +68,7 @@ type messageRecord struct {
 
 func encodeModel(m *model.Model) (map[string][]byte, error) {
 	files := make(map[string][]byte)
+	tails := m.NewTranscriptTails()
 	for _, ticket := range m.Tickets() {
 		record := ticketRecord{
 			ID:       ticket.ID,
@@ -72,7 +79,7 @@ func encodeModel(m *model.Model) (map[string][]byte, error) {
 			Priority: ticket.Priority,
 		}
 		for _, session := range m.SessionsOfTicket(ticket.ID) {
-			record.Sessions = append(record.Sessions, recordOfSession(session))
+			record.Sessions = append(record.Sessions, recordOfSession(session, tails[session.ID]))
 		}
 		err := addFile(files, ticketsDirectory, string(ticket.ID), record)
 		if err != nil {
@@ -80,7 +87,7 @@ func encodeModel(m *model.Model) (map[string][]byte, error) {
 		}
 	}
 	for _, session := range m.FreeSessions() {
-		err := addFile(files, sessionsDirectory, string(session.ID), recordOfSession(session))
+		err := addFile(files, sessionsDirectory, string(session.ID), recordOfSession(session, tails[session.ID]))
 		if err != nil {
 			return nil, err
 		}
@@ -101,7 +108,7 @@ func addFile(files map[string][]byte, directory, id string, record any) error {
 	return nil
 }
 
-func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Session, error) {
+func decodeTicketFile(name string, content []byte) (model.Ticket, []storedSession, error) {
 	var record ticketRecord
 	err := json.Unmarshal(content, &record)
 	if err != nil {
@@ -120,7 +127,7 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 		return model.Ticket{}, nil, fmt.Errorf("ticket %q: %w", record.ID, err)
 	}
 	ticket := model.Ticket{ID: record.ID, Title: record.Title, Type: record.Type, Kind: kind, Priority: priority}
-	sessions := make([]model.Session, 0, len(record.Sessions))
+	sessions := make([]storedSession, 0, len(record.Sessions))
 	for _, sessionRecord := range record.Sessions {
 		session, err := sessionOfRecord(sessionRecord, ticket.ID)
 		if err != nil {
@@ -131,15 +138,15 @@ func decodeTicketFile(name string, content []byte) (model.Ticket, []model.Sessio
 	return ticket, sessions, nil
 }
 
-func decodeSessionFile(name string, content []byte) (model.Session, error) {
+func decodeSessionFile(name string, content []byte) (storedSession, error) {
 	var record sessionRecord
 	err := json.Unmarshal(content, &record)
 	if err != nil {
-		return model.Session{}, err
+		return storedSession{}, err
 	}
 	err = checkFileName(name, string(record.ID))
 	if err != nil {
-		return model.Session{}, err
+		return storedSession{}, err
 	}
 	return sessionOfRecord(record, model.NoTicket)
 }
@@ -155,7 +162,7 @@ func checkFileName(name, id string) error {
 	return nil
 }
 
-func recordOfSession(session model.Session) sessionRecord {
+func recordOfSession(session model.Session, tail []model.TranscriptMessage) sessionRecord {
 	return sessionRecord{
 		ID:                   session.ID,
 		WorkDir:              session.WorkDir,
@@ -166,7 +173,7 @@ func recordOfSession(session model.Session) sessionRecord {
 		LastSeenAt:           session.LastSeenAt,
 		InstanceID:           session.InstanceID,
 		LogOffset:            session.LogOffset,
-		TranscriptTail:       recordsOfMessages(session.TranscriptTail),
+		TranscriptTail:       recordsOfMessages(tail),
 		HasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		Priority:             session.Priority,
 		StateBeforeDialog:    session.StateBeforeDialog,
@@ -189,12 +196,12 @@ func messagesOfRecords(records []messageRecord) []model.TranscriptMessage {
 	return messages
 }
 
-func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session, error) {
+func sessionOfRecord(record sessionRecord, ticket model.TicketID) (storedSession, error) {
 	priority, err := model.RecordedPriority(record.Priority)
 	if err != nil {
-		return model.Session{}, fmt.Errorf("session %q: %w", record.ID, err)
+		return storedSession{}, fmt.Errorf("session %q: %w", record.ID, err)
 	}
-	return model.Session{
+	session := model.Session{
 		ID:                   record.ID,
 		TicketID:             ticket,
 		WorkDir:              record.WorkDir,
@@ -205,11 +212,11 @@ func sessionOfRecord(record sessionRecord, ticket model.TicketID) (model.Session
 		LastSeenAt:           record.LastSeenAt,
 		InstanceID:           record.InstanceID,
 		LogOffset:            record.LogOffset,
-		TranscriptTail:       messagesOfRecords(record.TranscriptTail),
 		HasStoppedDuringTurn: record.HasStoppedDuringTurn,
 		Priority:             priority,
 		StateBeforeDialog:    record.StateBeforeDialog,
-	}, nil
+	}
+	return storedSession{session: session, tail: messagesOfRecords(record.TranscriptTail)}, nil
 }
 
 func stateOfRecord(state model.SessionState) model.SessionState {

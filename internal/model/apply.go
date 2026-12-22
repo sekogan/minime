@@ -19,9 +19,9 @@ var ErrInvalidEvent = errors.New("invalid event")
 // another instance took the session away. A tie replaces the stored data
 // of its ticket. An end without a transcript removes the session, because
 // Claude Code cannot resume it. An end of a turn replaces the transcript
-// tail of the session. A closed dialog gives the session back the state
-// it had before the dialog. It changes nothing if
-// another event changed the state in between.
+// tail of the session. NewTranscriptTails returns it. A closed dialog
+// gives the session back the state it had before the dialog. It changes
+// nothing if another event changed the state in between.
 func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	if instance == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -55,7 +55,7 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	case TurnEndedEvent:
 		m.changeHolder(instance, header, func(session *Session) {
 			session.setState(stateAtEndOfTurn(typed), typed.Time)
-			session.TranscriptTail = slices.Clone(typed.TranscriptTail)
+			m.newTails[session.ID] = slices.Clone(typed.TranscriptTail)
 		})
 	case TicketTiedEvent:
 		return m.applyTicketTied(instance, typed)
@@ -77,6 +77,7 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 		}
 		if typed.HasNoTranscript {
 			delete(m.sessions, holder.ID)
+			m.newTails[holder.ID] = nil
 			return nil
 		}
 		holder.setNameIfSet(typed.SessionName)

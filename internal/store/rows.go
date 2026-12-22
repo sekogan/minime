@@ -17,7 +17,7 @@ const (
 
 	selectSessions = `SELECT id, coalesce(ticket_id, ''), work_dir, name, prompt_head, state, state_since,
   coalesce(state_before_dialog, ''), last_seen_at, coalesce(instance_id, ''), log_offset,
-  transcript_tail, has_stopped_during_turn, coalesce(priority, 0)
+  has_stopped_during_turn, coalesce(priority, 0)
 FROM sessions`
 
 	writeTicket = `INSERT INTO tickets (id, title, type, kind, priority)
@@ -25,10 +25,20 @@ VALUES (?, ?, ?, ?, nullif(?, 0))
 ON CONFLICT (id) DO UPDATE SET
   title = excluded.title, type = excluded.type, kind = excluded.kind, priority = excluded.priority`
 
-	insertSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
+	writeSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
   state_before_dialog, last_seen_at, instance_id, log_offset,
   transcript_tail, has_stopped_during_turn, priority)
-VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), ?, ?, ?, nullif(?, 0))`
+VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), ?, '[]', ?, nullif(?, 0))
+ON CONFLICT (id) DO UPDATE SET
+  ticket_id = excluded.ticket_id, work_dir = excluded.work_dir, name = excluded.name,
+  prompt_head = excluded.prompt_head, state = excluded.state, state_since = excluded.state_since,
+  state_before_dialog = excluded.state_before_dialog, last_seen_at = excluded.last_seen_at,
+  instance_id = excluded.instance_id, log_offset = excluded.log_offset,
+  has_stopped_during_turn = excluded.has_stopped_during_turn, priority = excluded.priority`
+
+	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
+	writeTranscriptTail  = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
+	clearInstance        = `UPDATE sessions SET instance_id = NULL WHERE id = ?`
 
 	deleteSession = `DELETE FROM sessions WHERE id = ?`
 	deleteTicket  = `DELETE FROM tickets WHERE id = ?`
@@ -52,8 +62,9 @@ type ticketRow struct {
 	priority                    int64
 }
 
-// sessionRow is a row of the table "sessions". An empty ticketID,
-// stateBeforeDialog or instanceID stands for NULL. So does the priority 0.
+// sessionRow is a row of the table "sessions" without the column
+// "transcript_tail". An empty ticketID, stateBeforeDialog or instanceID
+// stands for NULL. So does the priority 0.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -62,7 +73,6 @@ type sessionRow struct {
 	lastSeenAt                              int64
 	instanceID                              string
 	logOffset                               int64
-	transcriptTail                          string
 	hasStoppedDuringTurn                    bool
 	priority                                int64
 }
@@ -74,10 +84,13 @@ type messageRecord struct {
 	Text string            `json:"text"`
 }
 
-// rows holds the rows of both tables by their ID.
+// rows holds the rows of both tables by their ID. newTails holds the new
+// values of the column "transcript_tail" by the ID of the session. Rows
+// that are read from the database have none.
 type rows struct {
 	tickets  map[string]ticketRow
 	sessions map[string]sessionRow
+	newTails map[string]string
 }
 
 // statement is one SQL statement with its arguments. A statement without
@@ -164,7 +177,7 @@ func (r rows) toModel() (*model.Model, error) {
 }
 
 func rowsOfModel(m *model.Model) (rows, error) {
-	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}}
+	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}, newTails: map[string]string{}}
 	for _, ticket := range m.Tickets() {
 		row, err := rowOfTicket(ticket)
 		if err != nil {
@@ -179,16 +192,26 @@ func rowsOfModel(m *model.Model) (rows, error) {
 		}
 		converted.sessions[row.id] = row
 	}
+	for id, tail := range m.NewTranscriptTails() {
+		encoded, err := encodeTranscriptTail(tail)
+		if err != nil {
+			return rows{}, fmt.Errorf("transcript tail of session %q: %w", id, err)
+		}
+		converted.newTails[string(id)] = encoded
+	}
 	return converted, nil
 }
 
 // difference returns the statements that turn the stored rows into the
-// wanted rows. It returns none if the rows are equal.
+// wanted rows and write the new transcript tails. It returns none if the
+// rows are equal and no tail is new.
 //
+// A changed session is updated in place. So it keeps its transcript tail.
 // SQLite checks a unique column after each statement. An instance can move
-// from one session to another in one change. So every changed session is
-// deleted before any is inserted. A ticket is written before its sessions
-// and deleted after them. This fits the foreign key.
+// from one session to another in one change. So each session that loses
+// its instance is cleared of it before any session is written. A ticket is
+// written before its sessions and deleted after them. This fits the
+// foreign key. A tail is written after its session.
 func difference(stored, wanted rows) []statement {
 	var statements []statement
 	for _, id := range slices.Sorted(maps.Keys(wanted.tickets)) {
@@ -198,15 +221,22 @@ func difference(stored, wanted rows) []statement {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.sessions)) {
-		if wanted.sessions[id] != stored.sessions[id] {
+		row, isWanted := wanted.sessions[id]
+		switch {
+		case !isWanted:
 			statements = append(statements, statement{query: deleteSession, args: []any{id}})
+		case row.instanceID != stored.sessions[id].instanceID:
+			statements = append(statements, statement{query: clearInstance, args: []any{id}})
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(wanted.sessions)) {
 		row := wanted.sessions[id]
 		if stored.sessions[id] != row {
-			statements = append(statements, statement{query: insertSession, args: row.columns()})
+			statements = append(statements, statement{query: writeSession, args: row.columns()})
 		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(wanted.newTails)) {
+		statements = append(statements, statement{query: writeTranscriptTail, args: []any{wanted.newTails[id], id}})
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.tickets)) {
 		if _, isWanted := wanted.tickets[id]; !isWanted {
@@ -251,12 +281,12 @@ func rowOfTicket(ticket model.Ticket) (ticketRow, error) {
 }
 
 // columns returns pointers to the fields in the order of the columns in
-// selectSessions and insertSession.
+// selectSessions and writeSession.
 func (r *sessionRow) columns() []any {
 	return []any{
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.stateBeforeDialog, &r.lastSeenAt, &r.instanceID, &r.logOffset,
-		&r.transcriptTail, &r.hasStoppedDuringTurn, &r.priority,
+		&r.hasStoppedDuringTurn, &r.priority,
 	}
 }
 
@@ -264,15 +294,6 @@ func (r sessionRow) toSession() (model.Session, error) {
 	priority, err := priorityOfNumber(r.priority)
 	if err != nil {
 		return model.Session{}, err
-	}
-	var records []messageRecord
-	err = json.Unmarshal([]byte(r.transcriptTail), &records)
-	if err != nil {
-		return model.Session{}, fmt.Errorf("transcript tail: %w", err)
-	}
-	var tail []model.TranscriptMessage
-	for _, record := range records {
-		tail = append(tail, model.TranscriptMessage(record))
 	}
 	return model.Session{
 		ID:                   model.SessionID(r.id),
@@ -286,7 +307,6 @@ func (r sessionRow) toSession() (model.Session, error) {
 		LastSeenAt:           timeOfMilliseconds(r.lastSeenAt),
 		InstanceID:           model.InstanceID(r.instanceID),
 		LogOffset:            model.LogOffset(r.logOffset),
-		TranscriptTail:       tail,
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
 		Priority:             priority,
 	}, nil
@@ -294,14 +314,6 @@ func (r sessionRow) toSession() (model.Session, error) {
 
 func rowOfSession(session model.Session) (sessionRow, error) {
 	priority, err := numberOfPriority(session.Priority)
-	if err != nil {
-		return sessionRow{}, err
-	}
-	records := make([]messageRecord, 0, len(session.TranscriptTail))
-	for _, message := range session.TranscriptTail {
-		records = append(records, messageRecord(message))
-	}
-	tail, err := json.Marshal(records)
 	if err != nil {
 		return sessionRow{}, err
 	}
@@ -317,10 +329,31 @@ func rowOfSession(session model.Session) (sessionRow, error) {
 		lastSeenAt:           session.LastSeenAt.UnixMilli(),
 		instanceID:           string(session.InstanceID),
 		logOffset:            int64(session.LogOffset),
-		transcriptTail:       string(tail),
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		priority:             priority,
 	}, nil
+}
+
+func encodeTranscriptTail(tail []model.TranscriptMessage) (string, error) {
+	records := make([]messageRecord, 0, len(tail))
+	for _, message := range tail {
+		records = append(records, messageRecord(message))
+	}
+	encoded, err := json.Marshal(records)
+	return string(encoded), err
+}
+
+func decodeTranscriptTail(encoded string) ([]model.TranscriptMessage, error) {
+	var records []messageRecord
+	err := json.Unmarshal([]byte(encoded), &records)
+	if err != nil {
+		return nil, err
+	}
+	var tail []model.TranscriptMessage
+	for _, record := range records {
+		tail = append(tail, model.TranscriptMessage(record))
+	}
+	return tail, nil
 }
 
 func timeOfMilliseconds(milliseconds int64) time.Time {
