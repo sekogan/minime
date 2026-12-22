@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/fzf"
-	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
@@ -465,10 +464,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f.sendKeys(t, "Enter")
 
 	f.waitForClosedPopup(t)
-	modelStore, err := jsonstore.New(f.dataDirectory)
-	require.NoError(t, err)
-	loaded, err := modelStore.Load(ctx)
-	require.NoError(t, err)
+	loaded := f.loadModel(t, ctx)
 	var started model.Session
 	for _, session := range loaded.LiveSessions() {
 		if session.ID != f.session {

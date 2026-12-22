@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
 )
@@ -74,7 +74,7 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	modelStore, err := jsonstore.New(dataDirectory)
+	modelStore, err := store.New(dataDirectory)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 }
 
 func newTracker(dataDirectory string, panes *tmux.Server) (*track.Tracker, error) {
-	modelStore, err := jsonstore.New(dataDirectory)
+	modelStore, err := store.New(dataDirectory)
 	if err != nil {
 		return nil, err
 	}

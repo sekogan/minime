@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 )
 
@@ -57,7 +57,7 @@ func (b bridgeRoot) CreateBridge(instance model.InstanceID, settings launch.Cont
 }
 
 func newLauncher(dataDirectory string, config launch.Config, windows *tmux.Server) (*launch.Launcher, error) {
-	modelStore, err := jsonstore.New(dataDirectory)
+	modelStore, err := store.New(dataDirectory)
 	if err != nil {
 		return nil, err
 	}

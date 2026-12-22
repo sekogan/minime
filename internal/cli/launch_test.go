@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/plugin"
@@ -337,12 +337,18 @@ func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, insta
 	require.Contains(t, visible, text)
 }
 
-func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
+func (f launchFixture) loadModel(t *testing.T, ctx context.Context) *model.Model {
 	t.Helper()
-	modelStore, err := jsonstore.New(f.dataDirectory)
+	modelStore, err := store.New(f.dataDirectory)
 	require.NoError(t, err)
 	loaded, err := modelStore.Load(ctx)
 	require.NoError(t, err)
+	return loaded
+}
+
+func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
+	t.Helper()
+	loaded := f.loadModel(t, ctx)
 	session, exists := loaded.Session(id)
 	require.True(t, exists, "session %q", id)
 	return session
@@ -350,10 +356,7 @@ func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.S
 
 func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instance model.InstanceID) model.Session {
 	t.Helper()
-	modelStore, err := jsonstore.New(f.dataDirectory)
-	require.NoError(t, err)
-	loaded, err := modelStore.Load(ctx)
-	require.NoError(t, err)
+	loaded := f.loadModel(t, ctx)
 	session, isHeld := loaded.SessionOfInstance(instance)
 	require.True(t, isHeld, "instance %q", instance)
 	return session

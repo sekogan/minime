@@ -38,7 +38,7 @@ in every container.
 | "tmux", "fzf", "jira" | "model" |
 | "dirs" | nothing |
 | "plugin" | nothing |
-| "cli" | every package above, "go.yaml.in/yaml/v3" |
+| "cli" | every package above except "jsonstore", "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
 | "cmd/mm-import" | "model", "store", "jsonstore" |
 

@@ -67,7 +67,14 @@ A session can be tied to a Jira ticket.
    missing required key and an unknown key.
 
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
-   is unset, the data goes to "~/.local/share/minime".
+   is unset, the data goes to "~/.local/share/minime". The sessions and
+   the tickets are in the SQLite database "model.db" there. This
+   directory must be on a local disk. A network file system does not
+   work. "mm" does not detect it.
+
+   The files "model.db-wal" and "model.db-shm" can exist beside the
+   database. They are a part of it. Never delete or copy one of the
+   files alone.
 
 5. Add these lines to "~/.tmux.conf". Use the path that "make install"
    printed if you set "PREFIX".
@@ -108,43 +115,100 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Close every open picker.
-4. Run "mm --version" and note the version.
-5. Run "make install". Running sessions keep the old binary until they
+4. Run "mm --version". If it prints a version before 0.8.0, follow
+   "Update from a much older version" below first.
+5. Look for the file "model.db" in the data directory. Older versions kept
+   the sessions and the tickets in JSON files. If "model.db" is missing,
+   do not go on with step 6. Follow "Move old data into the database"
+   instead.
+6. Run "make install". Running sessions keep the old binary until they
    end.
-6. If step 4 printed a version before 0.8.0, follow "Move the settings
-   into the config file".
 
-### Move the settings into the config file
+### Move old data into the database
 
-Since version 0.8.0 "mm" reads its settings from the config file. It does
-not read the "MINIME_*" variables any more. If you update from an older
-version:
+These steps replace step 6 of "Update" once. The new "mm" does not read
+the JSON files. It fails and changes nothing until you import them. Use
+other paths below if you set "PREFIX". Run the commands in the
+repository.
 
-1. Create the config file as in step 4 of "Install".
-2. Copy the value of each variable that you set:
+1. Do steps 1 to 5 of "Update" if you did not do them yet.
+2. Build the last version that reads the JSON files. It becomes the
+   command "mm-json". The build uses a temporary directory and leaves
+   your files and your branch alone.
 
-   | Variable | Key |
-   |---|---|
-   | "MINIME_JIRA_URL" | "jira.url" |
-   | "MINIME_JIRA_USER" | "jira.user" |
-   | "MINIME_JIRA_TOKEN_PATH" | "jira.token-path". Write the full path. "mm" does not expand "~" |
-   | "MINIME_PROJECT_MASKS" | "project-masks". Write each mask between the ":" as one item of the list. Write "[]" for an empty value |
-   | "MINIME_TICKET_SESSION_PROMPT_<N>" | "ticket-session-prompts". Write one item for each variable, in the order of the numbers. "name" is the text before the first "=". "prompt" is the text after it |
+   ```
+   W="$(mktemp -d)" &&
+     git worktree add --detach "$W/minime" v0.8.1 &&
+     make -C "$W/minime" build &&
+     install -m 0755 "$W/minime/bin/mm" ~/.local/bin/mm-json &&
+     git worktree remove "$W/minime" &&
+     rmdir "$W"
+   ```
 
-3. Remove the variables from the environment.
+   Use this build even if the installed "mm" is older. An older "mm"
+   can fail in step 6 after a power loss.
+3. Exit Claude Code in each window. Save other work in tmux.
+4. In a terminal outside tmux: `tmux kill-server`
+5. Check that no session container runs: `podman ps`
+6. Mark all sessions as stopped: `~/.local/bin/mm-json tmux status`.
+   If it cannot read a log, it says so once. Then run it again.
+7. Install the new version: `make install`
+8. Import the data:
 
-### Install a certain version
+   ```
+   D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
+   go run ./cmd/mm-import "${D:?}"
+   ```
 
-A version 0.x.0 can change the settings or the data. Its README then
-describes how to move them. The README of the next version 0.x.0 no
-longer does. So do not skip such a version. Install the last 0.x.* of it
-by its tag. Move the settings or the data. Then update further.
+9. Check: `~/.local/bin/mm tmux status`
+10. Start tmux. Look at the sessions and the tickets in the picker.
 
-1. Run "git fetch --tags". "git tag" then lists the versions.
-2. Run "git checkout" with the tag, such as "git checkout v0.8.0".
-3. Follow the section "Update" of the README there. Leave out its steps 1
+If the import names live sessions, repeat steps 4 to 6 and then step 8.
+
+### Remove the old data
+
+The old files stay in "json-backup". Remove them after some weeks:
+
+```
+D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
+rmdir "${D:?}/tickets/moved-to-model.db" "${D:?}/tickets" &&
+  rm -r "${D:?}/json-backup" "${D:?}/lock" &&
+  rm ~/.local/bin/mm-json
+```
+
+Remove the directories "sqlite-backup-*" there too, if there are any.
+
+### Go back to the JSON files
+
+You can go back until you remove the old data. "mm" then loses all
+changes made after the import. The Claude Code transcripts stay.
+
+1. Stop everything with steps 3 to 5 of the import.
+2. Move the database away and the old files back:
+
+   ```
+   D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
+   B="${D:?}/sqlite-backup-$(date +%Y%m%d-%H%M%S)"
+   mkdir "$B" &&
+     mv "${D:?}"/model.db* "$B/" &&
+     rmdir "${D:?}/tickets/moved-to-model.db" "${D:?}/tickets" &&
+     mv "${D:?}"/json-backup/* "${D:?}/" &&
+     rmdir "${D:?}/json-backup"
+   ```
+
+3. Install the old version: `install -m 0755 ~/.local/bin/mm-json ~/.local/bin/mm`
+4. Check: `~/.local/bin/mm tmux status`
+
+### Update from a much older version
+
+Version 0.8.0 moved the settings from environment variables into a config
+file. This README no longer describes that step. So install v0.8.1 first:
+
+1. Run "git fetch --tags" and then "git checkout v0.8.1".
+2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
-4. Run "git switch master" before the next "git pull".
+
+Then run "git switch master" and update as described above.
 
 ## Uninstall
 

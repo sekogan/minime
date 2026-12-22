@@ -22,7 +22,7 @@ Terms:
 - free session: a session tied to no ticket
 - bridge directory: a directory on the host, mounted read-write into
   the container of one instance
-- store: the files on the host that keep the model
+- store: the SQLite database on the host that keeps the model
 - refresh: the step that applies new log lines and tmux to the model
 - plumbing command: an "mm" command that only other programs call
 
@@ -88,7 +88,8 @@ have these roles:
 
 - the domain model "model"
 - the application layer "track", "launch" and "picker"
-- the adapters "store" and "bridge" for files
+- the adapter "store" for the database of the model
+- the adapter "bridge" for the bridge directories
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
 - the adapter "dirs" for the directories of the user
 - "plugin" with the Claude Code plugin
@@ -154,9 +155,9 @@ the instance from the directory, not from the line.
 
 Reason: the store is shared by all instances. A container that wrote
 it could change the sessions of other instances. It would also need the
-lock across the container boundary. An append to a file of its own
-needs neither. The rules stay on the host. So a rule can change without
-a change of the plugin or of a running container.
+lock of the database across the container boundary. An append to a file
+of its own needs neither. The rules stay on the host. So a rule can
+change without a change of the plugin or of a running container.
 
 The container reports facts about its own instance. It never reads or
 writes the store. It cannot change the binary or the plugin.
@@ -203,18 +204,30 @@ This breaks the shape:
 
 ## The store
 
-The model is kept in plain files. One lock covers all model files.
-Every change of the model is one locked change. No two changes run at
-once. Each change sees the result of the change before it.
+The model is kept in one SQLite database on a local disk. Every change
+of the model is one write transaction. This is a locked change. It holds
+the write lock of the database. No two changes run at once. Each change
+sees the result of the change before it. A read does not wait for a
+running change. It sees the last commit.
 
 Reason: many short "mm" processes run at the same time. They are the
-picker, the commands that fzf calls back and the tmux hooks. Plain
-files need no server. A server would be the daemon that "mm" avoids.
+picker, the commands that fzf calls back and the tmux hooks. A crash
+inside a change must not leave half of it. SQLite needs no server. A
+server would be the daemon that "mm" avoids.
+
+A power loss can drop the last commits. The database then holds an
+earlier model. No action outside the database may rely on a commit that
+survives. Such an action is the start of a window or the removal of a
+bridge directory. The next refresh must work whether the commit or the
+action is lost. Reason: a commit that waits for the disk makes every
+change slower. A lost change costs the user little.
 
 This breaks the shape:
 
 - a write of the store outside a locked change
-- a second lock for a part of the files
+- a second database or a second lock for a part of the model
+- a refresh that fails for good after a lost commit
+- a store on a network file system
 
 ## Locked changes
 
@@ -226,7 +239,7 @@ locked change keeps a refresh from seeing either before the window is
 open.
 
 A locked change never waits for the user or the network. It may call
-tmux only with a deadline. Reason: every other "mm" waits for the
+tmux only with a deadline. Reason: every other change waits for the
 lock. A user who keeps a menu open would block them all. A tmux server
 that does not answer would do the same without a deadline.
 

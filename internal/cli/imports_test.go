@@ -38,7 +38,7 @@ var allowedImports = map[string][]string{
 	"plugin":             {},
 	"internal/cli": {
 		"internal/model",
-		"internal/jsonstore",
+		"internal/store",
 		"internal/bridge",
 		"internal/track",
 		"internal/launch",
