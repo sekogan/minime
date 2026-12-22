@@ -565,17 +565,6 @@ func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
 	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: nil}, m.NewTranscriptTails())
 }
 
-func TestSetTranscriptTailGivesANewTailToAHeldSession(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	require.NoError(t, m.SetTranscriptTail(sessionA, tail))
-	require.ErrorIs(t, m.SetTranscriptTail(sessionB, tail), ErrUnknownSession)
-	tail[0].Text = "changed"
-	wanted := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: wanted}, m.NewTranscriptTails())
-}
-
 func TestTranscriptTailOfTheModelIsACopy(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)

@@ -37,7 +37,6 @@ const (
 var (
 	errMissingRoot   = errors.New("missing directory of the store")
 	errSchemaVersion = errors.New("wrong schema version")
-	errOldFormat     = errors.New("the data has the old format")
 )
 
 // Store keeps the model in a SQLite database in one directory. Several
@@ -184,10 +183,6 @@ func (s *Store) open(ctx context.Context) (*sql.DB, error) {
 }
 
 func (s *Store) createEmpty(ctx context.Context) error {
-	err := s.checkNoOldFormat()
-	if err != nil {
-		return err
-	}
 	empty, err := model.New(nil, nil)
 	if err != nil {
 		return err
@@ -197,21 +192,6 @@ func (s *Store) createEmpty(ctx context.Context) error {
 		return nil
 	}
 	return err
-}
-
-func (s *Store) checkNoOldFormat() error {
-	for _, name := range []string{"tickets", "sessions"} {
-		oldPath := filepath.Join(s.root, name)
-		_, err := os.Lstat(oldPath)
-		if err == nil {
-			return fmt.Errorf("%s is missing and %s exists: %w. Import it with \"go run ./cmd/mm-import DIR\" in the minime repository",
-				s.path(), oldPath, errOldFormat)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Store) path() string {

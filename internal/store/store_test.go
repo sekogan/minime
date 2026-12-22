@@ -631,22 +631,6 @@ func TestStoreRejectsAFileThatIsNoDatabase(t *testing.T) {
 	}
 }
 
-func TestStoreRejectsDataOfTheOldFormat(t *testing.T) {
-	t.Parallel()
-	for _, directory := range []string{"tickets", "sessions"} {
-		t.Run(directory, func(t *testing.T) {
-			t.Parallel()
-			store := newStore(t, t.TempDir())
-			require.NoError(t, os.Mkdir(filepath.Join(store.root, directory), 0o700))
-			_, err := store.Load(context.Background())
-			require.ErrorIs(t, err, errOldFormat)
-			require.ErrorContains(t, err, "mm-import")
-			require.ErrorIs(t, store.Update(context.Background(), changeNothing), errOldFormat)
-			require.NoFileExists(t, store.path())
-		})
-	}
-}
-
 func TestFilesOfAMissingDatabaseAreAnError(t *testing.T) {
 	t.Parallel()
 	for _, suffix := range []string{"-wal", "-shm"} {

@@ -115,100 +115,50 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Close every open picker.
-4. Run "mm --version". If it prints a version before 0.8.0, follow
-   "Update from a much older version" below first.
-5. Look for the file "model.db" in the data directory. Older versions kept
-   the sessions and the tickets in JSON files. If "model.db" is missing,
-   do not go on with step 6. Follow "Move old data into the database"
-   instead.
-6. Run "make install". Running sessions keep the old binary until they
+4. Run "mm --version". If it prints a version before 0.9.0, follow
+   "Update from a much older version" below first. That section also
+   helps if you already installed a version that is too new.
+5. Run "make install". Running sessions keep the old binary until they
    end.
-
-### Move old data into the database
-
-These steps replace step 6 of "Update" once. The new "mm" does not read
-the JSON files. It fails and changes nothing until you import them. Use
-other paths below if you set "PREFIX". Run the commands in the
-repository.
-
-1. Do steps 1 to 5 of "Update" if you did not do them yet.
-2. Build the last version that reads the JSON files. It becomes the
-   command "mm-json". The build uses a temporary directory and leaves
-   your files and your branch alone.
-
-   ```
-   W="$(mktemp -d)" &&
-     git worktree add --detach "$W/minime" v0.8.1 &&
-     make -C "$W/minime" build &&
-     install -m 0755 "$W/minime/bin/mm" ~/.local/bin/mm-json &&
-     git worktree remove "$W/minime" &&
-     rmdir "$W"
-   ```
-
-   Use this build even if the installed "mm" is older. An older "mm"
-   can fail in step 6 after a power loss.
-3. Exit Claude Code in each window. Save other work in tmux.
-4. In a terminal outside tmux: `tmux kill-server`
-5. Check that no session container runs: `podman ps`
-6. Mark all sessions as stopped: `~/.local/bin/mm-json tmux status`.
-   If it cannot read a log, it says so once. Then run it again.
-7. Install the new version: `make install`
-8. Import the data:
-
-   ```
-   D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
-   go run ./cmd/mm-import "${D:?}"
-   ```
-
-9. Check: `~/.local/bin/mm tmux status`
-10. Start tmux. Look at the sessions and the tickets in the picker.
-
-If the import names live sessions, repeat steps 4 to 6 and then step 8.
-
-### Remove the old data
-
-The old files stay in "json-backup". Remove them after some weeks:
-
-```
-D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
-rmdir "${D:?}/tickets/moved-to-model.db" "${D:?}/tickets" &&
-  rm -r "${D:?}/json-backup" "${D:?}/lock" &&
-  rm ~/.local/bin/mm-json
-```
-
-Remove the directories "sqlite-backup-*" there too, if there are any.
-
-### Go back to the JSON files
-
-You can go back until you remove the old data. "mm" then loses all
-changes made after the import. The Claude Code transcripts stay.
-
-1. Stop everything with steps 3 to 5 of the import.
-2. Move the database away and the old files back:
-
-   ```
-   D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
-   B="${D:?}/sqlite-backup-$(date +%Y%m%d-%H%M%S)"
-   mkdir "$B" &&
-     mv "${D:?}"/model.db* "$B/" &&
-     rmdir "${D:?}/tickets/moved-to-model.db" "${D:?}/tickets" &&
-     mv "${D:?}"/json-backup/* "${D:?}/" &&
-     rmdir "${D:?}/json-backup"
-   ```
-
-3. Install the old version: `install -m 0755 ~/.local/bin/mm-json ~/.local/bin/mm`
-4. Check: `~/.local/bin/mm tmux status`
 
 ### Update from a much older version
 
-Version 0.8.0 moved the settings from environment variables into a config
-file. This README no longer describes that step. So install v0.8.1 first:
+Some versions change the settings or the data. Later versions no longer
+help with such a change. So do not skip the versions of this list:
 
-1. Run "git fetch --tags" and then "git checkout v0.8.1".
+- v0.8.1: the settings move from environment variables into the config
+  file.
+- v0.9.1: the sessions and the tickets move from JSON files into the
+  database.
+
+Install each version of the list that is newer than yours, in the order of
+the list:
+
+1. Run "git fetch --tags" and then "git checkout v0.9.1" with the tag
+   of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
 
 Then run "git switch master" and update as described above.
+
+Did you already install a version that is too new? "mm --version" does not
+help then, because it prints the new version. Look for this sign:
+
+- The picker is empty, and the data directory holds "tickets/*.json" or
+  "sessions/*.json". "mm" did not look for these files and made an empty
+  database. Move it away with the steps below. Then go on with v0.9.1 of
+  the list.
+
+1. Close every open picker and end all sessions.
+2. Run "tmux kill-server". Otherwise the status line of tmux makes a new
+   empty database.
+3. Move the files of the database away together:
+
+   ```
+   D="${XDG_DATA_HOME:-$HOME/.local/share}/minime"
+   B="${D:?}/sqlite-backup-$(date +%Y%m%d-%H%M%S)"
+   mkdir "$B" && mv "${D:?}"/model.db* "$B/"
+   ```
 
 ## Uninstall
 

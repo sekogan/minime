@@ -24,18 +24,17 @@ var externalImports = map[string][]string{
 }
 
 var allowedImports = map[string][]string{
-	"internal/model":     {},
-	"internal/jsonstore": {"internal/model"},
-	"internal/store":     {"internal/model"},
-	"internal/bridge":    {"internal/model"},
-	"internal/track":     {"internal/model"},
-	"internal/launch":    {"internal/model"},
-	"internal/picker":    {"internal/model"},
-	"internal/tmux":      {"internal/model"},
-	"internal/fzf":       {"internal/model"},
-	"internal/jira":      {"internal/model"},
-	"internal/dirs":      {},
-	"plugin":             {},
+	"internal/model":  {},
+	"internal/store":  {"internal/model"},
+	"internal/bridge": {"internal/model"},
+	"internal/track":  {"internal/model"},
+	"internal/launch": {"internal/model"},
+	"internal/picker": {"internal/model"},
+	"internal/tmux":   {"internal/model"},
+	"internal/fzf":    {"internal/model"},
+	"internal/jira":   {"internal/model"},
+	"internal/dirs":   {},
+	"plugin":          {},
 	"internal/cli": {
 		"internal/model",
 		"internal/store",
@@ -49,8 +48,7 @@ var allowedImports = map[string][]string{
 		"internal/dirs",
 		"plugin",
 	},
-	"cmd/mm":        {"internal/cli"},
-	"cmd/mm-import": {"internal/model", "internal/store", "internal/jsonstore"},
+	"cmd/mm": {"internal/cli"},
 }
 
 func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {

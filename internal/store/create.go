@@ -33,8 +33,8 @@ var (
 // Create creates the database of the store in the directory. The database
 // holds the model. Create also creates a missing directory. The database
 // is complete as soon as it exists under its name. An existing database is
-// an error that wraps fs.ErrExist. It stays as it is. Create fails like
-// Publish on files of a missing database.
+// an error that wraps fs.ErrExist. It stays as it is. A file
+// "model.db-wal" or "model.db-shm" without a database is an error too.
 func Create(ctx context.Context, root string, m *model.Model) error {
 	if root == "" {
 		return errMissingRoot
@@ -53,19 +53,19 @@ func Create(ctx context.Context, root string, m *model.Model) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", privatePath, err)
 	}
-	return Publish(privatePath, root)
+	return publish(privatePath, root)
 }
 
-// Publish links a complete and closed database file into the directory of
+// publish links a complete and closed database file into the directory of
 // a store under its final name. An existing database is an error that
 // wraps fs.ErrExist. It stays as it is.
 //
 // A file "model.db-wal" or "model.db-shm" without a database is an error
 // too. SQLite would apply the old content of such a file to the new
 // database. Another process can publish a database at the same time and
-// open it. Its files are valid. Publish then returns the error for an
+// open it. Its files are valid. publish then returns the error for an
 // existing database.
-func Publish(path, root string) error {
+func publish(path, root string) error {
 	target := filepath.Join(root, databaseFileName)
 	for _, suffix := range []string{walSuffix, sharedMemorySuffix} {
 		err := checkNoStaleFile(target, suffix)

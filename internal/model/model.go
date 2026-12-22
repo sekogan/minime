@@ -354,16 +354,6 @@ func (m *Model) NewTranscriptTails() map[SessionID][]TranscriptMessage {
 	return tails
 }
 
-// SetTranscriptTail gives the session a new transcript tail. It returns
-// ErrUnknownSession for an ID that the model does not hold.
-func (m *Model) SetTranscriptTail(id SessionID, tail []TranscriptMessage) error {
-	if _, exists := m.sessions[id]; !exists {
-		return fmt.Errorf("%w %q", ErrUnknownSession, id)
-	}
-	m.newTails[id] = slices.Clone(tail)
-	return nil
-}
-
 // Tickets returns all tickets ordered by ID.
 func (m *Model) Tickets() []Ticket {
 	return slices.SortedFunc(maps.Values(m.tickets), func(a, b Ticket) int {

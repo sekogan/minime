@@ -10,9 +10,7 @@ in every container.
 | Path | Content |
 |---|---|
 | "cmd/mm" | the program entry. It calls "cli" and nothing else. |
-| "cmd/mm-import" | the program that imports the JSON files into the database |
 | "internal/model" | sessions, tickets, states and their rules |
-| "internal/jsonstore" | the JSON files of the model and the lock |
 | "internal/store" | the SQLite database of the model |
 | "internal/bridge" | the log between a container and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |
@@ -33,14 +31,13 @@ in every container.
 | Package | May import, besides the standard library |
 |---|---|
 | "model" | nothing |
-| "jsonstore", "bridge", "track", "launch", "picker" | "model" |
+| "bridge", "track", "launch", "picker" | "model" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf", "jira" | "model" |
 | "dirs" | nothing |
 | "plugin" | nothing |
-| "cli" | every package above except "jsonstore", "go.yaml.in/yaml/v3" |
+| "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
-| "cmd/mm-import" | "model", "store", "jsonstore" |
 
 Tests may also import testify.
 
