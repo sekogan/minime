@@ -184,7 +184,7 @@ func TestOpenWindowTagsThePaneOfTheInstance(t *testing.T) {
 
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
-	require.Equal(t, []model.InstanceID{testInstance}, live)
+	require.Equal(t, map[model.InstanceID]model.TicketID{testInstance: model.NoTicket}, live)
 }
 
 func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
@@ -266,7 +266,7 @@ func TestWindowsOfOneTicketShareTheTmuxSessionOfTheTicket(t *testing.T) {
 
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
-	require.ElementsMatch(t, []model.InstanceID{testInstance, otherInstance}, live)
+	require.Equal(t, map[model.InstanceID]model.TicketID{testInstance: testTicket, otherInstance: testTicket}, live)
 }
 
 func TestOpenWindowSetsItsOptionsOnlyOnItsOwnWindowAndSession(t *testing.T) {
@@ -352,7 +352,38 @@ func TestCommandThatEndsWellClosesItsWindow(t *testing.T) {
 	}, waitTimeout, waitInterval)
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
-	require.Equal(t, []model.InstanceID{otherInstance}, live)
+	require.Equal(t, map[model.InstanceID]model.TicketID{otherInstance: model.NoTicket}, live)
+}
+
+func TestLiveInstancesTellWhereEachWindowIs(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "my own windows"
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
+	server.open("p5w2", testTicket, longCommand...)
+	server.tmux("new-session", "-d", "-s", elsewhere, placeholderCommand)
+	server.tmux("move-window", "-d", "-s", server.pane("p5w2").ID, "-t", sessionTarget(elsewhere))
+
+	live, err := server.LiveInstances(testContext(t))
+	require.NoError(t, err)
+	require.Equal(t, map[model.InstanceID]model.TicketID{
+		testInstance:  model.NoTicket,
+		otherInstance: testTicket,
+		"p5w2":        elsewhere,
+	}, live)
+}
+
+func TestTwoLivePanesWithOneTagAreAnError(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.tmux("set-option", "-p", "-t", sessionTarget(baseSessionName), tagOption, string(testInstance))
+
+	_, err := server.LiveInstances(testContext(t))
+	require.ErrorIs(t, err, errSharedTag)
+	_, err = server.PaneTitles(testContext(t))
+	require.ErrorIs(t, err, errSharedTag)
 }
 
 func TestMoveToTicketCreatesTheTmuxSessionAndKeepsTheProgram(t *testing.T) {

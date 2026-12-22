@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"time"
 
@@ -40,8 +41,11 @@ type Logs interface {
 
 // Panes reads and moves the tmux panes of the instances.
 type Panes interface {
-	// LiveInstances returns the instances that have a pane that is not dead.
-	LiveInstances(ctx context.Context) ([]model.InstanceID, error)
+	// LiveInstances returns each instance that has a pane that is not
+	// dead. The value is the ticket whose tmux session holds the window.
+	// It is NoTicket for the tmux session of the free sessions. A window
+	// in any other place has a value that fits no session.
+	LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error)
 	// IsVisible reports whether an attached client shows the window of
 	// the instance now.
 	IsVisible(ctx context.Context, instance model.InstanceID) (bool, error)
@@ -64,8 +68,8 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
-// Then Refresh moves each live window into the tmux session that fits
-// its session. It removes each bridge directory whose instance is not
+// Then Refresh moves each live window that is not in the tmux session
+// that fits its session. It removes each bridge directory whose instance is not
 // live. It reads only the logs of instances that hold a session.
 //
 // A bridge directory without a log has no events yet. Claude Code has
@@ -103,9 +107,9 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		m.StopSessionsNotIn(live, now)
-		moveErr = t.moveWindows(ctx, m)
-		unusedBridges = instancesNotIn(bridges, live)
+		m.StopSessionsNotIn(slices.Collect(maps.Keys(live)), now)
+		moveErr = t.moveMisplacedWindows(ctx, m, live)
+		unusedBridges = bridgesWithoutPane(bridges, live)
 		return nil
 	})
 	if err != nil {
@@ -174,7 +178,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now t
 // is an error if the instance has a live pane. Otherwise applyLogs skips
 // the log. skipped holds the errors of the skipped logs, without those
 // of missing bridge directories. err must undo the whole change.
-func (t *Tracker) applyLogs(m *model.Model, bridges, live []model.InstanceID) (skipped []error, err error) {
+func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
 	for _, listed := range m.LiveSessions() {
 		instance := listed.InstanceID
 		session, isHeld := m.SessionOfInstance(instance)
@@ -183,7 +187,7 @@ func (t *Tracker) applyLogs(m *model.Model, bridges, live []model.InstanceID) (s
 		}
 		events, next, err := t.readNewEvents(session, bridges)
 		if err != nil {
-			if slices.Contains(live, instance) {
+			if _, isLive := live[instance]; isLive {
 				return nil, err
 			}
 			if !errors.Is(err, errMissingBridge) {
@@ -220,9 +224,12 @@ func (t *Tracker) readNewEvents(session model.Session, bridges []model.InstanceI
 	return events, next, nil
 }
 
-func (t *Tracker) moveWindows(ctx context.Context, m *model.Model) error {
+func (t *Tracker) moveMisplacedWindows(ctx context.Context, m *model.Model, live map[model.InstanceID]model.TicketID) error {
 	var errs []error
 	for _, session := range m.LiveSessions() {
+		if live[session.InstanceID] == session.TicketID {
+			continue
+		}
 		err := t.panes.MoveToTicket(ctx, session.InstanceID, session.TicketID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("move the window of instance %q: %w", session.InstanceID, err))
@@ -242,10 +249,10 @@ func (t *Tracker) removeBridges(instances []model.InstanceID) error {
 	return errors.Join(errs...)
 }
 
-func instancesNotIn(instances, excluded []model.InstanceID) []model.InstanceID {
+func bridgesWithoutPane(bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) []model.InstanceID {
 	var found []model.InstanceID
-	for _, instance := range instances {
-		if !slices.Contains(excluded, instance) {
+	for _, instance := range bridges {
+		if _, isLive := live[instance]; !isLive {
 			found = append(found, instance)
 		}
 	}

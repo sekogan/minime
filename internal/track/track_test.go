@@ -122,7 +122,7 @@ func (l *fakeLogs) RemoveBridge(instance model.InstanceID) error {
 type fakePanes struct {
 	ticketOf map[model.InstanceID]model.TicketID
 	visible  map[model.InstanceID]bool
-	moves    int
+	calls    []string
 	moveErr  error
 	scanErr  error
 }
@@ -135,25 +135,25 @@ func newFakePanes(live ...model.InstanceID) *fakePanes {
 	return panes
 }
 
-func (p *fakePanes) LiveInstances(context.Context) ([]model.InstanceID, error) {
+func (p *fakePanes) LiveInstances(context.Context) (map[model.InstanceID]model.TicketID, error) {
+	p.calls = append(p.calls, "scan")
 	if p.scanErr != nil {
 		return nil, p.scanErr
 	}
-	return slices.Sorted(maps.Keys(p.ticketOf)), nil
+	return maps.Clone(p.ticketOf), nil
 }
 
 func (p *fakePanes) IsVisible(_ context.Context, instance model.InstanceID) (bool, error) {
+	p.calls = append(p.calls, "is-visible "+string(instance))
 	return p.visible[instance], nil
 }
 
 func (p *fakePanes) MoveToTicket(_ context.Context, instance model.InstanceID, ticket model.TicketID) error {
+	p.calls = append(p.calls, "move "+string(instance))
 	if p.moveErr != nil {
 		return p.moveErr
 	}
-	if _, hasPane := p.ticketOf[instance]; hasPane && p.ticketOf[instance] != ticket {
-		p.ticketOf[instance] = ticket
-		p.moves++
-	}
+	p.ticketOf[instance] = ticket
 	return nil
 }
 
@@ -232,7 +232,7 @@ func TestSessionThatEndsWithoutTranscriptLeavesTheModel(t *testing.T) {
 	require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
 }
 
-func TestWindowMovesToTheTmuxSessionThatFits(t *testing.T) {
+func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance, secondInstance)
 	f.startSession(t, firstSession, firstInstance)
@@ -245,10 +245,20 @@ func TestWindowMovesToTheTmuxSessionThatFits(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
 	require.Equal(t, model.NoTicket, f.panes.ticketOf[secondInstance])
-	require.Equal(t, 1, f.panes.moves)
+	require.Equal(t, []string{"scan", "move " + string(firstInstance)}, f.panes.calls)
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
-	require.Equal(t, 1, f.panes.moves)
+	require.Equal(t, []string{"scan", "move " + string(firstInstance), "scan"}, f.panes.calls)
+}
+
+func TestWindowThatTheUserMovedAwayComesBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.panes.ticketOf[firstInstance] = "elsewhere"
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
+	require.Equal(t, model.NoTicket, f.panes.ticketOf[firstInstance])
 }
 
 func TestUntiedWindowMovesBackToTheFreeTmuxSession(t *testing.T) {

@@ -11,11 +11,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/sekogan/minime/internal/model"
@@ -239,30 +237,43 @@ func (s *Server) FindPane(ctx context.Context, instance model.InstanceID) (Pane,
 	}, true, nil
 }
 
-// LiveInstances returns the instances whose tagged pane is not dead,
-// ordered by ID. It returns none if no tmux server runs.
-func (s *Server) LiveInstances(ctx context.Context) ([]model.InstanceID, error) {
-	titles, err := s.PaneTitles(ctx)
+// LiveInstances returns each instance whose tagged pane is not dead. The
+// value is the ticket whose tmux session holds the window. It is NoTicket
+// for the tmux session "free". The name of any other tmux session counts
+// as a ticket ID. LiveInstances returns none if no tmux server runs.
+func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
+	sessionNames, err := s.valuesOfLivePanes(ctx, "#{session_name}")
 	if err != nil {
 		return nil, err
 	}
-	return slices.Sorted(maps.Keys(titles)), nil
+	tickets := make(map[model.InstanceID]model.TicketID, len(sessionNames))
+	for instance, name := range sessionNames {
+		tickets[instance] = ticketOfSessionName(name)
+	}
+	return tickets, nil
 }
 
 // PaneTitles returns the pane title of each instance whose tagged pane
 // is not dead. A title can be empty. An instance without such a pane
 // has no entry. It returns none if no tmux server runs.
 func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, error) {
+	return s.valuesOfLivePanes(ctx, "#{pane_title}")
+}
+
+// valuesOfLivePanes returns the value of the tmux format for each
+// instance whose tagged pane is not dead. Two such panes with one tag are
+// an error. It returns none if no tmux server runs.
+func (s *Server) valuesOfLivePanes(ctx context.Context, format string) (map[model.InstanceID]string, error) {
 	output, err := s.run(ctx, "list-panes", "-a",
 		"-f", "#{!=:#{"+tagOption+"},}",
-		"-F", "#{pane_dead} #{"+tagOption+"} #{pane_title}")
+		"-F", "#{pane_dead} #{"+tagOption+"} "+format)
 	if errors.Is(err, errNoServer) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	titles := map[model.InstanceID]string{}
+	values := map[model.InstanceID]string{}
 	for _, line := range outputLines(output) {
 		fields := strings.SplitN(line, fieldSeparator, 3)
 		if len(fields) != 3 || fields[1] == "" {
@@ -272,12 +283,12 @@ func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, e
 			continue
 		}
 		instance := model.InstanceID(fields[1])
-		if _, isShared := titles[instance]; isShared {
+		if _, isShared := values[instance]; isShared {
 			return nil, fmt.Errorf("%w %q", errSharedTag, instance)
 		}
-		titles[instance] = fields[2]
+		values[instance] = fields[2]
 	}
-	return titles, nil
+	return values, nil
 }
 
 // IsVisible reports whether an attached client shows the window of the
@@ -556,6 +567,13 @@ func sessionNameOf(ticket model.TicketID) (string, error) {
 		return "", err
 	}
 	return string(ticket), nil
+}
+
+func ticketOfSessionName(name string) model.TicketID {
+	if name == freeSessionName {
+		return model.NoTicket
+	}
+	return model.TicketID(name)
 }
 
 func sessionTarget(name string) string {
