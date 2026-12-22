@@ -1,4 +1,4 @@
-// Package store keeps the model in JSON files under one directory.
+// Package jsonstore keeps the model in JSON files under one directory.
 //
 // The layout of the directory:
 //
@@ -9,7 +9,7 @@
 // A session that is in a ticket's file and has its own file too belongs
 // to the ticket. A field that the store does not know is ignored. So a
 // file with a field that an older version wrote still loads.
-package store
+package jsonstore
 
 import (
 	"bytes"

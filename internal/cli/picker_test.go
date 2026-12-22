@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/fzf"
+	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
-	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -465,7 +465,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f.sendKeys(t, "Enter")
 
 	f.waitForClosedPopup(t)
-	modelStore, err := store.New(f.dataDirectory)
+	modelStore, err := jsonstore.New(f.dataDirectory)
 	require.NoError(t, err)
 	loaded, err := modelStore.Load(ctx)
 	require.NoError(t, err)

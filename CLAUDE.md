@@ -11,7 +11,7 @@ in every container.
 |---|---|
 | "cmd/mm" | the program entry. It calls "cli" and nothing else. |
 | "internal/model" | sessions, tickets, states and their rules |
-| "internal/store" | the JSON files of the model and the lock |
+| "internal/jsonstore" | the JSON files of the model and the lock |
 | "internal/bridge" | the log between a container and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
@@ -31,7 +31,7 @@ in every container.
 | Package | May import, besides the standard library |
 |---|---|
 | "model" | nothing |
-| "store", "bridge", "track", "launch", "picker" | "model" |
+| "jsonstore", "bridge", "track", "launch", "picker" | "model" |
 | "tmux", "fzf", "jira" | "model" |
 | "dirs" | nothing |
 | "plugin" | nothing |

@@ -12,10 +12,10 @@ import (
 	"github.com/sekogan/minime/internal/dirs"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/jira"
+	"github.com/sekogan/minime/internal/jsonstore"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
-	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/plugin"
@@ -227,7 +227,7 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	modelStore, err := store.New(dataDirectory)
+	modelStore, err := jsonstore.New(dataDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,7 @@ func (fileDirectories) Walk(ctx context.Context, root string, visit func(path st
 }
 
 func newPicker(settings pickerSettings, program string, server *tmux.Server) (*picker.Picker, error) {
-	modelStore, err := store.New(settings.dataDirectory)
+	modelStore, err := jsonstore.New(settings.dataDirectory)
 	if err != nil {
 		return nil, err
 	}
