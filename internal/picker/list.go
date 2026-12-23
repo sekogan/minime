@@ -497,7 +497,8 @@ func ticketSessionRows(m *model.Model, columns []column, ticketID model.TicketID
 
 // sessionNames are the names that the rows of sessions show and that
 // do not come from the sessions alone. The pane titles name the
-// foreground sessions. The projects map holds the project name of each session.
+// foreground sessions. The projects map holds the project name of each
+// session.
 type sessionNames struct {
 	paneTitles map[model.SessionID]string
 	projects   map[model.SessionID]string

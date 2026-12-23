@@ -313,10 +313,10 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 }
 
 // Open brings the model up to date. It records that the user saw the
-// foreground session of the current window. Then it shows the sessions view of the
-// main list and acts on each choice of the user. Tab switches the main
-// list between the sessions and the tickets view. A ticket opens its
-// ticket list. Esc in a ticket list goes back to the view that opened
+// foreground session of the current window. Then it shows the sessions
+// view of the main list and acts on each choice of the user. Tab switches
+// the main list between the sessions and the tickets view. A ticket opens
+// its ticket list. Esc in a ticket list goes back to the view that opened
 // it. An action row that creates a session opens the directory menu with
 // the recent directories. Tab switches the menu between the recent and
 // all directories. Tab keeps the typed text in both menus. Esc in the

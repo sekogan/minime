@@ -149,10 +149,9 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 }
 
 // MarkSeen records that the user sees the foreground session of this
-// instance now.
-// It reports whether the session was unread before. It does nothing for
-// an empty ID, for an instance that no attached client shows and for an
-// instance without a foreground session.
+// instance now. It reports whether the session was unread before. It does
+// nothing for an empty ID, for an instance that no attached client shows
+// and for an instance without a foreground session.
 func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now time.Time) (bool, error) {
 	if instanceID == "" {
 		return false, nil

@@ -140,7 +140,8 @@ it any more. To go back to the old version:
    the counter.
 2. Move "model.db" away. Move "model.db-wal" and "model.db-shm" too, if
    they exist.
-3. Rename "model-v1.db" to "model.db".
+3. Rename "model-v1.db" to "model.db". A tmux hook can create an empty
+   "model.db" after step 2. Replace that file.
 4. Run "git checkout v0.9.1" and then "make install". Run
    "git switch master" before the next "git pull".
 5. Run "tmux set-option -g status on".

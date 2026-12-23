@@ -221,7 +221,8 @@ type Model struct {
 // New builds a model. It rejects a missing instance ID and a duplicate ID.
 // It rejects a session with an unknown ticket or an unknown instance. It
 // rejects a session whose state does not fit its instance. It also rejects
-// a foreground session that is not in its instance. An unknown ticket kind and an unknown priority are errors too.
+// a foreground session that is not in its instance. An unknown ticket kind
+// and an unknown priority are errors too.
 func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:      make(map[TicketID]Ticket, len(tickets)),
