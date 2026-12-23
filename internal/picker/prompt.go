@@ -58,16 +58,16 @@ func (e *BadSessionPromptError) Unwrap() error {
 // takes no such argument. A name that an earlier entry has is bad too.
 func NewSessionPrompts(entries []SessionPromptEntry) ([]SessionPrompt, error) {
 	prompts := make([]SessionPrompt, 0, len(entries))
-	indexOfName := map[string]int{}
+	indexByName := map[string]int{}
 	for index, entry := range entries {
 		prompt, err := newSessionPrompt(entry.Name, entry.Text)
 		if err != nil {
 			return nil, &BadSessionPromptError{Index: index, Err: err}
 		}
-		if other, ok := indexOfName[entry.Name]; ok {
+		if other, ok := indexByName[entry.Name]; ok {
 			return nil, &BadSessionPromptError{Index: index, Err: fmt.Errorf("%w %q: entry %d has it too", errRepeatedPromptName, entry.Name, other)}
 		}
-		indexOfName[entry.Name] = index
+		indexByName[entry.Name] = index
 		prompts = append(prompts, prompt)
 	}
 	return prompts, nil
@@ -101,10 +101,10 @@ func (p SessionPrompt) textFor(ticketID model.TicketID) string {
 	return strings.ReplaceAll(p.text, ticketPlaceholder, string(ticketID))
 }
 
-// promptOfRow returns the ticket and the session prompt of the value of
+// findPrompt returns the ticket and the session prompt of the value of
 // a row of the kind startPromptedSessionRow. A name that no prompt has is an
 // error.
-func promptOfRow(prompts []SessionPrompt, value string) (model.TicketID, SessionPrompt, error) {
+func findPrompt(prompts []SessionPrompt, value string) (model.TicketID, SessionPrompt, error) {
 	ticketID, name, err := parsePromptedValue(value)
 	if err != nil {
 		return model.NoTicket, SessionPrompt{}, err

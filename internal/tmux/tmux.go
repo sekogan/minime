@@ -153,7 +153,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	if err != nil {
 		return err
 	}
-	sessionName, err := sessionNameOf(window.TicketID)
+	sessionName, err := sessionNameFromTicketID(window.TicketID)
 	if err != nil {
 		return err
 	}
@@ -242,13 +242,13 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 // for the tmux session "free". The name of any other tmux session counts
 // as a ticket ID. LiveInstances returns none if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
-	sessionNames, err := s.valuesOfLivePanes(ctx, "#{session_name}")
+	sessionNames, err := s.livePaneValues(ctx, "#{session_name}")
 	if err != nil {
 		return nil, err
 	}
 	tickets := make(map[model.InstanceID]model.TicketID, len(sessionNames))
 	for instanceID, name := range sessionNames {
-		tickets[instanceID] = ticketOfSessionName(name)
+		tickets[instanceID] = ticketIDFromSessionName(name)
 	}
 	return tickets, nil
 }
@@ -257,13 +257,13 @@ func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.
 // is not dead. A title can be empty. An instance without such a pane
 // has no entry. It returns none if no tmux server runs.
 func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, error) {
-	return s.valuesOfLivePanes(ctx, "#{pane_title}")
+	return s.livePaneValues(ctx, "#{pane_title}")
 }
 
-// valuesOfLivePanes returns the value of the tmux format for each
+// livePaneValues returns the value of the tmux format for each
 // instance whose tagged pane is not dead. Two such panes with one tag are
 // an error. It returns none if no tmux server runs.
-func (s *Server) valuesOfLivePanes(ctx context.Context, format string) (map[model.InstanceID]string, error) {
+func (s *Server) livePaneValues(ctx context.Context, format string) (map[model.InstanceID]string, error) {
 	output, err := s.run(ctx, "list-panes", "-a",
 		"-f", "#{!=:#{"+tagOption+"},}",
 		"-F", "#{pane_dead} #{"+tagOption+"} "+format)
@@ -306,7 +306,7 @@ func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bo
 // session if it does not exist. It does nothing if the window is there
 // already or if no pane carries the tag.
 func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
-	sessionName, err := sessionNameOf(ticketID)
+	sessionName, err := sessionNameFromTicketID(ticketID)
 	if err != nil {
 		return err
 	}
@@ -558,7 +558,7 @@ func isNoServerMessage(message string) bool {
 		strings.HasSuffix(message, "(No such file or directory)")
 }
 
-func sessionNameOf(ticketID model.TicketID) (string, error) {
+func sessionNameFromTicketID(ticketID model.TicketID) (string, error) {
 	if ticketID == model.NoTicket {
 		return freeSessionName, nil
 	}
@@ -569,7 +569,7 @@ func sessionNameOf(ticketID model.TicketID) (string, error) {
 	return string(ticketID), nil
 }
 
-func ticketOfSessionName(name string) model.TicketID {
+func ticketIDFromSessionName(name string) model.TicketID {
 	if name == freeSessionName {
 		return model.NoTicket
 	}

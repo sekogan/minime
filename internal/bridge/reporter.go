@@ -95,7 +95,7 @@ func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if input.SessionID == "" {
 		return fmt.Errorf("%w: no session_id in %s", errBadHookInput, input.HookEventName)
 	}
-	event, ok, hookErr := r.eventOfHook(input, model.EventHeader{Time: now, SessionID: input.SessionID})
+	event, ok, hookErr := r.eventFromHook(input, model.EventHeader{Time: now, SessionID: input.SessionID})
 	if ok {
 		err = r.appendEvent(event)
 		if err != nil {
@@ -163,7 +163,7 @@ func (r *Reporter) SetPriority(sessionID model.SessionID, priority model.Priorit
 	})
 }
 
-func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model.SessionEvent, bool, error) {
+func (r *Reporter) eventFromHook(input hookInput, header model.EventHeader) (model.SessionEvent, bool, error) {
 	switch input.HookEventName {
 	case hookSessionStart:
 		if input.Source == "" {

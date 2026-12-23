@@ -145,7 +145,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 }
 
 func (l *List) promptedPreview(value string) ([]string, error) {
-	ticketID, prompt, err := promptOfRow(l.prompts, value)
+	ticketID, prompt, err := findPrompt(l.prompts, value)
 	if err != nil {
 		return nil, err
 	}

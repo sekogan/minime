@@ -96,7 +96,7 @@ type transcriptMessage struct {
 }
 
 func encodeLine(event model.SessionEvent) ([]byte, error) {
-	encoded, err := lineOfEvent(event)
+	encoded, err := lineFromEvent(event)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func encodeLine(event model.SessionEvent) ([]byte, error) {
 	return append(text, lineSeparator), nil
 }
 
-func lineOfEvent(event model.SessionEvent) (line, error) {
+func lineFromEvent(event model.SessionEvent) (line, error) {
 	switch typed := event.(type) {
 	case model.SessionStartedEvent:
 		if typed.Source == "" {
@@ -203,10 +203,10 @@ func decodeLine(text []byte) (model.SessionEvent, error) {
 	if decoded.Session == "" {
 		return nil, fmt.Errorf("%w: no session", errBadLine)
 	}
-	return eventOfLine(decoded)
+	return eventFromLine(decoded)
 }
 
-func eventOfLine(decoded line) (model.SessionEvent, error) {
+func eventFromLine(decoded line) (model.SessionEvent, error) {
 	header := model.EventHeader{Time: decoded.Time, SessionID: decoded.Session}
 	switch decoded.Event {
 	case eventStart:
@@ -227,7 +227,7 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Message == nil {
 			return nil, fmt.Errorf("%w: no message in a %q line", errBadLine, decoded.Event)
 		}
-		isWaiting, err := isWaitingOfLine(decoded)
+		isWaiting, err := waitingFromLine(decoded)
 		if err != nil {
 			return nil, err
 		}
@@ -274,7 +274,7 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 	}
 }
 
-func isWaitingOfLine(decoded line) (bool, error) {
+func waitingFromLine(decoded line) (bool, error) {
 	switch {
 	case decoded.Waiting != nil && decoded.OldWaitsFor != nil:
 		return false, fmt.Errorf("%w: both waiting and waits-for in a %q line", errBadLine, decoded.Event)

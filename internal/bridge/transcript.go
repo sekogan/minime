@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	maxTranscriptTailBytes  = 4 * 1024
-	maxTranscriptReadBytes  = 1024 * 1024
-	transcriptOriginOfHuman = "human"
-	transcriptBlockText     = "text"
+	maxTranscriptTailBytes = 4 * 1024
+	maxTranscriptReadBytes = 1024 * 1024
+	transcriptOriginHuman  = "human"
+	transcriptBlockText    = "text"
 )
 
 // transcriptMessageEntry holds the fields of a transcript entry that the
@@ -102,7 +102,7 @@ func readTranscriptMessages(transcriptPath string) []model.TranscriptMessage {
 	var newestFirst []model.TranscriptMessage
 	textBytes := 0
 	for _, entryText := range slices.Backward(bytes.Split(text, []byte{lineSeparator})) {
-		message, ok := messageOfEntry(entryText)
+		message, ok := messageFromEntry(entryText)
 		if !ok {
 			continue
 		}
@@ -116,7 +116,7 @@ func readTranscriptMessages(transcriptPath string) []model.TranscriptMessage {
 	return newestFirst
 }
 
-func messageOfEntry(entryText []byte) (model.TranscriptMessage, bool) {
+func messageFromEntry(entryText []byte) (model.TranscriptMessage, bool) {
 	var entry transcriptMessageEntry
 	if json.Unmarshal(entryText, &entry) != nil {
 		return model.TranscriptMessage{}, false
@@ -128,17 +128,17 @@ func messageOfEntry(entryText []byte) (model.TranscriptMessage, bool) {
 	if entry.IsMeta || entry.IsSidechain || entry.IsCompactSummary {
 		return model.TranscriptMessage{}, false
 	}
-	if entry.Origin != nil && entry.Origin.Kind != transcriptOriginOfHuman {
+	if entry.Origin != nil && entry.Origin.Kind != transcriptOriginHuman {
 		return model.TranscriptMessage{}, false
 	}
-	text := textOfContent(entry.Message.Content)
+	text := textFromContent(entry.Message.Content)
 	if strings.TrimSpace(text) == "" {
 		return model.TranscriptMessage{}, false
 	}
 	return model.TranscriptMessage{Role: role, Text: text}, true
 }
 
-func textOfContent(content json.RawMessage) string {
+func textFromContent(content json.RawMessage) string {
 	trimmed := bytes.TrimLeft(content, " \t\r\n")
 	if len(trimmed) == 0 {
 		return ""

@@ -123,7 +123,7 @@ var issueTypeKinds = map[string]model.TicketKind{
 	"subtask":        model.TicketKindSubtask,
 }
 
-func kindOfIssueType(name string) model.TicketKind {
+func kindFromIssueType(name string) model.TicketKind {
 	kind, ok := issueTypeKinds[strings.ToLower(strings.TrimSpace(name))]
 	if !ok {
 		return model.TicketKindOther
@@ -148,7 +148,7 @@ var priorityNames = map[string]model.Priority{
 	"lowest":   model.PriorityMinor,
 }
 
-func priorityOfName(name string) model.Priority {
+func priorityFromName(name string) model.Priority {
 	return priorityNames[strings.ToLower(strings.TrimSpace(name))]
 }
 
@@ -233,10 +233,10 @@ func decodeIssue(body io.Reader, id model.TicketID) (model.Ticket, error) {
 		ID:    model.TicketID(answer.Key),
 		Title: answer.Fields.Summary,
 		Type:  model.TicketType(answer.Fields.IssueType.Name),
-		Kind:  kindOfIssueType(answer.Fields.IssueType.Name),
+		Kind:  kindFromIssueType(answer.Fields.IssueType.Name),
 	}
 	if answer.Fields.Priority != nil {
-		ticket.Priority = priorityOfName(answer.Fields.Priority.Name)
+		ticket.Priority = priorityFromName(answer.Fields.Priority.Name)
 	}
 	switch {
 	case !ticketIDPattern.MatchString(string(ticket.ID)):

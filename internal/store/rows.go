@@ -179,14 +179,14 @@ func (r rows) toModel() (*model.Model, error) {
 func rowsFromModel(m *model.Model) (rows, error) {
 	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}, changedTails: map[string]string{}}
 	for _, ticket := range m.Tickets() {
-		row, err := rowOfTicket(ticket)
+		row, err := newTicketRow(ticket)
 		if err != nil {
 			return rows{}, fmt.Errorf("ticket %q: %w", ticket.ID, err)
 		}
 		converted.tickets[row.id] = row
 	}
 	for _, session := range m.Sessions() {
-		row, err := rowOfSession(session)
+		row, err := newSessionRow(session)
 		if err != nil {
 			return rows{}, fmt.Errorf("session %q: %w", session.ID, err)
 		}
@@ -253,7 +253,7 @@ func (r *ticketRow) columns() []any {
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
-	priority, err := priorityOfNumber(r.priority)
+	priority, err := decodePriority(r.priority)
 	if err != nil {
 		return model.Ticket{}, err
 	}
@@ -266,8 +266,8 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 	}, nil
 }
 
-func rowOfTicket(ticket model.Ticket) (ticketRow, error) {
-	priority, err := numberOfPriority(ticket.Priority)
+func newTicketRow(ticket model.Ticket) (ticketRow, error) {
+	priority, err := encodePriority(ticket.Priority)
 	if err != nil {
 		return ticketRow{}, err
 	}
@@ -291,7 +291,7 @@ func (r *sessionRow) columns() []any {
 }
 
 func (r sessionRow) toSession() (model.Session, error) {
-	priority, err := priorityOfNumber(r.priority)
+	priority, err := decodePriority(r.priority)
 	if err != nil {
 		return model.Session{}, err
 	}
@@ -302,9 +302,9 @@ func (r sessionRow) toSession() (model.Session, error) {
 		Name:                 r.name,
 		PromptHead:           r.promptHead,
 		State:                model.SessionState(r.state),
-		StateSince:           timeOfMilliseconds(r.stateSince),
+		StateSince:           timeFromMillis(r.stateSince),
 		StateBeforeDialog:    model.SessionState(r.stateBeforeDialog),
-		LastSeenAt:           timeOfMilliseconds(r.lastSeenAt),
+		LastSeenAt:           timeFromMillis(r.lastSeenAt),
 		InstanceID:           model.InstanceID(r.instanceID),
 		LogOffset:            model.LogOffset(r.logOffset),
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
@@ -312,8 +312,8 @@ func (r sessionRow) toSession() (model.Session, error) {
 	}, nil
 }
 
-func rowOfSession(session model.Session) (sessionRow, error) {
-	priority, err := numberOfPriority(session.Priority)
+func newSessionRow(session model.Session) (sessionRow, error) {
+	priority, err := encodePriority(session.Priority)
 	if err != nil {
 		return sessionRow{}, err
 	}
@@ -356,11 +356,11 @@ func decodeTranscriptTail(encoded string) ([]model.TranscriptMessage, error) {
 	return tail, nil
 }
 
-func timeOfMilliseconds(milliseconds int64) time.Time {
+func timeFromMillis(milliseconds int64) time.Time {
 	return time.UnixMilli(milliseconds).UTC()
 }
 
-func numberOfPriority(priority model.Priority) (int64, error) {
+func encodePriority(priority model.Priority) (int64, error) {
 	number, ok := priorityNumbers[priority]
 	if !ok {
 		return 0, fmt.Errorf("%w %q", model.ErrUnknownPriority, priority)
@@ -368,7 +368,7 @@ func numberOfPriority(priority model.Priority) (int64, error) {
 	return number, nil
 }
 
-func priorityOfNumber(number int64) (model.Priority, error) {
+func decodePriority(number int64) (model.Priority, error) {
 	for priority, known := range priorityNumbers {
 		if known == number {
 			return priority, nil

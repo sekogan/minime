@@ -188,9 +188,9 @@ func keyHints(bindings []binding) []KeyHint {
 	return hints
 }
 
-// actionOf returns the action of the key. A key that the menu does not
+// findAction returns the action of the key. A key that the menu does not
 // have is an error.
-func actionOf(bindings []binding, key Key) (action, error) {
+func findAction(bindings []binding, key Key) (action, error) {
 	for _, b := range bindings {
 		if b.key == key {
 			return b.action, nil
@@ -239,9 +239,9 @@ type Menu struct {
 	FirstMessage string
 }
 
-// listOf returns the ticket list of the ticket in the view. It returns
+// newListMenu returns the ticket list of the ticket in the view. It returns
 // the main list in the view for NoTicket.
-func listOf(ticketID model.TicketID, view Mode) Menu {
+func newListMenu(ticketID model.TicketID, view Mode) Menu {
 	if ticketID == model.NoTicket {
 		return Menu{Kind: MainList, Mode: view}
 	}
@@ -343,7 +343,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			return err
 		}
 	}
-	menu := listOf(model.NoTicket, SessionsView)
+	menu := newListMenu(model.NoTicket, SessionsView)
 	for {
 		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {
@@ -354,7 +354,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		if err != nil {
 			return err
 		}
-		chosen, err := actionOf(bindings, choice.Key)
+		chosen, err := findAction(bindings, choice.Key)
 		if err != nil {
 			return err
 		}
@@ -366,7 +366,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 				return err
 			}
 		case backAction:
-			menu = listOf(model.NoTicket, menu.Mode)
+			menu = newListMenu(model.NoTicket, menu.Mode)
 		case quitAction:
 			return nil
 		case switchModeAction:
@@ -465,7 +465,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return listOf(ticketID, menu.Mode), false, nil
+		return newListMenu(ticketID, menu.Mode), false, nil
 	}
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -475,11 +475,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case sessionRow:
 		return Menu{}, true, p.showSession(ctx, model.SessionID(value), now)
 	case ticketRow:
-		return listOf(model.TicketID(value), menu.Mode), false, nil
+		return newListMenu(model.TicketID(value), menu.Mode), false, nil
 	case startFreeSessionRow, startTicketSessionRow:
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case startPromptedSessionRow:
-		ticketID, prompt, err := promptOfRow(p.prompts, value)
+		ticketID, prompt, err := findPrompt(p.prompts, value)
 		if err != nil {
 			return Menu{}, false, err
 		}
@@ -493,14 +493,14 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return listOf(model.NoTicket, menu.Mode), false, nil
+		return newListMenu(model.NoTicket, menu.Mode), false, nil
 	case updateTicketRow:
 		id := model.TicketID(value)
 		err = p.updateTicket(ctx, id)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return listOf(id, menu.Mode), false, nil
+		return newListMenu(id, menu.Mode), false, nil
 	}
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
 }

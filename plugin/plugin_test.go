@@ -120,12 +120,12 @@ func TestVersionChangesWithAnyFile(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, files := range variants {
-		version, err := versionOf(files)
+		version, err := hashFiles(files)
 		require.NoError(t, err)
 		require.False(t, seen[version], "two file sets share the version %q", version)
 		seen[version] = true
 	}
-	again, err := versionOf(base)
+	again, err := hashFiles(base)
 	require.NoError(t, err)
 	require.True(t, seen[again])
 }

@@ -39,7 +39,7 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	case WorkStartedEvent:
 		m.changeCurrentSession(instanceID, header, func(session *Session) {
 			session.setNameIfSet(typed.SessionName)
-			if session.PromptHead == "" && !isPromptOfClaudeCode(typed.PromptHead) {
+			if session.PromptHead == "" && !isClaudeCodePrompt(typed.PromptHead) {
 				session.PromptHead = typed.PromptHead
 			}
 			session.setState(StateWorking, typed.Time)
@@ -105,7 +105,7 @@ func (m *Model) currentSession(instanceID InstanceID, header EventHeader) (Sessi
 
 var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}
 
-func isPromptOfClaudeCode(prompt string) bool {
+func isClaudeCodePrompt(prompt string) bool {
 	for _, prefix := range claudeCodePromptPrefixes {
 		if strings.HasPrefix(prompt, prefix) {
 			return true

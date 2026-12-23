@@ -95,7 +95,7 @@ func TestIssueTypeGetsTheKindThatHoldsIt(t *testing.T) {
 		"Sub-task":       model.TicketKindSubtask,
 		"Improvement":    model.TicketKindOther,
 	} {
-		require.Equal(t, kind, kindOfIssueType(name), name)
+		require.Equal(t, kind, kindFromIssueType(name), name)
 	}
 }
 
@@ -246,7 +246,7 @@ func TestPriorityNameMatchesInAnyCase(t *testing.T) {
 	t.Parallel()
 	for name := range priorityNames {
 		for _, typed := range []string{strings.ToUpper(name), " " + strings.ToUpper(name[:1]) + name[1:] + " "} {
-			require.Equal(t, priorityNames[name], priorityOfName(typed), "%q", typed)
+			require.Equal(t, priorityNames[name], priorityFromName(typed), "%q", typed)
 		}
 	}
 }

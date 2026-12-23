@@ -63,7 +63,7 @@ func Install(root string) (string, error) {
 		return "", fmt.Errorf("%w: plugin root", errMissingPath)
 	}
 	files := Files()
-	version, err := versionOf(files)
+	version, err := hashFiles(files)
 	if err != nil {
 		return "", err
 	}
@@ -91,8 +91,8 @@ func Install(root string) (string, error) {
 	return target, nil
 }
 
-// versionOf returns a hash of the paths and the content of all files.
-func versionOf(files fs.FS) (string, error) {
+// hashFiles returns a hash of the paths and the content of all files.
+func hashFiles(files fs.FS) (string, error) {
 	hash := sha256.New()
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {

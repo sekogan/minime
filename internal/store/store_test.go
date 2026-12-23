@@ -166,7 +166,7 @@ func TestDatabaseSortsPrioritiesAsTheModelDoes(t *testing.T) {
 	previous := priorityNumbers[model.NoPriority]
 	require.Zero(t, previous)
 	for _, priority := range model.Priorities {
-		number, err := numberOfPriority(priority)
+		number, err := encodePriority(priority)
 		require.NoError(t, err)
 		require.Greater(t, number, previous, "priority %q", priority)
 		previous = number
