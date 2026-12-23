@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	privateDirectoryPattern = ".new-*"
-	journalMode             = "wal"
-	walSuffix               = "-wal"
-	sharedMemorySuffix      = "-shm"
-	directoryPermissions    = 0o700
-	databasePermissions     = 0o600
+	privateDirPattern    = ".new-*"
+	journalMode          = "wal"
+	walSuffix            = "-wal"
+	sharedMemorySuffix   = "-shm"
+	directoryPermissions = 0o700
+	databasePermissions  = 0o600
 )
 
 //go:embed schema.sql
@@ -43,12 +43,12 @@ func Create(ctx context.Context, root string, m *model.Model) error {
 	if err != nil {
 		return err
 	}
-	privateDirectory, err := os.MkdirTemp(root, privateDirectoryPattern)
+	privateDir, err := os.MkdirTemp(root, privateDirPattern)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(privateDirectory) }()
-	privatePath := filepath.Join(privateDirectory, databaseFileName)
+	defer func() { _ = os.RemoveAll(privateDir) }()
+	privatePath := filepath.Join(privateDir, databaseFileName)
 	err = writeNewDatabase(ctx, privatePath, m)
 	if err != nil {
 		return fmt.Errorf("%s: %w", privatePath, err)

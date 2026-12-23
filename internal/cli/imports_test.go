@@ -69,19 +69,19 @@ func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-		packageDirectory, err := filepath.Rel(root, filepath.Dir(path))
+		packageDir, err := filepath.Rel(root, filepath.Dir(path))
 		if err != nil {
 			return err
 		}
-		packageDirectory = filepath.ToSlash(packageDirectory)
-		if _, ok := allowedImports[packageDirectory]; !ok {
-			violations = append(violations, packageDirectory+" is not in the table")
+		packageDir = filepath.ToSlash(packageDir)
+		if _, ok := allowedImports[packageDir]; !ok {
+			violations = append(violations, packageDir+" is not in the table")
 			return nil
 		}
 		isTest := strings.HasSuffix(path, "_test.go")
 		for _, importPath := range readImports(t, path) {
-			if !isImportAllowed(modulePath, packageDirectory, importPath, isTest) {
-				violations = append(violations, packageDirectory+"/"+entry.Name()+" imports "+importPath)
+			if !isImportAllowed(modulePath, packageDir, importPath, isTest) {
+				violations = append(violations, packageDir+"/"+entry.Name()+" imports "+importPath)
 			}
 		}
 		return nil
@@ -90,21 +90,21 @@ func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
 	require.Empty(t, violations, "the imports break the table of allowed imports")
 }
 
-func isImportAllowed(modulePath, packageDirectory, importPath string, isTest bool) bool {
+func isImportAllowed(modulePath, packageDir, importPath string, isTest bool) bool {
 	if isStandardLibrary(importPath) {
 		return true
 	}
 	if isTest && (importPath == testifyPath || strings.HasPrefix(importPath, testifyPath+"/")) {
 		return true
 	}
-	if slices.Contains(externalImports[packageDirectory], importPath) {
+	if slices.Contains(externalImports[packageDir], importPath) {
 		return true
 	}
 	internalPath, ok := strings.CutPrefix(importPath, modulePath+"/")
 	if !ok {
 		return false
 	}
-	return internalPath == packageDirectory || slices.Contains(allowedImports[packageDirectory], internalPath)
+	return internalPath == packageDir || slices.Contains(allowedImports[packageDir], internalPath)
 }
 
 func isStandardLibrary(importPath string) bool {
@@ -122,16 +122,16 @@ func shouldSkipDirectory(path, name string) bool {
 
 func moduleRoot(t *testing.T) string {
 	t.Helper()
-	directory, err := os.Getwd()
+	dir, err := os.Getwd()
 	require.NoError(t, err)
 	for {
-		_, err := os.Stat(filepath.Join(directory, "go.mod"))
+		_, err := os.Stat(filepath.Join(dir, "go.mod"))
 		if err == nil {
-			return directory
+			return dir
 		}
-		parent := filepath.Dir(directory)
-		require.NotEqual(t, directory, parent, "no go.mod above the test directory")
-		directory = parent
+		parent := filepath.Dir(dir)
+		require.NotEqual(t, dir, parent, "no go.mod above the test directory")
+		dir = parent
 	}
 }
 

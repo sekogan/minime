@@ -56,11 +56,11 @@ func (b bridgeRoot) CreateBridge(instanceID model.InstanceID, settings launch.Co
 	return dir, nil
 }
 
-func newLauncher(dataDirectory string, config launch.Config, windows *tmux.Server) (*launch.Launcher, error) {
-	modelStore, err := store.New(dataDirectory)
+func newLauncher(dataDir string, config launch.Config, windows *tmux.Server) (*launch.Launcher, error) {
+	modelStore, err := store.New(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(dataDirectory, bridgesDirectory))}
+	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))}
 	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows, program: config.BinaryPath})
 }

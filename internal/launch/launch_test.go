@@ -181,10 +181,10 @@ func requireMounts(t *testing.T, command []string, bridgeDir string) {
 	t.Helper()
 	config := testConfig()
 	require.Equal(t, map[string]string{
-		ContainerBridgeDirectory: bridgeDir + mountSeparator + ReadWriteMode,
-		ContainerPluginDirectory: config.PluginDir + mountSeparator + ReadOnlyMode,
-		ContainerBinaryPath:      config.BinaryPath + mountSeparator + ReadOnlyMode,
-		ContainerJiraTokenPath:   config.JiraTokenPath + mountSeparator + ReadOnlyMode,
+		ContainerBridgeDir:     bridgeDir + mountSeparator + ReadWriteMode,
+		ContainerPluginDir:     config.PluginDir + mountSeparator + ReadOnlyMode,
+		ContainerBinaryPath:    config.BinaryPath + mountSeparator + ReadOnlyMode,
+		ContainerJiraTokenPath: config.JiraTokenPath + mountSeparator + ReadOnlyMode,
 	}, mounts(t, command))
 }
 
@@ -222,7 +222,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
-	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, SessionIDOption, string(session.ID), NameOption + "=Fix timeout"},
+	require.Equal(t, []string{PluginDirOption, ContainerPluginDir, SessionIDOption, string(session.ID), NameOption + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
 
@@ -260,7 +260,7 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.Equal(t, stoppedSession, window.SessionID)
 	require.True(t, window.IsResume)
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
-	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, ResumeOption, string(stoppedSession)},
+	require.Equal(t, []string{PluginDirOption, ContainerPluginDir, ResumeOption, string(stoppedSession)},
 		claudeArguments(t, window.Command))
 }
 

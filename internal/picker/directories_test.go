@@ -42,8 +42,8 @@ func directoryPaths(t *testing.T, rows []printedRow) []string {
 }
 
 // inDirectory returns the session with the work directory.
-func inDirectory(s model.Session, directory string) model.Session {
-	s.WorkDir = directory
+func inDirectory(s model.Session, dir string) model.Session {
+	s.WorkDir = dir
 	return s
 }
 
@@ -55,8 +55,8 @@ func TestRecentDirectoriesAreDistinctNewestFirstAndCapped(t *testing.T) {
 	t.Parallel()
 	var sessions []model.Session
 	for i := range maxRecentDirectories + 10 {
-		directory := directoryOf(i % (maxRecentDirectories + 5))
-		sessions = append(sessions, inDirectory(session(fmt.Sprintf("s%02d", i), model.NoTicket, model.StateStopped, time.Duration(i+1)*time.Minute, false), directory))
+		dir := directoryOf(i % (maxRecentDirectories + 5))
+		sessions = append(sessions, inDirectory(session(fmt.Sprintf("s%02d", i), model.NoTicket, model.StateStopped, time.Duration(i+1)*time.Minute, false), dir))
 	}
 	f := newFixture(t, nil, sessions)
 

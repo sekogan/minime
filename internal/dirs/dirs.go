@@ -17,10 +17,10 @@ const hiddenPrefix = "."
 // ErrNotDirectory tells that a path does not name a directory.
 var ErrNotDirectory = errors.New("not a directory")
 
-// IsDirectory reports whether the path names a directory. It follows
+// IsDir reports whether the path names a directory. It follows
 // symbolic links. A path that does not exist is not a directory. Any
 // other failure is an error.
-func IsDirectory(path string) (bool, error) {
+func IsDir(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return false, nil
@@ -36,11 +36,11 @@ func IsDirectory(path string) (bool, error) {
 // directory is an error that wraps ErrNotDirectory. A path that does not
 // exist is not a directory.
 func Resolve(path string) (string, error) {
-	isDirectory, err := IsDirectory(path)
+	isDir, err := IsDir(path)
 	if err != nil {
 		return "", err
 	}
-	if !isDirectory {
+	if !isDir {
 		return "", fmt.Errorf("%w: %q", ErrNotDirectory, path)
 	}
 	return filepath.EvalSymlinks(path)
@@ -59,22 +59,22 @@ func Walk(ctx context.Context, root string, visit func(path string) error) error
 		if err != nil {
 			return err
 		}
-		directory := queue[0]
+		dir := queue[0]
 		queue = queue[1:]
-		entries, err := os.ReadDir(directory)
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if directory == root {
+			if dir == root {
 				return err
 			}
 			continue
 		}
-		err = visit(directory)
+		err = visit(dir)
 		if err != nil {
 			return err
 		}
 		for _, entry := range entries {
 			if entry.IsDir() && !strings.HasPrefix(entry.Name(), hiddenPrefix) {
-				queue = append(queue, filepath.Join(directory, entry.Name()))
+				queue = append(queue, filepath.Join(dir, entry.Name()))
 			}
 		}
 	}

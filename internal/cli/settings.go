@@ -20,7 +20,7 @@ const (
 	dataHomeVariable   = "XDG_DATA_HOME"
 	configHomeVariable = "XDG_CONFIG_HOME"
 	homeVariable       = "HOME"
-	dataDirectoryName  = "minime"
+	dataDirName        = "minime"
 )
 
 // defaultDataHome and defaultConfigHome are the data home and the config
@@ -112,15 +112,15 @@ func readBaseDir(lookup func(string) (string, bool), variable, fallback string) 
 	return baseDir, nil
 }
 
-// readDataDirectory returns "minime" under the data home. The data home
+// readDataDir returns "minime" under the data home. The data home
 // is XDG_DATA_HOME if it is set and not empty. Otherwise it is
 // ".local/share" under HOME. The data home must be absolute.
-func readDataDirectory(lookup func(string) (string, bool)) (string, error) {
+func readDataDir(lookup func(string) (string, bool)) (string, error) {
 	dataHome, err := readBaseDir(lookup, dataHomeVariable, defaultDataHome)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dataHome, dataDirectoryName), nil
+	return filepath.Join(dataHome, dataDirName), nil
 }
 
 // readConfigPath returns the path of the config file. It is
@@ -136,8 +136,8 @@ func readConfigPath(lookup func(string) (string, bool)) (string, error) {
 	return filepath.Join(configHome, configFile), nil
 }
 
-// readHomeDirectory returns HOME. It must be set and absolute.
-func readHomeDirectory(lookup func(string) (string, bool)) (string, error) {
+// readHomeDir returns HOME. It must be set and absolute.
+func readHomeDir(lookup func(string) (string, bool)) (string, error) {
 	home, err := requiredVariable(lookup, homeVariable)
 	if err != nil {
 		return "", err

@@ -22,15 +22,15 @@ func runBridgeReport(_ context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want the bridge directory, got %q", errWrongArgumentCount, args)
 	}
-	bridgeDirectory := args[0]
-	if !filepath.IsAbs(bridgeDirectory) {
-		return fmt.Errorf("%w: %q", errRelativeDirectory, bridgeDirectory)
+	bridgeDir := args[0]
+	if !filepath.IsAbs(bridgeDir) {
+		return fmt.Errorf("%w: %q", errRelativeDirectory, bridgeDir)
 	}
-	return reportHook(bridgeDirectory, os.Stdin, time.Now())
+	return reportHook(bridgeDir, os.Stdin, time.Now())
 }
 
-func reportHook(bridgeDirectory string, hook io.Reader, now time.Time) error {
-	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
+func reportHook(bridgeDir string, hook io.Reader, now time.Time) error {
+	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
 	return reporter.Report(hook, now)
 }
 
@@ -44,11 +44,11 @@ func runBridgeCheck(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
-	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	tracker, err := newTracker(dataDirectory, tmux.New())
+	tracker, err := newTracker(dataDir, tmux.New())
 	if err != nil {
 		return err
 	}

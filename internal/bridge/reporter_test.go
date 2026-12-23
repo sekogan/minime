@@ -25,7 +25,7 @@ type reportedLog struct {
 
 func newReportedLog(t *testing.T) reportedLog {
 	t.Helper()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	return reportedLog{reporter: NewReporter(path), root: root, path: path}
 }
 

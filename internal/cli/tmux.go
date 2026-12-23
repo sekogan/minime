@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	programName      = "mm"
-	bridgesDirectory = "bridges"
+	programName    = "mm"
+	bridgesDirName = "bridges"
 )
 
 var errWrongArgumentCount = errors.New("wrong number of arguments")
@@ -46,12 +46,12 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if instanceID == "" {
 		return nil
 	}
-	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
 	server := tmux.New()
-	tracker, err := newTracker(dataDirectory, server)
+	tracker, err := newTracker(dataDir, server)
 	if err != nil {
 		return err
 	}
@@ -70,15 +70,15 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] != "" {
 		excluded = []model.InstanceID{model.InstanceID(args[0])}
 	}
-	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	modelStore, err := store.New(dataDirectory)
+	modelStore, err := store.New(dataDir)
 	if err != nil {
 		return err
 	}
-	tracker, err := newTracker(dataDirectory, tmux.New())
+	tracker, err := newTracker(dataDir, tmux.New())
 	if err != nil {
 		return err
 	}
@@ -91,11 +91,11 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	return errors.Join(refreshErr, err)
 }
 
-func newTracker(dataDirectory string, panes *tmux.Server) (*track.Tracker, error) {
-	modelStore, err := store.New(dataDirectory)
+func newTracker(dataDir string, panes *tmux.Server) (*track.Tracker, error) {
+	modelStore, err := store.New(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	logs := bridge.NewRoot(filepath.Join(dataDirectory, bridgesDirectory))
+	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
 	return track.New(modelStore, logs, panes), nil
 }

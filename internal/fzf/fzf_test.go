@@ -134,7 +134,7 @@ func runHelper(args []string) int {
 	if err != nil {
 		return 2
 	}
-	recordDirectory := args[0]
+	recordDir := args[0]
 	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4]}
 	program, err := os.Executable()
 	if err != nil {
@@ -165,7 +165,7 @@ func runHelper(args []string) int {
 	if err != nil {
 		return 1
 	}
-	path := filepath.Join(recordDirectory, resultFile)
+	path := filepath.Join(recordDir, resultFile)
 	if os.WriteFile(path+".new", content, 0o600) != nil || os.Rename(path+".new", path) != nil {
 		return 1
 	}
@@ -222,11 +222,11 @@ func printCheck(args []string) int {
 	if len(args) != 0 {
 		return 2
 	}
-	directory := filepath.Dir(os.Getenv(rowsFileVariable))
-	if countRun(filepath.Join(directory, checkRunsFile)) != nil {
+	dir := filepath.Dir(os.Getenv(rowsFileVariable))
+	if countRun(filepath.Join(dir, checkRunsFile)) != nil {
 		return 1
 	}
-	_, err := os.Stat(filepath.Join(directory, pendingFile))
+	_, err := os.Stat(filepath.Join(dir, pendingFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
 	}
@@ -295,9 +295,9 @@ func printPreview(args []string) int {
 }
 
 type menu struct {
-	t               *testing.T
-	socket          string
-	recordDirectory string
+	t         *testing.T
+	socket    string
+	recordDir string
 }
 
 // openMenu runs Run in the pane of a private tmux server and waits until
@@ -316,7 +316,7 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 	}
 	program, err := os.Executable()
 	require.NoError(t, err)
-	m := menu{t: t, socket: filepath.Join(t.TempDir(), "tmux"), recordDirectory: t.TempDir()}
+	m := menu{t: t, socket: filepath.Join(t.TempDir(), "tmux"), recordDir: t.TempDir()}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
@@ -324,8 +324,8 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 	})
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
-		rowsFileVariable+"="+filepath.Join(m.recordDirectory, rowsFile),
-		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
+		rowsFileVariable+"="+filepath.Join(m.recordDir, rowsFile),
+		program, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
 		interval.String())
 	m.waitForScreen(shownText)
 	return m
@@ -378,7 +378,7 @@ func (m menu) pressKey(key string) {
 // and returns the choice.
 func (m menu) waitForChoice() Choice {
 	m.t.Helper()
-	path := filepath.Join(m.recordDirectory, resultFile)
+	path := filepath.Join(m.recordDir, resultFile)
 	deadline := time.Now().Add(waitTimeout)
 	for time.Now().Before(deadline) {
 		content, err := os.ReadFile(path)
@@ -789,14 +789,14 @@ func testRow(name string) string {
 func (m menu) setRows(rows ...string) {
 	m.t.Helper()
 	m.setRowsUnseen(rows...)
-	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDirectory, pendingFile), nil, 0o600))
+	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDir, pendingFile), nil, 0o600))
 }
 
 // setRowsUnseen makes the rows helper print the rows from now on. The
 // check helper does not report the change.
 func (m menu) setRowsUnseen(rows ...string) {
 	m.t.Helper()
-	path := filepath.Join(m.recordDirectory, rowsFile)
+	path := filepath.Join(m.recordDir, rowsFile)
 	require.NoError(m.t, os.WriteFile(path+".new", []byte(strings.Join(rows, "\n")+"\n"), 0o600))
 	require.NoError(m.t, os.Rename(path+".new", path))
 }
@@ -804,7 +804,7 @@ func (m menu) setRowsUnseen(rows ...string) {
 // runs returns the number of lines in the runs file.
 func (m menu) runs(name string) int {
 	m.t.Helper()
-	content, err := os.ReadFile(filepath.Join(m.recordDirectory, name))
+	content, err := os.ReadFile(filepath.Join(m.recordDir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
 	}

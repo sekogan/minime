@@ -30,7 +30,7 @@ func TestEveryPluginHookReportsToTheBridgeDirectoryOfTheContainer(t *testing.T) 
 	require.NoError(t, json.Unmarshal(content, &hooks))
 	require.NotEmpty(t, hooks.Hooks)
 
-	want := []string{launch.ContainerBinaryPath, "bridge", "report", launch.ContainerBridgeDirectory}
+	want := []string{launch.ContainerBinaryPath, "bridge", "report", launch.ContainerBridgeDir}
 	found, _, err := findCommand(want[1:3])
 	require.NoError(t, err)
 	require.Equal(t, "bridge report", found.topic+" "+found.word)

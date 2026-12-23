@@ -113,7 +113,7 @@ func TestWalkStopsWhenTheContextEnds(t *testing.T) {
 	require.Equal(t, 1, visits)
 }
 
-func TestIsDirectoryTellsADirectoryFromOtherPaths(t *testing.T) {
+func TestIsDirTellsADirectoryFromOtherPaths(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	makeDirectories(t, root, "directory")
@@ -128,9 +128,9 @@ func TestIsDirectoryTellsADirectoryFromOtherPaths(t *testing.T) {
 		filepath.Join(root, "missing"):   false,
 		filepath.Join(file, "below"):     false,
 	} {
-		isDirectory, err := IsDirectory(path)
+		isDir, err := IsDir(path)
 		require.NoError(t, err, path)
-		require.Equal(t, isWanted, isDirectory, path)
+		require.Equal(t, isWanted, isDir, path)
 	}
 }
 

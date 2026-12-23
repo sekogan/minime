@@ -94,9 +94,9 @@ func TestBaseDirIsTheVariableOrAFallbackUnderHome(t *testing.T) {
 
 func TestDataDirectoryIsMinimeUnderTheDataHome(t *testing.T) {
 	t.Parallel()
-	directory, err := readDataDirectory(lookupIn(map[string]string{homeVariable: "/home/user"}))
+	dir, err := readDataDir(lookupIn(map[string]string{homeVariable: "/home/user"}))
 	require.NoError(t, err)
-	require.Equal(t, "/home/user/.local/share/minime", directory)
+	require.Equal(t, "/home/user/.local/share/minime", dir)
 }
 
 func TestConfigPathIsUnderTheConfigHome(t *testing.T) {
@@ -249,9 +249,9 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, testJiraURL, settings.launch.JiraURL)
 	require.Equal(t, testJiraUser, settings.launch.JiraUser)
 	require.Equal(t, testJiraTokenPath, settings.launch.JiraTokenPath)
-	require.Equal(t, "/home/user", settings.homeDirectory)
-	require.Equal(t, filepath.Join("/data", dataDirectoryName), settings.dataDirectory)
-	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDirectory+"/"))
+	require.Equal(t, "/home/user", settings.homeDir)
+	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
+	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDir+"/"))
 	require.Equal(t, []string{"develop"}, promptNames(settings.prompts))
 }
 

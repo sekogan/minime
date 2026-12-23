@@ -207,7 +207,7 @@ func (d *fakeDirectories) Resolve(path string) (string, error) {
 	return path, nil
 }
 
-func (d *fakeDirectories) IsDirectory(path string) (bool, error) {
+func (d *fakeDirectories) IsDir(path string) (bool, error) {
 	if d.failing[path] {
 		return false, errFake
 	}

@@ -30,10 +30,10 @@ const (
 // tieFixture is a bridge directory with a started session and a Jira
 // token file.
 type tieFixture struct {
-	root            *bridge.Root
-	bridgeDirectory string
-	tokenPath       string
-	transport       http.RoundTripper
+	root      *bridge.Root
+	bridgeDir string
+	tokenPath string
+	transport http.RoundTripper
 }
 
 // newTieFixture returns a fixture whose Jira is at jiraURL. The
@@ -48,7 +48,7 @@ func newTieFixture(t *testing.T, jiraURL string, transport http.RoundTripper) ti
 	require.NoError(t, reportHook(dir, strings.NewReader(hook), time.Now()))
 	tokenPath := filepath.Join(t.TempDir(), "jira-token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte(tieToken+"\n"), 0o600))
-	return tieFixture{root: root, bridgeDirectory: dir, tokenPath: tokenPath, transport: transport}
+	return tieFixture{root: root, bridgeDir: dir, tokenPath: tokenPath, transport: transport}
 }
 
 // newTieFixtureWithJira returns a fixture with a Jira test server.
@@ -61,7 +61,7 @@ func newTieFixtureWithJira(t *testing.T) tieFixture {
 func (f tieFixture) tie(t *testing.T, typedID string) (string, error) {
 	t.Helper()
 	var output bytes.Buffer
-	err := tieSession(context.Background(), &output, f.bridgeDirectory, f.tokenPath, f.transport, typedID, time.Now())
+	err := tieSession(context.Background(), &output, f.bridgeDir, f.tokenPath, f.transport, typedID, time.Now())
 	if err != nil {
 		require.NotContains(t, err.Error(), tieToken)
 	}
@@ -136,7 +136,7 @@ func TestTieFailsAndAppendsNothingWhenJiraCannotBeReached(t *testing.T) {
 func TestTieFailsWithoutAStartedSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
-	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDirectory, bridge.LogFileName), 0))
+	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDir, bridge.LogFileName), 0))
 	_, err := f.tie(t, tieKey)
 	require.Error(t, err)
 	require.Empty(t, f.events(t))
@@ -145,10 +145,10 @@ func TestTieFailsWithoutAStartedSession(t *testing.T) {
 func TestTieWithoutABridgeSettingsFileNamesTheFile(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
-	f.bridgeDirectory = t.TempDir()
+	f.bridgeDir = t.TempDir()
 	_, err := f.tie(t, tieKey)
 	require.ErrorIs(t, err, errNoBridgeSettings)
-	require.ErrorContains(t, err, filepath.Join(f.bridgeDirectory, bridge.SettingsFileName))
+	require.ErrorContains(t, err, filepath.Join(f.bridgeDir, bridge.SettingsFileName))
 }
 
 func TestTieNeedsOneTicketID(t *testing.T) {
@@ -169,7 +169,7 @@ func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	var output bytes.Buffer
-	require.NoError(t, untieSession(&output, f.bridgeDirectory, time.Now()))
+	require.NoError(t, untieSession(&output, f.bridgeDir, time.Now()))
 	require.NotEmpty(t, output.String())
 
 	events := f.events(t)
@@ -182,8 +182,8 @@ func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
 func TestUntieFailsWithoutAStartedSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
-	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDirectory, bridge.LogFileName), 0))
-	require.Error(t, untieSession(&bytes.Buffer{}, f.bridgeDirectory, time.Now()))
+	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDir, bridge.LogFileName), 0))
+	require.Error(t, untieSession(&bytes.Buffer{}, f.bridgeDir, time.Now()))
 	require.Empty(t, f.events(t))
 }
 
@@ -195,14 +195,14 @@ func TestUntieTakesNoArguments(t *testing.T) {
 
 func (f tieFixture) setPriority(t *testing.T, typed string) error {
 	t.Helper()
-	return setSessionPriority(&bytes.Buffer{}, f.bridgeDirectory, typed, time.Now())
+	return setSessionPriority(&bytes.Buffer{}, f.bridgeDir, typed, time.Now())
 }
 
 func TestPriorityAppendsThePriorityLineForTheCurrentSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	var output bytes.Buffer
-	require.NoError(t, setSessionPriority(&output, f.bridgeDirectory, "critical", time.Now()))
+	require.NoError(t, setSessionPriority(&output, f.bridgeDir, "critical", time.Now()))
 	require.Contains(t, output.String(), string(model.PriorityCritical))
 
 	events := f.events(t)

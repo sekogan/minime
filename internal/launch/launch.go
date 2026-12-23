@@ -22,10 +22,10 @@ import (
 //
 // TODO(design): the paths of the plugin directory and of the Jira token file inside the container.
 const (
-	ContainerBridgeDirectory = "/minime"
-	ContainerPluginDirectory = "/opt/minime/plugin"
-	ContainerBinaryPath      = "/usr/local/bin/mm"
-	ContainerJiraTokenPath   = "/opt/minime/jira-token"
+	ContainerBridgeDir     = "/minime"
+	ContainerPluginDir     = "/opt/minime/plugin"
+	ContainerBinaryPath    = "/usr/local/bin/mm"
+	ContainerJiraTokenPath = "/opt/minime/jira-token"
 )
 
 // The arguments of the instance command line. MountOption takes one
@@ -247,12 +247,12 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 	}
 	command := append([]string{}, l.config.InstanceCommand...)
 	command = append(command,
-		MountOption, mount(bridgeDir, ContainerBridgeDirectory, ReadWriteMode),
-		MountOption, mount(l.config.PluginDir, ContainerPluginDirectory, ReadOnlyMode),
+		MountOption, mount(bridgeDir, ContainerBridgeDir, ReadWriteMode),
+		MountOption, mount(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
 		MountOption, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
 		MountOption, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
 		ArgumentSeparator,
-		PluginDirOption, ContainerPluginDirectory,
+		PluginDirOption, ContainerPluginDir,
 		sessionOption, string(window.SessionID),
 	)
 	if start.name != "" {

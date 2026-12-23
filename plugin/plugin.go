@@ -68,7 +68,7 @@ func Install(root string) (string, error) {
 		return "", err
 	}
 	target := filepath.Join(root, version)
-	if isDirectory(target) {
+	if isDir(target) {
 		return target, nil
 	}
 	err = os.MkdirAll(root, directoryMode)
@@ -85,7 +85,7 @@ func Install(root string) (string, error) {
 		return "", err
 	}
 	err = os.Rename(temporary, target)
-	if err != nil && !isDirectory(target) {
+	if err != nil && !isDir(target) {
 		return "", err
 	}
 	return target, nil
@@ -134,7 +134,7 @@ func writeFiles(files fs.FS, target string) error {
 	})
 }
 
-func isDirectory(name string) bool {
+func isDir(name string) bool {
 	info, err := os.Stat(name)
 	return err == nil && info.IsDir()
 }

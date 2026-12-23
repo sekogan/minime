@@ -65,7 +65,7 @@ func executeRaw(t *testing.T, store *Store, query string) {
 
 func requireNoPrivateDirectory(t *testing.T, root string) {
 	t.Helper()
-	left, err := filepath.Glob(filepath.Join(root, privateDirectoryPattern))
+	left, err := filepath.Glob(filepath.Join(root, privateDirPattern))
 	require.NoError(t, err)
 	require.Empty(t, left)
 }

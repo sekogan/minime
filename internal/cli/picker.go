@@ -27,7 +27,7 @@ import (
 // other "mm" commands for longer. A healthy tmux answers in milliseconds.
 const lockedTmuxTimeout = 10 * time.Second
 
-const pluginDirectory = "plugin"
+const pluginDirName = "plugin"
 
 // The intervals of the refresh of an open list. A check is cheap. A full
 // reload brings the age of a row and the title of a pane up to date.
@@ -55,11 +55,11 @@ var (
 // instance. The plugin directory of the launch config is empty. The
 // plugin root holds one plugin directory per version.
 type pickerSettings struct {
-	dataDirectory string
-	homeDirectory string
-	pluginRoot    string
-	launch        launch.Config
-	prompts       []picker.SessionPrompt
+	dataDir    string
+	homeDir    string
+	pluginRoot string
+	launch     launch.Config
+	prompts    []picker.SessionPrompt
 }
 
 // readPickerSettings reads the settings. The config file must exist and
@@ -69,11 +69,11 @@ type pickerSettings struct {
 // known. HOME must be absolute. The program is the path of the running
 // "mm".
 func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
-	data, err := readDataDirectory(lookup)
+	data, err := readDataDir(lookup)
 	if err != nil {
 		return pickerSettings{}, err
 	}
-	home, err := readHomeDirectory(lookup)
+	home, err := readHomeDir(lookup)
 	if err != nil {
 		return pickerSettings{}, err
 	}
@@ -82,9 +82,9 @@ func readPickerSettings(lookup func(string) (string, bool), program string) (pic
 		return pickerSettings{}, err
 	}
 	return pickerSettings{
-		dataDirectory: data,
-		homeDirectory: home,
-		pluginRoot:    filepath.Join(data, pluginDirectory),
+		dataDir:    data,
+		homeDir:    home,
+		pluginRoot: filepath.Join(data, pluginDirName),
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      program,
@@ -223,15 +223,15 @@ func programAndSettings() (string, pickerSettings, error) {
 }
 
 func newList() (*picker.List, error) {
-	dataDirectory, err := readDataDirectory(os.LookupEnv)
+	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
-	modelStore, err := store.New(dataDirectory)
+	modelStore, err := store.New(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	home, err := readHomeDirectory(os.LookupEnv)
+	home, err := readHomeDir(os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func newList() (*picker.List, error) {
 		return nil, err
 	}
 	server := tmux.New()
-	tracker, err := newTracker(dataDirectory, server)
+	tracker, err := newTracker(dataDir, server)
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +250,8 @@ func newList() (*picker.List, error) {
 // fileDirectories looks at the directories of the file system.
 type fileDirectories struct{}
 
-func (fileDirectories) IsDirectory(path string) (bool, error) {
-	return dirs.IsDirectory(path)
+func (fileDirectories) IsDir(path string) (bool, error) {
+	return dirs.IsDir(path)
 }
 
 func (fileDirectories) Resolve(path string) (string, error) {
@@ -267,7 +267,7 @@ func (fileDirectories) Walk(ctx context.Context, root string, visit func(path st
 }
 
 func newPicker(settings pickerSettings, program string, server *tmux.Server) (*picker.Picker, error) {
-	modelStore, err := store.New(settings.dataDirectory)
+	modelStore, err := store.New(settings.dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -276,11 +276,11 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	if err != nil {
 		return nil, err
 	}
-	launcher, err := newLauncher(settings.dataDirectory, launchConfig, server)
+	launcher, err := newLauncher(settings.dataDir, launchConfig, server)
 	if err != nil {
 		return nil, err
 	}
-	tracker, err := newTracker(settings.dataDirectory, server)
+	tracker, err := newTracker(settings.dataDir, server)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +306,7 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	if err != nil {
 		return nil, err
 	}
-	return picker.New(settings.homeDirectory, picker.Parts{
+	return picker.New(settings.homeDir, picker.Parts{
 		Store:          modelStore,
 		Refresher:      deadlineRefresher{tracker: tracker},
 		Launcher:       deadlineLauncher{launcher: launcher},

@@ -48,7 +48,7 @@ func oneEventOfEachType() []model.SessionEvent {
 	}
 }
 
-func newBridgeDirectory(t *testing.T) (*Root, string) {
+func newBridgeDir(t *testing.T) (*Root, string) {
 	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, string(testInstance)), 0o755))
@@ -182,7 +182,7 @@ func TestTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
 
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	events := oneEventOfEachType()
 	appendEvents(t, path, events[:2]...)
 	middle := logSize(t, path)
@@ -207,7 +207,7 @@ func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {
 
 func TestEventsLeavesALineWithoutNewlineForLater(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	events := oneEventOfEachType()
 	appendEvents(t, path, events[0])
 	complete := logSize(t, path)
@@ -229,7 +229,7 @@ func TestEventsLeavesALineWithoutNewlineForLater(t *testing.T) {
 
 func TestEventsNamesTheLineItDoesNotUnderstand(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	events := oneEventOfEachType()
 	appendEvents(t, path, events[0])
 	badOffset := logSize(t, path)
@@ -248,7 +248,7 @@ func TestEventsNamesTheLineItDoesNotUnderstand(t *testing.T) {
 
 func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	appendEvents(t, path, oneEventOfEachType()[0])
 	for _, offset := range []model.LogOffset{-1, logSize(t, path) + 1} {
 		_, _, err := root.Events(testInstance, offset)
@@ -258,14 +258,14 @@ func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
 
 func TestEventsFailsWithoutALog(t *testing.T) {
 	t.Parallel()
-	root, _ := newBridgeDirectory(t)
+	root, _ := newBridgeDir(t)
 	_, _, err := root.Events(testInstance, 0)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
 func TestEventsRejectsAnInstanceThatIsNotADirectoryName(t *testing.T) {
 	t.Parallel()
-	root, _ := newBridgeDirectory(t)
+	root, _ := newBridgeDir(t)
 	for _, instanceID := range []model.InstanceID{"", ".", "..", "a/b", "../k3v9"} {
 		_, _, err := root.Events(instanceID, 0)
 		require.ErrorIs(t, err, errBadInstance, instanceID)
@@ -308,7 +308,7 @@ func TestFileInTheRootIsAnError(t *testing.T) {
 
 func TestRemoveBridgeRemovesTheDirectoryWithItsLog(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	appendEvents(t, path, oneEventOfEachType()...)
 	require.NoError(t, root.RemoveBridge(testInstance))
 	instances, err := root.Instances()
@@ -351,7 +351,7 @@ func TestCreatedBridgeHasAnEmptyLogAndAMissingRootIsCreated(t *testing.T) {
 
 func TestCreateBridgeKeepsAnExistingBridge(t *testing.T) {
 	t.Parallel()
-	root, path := newBridgeDirectory(t)
+	root, path := newBridgeDir(t)
 	appendEvents(t, path, oneEventOfEachType()...)
 	size := logSize(t, path)
 	_, err := root.CreateBridge(testInstance)

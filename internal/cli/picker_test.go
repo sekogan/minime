@@ -87,15 +87,15 @@ func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
 			return home, isSet
 		}
 	}
-	home, err := readHomeDirectory(lookupHome("/home/user", true))
+	home, err := readHomeDir(lookupHome("/home/user", true))
 	require.NoError(t, err)
 	require.Equal(t, "/home/user", home)
 	for _, unset := range []func(string) (string, bool){lookupHome("", false), lookupHome("", true)} {
-		_, err = readHomeDirectory(unset)
+		_, err = readHomeDir(unset)
 		require.ErrorIs(t, err, errUnsetVariable)
 	}
 	for _, relative := range []string{"home/user", "~", "."} {
-		_, err = readHomeDirectory(lookupHome(relative, true))
+		_, err = readHomeDir(lookupHome(relative, true))
 		require.ErrorIs(t, err, errRelativeHome, relative)
 	}
 }
@@ -266,11 +266,11 @@ func (f pickerFixture) pickerOutsideTmux(t *testing.T) string {
 // links to the socket of the fixture.
 func (f pickerFixture) defaultSocketDirectory(t *testing.T) string {
 	t.Helper()
-	directory := t.TempDir()
-	socketDirectory := filepath.Join(directory, fmt.Sprintf("tmux-%d", os.Getuid()))
-	require.NoError(t, os.Mkdir(socketDirectory, 0o700))
-	require.NoError(t, os.Symlink(f.socket, filepath.Join(socketDirectory, "default")))
-	return directory
+	dir := t.TempDir()
+	socketDir := filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()))
+	require.NoError(t, os.Mkdir(socketDir, 0o700))
+	require.NoError(t, os.Symlink(f.socket, filepath.Join(socketDir, "default")))
+	return dir
 }
 
 // startTerminal starts the terminal of the user. It runs the shell
@@ -314,14 +314,14 @@ func (f *pickerFixture) attachTerminal(t *testing.T) {
 // stand-in command with its own arguments.
 func installStandInAsCurb(t *testing.T, standIn []string) string {
 	t.Helper()
-	directory := t.TempDir()
+	dir := t.TempDir()
 	quoted := make([]string, 0, len(standIn))
 	for _, argument := range standIn {
 		quoted = append(quoted, shellQuote(t, argument))
 	}
 	script := "#!/bin/sh\nexec " + strings.Join(quoted, " ") + " \"$@\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(directory, instanceProgram), []byte(script), 0o700))
-	return directory
+	require.NoError(t, os.WriteFile(filepath.Join(dir, instanceProgram), []byte(script), 0o700))
+	return dir
 }
 
 // shellQuote returns the value in single quotes for "sh". It fails the
@@ -478,9 +478,9 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
-	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDirectory)
+	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDir)
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(f.dataDirectory, pluginDirectory), filepath.Dir(mountedPlugin))
+	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPlugin))
 	require.FileExists(t, filepath.Join(mountedPlugin, plugin.HooksFile))
 	f.waitForClientOn(t, ctx, started.InstanceID)
 }
@@ -602,9 +602,9 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 // instance of the fixture.
 func (f pickerFixture) reportHook(t *testing.T, hook string) {
 	t.Helper()
-	bridgeDirectory := filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))
+	bridgeDir := filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))
 	hookPath := filepath.Join("..", "bridge", "testdata", "rebuilt", hook)
-	_, err := reportHookInput(f.config.BinaryPath, bridgeDirectory, hookPath, string(f.sessionID))
+	_, err := reportHookInput(f.config.BinaryPath, bridgeDir, hookPath, string(f.sessionID))
 	require.NoError(t, err)
 }
 
@@ -630,7 +630,7 @@ func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T)
 	f := newPickerServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))))
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))))
 
 	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
 
@@ -705,7 +705,7 @@ func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testin
 	defer cancel()
 	_, _, err := f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))))
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))))
 
 	status, errorText, err := f.runMM(t, ctx, "tmux", "status")
 

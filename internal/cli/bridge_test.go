@@ -29,9 +29,9 @@ func TestBridgeReportTakesExactlyOneDirectory(t *testing.T) {
 
 func TestBridgeReportRejectsARelativeDirectory(t *testing.T) {
 	t.Parallel()
-	for _, directory := range []string{"", "minime", "./minime"} {
-		err := Run(context.Background(), []string{"bridge", "report", directory}, &bytes.Buffer{})
-		require.ErrorIs(t, err, errRelativeDirectory, "%q", directory)
+	for _, dir := range []string{"", "minime", "./minime"} {
+		err := Run(context.Background(), []string{"bridge", "report", dir}, &bytes.Buffer{})
+		require.ErrorIs(t, err, errRelativeDirectory, "%q", dir)
 	}
 }
 

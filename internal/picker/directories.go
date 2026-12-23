@@ -24,9 +24,9 @@ const (
 
 // Directories looks at the directories of the user.
 type Directories interface {
-	// IsDirectory reports whether the path names a directory. A path that
+	// IsDir reports whether the path names a directory. A path that
 	// does not exist is not a directory.
-	IsDirectory(path string) (bool, error)
+	IsDir(path string) (bool, error)
 	// Resolve returns the path of a directory with every symbolic link in
 	// it replaced by its target. A path that is not a directory is an
 	// error that wraps ErrNotDirectory. A path that does not exist is not
@@ -84,8 +84,8 @@ func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID
 		if written == maxRecentDirectories {
 			break
 		}
-		isDirectory, err := l.directories.IsDirectory(path)
-		if err != nil || !isDirectory {
+		isDir, err := l.directories.IsDir(path)
+		if err != nil || !isDir {
 			continue
 		}
 		err = writeRow(w, directoryListRow(path))

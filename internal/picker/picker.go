@@ -454,11 +454,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return Menu{}, false, err
 	}
 	if row == "" && menu.Kind == DirectoryMenu {
-		directory, err := p.typedDirectory(query)
+		dir, err := p.typedDirectory(query)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return Menu{}, true, p.startSessionIn(ctx, directory, menu, now)
+		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
 	}
 	if row == "" {
 		ticketID, err := p.acceptText(ctx, query)
@@ -534,8 +534,8 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 // menu in the directory and shows it. The session works in the directory
 // with every symbolic link resolved. A path that is not a directory now
 // is an error. The session gets the first message of the menu.
-func (p *Picker) startSessionIn(ctx context.Context, directory string, menu Menu, now time.Time) error {
-	resolved, err := p.directories.Resolve(directory)
+func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now time.Time) error {
+	resolved, err := p.directories.Resolve(dir)
 	if err != nil {
 		return err
 	}

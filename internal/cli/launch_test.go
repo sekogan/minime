@@ -70,9 +70,9 @@ func runStandIn(args []string) int {
 	if len(args) < 2 {
 		return 2
 	}
-	recordDirectory, hooksDirectory, instanceArgs := args[0], args[1], args[2:]
+	recordDir, hooksDir, instanceArgs := args[0], args[1], args[2:]
 	fmt.Print("\033]2;" + standInPaneTitle + "\033\\")
-	recordName, err := feedHooks(hooksDirectory, instanceArgs)
+	recordName, err := feedHooks(hooksDir, instanceArgs)
 	record := standInRecord{Arguments: instanceArgs}
 	if err != nil {
 		record.Error = err.Error()
@@ -80,7 +80,7 @@ func runStandIn(args []string) int {
 	if recordName == "" {
 		recordName = standInErrorFile
 	}
-	err = writeRecord(filepath.Join(recordDirectory, recordName+recordSuffix), record)
+	err = writeRecord(filepath.Join(recordDir, recordName+recordSuffix), record)
 	if err != nil {
 		return 1
 	}
@@ -88,16 +88,16 @@ func runStandIn(args []string) int {
 	return 0
 }
 
-func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
+func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 	mounts, err := parseMounts(instanceArgs)
 	if err != nil {
 		return "", err
 	}
-	bridgeDirectory, err := hostPathOf(mounts, launch.ContainerBridgeDirectory)
+	bridgeDir, err := hostPathOf(mounts, launch.ContainerBridgeDir)
 	if err != nil {
 		return "", err
 	}
-	recordName := filepath.Base(bridgeDirectory)
+	recordName := filepath.Base(bridgeDir)
 	program, err := hostPathOf(mounts, launch.ContainerBinaryPath)
 	if err != nil {
 		return recordName, err
@@ -111,7 +111,7 @@ func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
 		startHook = "session-start-resume.json"
 	}
 	for _, hook := range []string{startHook, "user-prompt-submit-typed.json", "permission-request-bash.json"} {
-		_, err = reportHookInput(program, bridgeDirectory, filepath.Join(hooksDirectory, hook), session)
+		_, err = reportHookInput(program, bridgeDir, filepath.Join(hooksDir, hook), session)
 		if err != nil {
 			return recordName, err
 		}
@@ -122,7 +122,7 @@ func feedHooks(hooksDirectory string, instanceArgs []string) (string, error) {
 // reportHookInput runs "mm bridge report" with the hook input in the
 // file at hookPath. The input gets the session ID. It returns the
 // standard output of "mm".
-func reportHookInput(program, bridgeDirectory, hookPath, session string) (string, error) {
+func reportHookInput(program, bridgeDir, hookPath, session string) (string, error) {
 	content, err := os.ReadFile(hookPath)
 	if err != nil {
 		return "", err
@@ -139,7 +139,7 @@ func reportHookInput(program, bridgeDirectory, hookPath, session string) (string
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, program, "bridge", "report", bridgeDirectory)
+	command := exec.CommandContext(ctx, program, "bridge", "report", bridgeDir)
 	command.Stdin = bytes.NewReader(content)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -227,14 +227,14 @@ func buildProgram(t *testing.T) string {
 }
 
 type launchFixture struct {
-	server          *tmux.Server
-	socket          string
-	config          launch.Config
-	dataHome        string
-	dataDirectory   string
-	recordDirectory string
-	launcher        *launch.Launcher
-	tracker         *track.Tracker
+	server    *tmux.Server
+	socket    string
+	config    launch.Config
+	dataHome  string
+	dataDir   string
+	recordDir string
+	launcher  *launch.Launcher
+	tracker   *track.Tracker
 }
 
 func newLaunchFixture(t *testing.T) launchFixture {
@@ -242,7 +242,7 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	server, socket, dataHome := startTmuxServer(t)
 	standIn, err := os.Executable()
 	require.NoError(t, err)
-	hooksDirectory, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
+	hooksDir, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
 	require.NoError(t, err)
 	tokenPath := filepath.Join(t.TempDir(), "jira-token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte("token"), 0o600))
@@ -250,31 +250,31 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	require.NoError(t, err)
 
 	f := launchFixture{
-		server:          server,
-		socket:          socket,
-		dataHome:        dataHome,
-		dataDirectory:   filepath.Join(dataHome, dataDirectoryName),
-		recordDirectory: t.TempDir(),
+		server:    server,
+		socket:    socket,
+		dataHome:  dataHome,
+		dataDir:   filepath.Join(dataHome, dataDirName),
+		recordDir: t.TempDir(),
 	}
 	f.config = launch.Config{
-		InstanceCommand: []string{standIn, standInMarker, f.recordDirectory, hooksDirectory},
+		InstanceCommand: []string{standIn, standInMarker, f.recordDir, hooksDir},
 		BinaryPath:      buildProgram(t),
 		PluginDir:       installedPlugin,
 		JiraTokenPath:   tokenPath,
 		JiraURL:         testJiraURL,
 		JiraUser:        testJiraUser,
 	}
-	f.launcher, err = newLauncher(f.dataDirectory, f.config, server)
+	f.launcher, err = newLauncher(f.dataDir, f.config, server)
 	require.NoError(t, err)
-	f.tracker, err = newTracker(f.dataDirectory, server)
+	f.tracker, err = newTracker(f.dataDir, server)
 	require.NoError(t, err)
 	return f
 }
 
 func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) standInRecord {
 	t.Helper()
-	path := filepath.Join(f.recordDirectory, string(instanceID)+recordSuffix)
-	errorPath := filepath.Join(f.recordDirectory, standInErrorFile+recordSuffix)
+	path := filepath.Join(f.recordDir, string(instanceID)+recordSuffix)
+	errorPath := filepath.Join(f.recordDir, standInErrorFile+recordSuffix)
 	deadline := time.Now().Add(recordWaitTimeout)
 	for time.Now().Before(deadline) {
 		for _, candidate := range []string{path, errorPath} {
@@ -300,10 +300,10 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
 	require.Equal(t, map[string][2]string{
-		launch.ContainerBridgeDirectory: {filepath.Join(f.dataDirectory, bridgesDirectory, string(instanceID)), launch.ReadWriteMode},
-		launch.ContainerPluginDirectory: {f.config.PluginDir, launch.ReadOnlyMode},
-		launch.ContainerBinaryPath:      {f.config.BinaryPath, launch.ReadOnlyMode},
-		launch.ContainerJiraTokenPath:   {f.config.JiraTokenPath, launch.ReadOnlyMode},
+		launch.ContainerBridgeDir:     {filepath.Join(f.dataDir, bridgesDirName, string(instanceID)), launch.ReadWriteMode},
+		launch.ContainerPluginDir:     {f.config.PluginDir, launch.ReadOnlyMode},
+		launch.ContainerBinaryPath:    {f.config.BinaryPath, launch.ReadOnlyMode},
+		launch.ContainerJiraTokenPath: {f.config.JiraTokenPath, launch.ReadOnlyMode},
 	}, mounts)
 
 	separator := slices.Index(record.Arguments, launch.ArgumentSeparator)
@@ -312,7 +312,7 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	pluginOption := slices.Index(claudeArgs, launch.PluginDirOption)
 	require.GreaterOrEqual(t, pluginOption, 0, "%q", claudeArgs)
 	require.Less(t, pluginOption+1, len(claudeArgs))
-	require.Equal(t, launch.ContainerPluginDirectory, claudeArgs[pluginOption+1])
+	require.Equal(t, launch.ContainerPluginDir, claudeArgs[pluginOption+1])
 
 	foundOption, foundSession, err := sessionOf(record.Arguments)
 	require.NoError(t, err)
@@ -324,7 +324,7 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	}
 	require.NotContains(t, claudeArgs, otherOption)
 
-	settings, err := bridge.ReadSettings(mounts[launch.ContainerBridgeDirectory][0])
+	settings, err := bridge.ReadSettings(mounts[launch.ContainerBridgeDir][0])
 	require.NoError(t, err)
 	require.Equal(t, bridge.Settings{JiraURL: f.config.JiraURL, JiraUser: f.config.JiraUser}, settings)
 }
@@ -339,7 +339,7 @@ func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, insta
 
 func (f launchFixture) loadModel(t *testing.T, ctx context.Context) *model.Model {
 	t.Helper()
-	modelStore, err := store.New(f.dataDirectory)
+	modelStore, err := store.New(f.dataDir)
 	require.NoError(t, err)
 	loaded, err := modelStore.Load(ctx)
 	require.NoError(t, err)
