@@ -180,6 +180,10 @@ model. It is written in the same locked change as the effects of the
 lines. Reason: many short "mm" processes refresh at the same time. Each
 of them must see where the last one stopped.
 
+An applied line stays in the log. A refresh may read it again to find the
+session that an instance still runs. Reason: the model keeps one instance
+per session, but two windows can run the same session.
+
 This breaks the shape:
 
 - a hook that reads or writes the store

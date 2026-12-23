@@ -68,11 +68,12 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
-// Then Refresh moves each live window that is not in the tmux session
-// that fits its foreground session. It removes each instance without a
-// live pane from the model and removes its bridge directory. It reads only
-// the logs of instances that the model holds. An instance without a
-// session is one of them.
+// A live instance without a session gets the last session of its log back
+// if that session is stopped. Then Refresh moves each live window that is
+// not in the tmux session that fits its foreground session. It removes
+// each instance without a live pane from the model and removes its bridge
+// directory. It reads only the logs of instances that the model holds. An
+// instance without a session is one of them.
 //
 // A bridge directory without a log has no events yet. Claude Code has
 // not run a hook there yet.
@@ -110,6 +111,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 			return err
 		}
 		m.StopSessionsNotIn(slices.Collect(maps.Keys(live)), now)
+		t.returnLastSessions(m)
 		moveErr = t.moveMisplacedWindows(ctx, m, live)
 		unusedBridges = bridgesWithoutPane(bridges, live)
 		return nil
@@ -202,6 +204,23 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map
 		m.AdvanceLog(instanceID, next)
 	}
 	return skipped, nil
+}
+
+// returnLastSessions reads the whole log of each instance without a
+// foreground session. It skips a log with lines that are not applied yet,
+// because the next refresh applies them. It also skips a log that cannot
+// be read. The session then comes back with its next event.
+func (t *Tracker) returnLastSessions(m *model.Model) {
+	for _, instance := range m.Instances() {
+		if instance.ForegroundSessionID != "" {
+			continue
+		}
+		events, next, err := t.logs.Events(instance.ID, 0)
+		if err != nil || next != instance.LogOffset || len(events) == 0 {
+			continue
+		}
+		m.ReturnLastSession(instance.ID, events[len(events)-1])
+	}
 }
 
 // readNewEvents returns the events of the log after the offset of the

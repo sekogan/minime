@@ -296,3 +296,52 @@ func TestInstanceWithASessionTakesNoStoppedSessionBack(t *testing.T) {
 	apply(t, m, instanceB, WorkStartedEvent{EventHeader: header(sessionA, 1)})
 	require.Equal(t, before, m.Sessions())
 }
+
+func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
+	t.Parallel()
+	for name, testCase := range map[string]struct {
+		last       SessionEvent
+		want       SessionState
+		wantUnread bool
+	}{
+		"start":    {last: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
+		"prompt":   {last: WorkStartedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
+		"dialog":   {last: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: StateAsking, wantUnread: true},
+		"question": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Shall I go on?"}, want: StateAsking, wantUnread: true},
+		"turn end": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Done."}, want: StateReady, wantUnread: true},
+		"tie":      {last: TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA}}, want: StateWorking},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutASession(t)
+			m.ReturnLastSession(instanceA, testCase.last)
+			requireInvariants(t, m)
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, instanceA, session.InstanceID)
+			require.Equal(t, testCase.want, session.State)
+			require.Equal(t, at(1), session.StateSince)
+			require.Equal(t, testCase.wantUnread, session.IsUnread())
+			require.True(t, session.IsFree(), "the tie is not applied again")
+			require.Empty(t, m.ChangedTranscriptTails())
+			require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
+		})
+	}
+}
+
+func TestLastSessionDoesNotComeBack(t *testing.T) {
+	t.Parallel()
+	for name, last := range map[string]SessionEvent{
+		"ended":               SessionEndedEvent{EventHeader: header(sessionA, 1)},
+		"live somewhere else": WorkStartedEvent{EventHeader: header(sessionB, 1)},
+		"unknown":             WorkStartedEvent{EventHeader: header(sessionC, 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutASession(t)
+			before := m.Sessions()
+			m.ReturnLastSession(instanceA, last)
+			require.Equal(t, before, m.Sessions())
+			require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
+		})
+	}
+}

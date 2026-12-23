@@ -56,19 +56,15 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 			if session.PromptHead == "" && !isClaudeCodePrompt(typed.PromptHead) {
 				session.PromptHead = typed.PromptHead
 			}
-			session.setState(StateWorking, typed.Time)
+			session.applyState(typed)
 		})
-	case DialogOpenedEvent:
+	case DialogOpenedEvent, DialogClosedEvent:
 		m.changeSession(instanceID, header, func(session *Session) {
-			session.openDialog(typed.Time)
-		})
-	case DialogClosedEvent:
-		m.changeSession(instanceID, header, func(session *Session) {
-			session.closeDialog(typed.Time)
+			session.applyState(event)
 		})
 	case TurnEndedEvent:
 		m.changeSession(instanceID, header, func(session *Session) {
-			session.setState(stateAtEndOfTurn(typed), typed.Time)
+			session.applyState(typed)
 			m.changedTails[session.ID] = slices.Clone(typed.TranscriptTail)
 		})
 	case TicketTiedEvent:
@@ -104,9 +100,20 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	return nil
 }
 
+// ReturnLastSession gives the session of the last applied event back to an
+// instance without a session. It changes nothing if the event is an end or
+// if the session is not stopped. The session gets the state that the event
+// tells and the time of the event. So an answer that the user has not seen
+// is unread. ReturnLastSession does not apply the event again.
+func (m *Model) ReturnLastSession(instanceID InstanceID, last SessionEvent) {
+	if _, isEnd := last.(SessionEndedEvent); !isEnd {
+		m.returnSession(instanceID, last)
+	}
+}
+
 // returnSession gives the stopped session of the event back to an instance
-// without a session. A session that reports an event other than a start is
-// in a turn.
+// without a session. The session gets the state that the event tells. A
+// session that reports a tie or a priority is in a turn.
 func (m *Model) returnSession(instanceID InstanceID, event SessionEvent) {
 	header := event.header()
 	instance, ok := m.instances[instanceID]
@@ -120,9 +127,23 @@ func (m *Model) returnSession(instanceID InstanceID, event SessionEvent) {
 		session.setState(initialState(), header.Time)
 		session.markSeen(header.Time)
 	}
+	session.applyState(event)
 	m.sessions[session.ID] = session
 	instance.ForegroundSessionID = session.ID
 	m.instances[instanceID] = instance
+}
+
+func (s *Session) applyState(event SessionEvent) {
+	switch typed := event.(type) {
+	case WorkStartedEvent:
+		s.setState(StateWorking, typed.Time)
+	case DialogOpenedEvent:
+		s.openDialog(typed.Time)
+	case DialogClosedEvent:
+		s.closeDialog(typed.Time)
+	case TurnEndedEvent:
+		s.setState(stateAtEndOfTurn(typed), typed.Time)
+	}
 }
 
 func (m *Model) changeSession(instanceID InstanceID, header EventHeader, change func(*Session)) {
