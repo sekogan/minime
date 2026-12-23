@@ -84,8 +84,8 @@ type sessionPromptConfig struct {
 	Prompt string `yaml:"prompt"`
 }
 
-func requiredVariable(lookup func(string) (string, bool), name string) (string, error) {
-	value, ok := lookup(name)
+func requiredVariable(lookupEnv func(string) (string, bool), name string) (string, error) {
+	value, ok := lookupEnv(name)
 	if !ok || value == "" {
 		return "", fmt.Errorf("%w: %s", errUnsetVariable, name)
 	}
@@ -95,11 +95,11 @@ func requiredVariable(lookup func(string) (string, bool), name string) (string, 
 // readBaseDir returns the value of the variable if it is set and not
 // empty. Otherwise it returns the fallback under HOME. The result must
 // be absolute.
-func readBaseDir(lookup func(string) (string, bool), variable, fallback string) (string, error) {
-	baseDir, ok := lookup(variable)
+func readBaseDir(lookupEnv func(string) (string, bool), variable, fallback string) (string, error) {
+	baseDir, ok := lookupEnv(variable)
 	name := variable
 	if !ok || baseDir == "" {
-		home, err := requiredVariable(lookup, homeVariable)
+		home, err := requiredVariable(lookupEnv, homeVariable)
 		if err != nil {
 			return "", fmt.Errorf("%w. %s is unset too", err, variable)
 		}
@@ -115,8 +115,8 @@ func readBaseDir(lookup func(string) (string, bool), variable, fallback string) 
 // readDataDir returns "minime" under the data home. The data home
 // is XDG_DATA_HOME if it is set and not empty. Otherwise it is
 // ".local/share" under HOME. The data home must be absolute.
-func readDataDir(lookup func(string) (string, bool)) (string, error) {
-	dataHome, err := readBaseDir(lookup, dataHomeVariable, defaultDataHome)
+func readDataDir(lookupEnv func(string) (string, bool)) (string, error) {
+	dataHome, err := readBaseDir(lookupEnv, dataHomeVariable, defaultDataHome)
 	if err != nil {
 		return "", err
 	}
@@ -128,8 +128,8 @@ func readDataDir(lookup func(string) (string, bool)) (string, error) {
 // XDG_CONFIG_HOME if it is set and not empty. Otherwise it is ".config"
 // under HOME. The config home must be absolute. This is the rule of
 // os.UserConfigDir.
-func readConfigPath(lookup func(string) (string, bool)) (string, error) {
-	configHome, err := readBaseDir(lookup, configHomeVariable, defaultConfigHome)
+func readConfigPath(lookupEnv func(string) (string, bool)) (string, error) {
+	configHome, err := readBaseDir(lookupEnv, configHomeVariable, defaultConfigHome)
 	if err != nil {
 		return "", err
 	}
@@ -137,8 +137,8 @@ func readConfigPath(lookup func(string) (string, bool)) (string, error) {
 }
 
 // readHomeDir returns HOME. It must be set and absolute.
-func readHomeDir(lookup func(string) (string, bool)) (string, error) {
-	home, err := requiredVariable(lookup, homeVariable)
+func readHomeDir(lookupEnv func(string) (string, bool)) (string, error) {
+	home, err := requiredVariable(lookupEnv, homeVariable)
 	if err != nil {
 		return "", err
 	}
@@ -150,8 +150,8 @@ func readHomeDir(lookup func(string) (string, bool)) (string, error) {
 
 // readConfig reads and checks the config file. A missing file is an
 // error. Every error names the path of the file.
-func readConfig(lookup func(string) (string, bool)) (config, error) {
-	path, err := readConfigPath(lookup)
+func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
+	path, err := readConfigPath(lookupEnv)
 	if err != nil {
 		return config{}, err
 	}

@@ -159,7 +159,7 @@ func TestFetchRejectsAnAnswerWithoutTheNeededFields(t *testing.T) {
 		client := newTestClient(t, server, "", testToken)
 		_, err := client.Fetch(context.Background(), "PROJ-1234")
 		server.Close()
-		require.ErrorIs(t, err, errBadAnswer, body)
+		require.ErrorIs(t, err, errBadResponse, body)
 	}
 }
 

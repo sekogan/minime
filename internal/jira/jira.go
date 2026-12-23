@@ -43,7 +43,7 @@ var (
 	errBadTicketID = errors.New("not a Jira ticket ID")
 	errEmptyToken  = errors.New("the Jira token file is empty")
 	errRejected    = errors.New("the account email or the token was rejected by Jira")
-	errBadAnswer   = errors.New("unexpected answer from Jira")
+	errBadResponse = errors.New("unexpected answer from Jira")
 )
 
 // Config holds the settings of the client.
@@ -95,17 +95,17 @@ func New(config Config) (*Client, error) {
 		http: &http.Client{
 			Timeout:       RequestTimeout,
 			Transport:     config.Transport,
-			CheckRedirect: refuseRedirectToHTTP,
+			CheckRedirect: checkRedirect,
 		},
 	}, nil
 }
 
-func refuseRedirectToHTTP(request *http.Request, via []*http.Request) error {
+func checkRedirect(request *http.Request, via []*http.Request) error {
 	if request.URL.Scheme != httpsScheme {
 		return fmt.Errorf("%w: a redirect to %q", errBadAddress, request.URL.Redacted())
 	}
 	if len(via) >= maxRedirects {
-		return fmt.Errorf("%w: more than %d redirects", errBadAnswer, maxRedirects)
+		return fmt.Errorf("%w: more than %d redirects", errBadResponse, maxRedirects)
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func priorityFromName(name string) model.Priority {
 	return priorityNames[strings.ToLower(strings.TrimSpace(name))]
 }
 
-// issue holds the fields of the Jira answer that the client uses.
+// issue holds the fields of the Jira response that the client uses.
 type issue struct {
 	Key    string `json:"key"`
 	Fields struct {
@@ -198,7 +198,7 @@ func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, er
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return model.Ticket{}, fmt.Errorf("look up %s: %w. Jira answered %q", id, errRejected, response.Status)
 	default:
-		return model.Ticket{}, fmt.Errorf("look up %s: %w %q", id, errBadAnswer, response.Status)
+		return model.Ticket{}, fmt.Errorf("look up %s: %w %q", id, errBadResponse, response.Status)
 	}
 }
 
@@ -224,27 +224,27 @@ func (c *Client) readToken() (string, error) {
 }
 
 func decodeIssue(body io.Reader, id model.TicketID) (model.Ticket, error) {
-	var answer issue
-	err := json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&answer)
+	var decoded issue
+	err := json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&decoded)
 	if err != nil {
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: %w", id, errBadAnswer, err)
+		return model.Ticket{}, fmt.Errorf("look up %s: %w: %w", id, errBadResponse, err)
 	}
 	ticket := model.Ticket{
-		ID:    model.TicketID(answer.Key),
-		Title: answer.Fields.Summary,
-		Type:  model.TicketType(answer.Fields.IssueType.Name),
-		Kind:  kindFromIssueType(answer.Fields.IssueType.Name),
+		ID:    model.TicketID(decoded.Key),
+		Title: decoded.Fields.Summary,
+		Type:  model.TicketType(decoded.Fields.IssueType.Name),
+		Kind:  kindFromIssueType(decoded.Fields.IssueType.Name),
 	}
-	if answer.Fields.Priority != nil {
-		ticket.Priority = priorityFromName(answer.Fields.Priority.Name)
+	if decoded.Fields.Priority != nil {
+		ticket.Priority = priorityFromName(decoded.Fields.Priority.Name)
 	}
 	switch {
 	case !ticketIDPattern.MatchString(string(ticket.ID)):
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: the key %q", id, errBadAnswer, answer.Key)
+		return model.Ticket{}, fmt.Errorf("look up %s: %w: the key %q", id, errBadResponse, decoded.Key)
 	case ticket.Title == "":
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: no summary", id, errBadAnswer)
+		return model.Ticket{}, fmt.Errorf("look up %s: %w: no summary", id, errBadResponse)
 	case ticket.Type == "":
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: no issue type", id, errBadAnswer)
+		return model.Ticket{}, fmt.Errorf("look up %s: %w: no issue type", id, errBadResponse)
 	}
 	return ticket, nil
 }

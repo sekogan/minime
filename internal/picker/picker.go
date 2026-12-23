@@ -561,7 +561,7 @@ func (p *Picker) typedDirectory(query string) (string, error) {
 }
 
 // updateTicket fetches the ticket from Jira and replaces its stored
-// data. A failed fetch and an answer for another ticket change nothing.
+// data. A failed fetch and a response for another ticket change nothing.
 func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 	ticket, err := p.tickets.Fetch(ctx, id)
 	if err != nil {

@@ -36,8 +36,8 @@ func runConfigInit(_ context.Context, args []string) error {
 // creates the directory of the file if needed. An existing file is an
 // error that names the path. The file stays as it is then. On success
 // initConfig prints the path.
-func initConfig(lookup func(string) (string, bool), stdout io.Writer) error {
-	path, err := readConfigPath(lookup)
+func initConfig(lookupEnv func(string) (string, bool), stdout io.Writer) error {
+	path, err := readConfigPath(lookupEnv)
 	if err != nil {
 		return err
 	}

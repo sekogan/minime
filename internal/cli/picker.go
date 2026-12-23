@@ -68,16 +68,16 @@ type pickerSettings struct {
 // stops the picker before its first menu. The data directory must be
 // known. HOME must be absolute. The program is the path of the running
 // "mm".
-func readPickerSettings(lookup func(string) (string, bool), program string) (pickerSettings, error) {
-	data, err := readDataDir(lookup)
+func readPickerSettings(lookupEnv func(string) (string, bool), program string) (pickerSettings, error) {
+	data, err := readDataDir(lookupEnv)
 	if err != nil {
 		return pickerSettings{}, err
 	}
-	home, err := readHomeDir(lookup)
+	home, err := readHomeDir(lookupEnv)
 	if err != nil {
 		return pickerSettings{}, err
 	}
-	settings, err := readConfig(lookup)
+	settings, err := readConfig(lookupEnv)
 	if err != nil {
 		return pickerSettings{}, err
 	}
