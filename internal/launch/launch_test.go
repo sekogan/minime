@@ -165,7 +165,7 @@ func mounts(t *testing.T, command []string) map[string]string {
 	found := map[string]string{}
 	separator := slices.Index(command, ArgumentSeparator)
 	for i, argument := range command[:separator] {
-		if argument != MountOption {
+		if argument != MountFlag {
 			continue
 		}
 		require.Less(t, i+1, separator, "%q", command)
@@ -222,7 +222,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
-	require.Equal(t, []string{PluginDirOption, ContainerPluginDir, SessionIDOption, string(session.ID), NameOption + "=Fix timeout"},
+	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, SessionIDFlag, string(session.ID), NameFlag + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
 
@@ -260,7 +260,7 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.Equal(t, stoppedSession, window.SessionID)
 	require.True(t, window.IsResume)
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
-	require.Equal(t, []string{PluginDirOption, ContainerPluginDir, ResumeOption, string(stoppedSession)},
+	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, ResumeFlag, string(stoppedSession)},
 		claudeArguments(t, window.Command))
 }
 
@@ -360,7 +360,7 @@ func (relativeBridges) CreateBridge(instanceID model.InstanceID, _ ContainerSett
 func nameArguments(command []string) []string {
 	var found []string
 	for _, argument := range command {
-		if strings.HasPrefix(argument, NameOption+"=") {
+		if strings.HasPrefix(argument, NameFlag+"=") {
 			found = append(found, argument)
 		}
 	}
@@ -376,7 +376,7 @@ func startedName(t *testing.T, f fixture) string {
 	name := ""
 	if len(names) > 0 {
 		require.Len(t, names, 1)
-		name = strings.TrimPrefix(names[0], NameOption+"=")
+		name = strings.TrimPrefix(names[0], NameFlag+"=")
 	}
 	require.Equal(t, name, f.store.sessionOf(t, instanceID).Name)
 	return name
@@ -422,15 +422,15 @@ func TestNameIsOneLineOfVisibleText(t *testing.T) {
 	}
 }
 
-func TestNameIsOneArgumentEvenForATitleThatLooksLikeAnOption(t *testing.T) {
+func TestNameIsOneArgumentEvenForATitleThatLooksLikeAFlag(t *testing.T) {
 	t.Parallel()
 	f := withTitle(newFixture(t), "-x")
 	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	arguments := claudeArguments(t, f.windows.opened[0].Command)
-	require.Contains(t, arguments, NameOption+"=-x")
+	require.Contains(t, arguments, NameFlag+"=-x")
 	require.NotContains(t, arguments, "-x")
-	require.NotContains(t, arguments, NameOption)
+	require.NotContains(t, arguments, NameFlag)
 }
 
 func TestLongTitleIsCutAndKeepsTheNumber(t *testing.T) {
@@ -525,7 +525,7 @@ func TestPromptStandsAfterASecondSeparatorAtTheEnd(t *testing.T) {
 		if test.name == "" {
 			require.Empty(t, names, "%q", test.prompt)
 		} else {
-			require.Equal(t, []string{NameOption + "=" + test.name}, names, "%q", test.prompt)
+			require.Equal(t, []string{NameFlag + "=" + test.name}, names, "%q", test.prompt)
 		}
 		require.Equal(t, test.name, f.store.sessionOf(t, instanceID).Name)
 	}

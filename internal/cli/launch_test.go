@@ -102,12 +102,12 @@ func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 	if err != nil {
 		return recordName, err
 	}
-	sessionOption, session, err := sessionOf(instanceArgs)
+	sessionFlag, session, err := sessionOf(instanceArgs)
 	if err != nil {
 		return recordName, err
 	}
 	startHook := "session-start-startup.json"
-	if sessionOption == launch.ResumeOption {
+	if sessionFlag == launch.ResumeFlag {
 		startHook = "session-start-resume.json"
 	}
 	for _, hook := range []string{startHook, "user-prompt-submit-typed.json", "permission-request-bash.json"} {
@@ -156,11 +156,11 @@ func reportHookInput(program, bridgeDir, hookPath, session string) (string, erro
 func parseMounts(instanceArgs []string) (map[string][2]string, error) {
 	mounts := map[string][2]string{}
 	for i := 0; i < len(instanceArgs) && instanceArgs[i] != launch.ArgumentSeparator; i++ {
-		if instanceArgs[i] != launch.MountOption {
+		if instanceArgs[i] != launch.MountFlag {
 			continue
 		}
 		if i+1 >= len(instanceArgs) {
-			return nil, fmt.Errorf("%w: no value after %s", errBadMount, launch.MountOption)
+			return nil, fmt.Errorf("%w: no value after %s", errBadMount, launch.MountFlag)
 		}
 		i++
 		fields := strings.Split(instanceArgs[i], ":")
@@ -183,7 +183,7 @@ func hostPathOf(mounts map[string][2]string, containerPath string) (string, erro
 	return mount[0], nil
 }
 
-// sessionOf returns the session option for Claude Code and its value.
+// sessionOf returns the session flag for Claude Code and its value.
 func sessionOf(instanceArgs []string) (string, string, error) {
 	separator := slices.Index(instanceArgs, launch.ArgumentSeparator)
 	if separator < 0 {
@@ -191,7 +191,7 @@ func sessionOf(instanceArgs []string) (string, string, error) {
 	}
 	claudeArgs := instanceArgs[separator+1:]
 	for i, argument := range claudeArgs {
-		if (argument == launch.SessionIDOption || argument == launch.ResumeOption) && i+1 < len(claudeArgs) {
+		if (argument == launch.SessionIDFlag || argument == launch.ResumeFlag) && i+1 < len(claudeArgs) {
 			return argument, claudeArgs[i+1], nil
 		}
 	}
@@ -295,7 +295,7 @@ func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) 
 	return standInRecord{}
 }
 
-func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, instanceID model.InstanceID, sessionOption string, sessionID model.SessionID) {
+func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, instanceID model.InstanceID, sessionFlag string, sessionID model.SessionID) {
 	t.Helper()
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
@@ -309,20 +309,20 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	separator := slices.Index(record.Arguments, launch.ArgumentSeparator)
 	require.GreaterOrEqual(t, separator, 0)
 	claudeArgs := record.Arguments[separator+1:]
-	pluginOption := slices.Index(claudeArgs, launch.PluginDirOption)
-	require.GreaterOrEqual(t, pluginOption, 0, "%q", claudeArgs)
-	require.Less(t, pluginOption+1, len(claudeArgs))
-	require.Equal(t, launch.ContainerPluginDir, claudeArgs[pluginOption+1])
+	pluginFlagIndex := slices.Index(claudeArgs, launch.PluginDirFlag)
+	require.GreaterOrEqual(t, pluginFlagIndex, 0, "%q", claudeArgs)
+	require.Less(t, pluginFlagIndex+1, len(claudeArgs))
+	require.Equal(t, launch.ContainerPluginDir, claudeArgs[pluginFlagIndex+1])
 
-	foundOption, foundSession, err := sessionOf(record.Arguments)
+	foundFlag, foundSession, err := sessionOf(record.Arguments)
 	require.NoError(t, err)
-	require.Equal(t, sessionOption, foundOption)
+	require.Equal(t, sessionFlag, foundFlag)
 	require.Equal(t, string(sessionID), foundSession)
-	otherOption := launch.SessionIDOption
-	if sessionOption == launch.SessionIDOption {
-		otherOption = launch.ResumeOption
+	otherFlag := launch.SessionIDFlag
+	if sessionFlag == launch.SessionIDFlag {
+		otherFlag = launch.ResumeFlag
 	}
-	require.NotContains(t, claudeArgs, otherOption)
+	require.NotContains(t, claudeArgs, otherFlag)
 
 	settings, err := bridge.ReadSettings(mounts[launch.ContainerBridgeDir][0])
 	require.NoError(t, err)
@@ -385,7 +385,7 @@ func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	require.NoError(t, err)
 	session := f.sessionByInstance(t, ctx, instanceID)
 	record := f.waitForRecord(t, instanceID)
-	f.requireCommandLine(t, record, instanceID, launch.SessionIDOption, session.ID)
+	f.requireCommandLine(t, record, instanceID, launch.SessionIDFlag, session.ID)
 	f.requirePaneShows(t, ctx, instanceID, "starting session "+string(session.ID))
 	f.requireAskingAfterRefresh(t, ctx, instanceID, session.ID)
 }
@@ -412,7 +412,7 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, first, second)
 	record := f.waitForRecord(t, second)
-	f.requireCommandLine(t, record, second, launch.ResumeOption, session.ID)
+	f.requireCommandLine(t, record, second, launch.ResumeFlag, session.ID)
 	f.requirePaneShows(t, ctx, second, "resuming session "+string(session.ID))
 	f.requireAskingAfterRefresh(t, ctx, second, session.ID)
 }

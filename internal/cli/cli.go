@@ -14,10 +14,10 @@ import (
 var errUnknownCommand = errors.New("unknown command")
 
 const (
-	helpOption         = "--help"
-	shortHelpOption    = "-h"
-	helpPlumbingOption = "--help-plumbing"
-	versionOption      = "--version"
+	helpFlag         = "--help"
+	shortHelpFlag    = "-h"
+	helpPlumbingFlag = "--help-plumbing"
+	versionFlag      = "--version"
 )
 
 // command is one entry of the command table.
@@ -162,11 +162,11 @@ func Main() {
 func Run(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) == 1 {
 		switch args[0] {
-		case helpOption, shortHelpOption:
+		case helpFlag, shortHelpFlag:
 			return writeHelp(stdout, false)
-		case helpPlumbingOption:
+		case helpPlumbingFlag:
 			return writeHelp(stdout, true)
-		case versionOption:
+		case versionFlag:
 			_, err := fmt.Fprintf(stdout, "minime %s\n", version)
 			return err
 		}
@@ -202,7 +202,7 @@ func findCommand(args []string) (command, []string, error) {
 
 func unknownCommand(args []string) error {
 	return fmt.Errorf("%w %q. Run \"mm %s\" for the list of commands",
-		errUnknownCommand, strings.Join(args, " "), helpOption)
+		errUnknownCommand, strings.Join(args, " "), helpFlag)
 }
 
 func writeHelp(stdout io.Writer, shouldShowPlumbing bool) error {
@@ -221,9 +221,9 @@ func writeHelp(stdout io.Writer, shouldShowPlumbing bool) error {
 	lines = append(lines,
 		"",
 		"Options:",
-		fmt.Sprintf("  %s, %s\tShow this help.", shortHelpOption, helpOption),
-		fmt.Sprintf("  %s\tShow the help with the plumbing commands.", helpPlumbingOption),
-		fmt.Sprintf("  %s\tShow the version.", versionOption),
+		fmt.Sprintf("  %s, %s\tShow this help.", shortHelpFlag, helpFlag),
+		fmt.Sprintf("  %s\tShow the help with the plumbing commands.", helpPlumbingFlag),
+		fmt.Sprintf("  %s\tShow the version.", versionFlag),
 	)
 	table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	for _, line := range lines {

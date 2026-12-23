@@ -58,9 +58,9 @@ func TestUnknownCommandFails(t *testing.T) {
 
 func TestDefaultHelpHidesPlumbingCommands(t *testing.T) {
 	t.Parallel()
-	for _, option := range []string{helpOption, shortHelpOption} {
+	for _, flag := range []string{helpFlag, shortHelpFlag} {
 		var output bytes.Buffer
-		require.NoError(t, Run(context.Background(), []string{option}, &output))
+		require.NoError(t, Run(context.Background(), []string{flag}, &output))
 		for _, entry := range commandTable {
 			if entry.isPlumbing {
 				require.NotContains(t, output.String(), entry.name())
@@ -74,7 +74,7 @@ func TestDefaultHelpHidesPlumbingCommands(t *testing.T) {
 func TestPlumbingHelpShowsAllCommands(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer
-	require.NoError(t, Run(context.Background(), []string{helpPlumbingOption}, &output))
+	require.NoError(t, Run(context.Background(), []string{helpPlumbingFlag}, &output))
 	for _, entry := range commandTable {
 		require.Contains(t, output.String(), entry.name())
 	}

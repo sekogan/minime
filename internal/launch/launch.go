@@ -28,17 +28,17 @@ const (
 	ContainerJiraTokenPath = "/opt/minime/jira-token"
 )
 
-// The arguments of the instance command line. MountOption takes one
+// The arguments of the instance command line. MountFlag takes one
 // mount in the form "<host path>:<container path>:<mode>". The arguments
 // after the first ArgumentSeparator go to Claude Code. A second
-// ArgumentSeparator ends the options of Claude Code.
+// ArgumentSeparator ends the flags of Claude Code.
 const (
-	MountOption       = "--mount"
+	MountFlag         = "--mount"
 	ArgumentSeparator = "--"
-	PluginDirOption   = "--plugin-dir"
-	SessionIDOption   = "--session-id"
-	ResumeOption      = "--resume"
-	NameOption        = "--name"
+	PluginDirFlag     = "--plugin-dir"
+	SessionIDFlag     = "--session-id"
+	ResumeFlag        = "--resume"
+	NameFlag          = "--name"
 	ReadWriteMode     = "rw"
 	ReadOnlyMode      = "ro"
 	mountSeparator    = ":"
@@ -171,7 +171,7 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 //
 // A prompt that is not empty is the first message of the session. It
 // stands after a second ArgumentSeparator. So Claude Code never reads it
-// as an option. The prompt does not change the name.
+// as a flag. The prompt does not change the name.
 func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	sessionID := newSessionID()
 	instanceID := newInstanceID()
@@ -241,22 +241,22 @@ func (l *Launcher) openInstance(ctx context.Context, window Window, start claude
 }
 
 func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) []string {
-	sessionOption := SessionIDOption
+	sessionFlag := SessionIDFlag
 	if window.IsResume {
-		sessionOption = ResumeOption
+		sessionFlag = ResumeFlag
 	}
 	command := append([]string{}, l.config.InstanceCommand...)
 	command = append(command,
-		MountOption, mount(bridgeDir, ContainerBridgeDir, ReadWriteMode),
-		MountOption, mount(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
-		MountOption, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
-		MountOption, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
+		MountFlag, mount(bridgeDir, ContainerBridgeDir, ReadWriteMode),
+		MountFlag, mount(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
+		MountFlag, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
+		MountFlag, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
 		ArgumentSeparator,
-		PluginDirOption, ContainerPluginDir,
-		sessionOption, string(window.SessionID),
+		PluginDirFlag, ContainerPluginDir,
+		sessionFlag, string(window.SessionID),
 	)
 	if start.name != "" {
-		command = append(command, NameOption+"="+start.name)
+		command = append(command, NameFlag+"="+start.name)
 	}
 	if start.prompt != "" {
 		command = append(command, ArgumentSeparator, start.prompt)

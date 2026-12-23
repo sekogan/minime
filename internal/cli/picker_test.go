@@ -125,7 +125,7 @@ func TestDirectoriesCommandIsPlumbing(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found.isPlumbing)
 	var output bytes.Buffer
-	require.NoError(t, Run(context.Background(), []string{helpOption}, &output))
+	require.NoError(t, Run(context.Background(), []string{helpFlag}, &output))
 	require.NotContains(t, output.String(), found.name())
 }
 
