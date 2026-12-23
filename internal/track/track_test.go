@@ -205,6 +205,21 @@ func TestRefreshAppliesEachNewLineOnce(t *testing.T) {
 	require.Equal(t, []model.LogOffset{0, 2, 2}, f.logs.reads[firstInstance])
 }
 
+func TestLogOfAnInstanceThatLostItsSessionIsNotRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance, secondInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.startSession(t, secondSession, secondInstance)
+	f.logs.append(firstInstance, model.SessionStartedEvent{EventHeader: header(1, secondSession), Source: model.StartSourceResume})
+	f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(2, secondSession), PromptHead: "not read"})
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Empty(t, f.logs.reads[secondInstance])
+	moved := f.store.session(t, secondSession)
+	require.Equal(t, firstInstance, moved.InstanceID)
+	require.Empty(t, moved.PromptHead)
+}
+
 func TestSessionWithoutLiveInstanceBecomesStopped(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
