@@ -265,6 +265,9 @@ func (s Session) Validate() error {
 		if !s.IsLive() {
 			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, s.ID, s.State)
 		}
+		if s.HasStoppedDuringTurn {
+			return fmt.Errorf("%w %q: %s with the mark of a stop during a turn", ErrInvalidSession, s.ID, s.State)
+		}
 	default:
 		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, s.ID, s.State)
 	}

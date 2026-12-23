@@ -477,6 +477,33 @@ func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
 	require.Equal(t, all, m.AttentionCounts("instance-unknown"))
 }
 
+func TestValidateRejectsASessionWhoseFieldsDoNotFit(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, newSession(sessionA, instanceA).Validate())
+	require.NoError(t, newSession(sessionA, "").Validate())
+	for name, test := range map[string]struct {
+		change func(*Session)
+		want   error
+	}{
+		"no ID":                       {func(s *Session) { s.ID = "" }, ErrMissingInput},
+		"stopped and live":            {func(s *Session) { s.State = StateStopped }, ErrInvalidSession},
+		"ready without an instance":   {func(s *Session) { s.InstanceID = "" }, ErrInvalidSession},
+		"unknown state":               {func(s *Session) { s.State = "sleeping" }, ErrInvalidSession},
+		"live after a stop in a turn": {func(s *Session) { s.HasStoppedDuringTurn = true }, ErrInvalidSession},
+		"ready with an open dialog":   {func(s *Session) { s.StateBeforeDialog = StateWorking }, ErrInvalidSession},
+		"asking before the dialog":    {func(s *Session) { s.State, s.StateBeforeDialog = StateAsking, StateAsking }, ErrInvalidSession},
+		"unknown priority":            {func(s *Session) { s.Priority = "urgent" }, ErrInvalidSession},
+		"unknown priority, own error": {func(s *Session) { s.Priority = "urgent" }, ErrUnknownPriority},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			session := newSession(sessionA, instanceA)
+			test.change(&session)
+			require.ErrorIs(t, session.Validate(), test.want)
+		})
+	}
+}
+
 func TestValidateRejectsAnInvalidInstance(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, Instance{ID: instanceA}.Validate())
