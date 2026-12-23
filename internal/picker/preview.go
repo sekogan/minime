@@ -51,13 +51,9 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 }
 
 func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int) ([]string, error) {
-	m, err := l.store.Load(ctx)
+	session, err := l.store.SessionByID(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	session, found := m.Session(id)
-	if !found {
-		return nil, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	if !session.IsLive() {
 		tail, err := l.store.TranscriptTail(ctx, id)
@@ -124,21 +120,17 @@ func lastLines(lines []string, height int) []string {
 }
 
 func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, now time.Time) ([]string, error) {
-	m, err := l.store.Load(ctx)
+	ticket, sessions, err := l.store.TicketWithSessions(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if _, found := m.Ticket(id); !found {
-		return nil, fmt.Errorf("ticket %q: %w", id, model.ErrNotFound)
-	}
-	paneTitles, err := l.screen.PaneTitles(ctx)
+	names, err := l.sessionNames(ctx, sessions)
 	if err != nil {
 		return nil, err
 	}
-	names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.SessionsByTicket(id))}
 	shape := ticketListTable(names.projects, width)
 	lines := []string{paint(quietColor, shape.header())}
-	for _, session := range ticketSessionRows(m, shape.columns, id, names, now) {
+	for _, session := range ticketSessionRows(shape.columns, ticket, sessions, names, now) {
 		lines = append(lines, session.text)
 	}
 	return lines, nil

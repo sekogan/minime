@@ -23,7 +23,7 @@ const FieldSeparator = "\t"
 const (
 	glyphWidth     = 2
 	stateWordWidth = 8
-	minTicketWidth = 12
+	ticketWidth    = 12
 	minNameWidth   = 20
 	ageWidth       = 4
 	priorityWidth  = 1
@@ -184,8 +184,8 @@ type table struct {
 // sessionsTable returns the table of the sessions view. Its lines fill
 // the width in terminal cells. The projects are the project names of its
 // sessions.
-func sessionsTable(m *model.Model, projects map[model.SessionID]string, width int) table {
-	ticket := ticketColumn(m)
+func sessionsTable(projects map[model.SessionID]string, width int) table {
+	ticket := ticketColumn()
 	project := projectColumn(projects)
 	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{ticket, project, lastColumn(nameHeader, width, ticket, project)}}
 }
@@ -193,8 +193,8 @@ func sessionsTable(m *model.Model, projects map[model.SessionID]string, width in
 // ticketsTable returns the table of the tickets view. Its lines fill the
 // width in terminal cells. The word column shows the kind of a ticket. A
 // ticket is never unread. So the mark column has no name.
-func ticketsTable(m *model.Model, width int) table {
-	ticket := ticketColumn(m)
+func ticketsTable(width int) table {
+	ticket := ticketColumn()
 	sessions := column{name: sessionsHeader, width: utf8.RuneCountInString(sessionsHeader), text: func(cells rowCells) string { return cells.sessions }}
 	return table{wordHeader: kindHeader, columns: []column{ticket, sessions, lastColumn(titleHeader, width, ticket, sessions)}}
 }
@@ -206,9 +206,9 @@ func ticketListTable(projects map[model.SessionID]string, width int) table {
 	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{project, lastColumn(nameHeader, width, project)}}
 }
 
-// ticketColumn returns the column of the ticket IDs.
-func ticketColumn(m *model.Model) column {
-	return column{name: ticketIDHeader, width: ticketColumnWidth(m), text: func(cells rowCells) string { return cells.ticket }}
+// ticketColumn returns the column of the ticket IDs. A longer ID is cut.
+func ticketColumn() column {
+	return column{name: ticketIDHeader, width: ticketWidth, text: func(cells rowCells) string { return cells.ticket }}
 }
 
 // lastColumn returns the last column of a table of the width. It has the
@@ -276,27 +276,6 @@ func glyphCell(glyph string) string {
 	return glyph
 }
 
-// ticketColumnWidth returns the width of the ticket column. The column
-// holds the longest ticket ID of the model in full. A cut ID would not
-// match its own rows.
-func ticketColumnWidth(m *model.Model) int {
-	width := minTicketWidth
-	for _, ticket := range m.Tickets() {
-		width = max(width, utf8.RuneCountInString(cleanLine(string(ticket.ID))))
-	}
-	return width
-}
-
-// StoreReader reads the stored model.
-type StoreReader interface {
-	// Load returns the stored model. A change of it is never written.
-	Load(ctx context.Context) (*model.Model, error)
-	// TranscriptTail returns the last messages of the transcript at the
-	// last end of a turn, oldest first. It can be empty. An unknown
-	// session is an error that wraps model.ErrNotFound.
-	TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error)
-}
-
 // Screen shows the windows of instances to the user.
 type Screen interface {
 	// Show shows the window of the instance to the user.
@@ -314,7 +293,7 @@ type Screen interface {
 
 // List prints the rows and the previews of the picker.
 type List struct {
-	store       StoreReader
+	store       Store
 	refresher   Refresher
 	screen      Screen
 	directories Directories
@@ -323,12 +302,12 @@ type List struct {
 	prompts     []SessionPrompt
 }
 
-// NewList returns a list that reads the model from the store. The
+// NewList returns a list that reads the store. The
 // refresher brings the model up to date before the rows. The directory
 // menu walks the home directory. The masks give the project names of the
 // sessions. The first mask that matches wins. Each session prompt adds
 // a row to a ticket list.
-func NewList(store StoreReader, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, prompts []SessionPrompt) *List {
+func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, prompts []SessionPrompt) *List {
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, prompts: prompts}
 }
 
@@ -362,37 +341,21 @@ func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID m
 }
 
 func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
-	m, err := l.store.Load(ctx)
-	if err != nil {
-		return err
-	}
 	var shape table
 	var rows []row
+	var err error
 	switch {
 	case ticketID != model.NoTicket:
-		paneTitles, err := l.screen.PaneTitles(ctx)
-		if err != nil {
-			return err
-		}
-		names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.SessionsByTicket(ticketID))}
-		shape = ticketListTable(names.projects, width)
-		rows, err = ticketRows(m, shape.columns, ticketID, l.prompts, names, now)
-		if err != nil {
-			return err
-		}
+		shape, rows, err = l.ticketRows(ctx, ticketID, width, now)
 	case view == SessionsView:
-		paneTitles, err := l.screen.PaneTitles(ctx)
-		if err != nil {
-			return err
-		}
-		names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.Sessions())}
-		shape = sessionsTable(m, names.projects, width)
-		rows = sessionsViewRows(m, shape.columns, names, now)
+		shape, rows, err = l.sessionsViewRows(ctx, width, now)
 	case view == TicketsView:
-		shape = ticketsTable(m, width)
-		rows = ticketsViewRows(m, shape.columns, now)
+		shape, rows, err = l.ticketsViewRows(ctx, width, now)
 	default:
 		return fmt.Errorf("%w %q", errBadMode, view)
+	}
+	if err != nil {
+		return err
 	}
 	header := row{text: shape.header()}
 	for _, r := range append([]row{header}, rows...) {
@@ -411,41 +374,60 @@ func writeRow(w io.Writer, r row) error {
 	return err
 }
 
-func sessionsViewRows(m *model.Model, columns []column, names sessionNames, now time.Time) []row {
+func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
+	summaries, err := l.store.SessionSummaries(ctx)
+	if err != nil {
+		return table{}, nil, err
+	}
+	sessions := make([]model.Session, 0, len(summaries))
+	for _, summary := range summaries {
+		sessions = append(sessions, summary.Session)
+	}
+	names, err := l.sessionNames(ctx, sessions)
+	if err != nil {
+		return table{}, nil, err
+	}
+	shape := sessionsTable(names.projects, width)
 	var rows []row
-	for _, session := range m.Sessions() {
-		rows = append(rows, sessionListRow(columns, session, m.EffectivePriority(session), names, now))
+	for _, summary := range summaries {
+		rows = append(rows, sessionListRow(shape.columns, summary, names, now))
 	}
 	sortRows(rows)
-	return append(rows, actionRow(startFreeSessionRowID(), "create a new free session..."))
+	return shape, append(rows, actionRow(startFreeSessionRowID(), "create a new free session...")), nil
 }
 
 // ticketsViewRows returns a row for each ticket. The ticket with the
 // latest activity comes first. A row shows the number of the sessions of
-// its ticket.
-func ticketsViewRows(m *model.Model, columns []column, now time.Time) []row {
+// its ticket. A ticket is never unread.
+//
+// TODO(design): the model keeps no activity time of a ticket itself. The last activity is that of its sessions.
+func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
+	summaries, err := l.store.TicketSummaries(ctx)
+	if err != nil {
+		return table{}, nil, err
+	}
+	shape := ticketsTable(width)
 	var rows []row
-	for _, ticket := range m.Tickets() {
-		sessions := m.SessionsByTicket(ticket.ID)
-		activity := ticketActivity(sessions)
+	for _, summary := range summaries {
+		ticket := summary.Ticket
 		style, word := ticketStyle(ticket)
 		rows = append(rows, row{
 			id: ticketRowID(ticket.ID),
-			text: rowText(columns, style, rowCells{
+			text: rowText(shape.columns, style, rowCells{
 				word:     word,
 				priority: ticket.Priority,
 				ticket:   cleanLine(string(ticket.ID)),
-				sessions: strconv.Itoa(len(sessions)),
+				sessions: strconv.Itoa(summary.SessionCount),
 				name:     cleanLine(ticket.Title),
-				age:      age(activity, now),
+				age:      age(summary.LastActivity, now),
 			}),
-			activity: activity,
+			activity: summary.LastActivity,
 		})
 	}
 	slices.SortStableFunc(rows, func(a, b row) int {
 		return b.activity.Compare(a.activity)
 	})
-	return rows
+	return shape, rows, nil
 }
 
 // ticketHeader returns the header lines of the ticket list of the
@@ -470,26 +452,32 @@ func ticketHeader(ticket model.Ticket) []string {
 // ticketRows returns the rows of the ticket list. The sessions come
 // first. The action rows follow. A row for each session prompt comes
 // right before the row that creates a plain session.
-func ticketRows(m *model.Model, columns []column, ticketID model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
-	if _, found := m.Ticket(ticketID); !found {
-		return nil, fmt.Errorf("ticket %q: %w", ticketID, model.ErrNotFound)
+func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width int, now time.Time) (table, []row, error) {
+	ticket, sessions, err := l.store.TicketWithSessions(ctx, ticketID)
+	if err != nil {
+		return table{}, nil, err
 	}
-	rows := ticketSessionRows(m, columns, ticketID, names, now)
-	for _, prompt := range prompts {
+	names, err := l.sessionNames(ctx, sessions)
+	if err != nil {
+		return table{}, nil, err
+	}
+	shape := ticketListTable(names.projects, width)
+	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
+	for _, prompt := range l.prompts {
 		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, prompt.name), "create a new session: "+cleanLine(prompt.name)+"..."))
 	}
 	rows = append(rows, actionRow(startTicketSessionRowID(ticketID), "create a new session..."))
 	rows = append(rows, actionRow(updateTicketRowID(ticketID), "update from Jira"))
-	if m.CanRemoveTicket(ticketID) {
+	if len(sessions) == 0 {
 		rows = append(rows, actionRow(forgetTicketRowID(ticketID), "forget this ticket"))
 	}
-	return rows, nil
+	return shape, rows, nil
 }
 
-func ticketSessionRows(m *model.Model, columns []column, ticketID model.TicketID, names sessionNames, now time.Time) []row {
+func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
 	var rows []row
-	for _, session := range m.SessionsByTicket(ticketID) {
-		rows = append(rows, sessionListRow(columns, session, m.EffectivePriority(session), names, now))
+	for _, session := range sessions {
+		rows = append(rows, sessionListRow(columns, model.SessionSummary{Session: session, TicketPriority: ticket.Priority}, names, now))
 	}
 	sortRows(rows)
 	return rows
@@ -504,7 +492,22 @@ type sessionNames struct {
 	projects   map[model.SessionID]string
 }
 
-func sessionListRow(columns []column, session model.Session, priority model.Priority, names sessionNames, now time.Time) row {
+// sessionNames returns the names that the rows of the sessions show.
+func (l *List) sessionNames(ctx context.Context, sessions []model.Session) (sessionNames, error) {
+	paneTitles, err := l.screen.PaneTitles(ctx)
+	if err != nil {
+		return sessionNames{}, err
+	}
+	instances, err := l.store.Instances(ctx)
+	if err != nil {
+		return sessionNames{}, err
+	}
+	return sessionNames{paneTitles: foregroundTitles(instances, paneTitles), projects: l.projectNames(sessions)}, nil
+}
+
+func sessionListRow(columns []column, summary model.SessionSummary, names sessionNames, now time.Time) row {
+	session := summary.Session
+	priority := summary.EffectivePriority()
 	ticket := noTicketMark
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
@@ -528,12 +531,12 @@ func sessionListRow(columns []column, session model.Session, priority model.Prio
 
 // foregroundTitles returns the pane titles by the foreground session of
 // each instance.
-func foregroundTitles(m *model.Model, paneTitles map[model.InstanceID]string) map[model.SessionID]string {
+func foregroundTitles(instances []model.Instance, paneTitles map[model.InstanceID]string) map[model.SessionID]string {
 	titles := make(map[model.SessionID]string, len(paneTitles))
-	for instanceID, title := range paneTitles {
-		session, found := m.ForegroundSession(instanceID)
-		if found {
-			titles[session.ID] = title
+	for _, instance := range instances {
+		title, ok := paneTitles[instance.ID]
+		if ok && instance.ForegroundSessionID != "" {
+			titles[instance.ForegroundSessionID] = title
 		}
 	}
 	return titles
@@ -559,20 +562,6 @@ func sessionGroup(session model.Session) int {
 	default:
 		return pastGroup
 	}
-}
-
-// ticketActivity returns the last activity of a ticket. A ticket is never
-// unread.
-//
-// TODO(design): the model keeps no activity time of a ticket itself. The last activity is that of its sessions.
-func ticketActivity(sessions []model.Session) time.Time {
-	var last time.Time
-	for _, session := range sessions {
-		if session.StateSince.After(last) {
-			last = session.StateSince
-		}
-	}
-	return last
 }
 
 // sortRows orders the rows by their group. Inside the needs-action and

@@ -39,14 +39,37 @@ var (
 	errBadMode          = errors.New("bad mode of the menu")
 )
 
-// Store keeps the model.
+// Store keeps the sessions, the tickets and the instances. An unknown ID
+// is an error that wraps model.ErrNotFound.
 type Store interface {
-	// Load returns the stored model for reading. A change of it is never
-	// written.
-	Load(ctx context.Context) (*model.Model, error)
-	// UpdateModel loads the model under the lock, runs change and writes the
-	// changes. If change returns an error, nothing is written.
-	UpdateModel(ctx context.Context, change func(*model.Model) error) error
+	// Update runs change in one write transaction. If change returns an
+	// error, nothing is written.
+	Update(ctx context.Context, change func() error) error
+
+	SessionSummaries(ctx context.Context) ([]model.SessionSummary, error)
+	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
+	// ForegroundSession also returns model.ErrNotFound for an instance
+	// without a foreground session.
+	ForegroundSession(ctx context.Context, instanceID model.InstanceID) (model.Session, error)
+	Instances(ctx context.Context) ([]model.Instance, error)
+	TicketSummaries(ctx context.Context) ([]model.TicketSummary, error)
+	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
+	// WorkDirs returns one item for each pair of a directory and a
+	// ticket.
+	WorkDirs(ctx context.Context) ([]model.WorkDirUse, error)
+	// TranscriptTail returns the last messages of the transcript at the
+	// last end of a turn, oldest first. It can be empty.
+	TranscriptTail(ctx context.Context, sessionID model.SessionID) ([]model.TranscriptMessage, error)
+
+	UpdateSession(ctx context.Context, session model.Session) error
+	// AddTicket returns an error that wraps model.ErrAlreadyExists for a
+	// stored ID.
+	AddTicket(ctx context.Context, ticket model.Ticket) error
+	UpdateTicket(ctx context.Context, ticket model.Ticket) error
+	// RemoveTicket returns an error that wraps model.ErrInUse for a
+	// ticket with a session.
+	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 }
 
 // Refresher brings the stored model up to date with the bridge logs and
@@ -333,12 +356,16 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		return err
 	}
 	if currentID != "" {
-		err = p.store.UpdateModel(ctx, func(m *model.Model) error {
-			session, found := m.ForegroundSession(currentID)
-			if !found {
+		err = p.store.Update(ctx, func() error {
+			session, err := p.store.ForegroundSession(ctx, currentID)
+			if errors.Is(err, model.ErrNotFound) {
 				return nil
 			}
-			return m.MarkSeen(session.ID, now())
+			if err != nil {
+				return err
+			}
+			session.MarkSeen(now())
+			return p.store.UpdateSession(ctx, session)
 		})
 		if err != nil {
 			return err
@@ -406,13 +433,9 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	if ticketID == model.NoTicket {
 		return prompt, nil, nil
 	}
-	m, err := p.store.Load(ctx)
+	ticket, err := p.store.TicketByID(ctx, ticketID)
 	if err != nil {
 		return "", nil, err
-	}
-	ticket, found := m.Ticket(ticketID)
-	if !found {
-		return "", nil, fmt.Errorf("ticket %q: %w", ticketID, model.ErrNotFound)
 	}
 	if menu.Kind == DirectoryMenu {
 		return ticketPrompt(ticketID, prompt), nil, nil
@@ -488,9 +511,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case directoryRow:
 		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:
-		err = p.store.UpdateModel(ctx, func(m *model.Model) error {
-			return m.RemoveTicket(model.TicketID(value))
-		})
+		err = p.store.RemoveTicket(ctx, model.TicketID(value))
 		if err != nil {
 			return Menu{}, false, err
 		}
@@ -507,13 +528,9 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 }
 
 func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.Time) error {
-	m, err := p.store.Load(ctx)
+	session, err := p.store.SessionByID(ctx, id)
 	if err != nil {
 		return err
-	}
-	session, found := m.Session(id)
-	if !found {
-		return fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	if !session.IsLive() {
 		instanceID, err := p.launcher.Resume(ctx, id, now)
@@ -526,8 +543,13 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	if err != nil {
 		return err
 	}
-	return p.store.UpdateModel(ctx, func(m *model.Model) error {
-		return m.MarkSeen(id, now)
+	return p.store.Update(ctx, func() error {
+		session, err := p.store.SessionByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		session.MarkSeen(now)
+		return p.store.UpdateSession(ctx, session)
 	})
 }
 
@@ -571,9 +593,7 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 	if ticket.ID != id {
 		return fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
-	return p.store.UpdateModel(ctx, func(m *model.Model) error {
-		return m.UpdateTicket(ticket)
-	})
+	return p.store.UpdateTicket(ctx, ticket)
 }
 
 // acceptText acts on typed text that matches no row. Text in the form
@@ -586,13 +606,12 @@ func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, 
 	if !ok {
 		return model.NoTicket, fmt.Errorf("%w: %q", errNoAction, query)
 	}
-	m, err := p.store.Load(ctx)
-	if err != nil {
-		return model.NoTicket, err
-	}
-	ticket, found := m.Ticket(id)
-	if found {
+	ticket, err := p.store.TicketByID(ctx, id)
+	if err == nil {
 		return ticket.ID, nil
+	}
+	if !errors.Is(err, model.ErrNotFound) {
+		return model.NoTicket, err
 	}
 	ticket, err = p.tickets.Fetch(ctx, id)
 	if err != nil {
@@ -601,8 +620,12 @@ func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, 
 	if _, ok := parseTicketID(string(ticket.ID)); !ok {
 		return model.NoTicket, fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
-	err = p.store.UpdateModel(ctx, func(m *model.Model) error {
-		return m.AddTicket(ticket)
+	err = p.store.Update(ctx, func() error {
+		err := p.store.AddTicket(ctx, ticket)
+		if errors.Is(err, model.ErrAlreadyExists) {
+			return p.store.UpdateTicket(ctx, ticket)
+		}
+		return err
 	})
 	if err != nil {
 		return model.NoTicket, err

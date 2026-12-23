@@ -71,7 +71,7 @@ func (l *List) WriteDirectories(ctx context.Context, w io.Writer, mode Mode, tic
 }
 
 func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID model.TicketID) error {
-	m, err := l.store.Load(ctx)
+	uses, err := l.store.WorkDirs(ctx)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID
 		return err
 	}
 	written := 0
-	for _, dir := range recentDirectories(m, ticketID) {
+	for _, dir := range recentDirectories(uses, ticketID) {
 		if written == maxRecentDirectories {
 			break
 		}
@@ -109,21 +109,21 @@ type workDirectory struct {
 
 // recentDirectories returns the distinct work directories of the
 // sessions in the order of the recent directories.
-func recentDirectories(m *model.Model, ticketID model.TicketID) []string {
+func recentDirectories(uses []model.WorkDirUse, ticketID model.TicketID) []string {
 	byDir := map[string]*workDirectory{}
 	var found []*workDirectory
-	for _, session := range m.Sessions() {
-		directory, ok := byDir[session.WorkDir]
+	for _, use := range uses {
+		directory, ok := byDir[use.WorkDir]
 		if !ok {
-			directory = &workDirectory{dir: session.WorkDir}
-			byDir[session.WorkDir] = directory
+			directory = &workDirectory{dir: use.WorkDir}
+			byDir[use.WorkDir] = directory
 			found = append(found, directory)
 		}
-		if ticketID != model.NoTicket && session.TicketID == ticketID {
+		if ticketID != model.NoTicket && use.TicketID == ticketID {
 			directory.isOfTicketSession = true
 		}
-		if session.StateSince.After(directory.activity) {
-			directory.activity = session.StateSince
+		if use.LastActivity.After(directory.activity) {
+			directory.activity = use.LastActivity
 		}
 	}
 	slices.SortFunc(found, func(a, b *workDirectory) int {
