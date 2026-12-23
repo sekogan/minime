@@ -70,6 +70,8 @@ Tests may also import testify.
 - The second result of a search is "found". A search is a function that
   looks for one item. The linter rejects "exists", "isFound", "isHeld"
   and "isKnown".
+- Two such results in one scope get their own words, such as
+  "hasPrefix" and "hasSuffix".
 - A variable, parameter or field of an ID type ends in "ID". Plain "id"
   is fine if only one ID is in sight. Test values such as "ticketA" and
   fields that mirror a JSON key need no suffix.
