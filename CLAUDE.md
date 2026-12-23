@@ -64,6 +64,30 @@ Tests may also import testify.
 - A non-critical feature degrades on a failure. It does not block a
   critical feature.
 
+## Names in the code
+
+- The second result of a map read, a type assertion or a parse is "ok".
+- The second result of a search is "found". A search is a function that
+  looks for one item.
+- A variable, parameter or field of an ID type ends in "ID". Plain "id"
+  is fine if only one ID is in sight. Test values such as "ticketA" and
+  fields that mirror a JSON key need no suffix.
+- A conversion is "XFromY". A lookup is "XByY". Do not write "XOfY".
+- A function that builds a value is "newX". No other name starts with
+  "new".
+- A new boolean variable or field has no "is" or "has". Old ones can
+  stay. Functions and methods that answer a question keep "Is" and "Has".
+- Use the short forms "dir", "perm", "max" and "min" for variables and
+  constants.
+- An argument such as "--name" of a program is a flag. A tmux option
+  stays an option.
+- An exported method that only checks its value is "Validate". It returns
+  an error.
+- An exported function that writes to an "io.Writer" starts with "Write"
+  or "Print".
+- A new interface with one method takes the name of the method plus "er".
+- Prefer the word of the Go standard library to a new project word.
+
 ## The CLI
 
 - A command has two words after "mm": a topic, then an action or a
