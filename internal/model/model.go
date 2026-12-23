@@ -118,10 +118,10 @@ var TicketKinds = []TicketKind{
 	TicketKindBug, TicketKindTask, TicketKindStory, TicketKindEpic, TicketKindSubtask, TicketKindOther,
 }
 
-// RecordedTicketKind returns the kind that a ticket or a log line names.
-// An empty kind means TicketKindOther. A kind that is not in TicketKinds
+// NormalizeTicketKind returns the kind of a ticket. It returns
+// TicketKindOther for an empty kind. A kind that is not in TicketKinds
 // is an error that wraps ErrUnknownTicketKind.
-func RecordedTicketKind(kind TicketKind) (TicketKind, error) {
+func NormalizeTicketKind(kind TicketKind) (TicketKind, error) {
 	if kind == "" {
 		return TicketKindOther, nil
 	}
@@ -150,17 +150,16 @@ var Priorities = []Priority{PriorityMinor, PriorityMajor, PriorityCritical, Prio
 // priority.
 const DefaultPriority = PriorityMajor
 
-// RecordedPriority returns the priority that a session, a ticket or a log
-// line names. An empty priority is NoPriority. A priority that is not in
-// Priorities is an error that wraps ErrUnknownPriority.
-func RecordedPriority(priority Priority) (Priority, error) {
-	if priority == NoPriority {
-		return NoPriority, nil
+// Validate returns an error that wraps ErrUnknownPriority for a priority
+// that is not in Priorities. NoPriority is valid.
+func (p Priority) Validate() error {
+	if p == NoPriority {
+		return nil
 	}
-	if !slices.Contains(Priorities, priority) {
-		return NoPriority, fmt.Errorf("%w %q", ErrUnknownPriority, priority)
+	if !slices.Contains(Priorities, p) {
+		return fmt.Errorf("%w %q", ErrUnknownPriority, p)
 	}
-	return priority, nil
+	return nil
 }
 
 // ComparePriorities returns a negative number if a is lower than b, zero
@@ -251,10 +250,10 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 }
 
 func checkTicket(ticket Ticket) error {
-	if _, err := RecordedTicketKind(ticket.Kind); err != nil {
+	if _, err := NormalizeTicketKind(ticket.Kind); err != nil {
 		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
 	}
-	if _, err := RecordedPriority(ticket.Priority); err != nil {
+	if err := ticket.Priority.Validate(); err != nil {
 		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
 	}
 	return nil
@@ -269,7 +268,7 @@ func (m *Model) checkSession(session Session) error {
 			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownTicket, session.TicketID)
 		}
 	}
-	if _, err := RecordedPriority(session.Priority); err != nil {
+	if err := session.Priority.Validate(); err != nil {
 		return fmt.Errorf("%w %q: %w", ErrInvalidSession, session.ID, err)
 	}
 	switch session.State {

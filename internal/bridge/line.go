@@ -248,15 +248,14 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
 		}
-		kind, err := model.RecordedTicketKind(decoded.Kind)
+		kind, err := model.NormalizeTicketKind(decoded.Kind)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
-		priority, err := model.RecordedPriority(decoded.Priority)
-		if err != nil {
+		if err := decoded.Priority.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
-		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind, Priority: priority}
+		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind, Priority: decoded.Priority}
 		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUntie:
 		return model.TicketUntiedEvent{EventHeader: header}, nil
@@ -264,11 +263,10 @@ func eventOfLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Priority == model.NoPriority {
 			return nil, fmt.Errorf("%w: no priority in a %q line", errBadLine, decoded.Event)
 		}
-		priority, err := model.RecordedPriority(decoded.Priority)
-		if err != nil {
+		if err := decoded.Priority.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
-		return model.PrioritySetEvent{EventHeader: header, Priority: priority}, nil
+		return model.PrioritySetEvent{EventHeader: header, Priority: decoded.Priority}, nil
 	case eventEnd:
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:

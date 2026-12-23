@@ -108,7 +108,7 @@ func setSessionPriority(stdout io.Writer, bridgeDirectory, typed string, now tim
 	if priority == model.NoPriority {
 		return fmt.Errorf("%w: priority", model.ErrMissingInput)
 	}
-	if _, err := model.RecordedPriority(priority); err != nil {
+	if err := priority.Validate(); err != nil {
 		return fmt.Errorf("%w: want one of %q", err, model.Priorities)
 	}
 	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))

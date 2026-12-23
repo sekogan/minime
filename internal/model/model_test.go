@@ -325,14 +325,11 @@ func TestFreeSessionUsesItsOwnPriority(t *testing.T) {
 	}
 }
 
-func TestRecordedPriorityRejectsAnUnknownValue(t *testing.T) {
+func TestPriorityValidateRejectsAnUnknownValue(t *testing.T) {
 	t.Parallel()
-	_, err := RecordedPriority("urgent")
-	require.ErrorIs(t, err, ErrUnknownPriority)
+	require.ErrorIs(t, Priority("urgent").Validate(), ErrUnknownPriority)
 	for _, priority := range append([]Priority{NoPriority}, Priorities...) {
-		recorded, err := RecordedPriority(priority)
-		require.NoError(t, err)
-		require.Equal(t, priority, recorded)
+		require.NoError(t, priority.Validate())
 	}
 }
 

@@ -64,7 +64,7 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 			session.TicketID = NoTicket
 		})
 	case PrioritySetEvent:
-		if _, err := RecordedPriority(typed.Priority); err != nil || typed.Priority == NoPriority {
+		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
 		}
 		m.changeCurrentSession(instanceID, header, func(session *Session) {
