@@ -20,7 +20,7 @@ import (
 //	{"jira-url":"https://api.atlassian.com/ex/jira/<cloud ID>","jira-user":"user@example.com"}
 const SettingsFileName = "settings.json"
 
-const settingsFilePermissions = 0o644
+const settingsFilePerm = 0o644
 
 // Settings are the values that a command inside the container needs
 // from the host. The Jira token is not one of them. It has its own file.
@@ -54,7 +54,7 @@ func (r *Root) WriteSettings(instanceID model.InstanceID, settings Settings) err
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, SettingsFileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, settingsFilePermissions)
+	file, err := os.OpenFile(filepath.Join(dir, SettingsFileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, settingsFilePerm)
 	if err != nil {
 		return err
 	}

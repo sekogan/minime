@@ -14,8 +14,8 @@ import (
 // read them. The file names the account of the user and the path of the
 // token.
 const (
-	configDirectoryMode os.FileMode = 0o700
-	configFileMode      os.FileMode = 0o600
+	configDirPerm  os.FileMode = 0o700
+	configFilePerm os.FileMode = 0o600
 )
 
 // exampleConfig is the config file that "mm config init" writes. Its
@@ -41,11 +41,11 @@ func initConfig(lookup func(string) (string, bool), stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	err = os.MkdirAll(filepath.Dir(path), configDirectoryMode)
+	err = os.MkdirAll(filepath.Dir(path), configDirPerm)
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, configFileMode)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, configFilePerm)
 	if err != nil {
 		return fmt.Errorf("create the config file: %w", err)
 	}

@@ -32,8 +32,8 @@ const (
 	filesRoot        = "files"
 	versionHexLength = 16
 	temporaryPattern = ".new-*"
-	directoryMode    = 0o755
-	fileMode         = 0o644
+	dirPerm          = 0o755
+	filePerm         = 0o644
 	versionSeparator = 0
 )
 
@@ -71,7 +71,7 @@ func Install(root string) (string, error) {
 	if isDir(target) {
 		return target, nil
 	}
-	err = os.MkdirAll(root, directoryMode)
+	err = os.MkdirAll(root, dirPerm)
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +114,7 @@ func hashFiles(files fs.FS) (string, error) {
 }
 
 func writeFiles(files fs.FS, target string) error {
-	err := os.Chmod(target, directoryMode)
+	err := os.Chmod(target, dirPerm)
 	if err != nil {
 		return err
 	}
@@ -124,13 +124,13 @@ func writeFiles(files fs.FS, target string) error {
 		}
 		destination := filepath.Join(target, filepath.FromSlash(name))
 		if entry.IsDir() {
-			return os.Mkdir(destination, directoryMode)
+			return os.Mkdir(destination, dirPerm)
 		}
 		content, err := fs.ReadFile(files, name)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(destination, content, fileMode)
+		return os.WriteFile(destination, content, filePerm)
 	})
 }
 

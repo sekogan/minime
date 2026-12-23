@@ -32,9 +32,9 @@ const (
 	maxPromptHeadRunes   = 80
 	maxResponseTailRunes = 200
 
-	lastLineReadSize   = 4096
-	logFilePermissions = 0o644
-	logFileOpenFlags   = os.O_WRONLY | os.O_APPEND | os.O_CREATE
+	lastLineReadSize = 4096
+	logFilePerm      = 0o644
+	logFileOpenFlags = os.O_WRONLY | os.O_APPEND | os.O_CREATE
 
 	transcriptCustomTitle = "custom-title"
 	transcriptAITitle     = "ai-title"
@@ -317,7 +317,7 @@ func (r *Reporter) appendEvent(event model.SessionEvent) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(r.logPath, logFileOpenFlags, logFilePermissions)
+	file, err := os.OpenFile(r.logPath, logFileOpenFlags, logFilePerm)
 	if err != nil {
 		return err
 	}

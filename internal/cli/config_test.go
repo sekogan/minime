@@ -69,10 +69,10 @@ func TestConfigInitWritesTheExample(t *testing.T) {
 	require.Contains(t, output.String(), path)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	require.Equal(t, configFileMode, info.Mode().Perm())
+	require.Equal(t, configFilePerm, info.Mode().Perm())
 	info, err = os.Stat(filepath.Dir(path))
 	require.NoError(t, err)
-	require.Equal(t, configDirectoryMode, info.Mode().Perm())
+	require.Equal(t, configDirPerm, info.Mode().Perm())
 }
 
 func TestConfigInitLeavesAnExistingFile(t *testing.T) {

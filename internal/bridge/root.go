@@ -15,7 +15,7 @@ import (
 // LogFileName is the name of the log in a bridge directory.
 const LogFileName = "log"
 
-const bridgeDirectoryPermissions = 0o700
+const bridgeDirPerm = 0o700
 
 var (
 	errBadInstance     = errors.New("bad instance ID")
@@ -97,15 +97,15 @@ func (r *Root) CreateBridge(instanceID model.InstanceID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = os.MkdirAll(r.dir, bridgeDirectoryPermissions)
+	err = os.MkdirAll(r.dir, bridgeDirPerm)
 	if err != nil {
 		return "", err
 	}
-	err = os.Mkdir(dir, bridgeDirectoryPermissions)
+	err = os.Mkdir(dir, bridgeDirPerm)
 	if err != nil {
 		return "", err
 	}
-	log, err := os.OpenFile(filepath.Join(dir, LogFileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, logFilePermissions)
+	log, err := os.OpenFile(filepath.Join(dir, LogFileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, logFilePerm)
 	if err != nil {
 		return "", err
 	}

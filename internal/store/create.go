@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	privateDirPattern    = ".new-*"
-	journalMode          = "wal"
-	walSuffix            = "-wal"
-	sharedMemorySuffix   = "-shm"
-	directoryPermissions = 0o700
-	databasePermissions  = 0o600
+	privateDirPattern  = ".new-*"
+	journalMode        = "wal"
+	walSuffix          = "-wal"
+	sharedMemorySuffix = "-shm"
+	dirPerm            = 0o700
+	databasePerm       = 0o600
 )
 
 //go:embed schema.sql
@@ -39,7 +39,7 @@ func Create(ctx context.Context, root string, m *model.Model) error {
 	if root == "" {
 		return errMissingRoot
 	}
-	err := os.MkdirAll(root, directoryPermissions)
+	err := os.MkdirAll(root, dirPerm)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func checkNoStaleFile(database, suffix string) error {
 }
 
 func writeNewDatabase(ctx context.Context, path string, m *model.Model) error {
-	err := os.WriteFile(path, nil, databasePermissions)
+	err := os.WriteFile(path, nil, databasePerm)
 	if err != nil {
 		return err
 	}
