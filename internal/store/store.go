@@ -206,7 +206,7 @@ func checkSchemaVersion(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("%w %d: this \"mm\" knows version %d. Install a newer \"mm\"", errSchemaVersion, version, schemaVersion)
 	}
 	if version != schemaVersion {
-		return fmt.Errorf("%w %d: this \"mm\" needs version %d. Run \"mm store upgrade\"", errSchemaVersion, version, schemaVersion)
+		return fmt.Errorf("%w %d: this \"mm\" needs version %d", errSchemaVersion, version, schemaVersion)
 	}
 	return nil
 }

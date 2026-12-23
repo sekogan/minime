@@ -119,38 +119,11 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Close every open picker.
-4. Run "mm --version". If it prints a version before 0.9.0, follow
+4. Run "mm --version". If it prints a version before 0.10.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 5. Run "make install". Running sessions keep the old binary until they
    end.
-
-This version needs schema version 2 of the database. A database of version
-0.9 has schema version 1. "mm" then prints an error that names the command
-"mm store upgrade". Run it once. You can also install and upgrade at once:
-
-```
-make install && "$HOME/.local/bin/mm" store upgrade
-```
-
-The command fails if the database needs no upgrade. It changes nothing
-then. Sessions keep running, and tmux needs no restart.
-
-The upgrade keeps the old database as "model-v1.db" in the data
-directory. "mm" never deletes this copy. Delete it when you do not need
-it any more. To go back to the old version:
-
-1. Close every open picker. Run "tmux set-option -g status off" to stop
-   the counter.
-2. Move "model.db" away. Move "model.db-wal" and "model.db-shm" too, if
-   they exist.
-3. Rename "model-v1.db" to "model.db". A tmux hook can create an empty
-   "model.db" after step 2. Replace that file.
-4. Run "git checkout v0.9.1" and then "make install". Run
-   "git switch master" before the next "git pull".
-5. Run "tmux set-option -g status on".
-
-The changes since the upgrade are lost then.
 
 ### Update from a much older version
 
@@ -161,11 +134,12 @@ help with such a change. So do not skip the versions of this list:
   file.
 - v0.9.1: the sessions and the tickets move from JSON files into the
   database.
+- v0.10.2: the database gets schema version 2.
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.9.1" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.10.2" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -173,14 +147,17 @@ the list:
 Then run "git switch master" and update as described above.
 
 Did you already install a version that is too new? "mm --version" does not
-help then, because it prints the new version. Look for this sign:
+help then, because it prints the new version. Look for these signs:
 
+- "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
+  list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of
   the list.
 
-1. Close every open picker and end all sessions.
+1. Run "mm watcher uninstall" if the timer is installed. Close every
+   open picker and end all sessions.
 2. Run "tmux kill-server". Otherwise the status line of tmux makes a new
    empty database.
 3. Move the files of the database away together:
