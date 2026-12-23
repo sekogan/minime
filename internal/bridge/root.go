@@ -18,9 +18,9 @@ const LogFileName = "log"
 const bridgeDirectoryPermissions = 0o700
 
 var (
-	errBadInstance  = errors.New("bad instance ID")
-	errBadOffset    = errors.New("bad log offset")
-	errStrangeEntry = errors.New("unexpected entry in the bridge root")
+	errBadInstance     = errors.New("bad instance ID")
+	errBadOffset       = errors.New("bad log offset")
+	errUnexpectedEntry = errors.New("unexpected entry in the bridge root")
 )
 
 // Root is the host side. It is the directory that holds one bridge
@@ -82,7 +82,7 @@ func (r *Root) Instances() ([]model.InstanceID, error) {
 	instances := make([]model.InstanceID, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
-			return nil, fmt.Errorf("%w: %s", errStrangeEntry, filepath.Join(r.dir, entry.Name()))
+			return nil, fmt.Errorf("%w: %s", errUnexpectedEntry, filepath.Join(r.dir, entry.Name()))
 		}
 		instances = append(instances, model.InstanceID(entry.Name()))
 	}

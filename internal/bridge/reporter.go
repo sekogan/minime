@@ -29,8 +29,8 @@ const (
 	endReasonClear  = "clear"
 	endReasonResume = "resume"
 
-	maxPromptHeadRunes  = 80
-	maxMessageTailRunes = 200
+	maxPromptHeadRunes   = 80
+	maxResponseTailRunes = 200
 
 	lastLineReadSize   = 4096
 	logFilePermissions = 0o644
@@ -197,7 +197,7 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 	case hookStop, hookInterrupt:
 		return model.TurnEndedEvent{
 			EventHeader:    header,
-			ResponseTail:   messageTail(input.LastAssistantMessage),
+			ResponseTail:   responseTail(input.LastAssistantMessage),
 			IsWaiting:      len(input.BackgroundTasks) > 0 || len(input.SessionCrons) > 0,
 			TranscriptTail: transcriptTail(input.TranscriptPath, input.LastAssistantMessage),
 		}, true, nil
@@ -208,8 +208,8 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		if input.Reason == endReasonClear || input.Reason == endReasonResume {
 			return nil, false, nil
 		}
-		name, missing := readTranscript(input.TranscriptPath)
-		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: missing}, true, nil
+		name, transcriptMissing := readSessionName(input.TranscriptPath)
+		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: transcriptMissing}, true, nil
 	default:
 		return nil, false, nil
 	}
@@ -228,17 +228,17 @@ type transcriptEntry struct {
 	AITitle     string `json:"aiTitle"`
 }
 
-// readTranscript returns the name of the session from its transcript.
+// readSessionName returns the name of the session from its transcript.
 // The name is the last rename. Without a rename it is the last generated
 // title. The name is "" if the transcript has neither or cannot be read.
 // The format of the transcript is internal to Claude Code, so a
 // transcript that the bridge cannot read costs only the name.
 //
-// missing is true when no file exists at a given path. Claude Code
+// transcriptMissing is true when no file exists at a given path. Claude Code
 // writes no transcript for a session without content. An empty path or
 // another read error reports a transcript, so the session stays in the
 // model.
-func readTranscript(transcriptPath string) (name string, missing bool) {
+func readSessionName(transcriptPath string) (name string, transcriptMissing bool) {
 	if transcriptPath == "" {
 		return "", false
 	}
@@ -276,8 +276,8 @@ func promptHead(prompt string) string {
 	return ""
 }
 
-func messageTail(message string) string {
-	return lastRunes(strings.TrimRightFunc(message, unicode.IsSpace), maxMessageTailRunes)
+func responseTail(message string) string {
+	return lastRunes(strings.TrimRightFunc(message, unicode.IsSpace), maxResponseTailRunes)
 }
 
 func firstRunes(text string, count int) string {

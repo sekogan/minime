@@ -52,24 +52,24 @@ type transcriptBlock struct {
 
 // transcriptTail returns the last messages of the transcript, oldest
 // first. Their text is at most maxTranscriptTailBytes. The oldest message
-// can miss its start. lastReply is the last message of the agent as the
+// can miss its start. lastResponse is the last message of the agent as the
 // hook got it. Claude Code may not have written it to the transcript yet.
-// The tail ends with it unless lastReply is blank. A transcript that the
+// The tail ends with it unless lastResponse is blank. A transcript that the
 // bridge cannot read costs only its messages.
-func transcriptTail(transcriptPath, lastReply string) []model.TranscriptMessage {
+func transcriptTail(transcriptPath, lastResponse string) []model.TranscriptMessage {
 	messages := readTranscriptMessages(transcriptPath)
-	if strings.TrimSpace(lastReply) != "" && !isReply(messages, lastReply) {
-		messages = append(messages, model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: lastReply})
+	if strings.TrimSpace(lastResponse) != "" && !endsWithResponse(messages, lastResponse) {
+		messages = append(messages, model.TranscriptMessage{Role: model.MessageRoleAssistant, Text: lastResponse})
 	}
 	return cutToTailLimit(messages)
 }
 
-func isReply(messages []model.TranscriptMessage, reply string) bool {
+func endsWithResponse(messages []model.TranscriptMessage, response string) bool {
 	if len(messages) == 0 {
 		return false
 	}
 	last := messages[len(messages)-1]
-	return last.Role == model.MessageRoleAssistant && strings.TrimSpace(last.Text) == strings.TrimSpace(reply)
+	return last.Role == model.MessageRoleAssistant && strings.TrimSpace(last.Text) == strings.TrimSpace(response)
 }
 
 // readTranscriptMessages returns the last messages of the transcript,

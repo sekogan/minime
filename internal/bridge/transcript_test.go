@@ -29,7 +29,7 @@ func promptEntry(t *testing.T, text string) string {
 	})
 }
 
-func replyEntry(t *testing.T, blocks ...map[string]any) string {
+func responseEntry(t *testing.T, blocks ...map[string]any) string {
 	t.Helper()
 	return transcriptLine(t, map[string]any{
 		"type": "assistant", "message": map[string]any{"role": "assistant", "content": blocks},
@@ -47,12 +47,12 @@ func writeTranscript(t *testing.T, entries ...string) string {
 	return transcriptPath
 }
 
-func reportTurnEnd(t *testing.T, transcriptPath, lastReply string) (map[string]any, model.TurnEndedEvent) {
+func reportTurnEnd(t *testing.T, transcriptPath, lastResponse string) (map[string]any, model.TurnEndedEvent) {
 	t.Helper()
 	var fields map[string]any
 	require.NoError(t, json.Unmarshal(readHookInput(t, "stop-plain"), &fields))
 	fields["transcript_path"] = transcriptPath
-	fields["last_assistant_message"] = lastReply
+	fields["last_assistant_message"] = lastResponse
 	input, err := json.Marshal(fields)
 	require.NoError(t, err)
 	log := newReportedLog(t)
@@ -73,9 +73,9 @@ func TestTranscriptTailHoldsTheLastMessagesInOrder(t *testing.T) {
 	t.Parallel()
 	transcriptPath := writeTranscript(t,
 		promptEntry(t, "fix the bug"),
-		replyEntry(t, textBlock("Fixed.")),
+		responseEntry(t, textBlock("Fixed.")),
 		promptEntry(t, "commit it"),
-		replyEntry(t, textBlock("Committed.")),
+		responseEntry(t, textBlock("Committed.")),
 	)
 	line, ended := reportTurnEnd(t, transcriptPath, "Committed.")
 	require.Contains(t, line, "transcript-tail")
@@ -94,7 +94,7 @@ func TestTranscriptTailIsTheLimitOfTextAndKeepsTheEndOfTheOldestMessage(t *testi
 	for i := range 10 {
 		text := strings.Repeat(string(rune('a'+i)), maxTranscriptTailBytes/3)
 		texts = append(texts, text)
-		entries = append(entries, replyEntry(t, textBlock(text)))
+		entries = append(entries, responseEntry(t, textBlock(text)))
 	}
 	_, ended := reportTurnEnd(t, writeTranscript(t, entries...), texts[len(texts)-1])
 	tail := ended.TranscriptTail
@@ -110,7 +110,7 @@ func TestTranscriptTailCutsOnARuneBoundary(t *testing.T) {
 	t.Parallel()
 	oldest := strings.Repeat("ё", maxTranscriptTailBytes)
 	newest := "x" + strings.Repeat("ё", 100)
-	_, ended := reportTurnEnd(t, writeTranscript(t, replyEntry(t, textBlock(oldest)), promptEntry(t, newest)), "")
+	_, ended := reportTurnEnd(t, writeTranscript(t, responseEntry(t, textBlock(oldest)), promptEntry(t, newest)), "")
 	tail := ended.TranscriptTail
 	require.Len(t, tail, 2)
 	require.True(t, utf8.ValidString(tail[0].Text))
@@ -120,11 +120,11 @@ func TestTranscriptTailCutsOnARuneBoundary(t *testing.T) {
 	require.Greater(t, tailTextBytes(tail), maxTranscriptTailBytes-utf8.UTFMax)
 }
 
-func TestTranscriptTailHoldsOnlyPromptsAndTextOfReplies(t *testing.T) {
+func TestTranscriptTailHoldsOnlyPromptsAndTextOfResponses(t *testing.T) {
 	t.Parallel()
 	transcriptPath := writeTranscript(t,
 		promptEntry(t, "first prompt"),
-		replyEntry(t,
+		responseEntry(t,
 			map[string]any{"type": "thinking", "thinking": "hidden thought"},
 			textBlock("visible reply"),
 			map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{"command": "make"}},
@@ -142,9 +142,9 @@ func TestTranscriptTailHoldsOnlyPromptsAndTextOfReplies(t *testing.T) {
 		transcriptLine(t, map[string]any{"type": "api-request-blob", "message": map[string]any{"role": "assistant", "content": "blob"}}),
 		transcriptLine(t, map[string]any{"type": "system", "content": "system text"}),
 		transcriptLine(t, map[string]any{"type": "ai-title", "aiTitle": "a title"}),
-		replyEntry(t, textBlock("  \n")),
+		responseEntry(t, textBlock("  \n")),
 		"not JSON\n",
-		replyEntry(t, textBlock("last reply")),
+		responseEntry(t, textBlock("last reply")),
 	)
 	_, ended := reportTurnEnd(t, transcriptPath, "last reply")
 	require.Equal(t, []model.TranscriptMessage{
@@ -154,9 +154,9 @@ func TestTranscriptTailHoldsOnlyPromptsAndTextOfReplies(t *testing.T) {
 	}, ended.TranscriptTail)
 }
 
-func TestTranscriptTailEndsWithTheLastReplyOfTheHook(t *testing.T) {
+func TestTranscriptTailEndsWithTheLastResponseOfTheHook(t *testing.T) {
 	t.Parallel()
-	notWritten := writeTranscript(t, replyEntry(t, textBlock("Done.")), promptEntry(t, "again"))
+	notWritten := writeTranscript(t, responseEntry(t, textBlock("Done.")), promptEntry(t, "again"))
 	_, ended := reportTurnEnd(t, notWritten, "Done.")
 	require.Equal(t, []model.TranscriptMessage{
 		{Role: model.MessageRoleAssistant, Text: "Done."},
@@ -164,7 +164,7 @@ func TestTranscriptTailEndsWithTheLastReplyOfTheHook(t *testing.T) {
 		{Role: model.MessageRoleAssistant, Text: "Done."},
 	}, ended.TranscriptTail)
 
-	written := writeTranscript(t, promptEntry(t, "go"), replyEntry(t, textBlock("Done.\n")))
+	written := writeTranscript(t, promptEntry(t, "go"), responseEntry(t, textBlock("Done.\n")))
 	_, ended = reportTurnEnd(t, written, "Done.")
 	require.Len(t, ended.TranscriptTail, 2)
 
@@ -193,7 +193,7 @@ func TestTurnEndLineIsWrittenWithoutAReadableTranscript(t *testing.T) {
 func TestTranscriptTailKeepsTheEndOfALongMessage(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("long ", 30*maxTranscriptTailBytes) + "end"
-	_, ended := reportTurnEnd(t, writeTranscript(t, promptEntry(t, "first"), replyEntry(t, textBlock(long))), "")
+	_, ended := reportTurnEnd(t, writeTranscript(t, promptEntry(t, "first"), responseEntry(t, textBlock(long))), "")
 	require.Len(t, ended.TranscriptTail, 1)
 	require.True(t, strings.HasSuffix(long, ended.TranscriptTail[0].Text))
 	require.Len(t, ended.TranscriptTail[0].Text, maxTranscriptTailBytes)
@@ -220,7 +220,7 @@ func TestTranscriptTailKeepsALineThatStartsAtTheReadLimit(t *testing.T) {
 func TestTranscriptTailStopsAtTheReadLimit(t *testing.T) {
 	t.Parallel()
 	toolResult := toolResultEntry(t, maxTranscriptReadBytes)
-	transcriptPath := writeTranscript(t, promptEntry(t, "beyond the limit"), toolResult, replyEntry(t, textBlock("within the limit")))
+	transcriptPath := writeTranscript(t, promptEntry(t, "beyond the limit"), toolResult, responseEntry(t, textBlock("within the limit")))
 	_, ended := reportTurnEnd(t, transcriptPath, "")
 	require.Equal(t, []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "within the limit"}}, ended.TranscriptTail)
 }

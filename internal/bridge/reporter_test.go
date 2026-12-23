@@ -302,16 +302,16 @@ func TestTurnEndLineForStopAndInterrupt(t *testing.T) {
 		require.Equal(t, wantIsWaiting, ended.IsWaiting, name)
 		message, _ := hookField(t, readHookInput(t, name), "last_assistant_message").(string)
 		require.True(t, strings.HasSuffix(strings.TrimSpace(message), ended.ResponseTail), name)
-		require.LessOrEqual(t, utf8.RuneCountInString(ended.ResponseTail), maxMessageTailRunes, name)
+		require.LessOrEqual(t, utf8.RuneCountInString(ended.ResponseTail), maxResponseTailRunes, name)
 	}
 }
 
-func TestMessageTailOfALongMessageKeepsTheQuestionMark(t *testing.T) {
+func TestResponseTailOfALongResponseKeepsTheQuestionMark(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
 	log.report(t, "stop-question", 1)
 	message := hookField(t, readHookInput(t, "stop-question"), "last_assistant_message").(string)
-	require.Greater(t, utf8.RuneCountInString(message), maxMessageTailRunes)
+	require.Greater(t, utf8.RuneCountInString(message), maxResponseTailRunes)
 	require.False(t, strings.HasSuffix(message, "?"))
 	_, event := log.onlyLine(t, eventTurnEnd)
 	require.True(t, strings.HasSuffix(event.(model.TurnEndedEvent).ResponseTail, "?"))

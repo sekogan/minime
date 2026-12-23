@@ -302,7 +302,7 @@ func TestFileInTheRootIsAnError(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray"), nil, 0o644))
 	_, err := NewRoot(dir).Instances()
-	require.ErrorIs(t, err, errStrangeEntry)
+	require.ErrorIs(t, err, errUnexpectedEntry)
 	require.ErrorContains(t, err, "stray")
 }
 

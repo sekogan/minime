@@ -983,12 +983,12 @@ func TestPreviewOfAStoppedSessionIsItsCleanTailThenTheResumeSentence(t *testing.
 	require.NotContains(t, output.String(), "\a")
 	lines := previewOf(t, f, sessionRowID(stopped.ID), testWidth)
 	prompt := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "fix the bug") })
-	reply := slices.Index(lines, "Fixed it.")
+	response := slices.Index(lines, "Fixed it.")
 	require.GreaterOrEqual(t, prompt, 0)
-	require.Greater(t, reply, prompt)
-	require.Equal(t, "All tests pass.", lines[reply+1])
+	require.Greater(t, response, prompt)
+	require.Equal(t, "All tests pass.", lines[response+1])
 	require.True(t, strings.HasPrefix(lines[prompt], promptMark))
-	require.False(t, strings.HasPrefix(lines[reply], promptMark))
+	require.False(t, strings.HasPrefix(lines[response], promptMark))
 	require.Contains(t, lines[len(lines)-1], "resumes")
 }
 
