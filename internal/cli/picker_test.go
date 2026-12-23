@@ -464,9 +464,10 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f.sendKeys(t, "Enter")
 
 	f.waitForClosedPopup(t)
-	loaded := f.loadModel(t, ctx)
+	sessions, err := f.store.LiveSessions(ctx)
+	require.NoError(t, err)
 	var started model.Session
-	for _, session := range loaded.LiveSessions() {
+	for _, session := range sessions {
 		if session.ID != f.sessionID {
 			started = session
 		}

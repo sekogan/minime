@@ -1,9 +1,11 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -47,31 +49,120 @@ func testConfig() Config {
 	}
 }
 
+// fakeStore keeps everything in memory. It checks the first values of a
+// test. It checks the values at the end of each Update.
+// A session must find its ticket and its instance. An instance must find
+// its foreground session.
 type fakeStore struct {
-	tickets    []model.Ticket
-	instances  []model.Instance
-	sessions   []model.Session
+	tickets    map[model.TicketID]model.Ticket
+	instances  map[model.InstanceID]model.Instance
+	sessions   map[model.SessionID]model.Session
 	isUpdating bool
-	writeErr   error
+	// writeErr fails each write. commitErr fails the end of an Update.
+	writeErr  error
+	commitErr error
+	// isEachIDStored makes the ID of each new session a stored one.
+	isEachIDStored bool
 }
 
-func (s *fakeStore) UpdateModel(_ context.Context, change func(*model.Model) error) error {
-	loaded, err := model.New(s.tickets, s.instances, s.sessions)
-	if err != nil {
-		return err
-	}
+func (s *fakeStore) Update(_ context.Context, change func() error) error {
+	before := *s
+	s.instances, s.sessions = maps.Clone(s.instances), maps.Clone(s.sessions)
 	s.isUpdating = true
-	err = change(loaded)
+	err := cmp.Or(change(), s.commitErr, s.check())
 	s.isUpdating = false
 	if err != nil {
-		return err
+		*s = before
 	}
-	if s.writeErr != nil {
-		return s.writeErr
+	return err
+}
+
+func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {
+	session, ok := s.sessions[id]
+	if !ok {
+		return model.Session{}, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
-	s.tickets = loaded.Tickets()
-	s.instances = loaded.Instances()
-	s.sessions = loaded.Sessions()
+	return session, nil
+}
+
+func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
+	ticket, ok := s.tickets[id]
+	if !ok {
+		return model.Ticket{}, nil, fmt.Errorf("ticket %q: %w", id, model.ErrNotFound)
+	}
+	var sessions []model.Session
+	for _, session := range s.sessions {
+		if session.TicketID == id {
+			sessions = append(sessions, session)
+		}
+	}
+	return ticket, sessions, nil
+}
+
+func (s *fakeStore) AddInstance(_ context.Context, instance model.Instance) error {
+	return cmp.Or(s.writeErr, add(s.instances, instance.ID, instance))
+}
+
+func (s *fakeStore) AddSession(_ context.Context, session model.Session) error {
+	if s.isEachIDStored {
+		s.sessions[session.ID] = newSession(session.ID, "")
+	}
+	return cmp.Or(s.writeErr, add(s.sessions, session.ID, session))
+}
+
+func (s *fakeStore) UpdateSession(ctx context.Context, session model.Session) error {
+	_, err := s.SessionByID(ctx, session.ID)
+	s.sessions[session.ID] = session
+	return cmp.Or(s.writeErr, err)
+}
+
+func add[ID ~string, Object any](stored map[ID]Object, id ID, object Object) error {
+	if _, ok := stored[id]; ok {
+		return fmt.Errorf("%q: %w", id, model.ErrAlreadyExists)
+	}
+	stored[id] = object
+	return nil
+}
+
+// put stores the sessions before a test starts. Each live session gets an
+// instance of its own.
+func (s *fakeStore) put(t *testing.T, sessions ...model.Session) {
+	t.Helper()
+	for _, session := range sessions {
+		s.sessions[session.ID] = session
+		if session.IsLive() {
+			s.instances[session.InstanceID] = model.Instance{ID: session.InstanceID, ForegroundSessionID: session.ID}
+		}
+	}
+	require.NoError(t, s.check())
+}
+
+func (s *fakeStore) check() error {
+	for _, ticket := range s.tickets {
+		if err := ticket.Validate(); err != nil {
+			return err
+		}
+	}
+	for id, session := range s.sessions {
+		if err := session.Validate(); err != nil {
+			return err
+		}
+		if _, ok := s.tickets[session.TicketID]; !ok && !session.IsFree() {
+			return fmt.Errorf("ticket of session %q: %w", id, model.ErrNotFound)
+		}
+		if _, ok := s.instances[session.InstanceID]; !ok && session.IsLive() {
+			return fmt.Errorf("instance of session %q: %w", id, model.ErrNotFound)
+		}
+	}
+	for id, instance := range s.instances {
+		if err := instance.Validate(); err != nil {
+			return err
+		}
+		foregroundID := instance.ForegroundSessionID
+		if foregroundID != "" && s.sessions[foregroundID].InstanceID != id {
+			return fmt.Errorf("foreground session of instance %q: %w", id, model.ErrNotFound)
+		}
+	}
 	return nil
 }
 
@@ -131,16 +222,26 @@ type fixture struct {
 	launcher *Launcher
 }
 
+// newSession returns a valid session. It is ready in the instance. Without
+// an instance it is stopped.
+func newSession(id model.SessionID, instanceID model.InstanceID) model.Session {
+	session := model.Session{ID: id, WorkDir: testWorkDir, State: model.StateReady, StateSince: at(0), LastSeenAt: at(0), InstanceID: instanceID}
+	if instanceID == "" {
+		session.State = model.StateStopped
+	}
+	return session
+}
+
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	store := &fakeStore{
-		tickets:   []model.Ticket{{ID: testTicketID, Title: "Fix timeout", Type: "Bug"}},
-		instances: []model.Instance{{ID: liveInstance, ForegroundSessionID: liveSession}},
-		sessions: []model.Session{
-			{ID: stoppedSession, TicketID: testTicketID, WorkDir: "/work/stopped", State: model.StateStopped, StateSince: at(0)},
-			{ID: liveSession, WorkDir: testWorkDir, State: model.StateWorking, StateSince: at(0), InstanceID: liveInstance},
-		},
+		tickets:   map[model.TicketID]model.Ticket{testTicketID: {ID: testTicketID, Title: "Fix timeout", Type: "Bug"}},
+		instances: map[model.InstanceID]model.Instance{},
+		sessions:  map[model.SessionID]model.Session{},
 	}
+	stopped := newSession(stoppedSession, "")
+	stopped.TicketID, stopped.WorkDir = testTicketID, "/work/stopped"
+	store.put(t, newSession(liveSession, liveInstance), stopped)
 	f := fixture{store: store, bridges: &fakeBridges{store: store}, windows: &fakeWindows{store: store}}
 	launcher, err := New(testConfig(), f.store, f.bridges, f.windows)
 	require.NoError(t, err)
@@ -229,6 +330,18 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 		claudeArguments(t, window.Command))
 }
 
+func TestStartAndResumePutTheSessionInTheForeground(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	started, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
+	require.NoError(t, err)
+	want := model.Instance{ID: started, ForegroundSessionID: f.store.sessionOf(t, started).ID}
+	require.Equal(t, want, f.store.instances[started])
+	resumed, err := f.launcher.Resume(context.Background(), stoppedSession, at(5))
+	require.NoError(t, err)
+	require.Equal(t, model.Instance{ID: resumed, ForegroundSessionID: stoppedSession}, f.store.instances[resumed])
+}
+
 func TestEachStartGetsNewIDs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -270,7 +383,7 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 func TestResumeOfALiveSessionReturnsItsInstanceAndOpensNoWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 	instanceID, err := f.launcher.Resume(context.Background(), liveSession, at(5))
 	require.NoError(t, err)
 	require.Equal(t, liveInstance, instanceID)
@@ -291,7 +404,7 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 	} {
 		f := newFixture(t)
 		f.windows.err = errInjected
-		before := slices.Clone(f.store.sessions)
+		before := maps.Clone(f.store.sessions)
 		instanceID, err := launch(f.launcher)
 		require.ErrorIs(t, err, errInjected, name)
 		require.Empty(t, instanceID, name)
@@ -300,11 +413,48 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 	}
 }
 
+func TestFailedWriteOpensNoWindowAndFailedCommitWritesNothing(t *testing.T) {
+	t.Parallel()
+	for name, launch := range map[string]func(*Launcher) (model.InstanceID, error){
+		"start": func(l *Launcher) (model.InstanceID, error) {
+			return l.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
+		},
+		"resume": func(l *Launcher) (model.InstanceID, error) {
+			return l.Resume(context.Background(), stoppedSession, at(5))
+		},
+	} {
+		failedWrite, failedCommit := newFixture(t), newFixture(t)
+		failedWrite.store.writeErr = errInjected
+		failedCommit.store.commitErr = errInjected
+		for _, f := range []fixture{failedWrite, failedCommit} {
+			sessions, instances := maps.Clone(f.store.sessions), maps.Clone(f.store.instances)
+			instanceID, err := launch(f.launcher)
+			require.ErrorIs(t, err, errInjected, name)
+			require.Empty(t, instanceID, name)
+			require.Equal(t, sessions, f.store.sessions, name)
+			require.Equal(t, instances, f.store.instances, name)
+		}
+		require.Empty(t, failedWrite.windows.opened, name)
+		require.Len(t, failedCommit.windows.opened, 1, name)
+	}
+}
+
+func TestStartWithAStoredSessionIDOverwritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.store.isEachIDStored = true
+	before := maps.Clone(f.store.sessions)
+	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
+	require.ErrorIs(t, err, model.ErrAlreadyExists)
+	require.Equal(t, before, f.store.sessions)
+	require.Empty(t, f.windows.opened)
+}
+
 func TestBridgeThatFailsOpensNoWindowAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.bridges.err = errInjected
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.ErrorIs(t, err, errInjected)
 	require.Empty(t, f.windows.opened)
@@ -386,7 +536,9 @@ func startedName(t *testing.T, f fixture) string {
 }
 
 func withTitle(f fixture, title string) fixture {
-	f.store.tickets[0].Title = title
+	ticket := f.store.tickets[testTicketID]
+	ticket.Title = title
+	f.store.tickets[testTicketID] = ticket
 	return f
 }
 
@@ -472,17 +624,12 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 		"without a name":       {[]string{""}, "Fix timeout"},
 	} {
 		f := newFixture(t)
-		f.store.instances = nil
-		f.store.sessions = nil
+		clear(f.store.instances)
+		clear(f.store.sessions)
 		for i, sessionName := range test.names {
-			f.store.sessions = append(f.store.sessions, model.Session{
-				ID:         model.SessionID(fmt.Sprintf("2ab00538-0000-4000-8000-00000000010%d", i)),
-				TicketID:   testTicketID,
-				WorkDir:    testWorkDir,
-				Name:       sessionName,
-				State:      model.StateStopped,
-				StateSince: at(0),
-			})
+			named := newSession(model.SessionID(fmt.Sprintf("2ab00538-0000-4000-8000-00000000010%d", i)), "")
+			named.TicketID, named.Name = testTicketID, sessionName
+			f.store.put(t, named)
 		}
 		require.Equal(t, test.want, startedName(t, f), name)
 	}
@@ -491,12 +638,10 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 func TestSessionsOfOtherTicketsDoNotTakeNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.store.tickets = append(f.store.tickets, model.Ticket{ID: "PROJ-5678", Title: "Fix timeout", Type: "Bug"})
-	f.store.instances = nil
-	f.store.sessions = []model.Session{{
-		ID: stoppedSession, TicketID: "PROJ-5678", WorkDir: testWorkDir, Name: "Fix timeout",
-		State: model.StateStopped, StateSince: at(0),
-	}}
+	f.store.tickets["PROJ-5678"] = model.Ticket{ID: "PROJ-5678", Title: "Fix timeout", Type: "Bug"}
+	other := newSession(stoppedSession, "")
+	other.TicketID, other.Name = "PROJ-5678", "Fix timeout"
+	f.store.put(t, other)
 	require.Equal(t, "Fix timeout", startedName(t, f))
 }
 

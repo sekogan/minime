@@ -55,11 +55,19 @@ const (
 
 var errBadHostPath = errors.New("bad host path")
 
-// Store keeps the model.
+// Store keeps the sessions, the tickets and the instances. An unknown ID
+// is an error that wraps model.ErrNotFound.
 type Store interface {
-	// UpdateModel loads the model under the lock, runs change and writes the
-	// changes. If change returns an error, nothing is written.
-	UpdateModel(ctx context.Context, change func(*model.Model) error) error
+	// Update runs change in one write transaction. If change returns an
+	// error, nothing is written.
+	Update(ctx context.Context, change func() error) error
+
+	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
+	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
+
+	AddInstance(ctx context.Context, instance model.Instance) error
+	AddSession(ctx context.Context, session model.Session) error
+	UpdateSession(ctx context.Context, session model.Session) error
 }
 
 // Bridges makes the bridge directories of new instances.
@@ -155,7 +163,7 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 
 // Start starts a new session in a new instance and returns the instance.
 // The session starts in workDir. It is tied to the ticket unless the
-// ticket is NoTicket. The ticket must be in the model.
+// ticket is NoTicket. The ticket must be in the store.
 //
 // Start adds the session, creates the bridge directory and opens the
 // window inside one Update of the store. If one of them fails, nothing is
@@ -175,9 +183,20 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	sessionID := newSessionID()
 	instanceID := newInstanceID()
-	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
-		name := newSessionName(m, ticketID)
-		err := m.StartSession(sessionID, workDir, ticketID, name, instanceID, now)
+	err := l.store.Update(ctx, func() error {
+		name, err := l.newSessionName(ctx, ticketID)
+		if err != nil {
+			return err
+		}
+		session, instance, err := model.NewSession(sessionID, workDir, ticketID, name, instanceID, now)
+		if err != nil {
+			return err
+		}
+		err = l.store.AddInstance(ctx, instance)
+		if err != nil {
+			return err
+		}
+		err = l.store.AddSession(ctx, session)
 		if err != nil {
 			return err
 		}
@@ -195,21 +214,29 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 // that instance. Resume writes the model as Start does.
 func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
-	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
-		stored, found := m.Session(sessionID)
-		if !found {
-			return fmt.Errorf("session %q: %w", sessionID, model.ErrNotFound)
-		}
-		if stored.IsLive() {
-			instanceID = stored.InstanceID
-			return nil
-		}
-		instanceID = newInstanceID()
-		err := m.ResumeSession(sessionID, instanceID, now)
+	err := l.store.Update(ctx, func() error {
+		session, err := l.store.SessionByID(ctx, sessionID)
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: stored.TicketID, WorkDir: stored.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{})
+		if session.IsLive() {
+			instanceID = session.InstanceID
+			return nil
+		}
+		instanceID = newInstanceID()
+		instance, err := session.Resume(instanceID, now)
+		if err != nil {
+			return err
+		}
+		err = l.store.AddInstance(ctx, instance)
+		if err != nil {
+			return err
+		}
+		err = l.store.UpdateSession(ctx, session)
+		if err != nil {
+			return err
+		}
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{})
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume session %q: %w", sessionID, err)
@@ -264,25 +291,29 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 	return command
 }
 
-// newSessionName returns the name for a new session of the ticket.
-func newSessionName(m *model.Model, ticketID model.TicketID) string {
-	stored, found := m.Ticket(ticketID)
-	if !found {
-		return ""
+// newSessionName returns the name for a new session of the ticket. A free
+// session has none.
+func (l *Launcher) newSessionName(ctx context.Context, ticketID model.TicketID) (string, error) {
+	if ticketID == model.NoTicket {
+		return "", nil
 	}
-	title := cleanTitle(stored.Title)
+	ticket, sessions, err := l.store.TicketWithSessions(ctx, ticketID)
+	if err != nil {
+		return "", err
+	}
+	title := cleanTitle(ticket.Title)
 	if title == "" {
-		return ""
+		return "", nil
 	}
 	taken := map[string]bool{}
-	for _, session := range m.SessionsByTicket(ticketID) {
+	for _, session := range sessions {
 		taken[session.Name] = true
 	}
 	name := numberedName(title, "")
 	for number := 2; taken[name]; number++ {
 		name = numberedName(title, fmt.Sprintf(" (%d)", number))
 	}
-	return name
+	return name, nil
 }
 
 // numberedName returns the title with the ASCII suffix. It cuts the title

@@ -340,26 +340,17 @@ func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, insta
 	require.Contains(t, visible, text)
 }
 
-func (f launchFixture) loadModel(t *testing.T, ctx context.Context) *model.Model {
-	t.Helper()
-	loaded, err := f.store.Load(ctx)
-	require.NoError(t, err)
-	return loaded
-}
-
 func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
 	t.Helper()
-	loaded := f.loadModel(t, ctx)
-	session, found := loaded.Session(id)
-	require.True(t, found, "session %q", id)
+	session, err := f.store.SessionByID(ctx, id)
+	require.NoError(t, err)
 	return session
 }
 
 func (f launchFixture) sessionByInstance(t *testing.T, ctx context.Context, instanceID model.InstanceID) model.Session {
 	t.Helper()
-	loaded := f.loadModel(t, ctx)
-	session, found := loaded.ForegroundSession(instanceID)
-	require.True(t, found, "instance %q", instanceID)
+	session, err := f.store.ForegroundSession(ctx, instanceID)
+	require.NoError(t, err)
 	return session
 }
 
