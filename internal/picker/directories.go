@@ -34,7 +34,7 @@ type Directories interface {
 	Resolve(path string) (string, error)
 	// Walk calls visit for the root and for every directory under it. It
 	// stops with the error of visit or of the context.
-	Walk(ctx context.Context, root string, visit func(path string) error) error
+	Walk(ctx context.Context, rootDir string, visit func(dir string) error) error
 }
 
 // WriteDirectories prints the rows of the directory menu in the form of
@@ -56,15 +56,15 @@ func (l *List) WriteDirectories(ctx context.Context, w io.Writer, mode Mode, tic
 	case RecentDirectories:
 		return l.writeRecentDirectories(ctx, w, ticketID)
 	case AllDirectories:
-		if l.home == "" {
+		if l.homeDir == "" {
 			return fmt.Errorf("%w: home directory", model.ErrMissingInput)
 		}
 		err := writeRow(w, row{text: allDirectoriesHeader})
 		if err != nil {
 			return err
 		}
-		return l.directories.Walk(ctx, l.home, func(path string) error {
-			return writeRow(w, directoryListRow(path))
+		return l.directories.Walk(ctx, l.homeDir, func(dir string) error {
+			return writeRow(w, directoryListRow(dir))
 		})
 	}
 	return fmt.Errorf("%w %q", errBadMode, mode)
@@ -80,15 +80,15 @@ func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID
 		return err
 	}
 	written := 0
-	for _, path := range recentDirectories(m, ticketID) {
+	for _, dir := range recentDirectories(m, ticketID) {
 		if written == maxRecentDirectories {
 			break
 		}
-		isDir, err := l.directories.IsDir(path)
+		isDir, err := l.directories.IsDir(dir)
 		if err != nil || !isDir {
 			continue
 		}
-		err = writeRow(w, directoryListRow(path))
+		err = writeRow(w, directoryListRow(dir))
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID
 
 // workDirectory is the work directory of one or more sessions.
 type workDirectory struct {
-	path string
+	dir string
 	// isOfTicketSession tells that a session of the wanted ticket works in
 	// it.
 	isOfTicketSession bool
@@ -110,13 +110,13 @@ type workDirectory struct {
 // recentDirectories returns the distinct work directories of the
 // sessions in the order of the recent directories.
 func recentDirectories(m *model.Model, ticketID model.TicketID) []string {
-	byPath := map[string]*workDirectory{}
+	byDir := map[string]*workDirectory{}
 	var found []*workDirectory
 	for _, session := range m.Sessions() {
-		directory, ok := byPath[session.WorkDir]
+		directory, ok := byDir[session.WorkDir]
 		if !ok {
-			directory = &workDirectory{path: session.WorkDir}
-			byPath[session.WorkDir] = directory
+			directory = &workDirectory{dir: session.WorkDir}
+			byDir[session.WorkDir] = directory
 			found = append(found, directory)
 		}
 		if ticketID != model.NoTicket && session.TicketID == ticketID {
@@ -127,13 +127,13 @@ func recentDirectories(m *model.Model, ticketID model.TicketID) []string {
 		}
 	}
 	slices.SortFunc(found, func(a, b *workDirectory) int {
-		return cmp.Or(compareTrueFirst(a.isOfTicketSession, b.isOfTicketSession), b.activity.Compare(a.activity), cmp.Compare(a.path, b.path))
+		return cmp.Or(compareTrueFirst(a.isOfTicketSession, b.isOfTicketSession), b.activity.Compare(a.activity), cmp.Compare(a.dir, b.dir))
 	})
-	paths := make([]string, 0, len(found))
+	dirs := make([]string, 0, len(found))
 	for _, directory := range found {
-		paths = append(paths, directory.path)
+		dirs = append(dirs, directory.dir)
 	}
-	return paths
+	return dirs
 }
 
 func compareTrueFirst(a, b bool) int {
@@ -147,6 +147,6 @@ func compareTrueFirst(a, b bool) int {
 	}
 }
 
-func directoryListRow(path string) row {
-	return row{id: directoryRowID(path), text: cleanLine(path)}
+func directoryListRow(dir string) row {
+	return row{id: directoryRowID(dir), text: cleanLine(dir)}
 }

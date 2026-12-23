@@ -30,20 +30,20 @@ var (
 	errWALLeft     = errors.New("the WAL file is left after the close")
 )
 
-// Create creates the database of the store in the directory. The database
+// Create creates the database of the store in dir. The database
 // holds the model. Create also creates a missing directory. The database
 // is complete as soon as it exists under its name. An existing database is
 // an error that wraps fs.ErrExist. It stays as it is. A file
 // "model.db-wal" or "model.db-shm" without a database is an error too.
-func Create(ctx context.Context, root string, m *model.Model) error {
-	if root == "" {
-		return errMissingRoot
+func Create(ctx context.Context, dir string, m *model.Model) error {
+	if dir == "" {
+		return errMissingDir
 	}
-	err := os.MkdirAll(root, dirPerm)
+	err := os.MkdirAll(dir, dirPerm)
 	if err != nil {
 		return err
 	}
-	privateDir, err := os.MkdirTemp(root, privateDirPattern)
+	privateDir, err := os.MkdirTemp(dir, privateDirPattern)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func Create(ctx context.Context, root string, m *model.Model) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", privatePath, err)
 	}
-	return publish(privatePath, root)
+	return publish(privatePath, dir)
 }
 
 // publish links a complete and closed database file into the directory of
@@ -65,37 +65,37 @@ func Create(ctx context.Context, root string, m *model.Model) error {
 // database. Another process can publish a database at the same time and
 // open it. Its files are valid. publish then returns the error for an
 // existing database.
-func publish(path, root string) error {
-	target := filepath.Join(root, databaseFileName)
+func publish(path, dir string) error {
+	databasePath := filepath.Join(dir, databaseFileName)
 	for _, suffix := range []string{walSuffix, sharedMemorySuffix} {
-		err := checkNoStaleFile(target, suffix)
+		err := checkNoStaleFile(databasePath, suffix)
 		if err != nil {
 			return err
 		}
 	}
-	err := os.Link(path, target)
+	err := os.Link(path, databasePath)
 	if err != nil {
 		return err
 	}
-	return syncPath(root)
+	return syncPath(dir)
 }
 
-func checkNoStaleFile(database, suffix string) error {
-	_, err := os.Lstat(database + suffix)
+func checkNoStaleFile(databasePath, suffix string) error {
+	_, err := os.Lstat(databasePath + suffix)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	_, err = os.Lstat(database)
+	_, err = os.Lstat(databasePath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s%s: %w. Move it away or bring %s back", database, suffix, errStaleFile, database)
+		return fmt.Errorf("%s%s: %w. Move it away or bring %s back", databasePath, suffix, errStaleFile, databasePath)
 	}
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%s: %w", database, fs.ErrExist)
+	return fmt.Errorf("%s: %w", databasePath, fs.ErrExist)
 }
 
 func writeNewDatabase(ctx context.Context, path string, m *model.Model) error {

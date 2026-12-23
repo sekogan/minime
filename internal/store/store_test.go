@@ -26,9 +26,9 @@ const (
 
 var startTime = time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 
-func newStore(t *testing.T, root string) *Store {
+func newStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	store, err := New(root)
+	store, err := New(dir)
 	require.NoError(t, err)
 	return store
 }
@@ -63,11 +63,11 @@ func executeRaw(t *testing.T, store *Store, query string) {
 	require.NoError(t, db.Close())
 }
 
-func requireNoPrivateDirectory(t *testing.T, root string) {
+func requireNoPrivateDirectory(t *testing.T, dir string) {
 	t.Helper()
-	left, err := filepath.Glob(filepath.Join(root, privateDirPattern))
+	leftDirs, err := filepath.Glob(filepath.Join(dir, privateDirPattern))
 	require.NoError(t, err)
-	require.Empty(t, left)
+	require.Empty(t, leftDirs)
 }
 
 func addTicketAndTwoSessions(m *model.Model) error {
@@ -89,18 +89,18 @@ func changeNothing(*model.Model) error {
 func TestNewRejectsAnEmptyDirectory(t *testing.T) {
 	t.Parallel()
 	_, err := New("")
-	require.ErrorIs(t, err, errMissingRoot)
+	require.ErrorIs(t, err, errMissingDir)
 }
 
 func TestLoadOfAMissingStoreCreatesAnEmptyOne(t *testing.T) {
 	t.Parallel()
-	root := filepath.Join(t.TempDir(), "minime")
-	store := newStore(t, root)
+	dir := filepath.Join(t.TempDir(), "minime")
+	store := newStore(t, dir)
 	loaded := loadModel(t, store)
 	require.Empty(t, loaded.Tickets())
 	require.Empty(t, loaded.Sessions())
 
-	directory, err := os.Stat(root)
+	directory, err := os.Stat(dir)
 	require.NoError(t, err)
 	require.Equal(t, fs.FileMode(0o700), directory.Mode().Perm())
 	database, err := os.Stat(store.path())
@@ -109,7 +109,7 @@ func TestLoadOfAMissingStoreCreatesAnEmptyOne(t *testing.T) {
 	var mode string
 	require.NoError(t, openRaw(t, store).QueryRowContext(context.Background(), "PRAGMA journal_mode").Scan(&mode))
 	require.Equal(t, "wal", mode)
-	requireNoPrivateDirectory(t, root)
+	requireNoPrivateDirectory(t, dir)
 }
 
 func TestStoreReadsBackAllFields(t *testing.T) {
@@ -131,7 +131,7 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 			{ID: freeID, State: model.StateStopped, StateSince: since, LastSeenAt: seen, HasStoppedDuringTurn: true},
 		})
 	store := newStore(t, t.TempDir())
-	require.NoError(t, Create(context.Background(), store.root, written))
+	require.NoError(t, Create(context.Background(), store.dir, written))
 	loaded := loadModel(t, store)
 	require.Equal(t, written.Tickets(), loaded.Tickets())
 	require.Equal(t, written.Sessions(), loaded.Sessions())
@@ -154,7 +154,7 @@ func TestTimesAreKeptInMillisecondsAndUTC(t *testing.T) {
 		ID: freeID, State: model.StateStopped,
 		StateSince: time.Date(2026, 12, 11, 11, 0, 0, 123999999, zone),
 	}})
-	require.NoError(t, Create(context.Background(), store.root, written))
+	require.NoError(t, Create(context.Background(), store.dir, written))
 	session, found := loadModel(t, store).Session(freeID)
 	require.True(t, found)
 	require.Equal(t, time.Date(2026, 12, 11, 9, 0, 0, 123000000, time.UTC), session.StateSince)
@@ -192,9 +192,9 @@ func TestCreateKeepsAnExistingDatabase(t *testing.T) {
 	t.Parallel()
 	store := newStore(t, t.TempDir())
 	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
-	require.ErrorIs(t, Create(context.Background(), store.root, newModel(t, nil, nil)), fs.ErrExist)
+	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), fs.ErrExist)
 	require.Len(t, loadModel(t, store).Sessions(), 2)
-	requireNoPrivateDirectory(t, store.root)
+	requireNoPrivateDirectory(t, store.dir)
 }
 
 func TestErrorInsideUpdateWritesNothing(t *testing.T) {
@@ -238,13 +238,13 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		users          = 4
 		updatesPerUser = 25
 	)
-	root := t.TempDir()
-	require.NoError(t, newStore(t, root).Update(context.Background(), addTicketAndTwoSessions))
+	dir := t.TempDir()
+	require.NoError(t, newStore(t, dir).Update(context.Background(), addTicketAndTwoSessions))
 
 	var group sync.WaitGroup
 	errs := make(chan error, users*updatesPerUser)
 	for range users {
-		store := newStore(t, root)
+		store := newStore(t, dir)
 		group.Go(func() {
 			for range updatesPerUser {
 				errs <- store.Update(context.Background(), func(m *model.Model) error {
@@ -261,15 +261,15 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	session, found := loadModel(t, newStore(t, root)).Session(tiedID)
+	session, found := loadModel(t, newStore(t, dir)).Session(tiedID)
 	require.True(t, found)
 	require.Equal(t, model.LogOffset(users*updatesPerUser), session.LogOffset)
 }
 
 func TestRunningUpdateBlocksAnUpdateAndNoLoad(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	holder := newStore(t, root)
+	dir := t.TempDir()
+	holder := newStore(t, dir)
 	require.NoError(t, holder.Update(context.Background(), addTicketAndTwoSessions))
 	holding := make(chan struct{})
 	release := make(chan struct{})
@@ -284,11 +284,11 @@ func TestRunningUpdateBlocksAnUpdateAndNoLoad(t *testing.T) {
 	}()
 	<-holding
 
-	require.Len(t, loadModel(t, newStore(t, root)).LiveSessions(), 2)
+	require.Len(t, loadModel(t, newStore(t, dir)).LiveSessions(), 2)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	err := newStore(t, root).Update(ctx, changeNothing)
+	err := newStore(t, dir).Update(ctx, changeNothing)
 	waited := time.Since(started)
 	close(release)
 	require.NoError(t, <-done)
@@ -319,7 +319,7 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 			t.Parallel()
 			from, to := order[0], order[1]
 			store := newStore(t, t.TempDir())
-			require.NoError(t, Create(context.Background(), store.root, newModel(t, nil, []model.Session{
+			require.NoError(t, Create(context.Background(), store.dir, newModel(t, nil, []model.Session{
 				{ID: from, State: model.StateReady, InstanceID: tiedInstance},
 				{ID: to, State: model.StateStopped},
 			})))
@@ -524,7 +524,7 @@ func TestCreateWritesTheChangedTailsOfTheModel(t *testing.T) {
 	require.NoError(t, addTicketAndTwoSessions(m))
 	require.NoError(t, m.Apply(tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: firstTail}))
 	store := newStore(t, t.TempDir())
-	require.NoError(t, Create(context.Background(), store.root, m))
+	require.NoError(t, Create(context.Background(), store.dir, m))
 	requireTail(t, store, tiedID, firstTail)
 	requireTail(t, store, freeID, nil)
 }
@@ -563,11 +563,11 @@ func TestTicketAndItsSessionArriveAndGoInOneUpdate(t *testing.T) {
 
 func TestDirectoryNameMayHoldCharactersOfAURI(t *testing.T) {
 	t.Parallel()
-	root := filepath.Join(t.TempDir(), "a?mode=memory&b%41#c d")
-	store := newStore(t, root)
+	dir := filepath.Join(t.TempDir(), "a?mode=memory&b%41#c d")
+	store := newStore(t, dir)
 	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
-	require.Len(t, loadModel(t, newStore(t, root)).Sessions(), 2)
-	require.FileExists(t, filepath.Join(root, "model.db"))
+	require.Len(t, loadModel(t, newStore(t, dir)).Sessions(), 2)
+	require.FileExists(t, filepath.Join(dir, "model.db"))
 }
 
 func TestStoreRejectsAnotherSchemaVersion(t *testing.T) {
@@ -637,16 +637,16 @@ func TestFilesOfAMissingDatabaseAreAnError(t *testing.T) {
 		t.Run(suffix, func(t *testing.T) {
 			t.Parallel()
 			store := newStore(t, t.TempDir())
-			stale := store.path() + suffix
-			require.NoError(t, os.WriteFile(stale, []byte("old"), 0o600))
+			stalePath := store.path() + suffix
+			require.NoError(t, os.WriteFile(stalePath, []byte("old"), 0o600))
 
 			_, err := store.Load(context.Background())
 			require.ErrorIs(t, err, errStaleFile)
-			require.ErrorContains(t, err, stale)
+			require.ErrorContains(t, err, stalePath)
 			require.ErrorIs(t, store.Update(context.Background(), changeNothing), errStaleFile)
-			require.ErrorIs(t, Create(context.Background(), store.root, newModel(t, nil, nil)), errStaleFile)
+			require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), errStaleFile)
 			require.NoFileExists(t, store.path())
-			requireNoPrivateDirectory(t, store.root)
+			requireNoPrivateDirectory(t, store.dir)
 		})
 	}
 }
@@ -661,7 +661,7 @@ func TestCreateAcceptsTheFilesOfAnOpenDatabase(t *testing.T) {
 	}))
 	require.FileExists(t, store.path()+"-wal")
 
-	require.ErrorIs(t, Create(context.Background(), store.root, newModel(t, nil, nil)), fs.ErrExist)
+	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), fs.ErrExist)
 	require.NoError(t, store.createEmpty(context.Background()))
 	require.Len(t, loadModel(t, store).Sessions(), 2)
 }

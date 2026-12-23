@@ -84,8 +84,8 @@ func updateTicketRowID(ticketID model.TicketID) RowID {
 	return newRowID(updateTicketRow, string(ticketID))
 }
 
-func directoryRowID(path string) RowID {
-	return newRowID(directoryRow, path)
+func directoryRowID(dir string) RowID {
+	return newRowID(directoryRow, dir)
 }
 
 // startPromptedSessionRowID returns the ID of the row that creates a

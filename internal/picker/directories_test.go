@@ -30,15 +30,15 @@ func printDirectories(t *testing.T, f fixture, mode Mode, ticketID model.TicketI
 // other row.
 func directoryPaths(t *testing.T, rows []printedRow) []string {
 	t.Helper()
-	paths := make([]string, 0, len(rows))
+	dirs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		kind, path, err := parseRowID(row.id)
+		kind, dir, err := parseRowID(row.id)
 		require.NoError(t, err)
 		require.Equal(t, directoryRow, kind, "%q", row.id)
-		require.Equal(t, path, row.text, "%q", row.id)
-		paths = append(paths, path)
+		require.Equal(t, dir, row.text, "%q", row.id)
+		dirs = append(dirs, dir)
 	}
-	return paths
+	return dirs
 }
 
 // inDirectory returns the session with the work directory.
@@ -63,11 +63,11 @@ func TestRecentDirectoriesAreDistinctNewestFirstAndCapped(t *testing.T) {
 	header, rows := printDirectories(t, f, RecentDirectories, model.NoTicket)
 	require.Equal(t, recentDirectoriesHeader, header.text)
 	require.Empty(t, header.id)
-	var wanted []string
+	var wantedDirs []string
 	for i := range maxRecentDirectories {
-		wanted = append(wanted, directoryOf(i))
+		wantedDirs = append(wantedDirs, directoryOf(i))
 	}
-	require.Equal(t, wanted, directoryPaths(t, rows))
+	require.Equal(t, wantedDirs, directoryPaths(t, rows))
 }
 
 func TestRecentDirectoriesTakeTheLatestActivityOfTheirSessions(t *testing.T) {
@@ -92,10 +92,10 @@ func TestMissingRecentDirectoryIsHiddenAndLeavesItsPlaceToTheNext(t *testing.T) 
 	f.directories.missing[directoryOf(3)] = true
 
 	_, rows := printDirectories(t, f, RecentDirectories, model.NoTicket)
-	paths := directoryPaths(t, rows)
-	require.NotContains(t, paths, directoryOf(3))
-	require.Len(t, paths, maxRecentDirectories)
-	require.Equal(t, directoryOf(maxRecentDirectories), paths[len(paths)-1])
+	dirs := directoryPaths(t, rows)
+	require.NotContains(t, dirs, directoryOf(3))
+	require.Len(t, dirs, maxRecentDirectories)
+	require.Equal(t, directoryOf(maxRecentDirectories), dirs[len(dirs)-1])
 }
 
 func TestRecentDirectoryWhoseCheckFailsIsHiddenAndTheOthersStay(t *testing.T) {
@@ -139,12 +139,12 @@ func TestRecentDirectoriesWithoutSessionsHoldOnlyTheHeader(t *testing.T) {
 func TestAllDirectoriesAreTheWalkOfTheHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{session("a", model.NoTicket, model.StateReady, time.Minute, false)})
-	f.directories.walked = []string{testHomeDir, testHomeDir + "/b", testHomeDir + "/a"}
+	f.directories.walkedDirs = []string{testHomeDir, testHomeDir + "/b", testHomeDir + "/a"}
 
 	header, rows := printDirectories(t, f, AllDirectories, model.NoTicket)
 	require.Equal(t, allDirectoriesHeader, header.text)
-	require.Equal(t, f.directories.walked, directoryPaths(t, rows))
-	require.Equal(t, []string{testHomeDir}, f.directories.roots)
+	require.Equal(t, f.directories.walkedDirs, directoryPaths(t, rows))
+	require.Equal(t, []string{testHomeDir}, f.directories.rootDirs)
 }
 
 type failingWriter struct {
@@ -163,7 +163,7 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 func TestWalkStopsWhenAWriteFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	f.directories.walked = []string{"/a", "/b", "/c", "/d"}
+	f.directories.walkedDirs = []string{"/a", "/b", "/c", "/d"}
 
 	err := f.list.WriteDirectories(context.Background(), &failingWriter{failure: 3}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, errWrite)
@@ -178,22 +178,22 @@ func TestDirectoriesRejectABadModeAndAWalkWithoutAHome(t *testing.T) {
 	withoutHome := NewList(f.store, f.refresher, f.screen, f.directories, "", nil, nil)
 	err = withoutHome.WriteDirectories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	require.Empty(t, f.directories.roots)
+	require.Empty(t, f.directories.rootDirs)
 }
 
 func TestDirectoryPathCannotBreakARow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	strange := "/a\tb\nc/\x1b[31mred"
-	f.directories.walked = []string{strange}
+	strangeDir := "/a\tb\nc/\x1b[31mred"
+	f.directories.walkedDirs = []string{strangeDir}
 
 	_, rows := printDirectories(t, f, AllDirectories, model.NoTicket)
 	require.Len(t, rows, 1)
-	kind, path, err := parseRowID(rows[0].id)
+	kind, dir, err := parseRowID(rows[0].id)
 	require.NoError(t, err)
 	require.Equal(t, directoryRow, kind)
-	require.Equal(t, strange, path)
-	require.Equal(t, cleanLine(strange), rows[0].text)
+	require.Equal(t, strangeDir, dir)
+	require.Equal(t, cleanLine(strangeDir), rows[0].text)
 }
 
 func TestDirectoriesOfTheTicketSessionsComeFirst(t *testing.T) {

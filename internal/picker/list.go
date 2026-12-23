@@ -318,7 +318,7 @@ type List struct {
 	refresher   Refresher
 	screen      Screen
 	directories Directories
-	home        string
+	homeDir     string
 	masks       []ProjectMask
 	prompts     []SessionPrompt
 }
@@ -328,8 +328,8 @@ type List struct {
 // menu walks the home directory. The masks give the project names of the
 // sessions. The first mask that matches wins. Each session prompt adds
 // a row to a ticket list.
-func NewList(store StoreReader, refresher Refresher, screen Screen, directories Directories, home string, masks []ProjectMask, prompts []SessionPrompt) *List {
-	return &List{store: store, refresher: refresher, screen: screen, directories: directories, home: home, masks: masks, prompts: prompts}
+func NewList(store StoreReader, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, prompts []SessionPrompt) *List {
+	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, prompts: prompts}
 }
 
 // row is one line of a list before it is sorted.

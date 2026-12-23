@@ -52,18 +52,18 @@ func Resolve(path string) (string, error) {
 // not follow symbolic links. It skips a directory that it cannot read.
 // A root that it cannot read is an error. Walk stops with the error of
 // visit or of the context.
-func Walk(ctx context.Context, root string, visit func(path string) error) error {
-	queue := []string{root}
-	for len(queue) > 0 {
+func Walk(ctx context.Context, rootDir string, visit func(dir string) error) error {
+	pendingDirs := []string{rootDir}
+	for len(pendingDirs) > 0 {
 		err := ctx.Err()
 		if err != nil {
 			return err
 		}
-		dir := queue[0]
-		queue = queue[1:]
+		dir := pendingDirs[0]
+		pendingDirs = pendingDirs[1:]
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if dir == root {
+			if dir == rootDir {
 				return err
 			}
 			continue
@@ -74,7 +74,7 @@ func Walk(ctx context.Context, root string, visit func(path string) error) error
 		}
 		for _, entry := range entries {
 			if entry.IsDir() && !strings.HasPrefix(entry.Name(), hiddenPrefix) {
-				queue = append(queue, filepath.Join(dir, entry.Name()))
+				pendingDirs = append(pendingDirs, filepath.Join(dir, entry.Name()))
 			}
 		}
 	}

@@ -260,7 +260,7 @@ type Chooser interface {
 
 // Picker opens the picker and acts on the choice of the user.
 type Picker struct {
-	home        string
+	homeDir     string
 	store       Store
 	refresher   Refresher
 	launcher    Launcher
@@ -286,20 +286,21 @@ type Parts struct {
 }
 
 // New returns a picker. A typed path that starts with "~/" is under
-// home. An empty home, a relative home and a missing part are errors.
-func New(home string, parts Parts) (*Picker, error) {
-	if home == "" {
+// homeDir. An empty homeDir, a relative homeDir and a missing part are
+// errors.
+func New(homeDir string, parts Parts) (*Picker, error) {
+	if homeDir == "" {
 		return nil, fmt.Errorf("%w: home directory", model.ErrMissingInput)
 	}
-	if !filepath.IsAbs(home) {
-		return nil, fmt.Errorf("%w: %q", errRelativeHome, home)
+	if !filepath.IsAbs(homeDir) {
+		return nil, fmt.Errorf("%w: %q", errRelativeHome, homeDir)
 	}
 	if parts.Store == nil || parts.Refresher == nil || parts.Launcher == nil ||
 		parts.Tickets == nil || parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil {
 		return nil, errMissingPart
 	}
 	return &Picker{
-		home:        home,
+		homeDir:     homeDir,
 		store:       parts.Store,
 		refresher:   parts.Refresher,
 		launcher:    parts.Launcher,
@@ -535,11 +536,11 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 // with every symbolic link resolved. A path that is not a directory now
 // is an error. The session gets the first message of the menu.
 func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now time.Time) error {
-	resolved, err := p.directories.Resolve(dir)
+	resolvedDir, err := p.directories.Resolve(dir)
 	if err != nil {
 		return err
 	}
-	instanceID, err := p.launcher.Start(ctx, resolved, menu.TicketID, menu.FirstMessage, now)
+	instanceID, err := p.launcher.Start(ctx, resolvedDir, menu.TicketID, menu.FirstMessage, now)
 	if err != nil {
 		return err
 	}
@@ -550,10 +551,10 @@ func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now 
 // menu. The text is an absolute path or a path that starts with "~/".
 // "~" stands for the home directory. Any other text is an error.
 func (p *Picker) typedDirectory(query string) (string, error) {
-	underHome, ok := strings.CutPrefix(query, homePrefix)
+	relativeDir, ok := strings.CutPrefix(query, homePrefix)
 	switch {
 	case ok:
-		return filepath.Join(p.home, underHome), nil
+		return filepath.Join(p.homeDir, relativeDir), nil
 	case filepath.IsAbs(query):
 		return filepath.Clean(query), nil
 	}

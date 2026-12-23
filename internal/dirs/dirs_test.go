@@ -13,70 +13,70 @@ import (
 
 var errStop = errors.New("stop")
 
-// makeDirectories creates the directories under the root.
-func makeDirectories(t *testing.T, root string, paths ...string) {
+// makeDirectories creates the directories under dir.
+func makeDirectories(t *testing.T, dir string, relativeDirs ...string) {
 	t.Helper()
-	for _, path := range paths {
-		require.NoError(t, os.MkdirAll(filepath.Join(root, path), 0o700))
+	for _, relativeDir := range relativeDirs {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, relativeDir), 0o700))
 	}
 }
 
-func walked(t *testing.T, root string) []string {
+func walked(t *testing.T, rootDir string) []string {
 	t.Helper()
-	var paths []string
-	err := Walk(context.Background(), root, func(path string) error {
-		paths = append(paths, path)
+	var dirs []string
+	err := Walk(context.Background(), rootDir, func(dir string) error {
+		dirs = append(dirs, dir)
 		return nil
 	})
 	require.NoError(t, err)
-	return paths
+	return dirs
 }
 
 func TestWalkReportsTheRootAndNestedDirectories(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, "a/b/c", "d")
-	require.NoError(t, os.WriteFile(filepath.Join(root, "a", "file"), nil, 0o600))
+	dir := t.TempDir()
+	makeDirectories(t, dir, "a/b/c", "d")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a", "file"), nil, 0o600))
 
-	paths := walked(t, root)
+	dirs := walked(t, dir)
 	require.ElementsMatch(t, []string{
-		root,
-		filepath.Join(root, "a"),
-		filepath.Join(root, "a", "b"),
-		filepath.Join(root, "a", "b", "c"),
-		filepath.Join(root, "d"),
-	}, paths)
-	require.Less(t, slices.Index(paths, filepath.Join(root, "d")), slices.Index(paths, filepath.Join(root, "a", "b")),
+		dir,
+		filepath.Join(dir, "a"),
+		filepath.Join(dir, "a", "b"),
+		filepath.Join(dir, "a", "b", "c"),
+		filepath.Join(dir, "d"),
+	}, dirs)
+	require.Less(t, slices.Index(dirs, filepath.Join(dir, "d")), slices.Index(dirs, filepath.Join(dir, "a", "b")),
 		"a directory comes after every directory of the level above it")
 }
 
 func TestWalkSkipsHiddenDirectories(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, ".hidden/inner", "shown/.cache")
+	dir := t.TempDir()
+	makeDirectories(t, dir, ".hidden/inner", "shown/.cache")
 
-	require.Equal(t, []string{root, filepath.Join(root, "shown")}, walked(t, root))
+	require.Equal(t, []string{dir, filepath.Join(dir, "shown")}, walked(t, dir))
 }
 
 func TestWalkDoesNotFollowASymbolicLinkToADirectory(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	target := t.TempDir()
-	makeDirectories(t, target, "inside")
-	require.NoError(t, os.Symlink(target, filepath.Join(root, "link")))
+	dir := t.TempDir()
+	targetDir := t.TempDir()
+	makeDirectories(t, targetDir, "inside")
+	require.NoError(t, os.Symlink(targetDir, filepath.Join(dir, "link")))
 
-	require.Equal(t, []string{root}, walked(t, root))
+	require.Equal(t, []string{dir}, walked(t, dir))
 }
 
 func TestWalkSkipsADirectoryThatItCannotRead(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, "locked/inner", "open")
-	locked := filepath.Join(root, "locked")
-	require.NoError(t, os.Chmod(locked, 0o000))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(locked, 0o700)) })
+	dir := t.TempDir()
+	makeDirectories(t, dir, "locked/inner", "open")
+	lockedDir := filepath.Join(dir, "locked")
+	require.NoError(t, os.Chmod(lockedDir, 0o000))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(lockedDir, 0o700)) })
 
-	require.Equal(t, []string{root, filepath.Join(root, "open")}, walked(t, root))
+	require.Equal(t, []string{dir, filepath.Join(dir, "open")}, walked(t, dir))
 }
 
 func TestWalkFailsOnARootThatItCannotRead(t *testing.T) {
@@ -87,10 +87,10 @@ func TestWalkFailsOnARootThatItCannotRead(t *testing.T) {
 
 func TestWalkStopsWithTheErrorOfVisit(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, "a", "b")
+	dir := t.TempDir()
+	makeDirectories(t, dir, "a", "b")
 	visits := 0
-	err := Walk(context.Background(), root, func(string) error {
+	err := Walk(context.Background(), dir, func(string) error {
 		visits++
 		return errStop
 	})
@@ -100,11 +100,11 @@ func TestWalkStopsWithTheErrorOfVisit(t *testing.T) {
 
 func TestWalkStopsWhenTheContextEnds(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, "a", "b")
+	dir := t.TempDir()
+	makeDirectories(t, dir, "a", "b")
 	ctx, cancel := context.WithCancel(context.Background())
 	visits := 0
-	err := Walk(ctx, root, func(string) error {
+	err := Walk(ctx, dir, func(string) error {
 		visits++
 		cancel()
 		return nil
@@ -115,18 +115,18 @@ func TestWalkStopsWhenTheContextEnds(t *testing.T) {
 
 func TestIsDirTellsADirectoryFromOtherPaths(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	makeDirectories(t, root, "directory")
-	file := filepath.Join(root, "file")
-	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	require.NoError(t, os.Symlink(filepath.Join(root, "directory"), filepath.Join(root, "link")))
+	dir := t.TempDir()
+	makeDirectories(t, dir, "directory")
+	filePath := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(filePath, nil, 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "directory"), filepath.Join(dir, "link")))
 
 	for path, isWanted := range map[string]bool{
-		filepath.Join(root, "directory"): true,
-		filepath.Join(root, "link"):      true,
-		file:                             false,
-		filepath.Join(root, "missing"):   false,
-		filepath.Join(file, "below"):     false,
+		filepath.Join(dir, "directory"):  true,
+		filepath.Join(dir, "link"):       true,
+		filePath:                         false,
+		filepath.Join(dir, "missing"):    false,
+		filepath.Join(filePath, "below"): false,
 	} {
 		isDir, err := IsDir(path)
 		require.NoError(t, err, path)
@@ -136,22 +136,22 @@ func TestIsDirTellsADirectoryFromOtherPaths(t *testing.T) {
 
 func TestResolveReplacesEverySymbolicLinkByItsTarget(t *testing.T) {
 	t.Parallel()
-	root, err := Resolve(t.TempDir())
+	dir, err := Resolve(t.TempDir())
 	require.NoError(t, err)
-	makeDirectories(t, root, "real/project")
-	require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")))
-	resolved, err := Resolve(filepath.Join(root, "link", "project"))
+	makeDirectories(t, dir, "real/project")
+	require.NoError(t, os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")))
+	resolvedDir, err := Resolve(filepath.Join(dir, "link", "project"))
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(root, "real", "project"), resolved)
+	require.Equal(t, filepath.Join(dir, "real", "project"), resolvedDir)
 }
 
 func TestResolveFailsOnAPathThatIsNotADirectory(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	file := filepath.Join(root, "file")
-	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	require.NoError(t, os.Symlink(file, filepath.Join(root, "link")))
-	for _, path := range []string{file, filepath.Join(root, "link"), filepath.Join(root, "missing"), filepath.Join(file, "below")} {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(filePath, nil, 0o600))
+	require.NoError(t, os.Symlink(filePath, filepath.Join(dir, "link")))
+	for _, path := range []string{filePath, filepath.Join(dir, "link"), filepath.Join(dir, "missing"), filepath.Join(filePath, "below")} {
 		_, err := Resolve(path)
 		require.ErrorIs(t, err, ErrNotDirectory, path)
 	}

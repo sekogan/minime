@@ -40,8 +40,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func runChild(action, root, prefix string) error {
-	store, err := New(root)
+func runChild(action, dir, prefix string) error {
+	store, err := New(dir)
 	if err != nil {
 		return err
 	}
@@ -67,19 +67,19 @@ func addTicket(store *Store, id string) error {
 	})
 }
 
-func childCommand(ctx context.Context, action, root, prefix string) *exec.Cmd {
-	return exec.CommandContext(ctx, os.Args[0], childMarker, action, root, prefix)
+func childCommand(ctx context.Context, action, dir, prefix string) *exec.Cmd {
+	return exec.CommandContext(ctx, os.Args[0], childMarker, action, dir, prefix)
 }
 
 func TestProcessesThatCreateTheStoreAtOnceLoseNoChange(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
 	defer cancel()
-	root := t.TempDir()
+	dir := t.TempDir()
 	errs := make(chan error, processesAtOnce)
 	for number := range processesAtOnce {
 		go func() {
-			output, err := childCommand(ctx, childAddsOne, root, "PROJ-"+strconv.Itoa(number)).CombinedOutput()
+			output, err := childCommand(ctx, childAddsOne, dir, "PROJ-"+strconv.Itoa(number)).CombinedOutput()
 			if err != nil {
 				err = fmt.Errorf("%w: %s", err, output)
 			}
@@ -90,8 +90,8 @@ func TestProcessesThatCreateTheStoreAtOnceLoseNoChange(t *testing.T) {
 		require.NoError(t, <-errs)
 	}
 
-	require.Len(t, loadModel(t, newStore(t, root)).Tickets(), processesAtOnce)
-	requireNoPrivateDirectory(t, root)
+	require.Len(t, loadModel(t, newStore(t, dir)).Tickets(), processesAtOnce)
+	requireNoPrivateDirectory(t, dir)
 }
 
 func TestKilledProcessLosesNoCommit(t *testing.T) {
@@ -101,8 +101,8 @@ func TestKilledProcessLosesNoCommit(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
 			defer cancel()
-			root := t.TempDir()
-			child := childCommand(ctx, childAddsMany, root, "PROJ-")
+			dir := t.TempDir()
+			child := childCommand(ctx, childAddsMany, dir, "PROJ-")
 			output, err := child.StdoutPipe()
 			require.NoError(t, err)
 			require.NoError(t, child.Start())
@@ -119,12 +119,12 @@ func TestKilledProcessLosesNoCommit(t *testing.T) {
 			require.NoError(t, ctx.Err())
 			require.NotEmpty(t, committed)
 
-			loaded := loadModel(t, newStore(t, root))
+			loaded := loadModel(t, newStore(t, dir))
 			for _, id := range committed {
 				_, found := loaded.Ticket(id)
 				require.True(t, found, "%q is committed", id)
 			}
-			require.NoError(t, addTicket(newStore(t, root), "PROJ-after"))
+			require.NoError(t, addTicket(newStore(t, dir), "PROJ-after"))
 		})
 	}
 }

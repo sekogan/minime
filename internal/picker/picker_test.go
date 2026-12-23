@@ -183,14 +183,14 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 // fakeDirectories holds every path as a directory except the missing
 // ones. The check and the resolve of a failing path fail. A link resolves
 // to its target. Any other directory resolves to itself. Walk visits the
-// walked paths in order and records each root.
+// walked directories in order and records each root.
 type fakeDirectories struct {
-	missing map[string]bool
-	failing map[string]bool
-	links   map[string]string
-	walked  []string
-	roots   []string
-	visits  int
+	missing    map[string]bool
+	failing    map[string]bool
+	links      map[string]string
+	walkedDirs []string
+	rootDirs   []string
+	visits     int
 }
 
 func (d *fakeDirectories) Resolve(path string) (string, error) {
@@ -200,9 +200,9 @@ func (d *fakeDirectories) Resolve(path string) (string, error) {
 	if d.missing[path] {
 		return "", fmt.Errorf("%w: %q", ErrNotDirectory, path)
 	}
-	target, ok := d.links[path]
+	targetDir, ok := d.links[path]
 	if ok {
-		return target, nil
+		return targetDir, nil
 	}
 	return path, nil
 }
@@ -214,15 +214,15 @@ func (d *fakeDirectories) IsDir(path string) (bool, error) {
 	return !d.missing[path], nil
 }
 
-func (d *fakeDirectories) Walk(ctx context.Context, root string, visit func(path string) error) error {
-	d.roots = append(d.roots, root)
-	for _, path := range d.walked {
+func (d *fakeDirectories) Walk(ctx context.Context, rootDir string, visit func(dir string) error) error {
+	d.rootDirs = append(d.rootDirs, rootDir)
+	for _, dir := range d.walkedDirs {
 		err := ctx.Err()
 		if err != nil {
 			return err
 		}
 		d.visits++
-		err = visit(path)
+		err = visit(dir)
 		if err != nil {
 			return err
 		}
@@ -679,7 +679,7 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 
 func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 	t.Parallel()
-	for query, wanted := range map[string]string{
+	for query, wantedDir := range map[string]string{
 		"~/src/new":       testHomeDir + "/src/new",
 		"~/":              testHomeDir,
 		"/opt/tools/":     "/opt/tools",
@@ -691,7 +691,7 @@ func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 		} {
 			f := newFixture(t, nil, nil)
 			require.NoError(t, f.open(append(opening, accept(query, ""))...), "%q", query)
-			require.Equal(t, []startCall{{workDir: wanted, ticketID: model.NoTicket}}, f.launcher.starts, "%q", query)
+			require.Equal(t, []startCall{{workDir: wantedDir, ticketID: model.NoTicket}}, f.launcher.starts, "%q", query)
 		}
 	}
 }

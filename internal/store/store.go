@@ -35,23 +35,23 @@ const (
 )
 
 var (
-	errMissingRoot   = errors.New("missing directory of the store")
+	errMissingDir    = errors.New("missing directory of the store")
 	errSchemaVersion = errors.New("wrong schema version")
 )
 
 // Store keeps the model in a SQLite database in one directory. Several
 // processes may use one directory at once.
 type Store struct {
-	root string
+	dir string
 }
 
-// New returns a store for the directory. The directory and the database
+// New returns a store for the directory dir. The directory and the database
 // are created on first use.
-func New(root string) (*Store, error) {
-	if root == "" {
-		return nil, errMissingRoot
+func New(dir string) (*Store, error) {
+	if dir == "" {
+		return nil, errMissingDir
 	}
-	return &Store{root: root}, nil
+	return &Store{dir: dir}, nil
 }
 
 // Load returns the model of the last finished Update. The model holds no
@@ -187,7 +187,7 @@ func (s *Store) createEmpty(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = Create(ctx, s.root, empty)
+	err = Create(ctx, s.dir, empty)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
@@ -195,7 +195,7 @@ func (s *Store) createEmpty(ctx context.Context) error {
 }
 
 func (s *Store) path() string {
-	return filepath.Join(s.root, databaseFileName)
+	return filepath.Join(s.dir, databaseFileName)
 }
 
 func (s *Store) withPath(err error) error {
