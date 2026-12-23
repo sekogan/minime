@@ -46,7 +46,7 @@ func (r *Root) WriteSettings(instanceID model.InstanceID, settings Settings) err
 	if err != nil {
 		return err
 	}
-	dir, err := r.bridgePath(instanceID)
+	dir, err := r.bridgeDir(instanceID)
 	if err != nil {
 		return err
 	}

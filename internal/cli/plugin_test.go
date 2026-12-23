@@ -24,7 +24,7 @@ type hooksFile struct {
 
 func TestEveryPluginHookReportsToTheBridgeDirectoryOfTheContainer(t *testing.T) {
 	t.Parallel()
-	content, err := fs.ReadFile(plugin.Files(), plugin.HooksFile)
+	content, err := fs.ReadFile(plugin.Files(), plugin.HooksPath)
 	require.NoError(t, err)
 	var hooks hooksFile
 	require.NoError(t, json.Unmarshal(content, &hooks))

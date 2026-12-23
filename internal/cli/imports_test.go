@@ -53,15 +53,15 @@ var allowedImports = map[string][]string{
 
 func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
 	t.Parallel()
-	root := moduleRoot(t)
-	modulePath := readModulePath(t, root)
+	moduleDir := moduleRoot(t)
+	modulePath := readModulePath(t, moduleDir)
 	var violations []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(moduleDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
-			if path != root && shouldSkipDirectory(path, entry.Name()) {
+			if path != moduleDir && shouldSkipDirectory(path, entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -69,7 +69,7 @@ func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-		packageDir, err := filepath.Rel(root, filepath.Dir(path))
+		packageDir, err := filepath.Rel(moduleDir, filepath.Dir(path))
 		if err != nil {
 			return err
 		}
@@ -112,11 +112,11 @@ func isStandardLibrary(importPath string) bool {
 	return !strings.Contains(firstElement, ".")
 }
 
-func shouldSkipDirectory(path, name string) bool {
+func shouldSkipDirectory(dir, name string) bool {
 	if name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 		return true
 	}
-	_, err := os.Stat(filepath.Join(path, "go.mod"))
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
 	return err == nil
 }
 
@@ -129,15 +129,15 @@ func moduleRoot(t *testing.T) string {
 		if err == nil {
 			return dir
 		}
-		parent := filepath.Dir(dir)
-		require.NotEqual(t, dir, parent, "no go.mod above the test directory")
-		dir = parent
+		parentDir := filepath.Dir(dir)
+		require.NotEqual(t, dir, parentDir, "no go.mod above the test directory")
+		dir = parentDir
 	}
 }
 
-func readModulePath(t *testing.T, root string) string {
+func readModulePath(t *testing.T, moduleDir string) string {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	content, err := os.ReadFile(filepath.Join(moduleDir, "go.mod"))
 	require.NoError(t, err)
 	for line := range strings.Lines(string(content)) {
 		modulePath, ok := strings.CutPrefix(line, "module ")

@@ -19,7 +19,7 @@ func TestInstallRunsConfigInit(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "Makefile"))
 	require.NoError(t, err)
 	require.Contains(t, string(content), "mm config init")
-	require.Contains(t, string(content), configFile)
+	require.Contains(t, string(content), relativeConfigPath)
 }
 
 func TestReadmeRunsConfigInit(t *testing.T) {
@@ -27,7 +27,7 @@ func TestReadmeRunsConfigInit(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(content), "mm config init")
-	require.Contains(t, string(content), configFile)
+	require.Contains(t, string(content), relativeConfigPath)
 }
 
 func TestTmuxConfLineRunsTmuxSetup(t *testing.T) {
@@ -36,23 +36,23 @@ func TestTmuxConfLineRunsTmuxSetup(t *testing.T) {
 	require.NoError(t, err)
 	match := tmuxConfPattern.FindStringSubmatch(string(readme))
 	require.NotNil(t, match, "the README has no tmux.conf line")
-	program := buildProgram(t)
-	config := filepath.Join(t.TempDir(), "tmux.conf")
-	line := strings.Replace(match[0], match[1], program, 1)
-	require.NoError(t, os.WriteFile(config, []byte(line+"\n"), 0o600))
-	_, socket, _ := startTmuxServer(t)
+	programPath := buildProgram(t)
+	configPath := filepath.Join(t.TempDir(), "tmux.conf")
+	line := strings.Replace(match[0], match[1], programPath, 1)
+	require.NoError(t, os.WriteFile(configPath, []byte(line+"\n"), 0o600))
+	_, socketPath, _ := startTmuxServer(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "tmux", "-S", socket, "source-file", config).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "tmux", "-S", socketPath, "source-file", configPath).CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.Eventually(t, func() bool {
 		for _, hook := range []string{"session-window-changed", "client-session-changed"} {
-			output, err := exec.CommandContext(ctx, "tmux", "-S", socket, "show-hooks", "-g", hook).CombinedOutput()
-			if err != nil || !strings.Contains(string(output), program+" tmux mark-seen") {
+			output, err := exec.CommandContext(ctx, "tmux", "-S", socketPath, "show-hooks", "-g", hook).CombinedOutput()
+			if err != nil || !strings.Contains(string(output), programPath+" tmux mark-seen") {
 				return false
 			}
 		}
 		return true
-	}, popupWaitTimeout, recordWaitPeriod, "the hooks do not run %s", program)
+	}, popupWaitTimeout, recordWaitPeriod, "the hooks do not run %s", programPath)
 }

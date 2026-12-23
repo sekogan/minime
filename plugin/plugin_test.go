@@ -20,19 +20,19 @@ const concurrentInstalls = 8
 func readTree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	tree := map[string]string{}
-	err := filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		content, err := os.ReadFile(name)
+		content, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		relative, err := filepath.Rel(dir, name)
+		relativePath, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
-		tree[filepath.ToSlash(relative)] = string(content)
+		tree[filepath.ToSlash(relativePath)] = string(content)
 		return nil
 	})
 	require.NoError(t, err)
@@ -42,12 +42,12 @@ func readTree(t *testing.T, dir string) map[string]string {
 func embeddedTree(t *testing.T) map[string]string {
 	t.Helper()
 	tree := map[string]string{}
-	err := fs.WalkDir(Files(), ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(Files(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		content, err := fs.ReadFile(Files(), name)
-		tree[name] = string(content)
+		content, err := fs.ReadFile(Files(), path)
+		tree[path] = string(content)
 		return err
 	})
 	require.NoError(t, err)
@@ -56,41 +56,41 @@ func embeddedTree(t *testing.T) map[string]string {
 
 func TestInstallWritesEveryEmbeddedFile(t *testing.T) {
 	t.Parallel()
-	root := filepath.Join(t.TempDir(), "plugin")
-	dir, err := Install(root)
+	parentDir := filepath.Join(t.TempDir(), "plugin")
+	dir, err := Install(parentDir)
 	require.NoError(t, err)
-	require.Equal(t, root, filepath.Dir(dir))
+	require.Equal(t, parentDir, filepath.Dir(dir))
 	require.Equal(t, embeddedTree(t), readTree(t, dir))
 
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(parentDir)
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "no temporary directory stays")
 }
 
 func TestInstallWritesAVersionOnce(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	dir, err := Install(root)
+	parentDir := t.TempDir()
+	dir, err := Install(parentDir)
 	require.NoError(t, err)
-	changed := filepath.Join(dir, HooksFile)
-	require.NoError(t, os.WriteFile(changed, []byte("changed"), 0o644))
+	changedPath := filepath.Join(dir, HooksPath)
+	require.NoError(t, os.WriteFile(changedPath, []byte("changed"), 0o644))
 
-	again, err := Install(root)
+	secondDir, err := Install(parentDir)
 	require.NoError(t, err)
-	require.Equal(t, dir, again)
-	content, err := os.ReadFile(changed)
+	require.Equal(t, dir, secondDir)
+	content, err := os.ReadFile(changedPath)
 	require.NoError(t, err)
 	require.Equal(t, "changed", string(content))
 }
 
 func TestConcurrentInstallsGiveOneComplete(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	parentDir := t.TempDir()
 	dirs := make([]string, concurrentInstalls)
 	errs := make([]error, concurrentInstalls)
 	var group sync.WaitGroup
 	for i := range concurrentInstalls {
-		group.Go(func() { dirs[i], errs[i] = Install(root) })
+		group.Go(func() { dirs[i], errs[i] = Install(parentDir) })
 	}
 	group.Wait()
 	for i := range concurrentInstalls {
@@ -98,7 +98,7 @@ func TestConcurrentInstallsGiveOneComplete(t *testing.T) {
 		require.Equal(t, dirs[0], dirs[i])
 	}
 	require.Equal(t, embeddedTree(t), readTree(t, dirs[0]))
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(parentDir)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 }

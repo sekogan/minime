@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	bridgeRoot     = "/data/bridges"
+	bridgesDir     = "/data/bridges"
 	testWorkDir    = "/work"
 	testTicketID   = model.TicketID("PROJ-1234")
 	stoppedSession = model.SessionID("2ab00538-0000-4000-8000-000000000001")
@@ -101,7 +101,7 @@ func (b *fakeBridges) CreateBridge(instanceID model.InstanceID, settings Contain
 	}
 	b.created = append(b.created, instanceID)
 	b.settings = append(b.settings, settings)
-	return filepath.Join(bridgeRoot, string(instanceID)), nil
+	return filepath.Join(bridgesDir, string(instanceID)), nil
 }
 
 type fakeWindows struct {
@@ -221,7 +221,7 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Equal(t, session.ID, window.SessionID)
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
-	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
+	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
 	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, SessionIDFlag, string(session.ID), NameFlag + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
@@ -259,7 +259,7 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.Equal(t, "/work/stopped", window.WorkDir)
 	require.Equal(t, stoppedSession, window.SessionID)
 	require.True(t, window.IsResume)
-	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
+	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
 	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, ResumeFlag, string(stoppedSession)},
 		claudeArguments(t, window.Command))
 }

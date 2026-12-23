@@ -31,11 +31,11 @@ func runTmuxSetup(ctx context.Context, args []string) error {
 }
 
 func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error)) error {
-	program, err := executable()
+	programPath, err := executable()
 	if err != nil {
 		return fmt.Errorf("path of %q: %w", programName, err)
 	}
-	return server.Setup(ctx, program)
+	return server.Setup(ctx, programPath)
 }
 
 func runTmuxMarkSeen(ctx context.Context, args []string) error {

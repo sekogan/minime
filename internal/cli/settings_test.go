@@ -31,11 +31,11 @@ func jiraConfigFor(url, user, tokenPath string) string {
 // home. It returns the config home.
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
-	configHome := t.TempDir()
-	path := filepath.Join(configHome, configFile)
+	configHomeDir := t.TempDir()
+	path := filepath.Join(configHomeDir, relativeConfigPath)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	return configHome
+	return configHomeDir
 }
 
 // settingsLookup returns a lookup with a home directory, a data home and
@@ -67,24 +67,24 @@ func promptNames(prompts []picker.SessionPrompt) []string {
 
 func TestBaseDirIsTheVariableOrAFallbackUnderHome(t *testing.T) {
 	t.Parallel()
-	const variable, fallback = "XDG_TEST_HOME", "fallback"
+	const variable, fallbackDir = "XDG_TEST_HOME", "fallback"
 	for _, test := range []struct {
 		environment map[string]string
-		want        string
+		wantDir     string
 		err         error
 	}{
-		{environment: map[string]string{variable: "/xdg", homeVariable: "/home/user"}, want: "/xdg"},
-		{environment: map[string]string{variable: "/xdg"}, want: "/xdg"},
-		{environment: map[string]string{homeVariable: "/home/user"}, want: "/home/user/fallback"},
-		{environment: map[string]string{variable: "", homeVariable: "/home/user"}, want: "/home/user/fallback"},
+		{environment: map[string]string{variable: "/xdg", homeVariable: "/home/user"}, wantDir: "/xdg"},
+		{environment: map[string]string{variable: "/xdg"}, wantDir: "/xdg"},
+		{environment: map[string]string{homeVariable: "/home/user"}, wantDir: "/home/user/fallback"},
+		{environment: map[string]string{variable: "", homeVariable: "/home/user"}, wantDir: "/home/user/fallback"},
 		{environment: map[string]string{}, err: errUnsetVariable},
 		{environment: map[string]string{variable: "", homeVariable: ""}, err: errUnsetVariable},
 		{environment: map[string]string{variable: "xdg", homeVariable: "/home/user"}, err: errRelativeBaseDir},
 		{environment: map[string]string{homeVariable: "home/user"}, err: errRelativeBaseDir},
 	} {
-		baseDir, err := readBaseDir(lookupIn(test.environment), variable, fallback)
+		baseDir, err := readBaseDir(lookupIn(test.environment), variable, fallbackDir)
 		require.ErrorIs(t, err, test.err, "%v", test.environment)
-		require.Equal(t, test.want, baseDir, "%v", test.environment)
+		require.Equal(t, test.wantDir, baseDir, "%v", test.environment)
 		if errors.Is(test.err, errUnsetVariable) {
 			require.ErrorContains(t, err, variable)
 			require.ErrorContains(t, err, homeVariable)
@@ -108,10 +108,10 @@ func TestConfigPathIsUnderTheConfigHome(t *testing.T) {
 
 func TestMissingConfigFileIsAnErrorThatNamesThePath(t *testing.T) {
 	t.Parallel()
-	configHome := t.TempDir()
-	_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHome}))
+	configHomeDir := t.TempDir()
+	_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}))
 	require.ErrorIs(t, err, os.ErrNotExist)
-	require.ErrorContains(t, err, filepath.Join(configHome, configFile))
+	require.ErrorContains(t, err, filepath.Join(configHomeDir, relativeConfigPath))
 }
 
 func TestEveryConfigErrorNamesThePath(t *testing.T) {
@@ -123,9 +123,9 @@ func TestEveryConfigErrorNamesThePath(t *testing.T) {
 		jiraConfigText + "project-masks: [acme]\n",
 		jiraConfigText + "ticket-session-prompts:\n  - name: develop\n",
 	} {
-		configHome := writeConfig(t, content)
-		_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHome}))
-		require.ErrorContains(t, err, "config file "+filepath.Join(configHome, configFile)+":", "%q", content)
+		configHomeDir := writeConfig(t, content)
+		_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}))
+		require.ErrorContains(t, err, "config file "+filepath.Join(configHomeDir, relativeConfigPath)+":", "%q", content)
 	}
 }
 
@@ -251,7 +251,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, testJiraTokenPath, settings.launch.JiraTokenPath)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
-	require.True(t, strings.HasPrefix(settings.pluginRoot, settings.dataDir+"/"))
+	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
 	require.Equal(t, []string{"develop"}, promptNames(settings.prompts))
 }
 

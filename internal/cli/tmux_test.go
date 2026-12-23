@@ -47,12 +47,12 @@ func TestTmuxStatusTakesAtMostOneArgument(t *testing.T) {
 	require.ErrorContains(t, err, "tmux status")
 }
 
-// runTmux runs tmux on the socket and returns its output.
-func runTmux(t *testing.T, socket string, args ...string) string {
+// runTmux runs tmux on the socket at socketPath and returns its output.
+func runTmux(t *testing.T, socketPath string, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socket}, args...)...).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socketPath}, args...)...).CombinedOutput()
 	require.NoError(t, err, "tmux %q: %s", args, output)
 	return string(output)
 }
@@ -63,30 +63,30 @@ func runTmux(t *testing.T, socket string, args ...string) string {
 // runs can write into the data directory of the user.
 func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "tmux")
-	dataHome := t.TempDir()
-	t.Cleanup(func() { stopTmuxServer(t, socket, dataHome) })
+	socketPath := filepath.Join(t.TempDir(), "tmux")
+	dataHomeDir := t.TempDir()
+	t.Cleanup(func() { stopTmuxServer(t, socketPath, dataHomeDir) })
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "tmux", "-S", socket, "-f", os.DevNull, "new-session", "-d", "cat")
-	command.Env = append(os.Environ(), dataHomeVariable+"="+dataHome)
+	command := exec.CommandContext(ctx, "tmux", "-S", socketPath, "-f", os.DevNull, "new-session", "-d", "cat")
+	command.Env = append(os.Environ(), dataHomeVariable+"="+dataHomeDir)
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
-	server, err := tmux.NewOnSocket(socket)
+	server, err := tmux.NewOnSocket(socketPath)
 	require.NoError(t, err)
-	return server, socket, dataHome
+	return server, socketPath, dataHomeDir
 }
 
 // stopTmuxServer stops the tmux server. Then it waits until no process
 // has the data home in its environment. tmux does not stop the command
 // of a hook when it ends. So an "mm" of a hook may still write into the
 // data home. The wait reads "/proc" and works on Linux only.
-func stopTmuxServer(t *testing.T, socket string, dataHome string) {
+func stopTmuxServer(t *testing.T, socketPath string, dataHomeDir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	_ = exec.CommandContext(ctx, "tmux", "-S", socket, "kill-server").Run()
-	entry := []byte(dataHomeVariable + "=" + dataHome + "\x00")
+	_ = exec.CommandContext(ctx, "tmux", "-S", socketPath, "kill-server").Run()
+	entry := []byte(dataHomeVariable + "=" + dataHomeDir + "\x00")
 	for hasProcessWithEnvironmentEntry(t, entry) {
 		require.NoError(t, ctx.Err(), "the processes of the tmux server end")
 		time.Sleep(recordWaitPeriod)
@@ -110,10 +110,10 @@ func hasProcessWithEnvironmentEntry(t *testing.T, entry []byte) bool {
 
 func TestTmuxSetupPutsTheFullPathOfTheProgramIntoTheHooks(t *testing.T) {
 	t.Parallel()
-	server, socket, _ := startTmuxServer(t)
-	program, err := os.Executable()
+	server, socketPath, _ := startTmuxServer(t)
+	programPath, err := os.Executable()
 	require.NoError(t, err)
-	require.True(t, filepath.IsAbs(program))
+	require.True(t, filepath.IsAbs(programPath))
 
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
@@ -123,9 +123,9 @@ func TestTmuxSetupPutsTheFullPathOfTheProgramIntoTheHooks(t *testing.T) {
 		{"show-hooks", "-g", "client-session-changed"},
 		{"list-keys", "-T", "prefix"},
 	} {
-		output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socket}, query...)...).CombinedOutput()
+		output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", socketPath}, query...)...).CombinedOutput()
 		require.NoError(t, err, "%s", output)
-		require.Contains(t, string(output), program+" ", "%q", query)
+		require.Contains(t, string(output), programPath+" ", "%q", query)
 	}
 }
 

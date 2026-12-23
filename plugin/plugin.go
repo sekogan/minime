@@ -25,11 +25,11 @@ import (
 	"path/filepath"
 )
 
-// HooksFile is the path of the hooks file inside the plugin directory.
-const HooksFile = "hooks/hooks.json"
+// HooksPath is the path of the hooks file inside the plugin directory.
+const HooksPath = "hooks/hooks.json"
 
 const (
-	filesRoot        = "files"
+	filesDir         = "files"
 	versionHexLength = 16
 	temporaryPattern = ".new-*"
 	dirPerm          = 0o755
@@ -45,21 +45,21 @@ var errMissingPath = errors.New("missing path")
 // Files returns the files of the plugin. Their paths are relative to the
 // plugin directory.
 func Files() fs.FS {
-	files, err := fs.Sub(embedded, filesRoot)
+	files, err := fs.Sub(embedded, filesDir)
 	if err != nil {
 		panic(err)
 	}
 	return files
 }
 
-// Install writes the plugin files into a directory under root and
-// returns that directory. A hash of the files names the directory. So
+// Install writes the plugin files into a directory under parentDir
+// and returns that directory. A hash of the files names the directory. So
 // each version of the plugin gets its own directory, and Install writes
 // it once. A running instance keeps the directory of its version.
 // Install writes a new directory under a temporary name and renames it
 // when it is complete.
-func Install(root string) (string, error) {
-	if root == "" {
+func Install(parentDir string) (string, error) {
+	if parentDir == "" {
 		return "", fmt.Errorf("%w: plugin root", errMissingPath)
 	}
 	files := Files()
@@ -67,42 +67,42 @@ func Install(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	target := filepath.Join(root, version)
-	if isDir(target) {
-		return target, nil
+	versionDir := filepath.Join(parentDir, version)
+	if isDir(versionDir) {
+		return versionDir, nil
 	}
-	err = os.MkdirAll(root, dirPerm)
+	err = os.MkdirAll(parentDir, dirPerm)
 	if err != nil {
 		return "", err
 	}
-	temporary, err := os.MkdirTemp(root, temporaryPattern)
+	temporaryDir, err := os.MkdirTemp(parentDir, temporaryPattern)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.RemoveAll(temporary) }()
-	err = writeFiles(files, temporary)
+	defer func() { _ = os.RemoveAll(temporaryDir) }()
+	err = writeFiles(files, temporaryDir)
 	if err != nil {
 		return "", err
 	}
-	err = os.Rename(temporary, target)
-	if err != nil && !isDir(target) {
+	err = os.Rename(temporaryDir, versionDir)
+	if err != nil && !isDir(versionDir) {
 		return "", err
 	}
-	return target, nil
+	return versionDir, nil
 }
 
 // hashFiles returns a hash of the paths and the content of all files.
 func hashFiles(files fs.FS) (string, error) {
 	hash := sha256.New()
-	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		content, err := fs.ReadFile(files, name)
+		content, err := fs.ReadFile(files, path)
 		if err != nil {
 			return err
 		}
-		for _, part := range [][]byte{[]byte(name), {versionSeparator}, content, {versionSeparator}} {
+		for _, part := range [][]byte{[]byte(path), {versionSeparator}, content, {versionSeparator}} {
 			_, _ = hash.Write(part)
 		}
 		return nil
@@ -113,28 +113,28 @@ func hashFiles(files fs.FS) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil))[:versionHexLength], nil
 }
 
-func writeFiles(files fs.FS, target string) error {
-	err := os.Chmod(target, dirPerm)
+func writeFiles(files fs.FS, dir string) error {
+	err := os.Chmod(dir, dirPerm)
 	if err != nil {
 		return err
 	}
-	return fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || name == "." {
+	return fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == "." {
 			return err
 		}
-		destination := filepath.Join(target, filepath.FromSlash(name))
+		destinationPath := filepath.Join(dir, filepath.FromSlash(path))
 		if entry.IsDir() {
-			return os.Mkdir(destination, dirPerm)
+			return os.Mkdir(destinationPath, dirPerm)
 		}
-		content, err := fs.ReadFile(files, name)
+		content, err := fs.ReadFile(files, path)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(destination, content, filePerm)
+		return os.WriteFile(destinationPath, content, filePerm)
 	})
 }
 
-func isDir(name string) bool {
-	info, err := os.Stat(name)
+func isDir(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }

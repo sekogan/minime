@@ -79,43 +79,43 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 
 func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
 	t.Parallel()
-	lookupHome := func(home string, isSet bool) func(string) (string, bool) {
+	lookupHome := func(homeDir string, isSet bool) func(string) (string, bool) {
 		return func(name string) (string, bool) {
 			if name != homeVariable {
 				return "", false
 			}
-			return home, isSet
+			return homeDir, isSet
 		}
 	}
-	home, err := readHomeDir(lookupHome("/home/user", true))
+	homeDir, err := readHomeDir(lookupHome("/home/user", true))
 	require.NoError(t, err)
-	require.Equal(t, "/home/user", home)
+	require.Equal(t, "/home/user", homeDir)
 	for _, unset := range []func(string) (string, bool){lookupHome("", false), lookupHome("", true)} {
 		_, err = readHomeDir(unset)
 		require.ErrorIs(t, err, errUnsetVariable)
 	}
-	for _, relative := range []string{"home/user", "~", "."} {
-		_, err = readHomeDir(lookupHome(relative, true))
-		require.ErrorIs(t, err, errRelativeHome, relative)
+	for _, relativeDir := range []string{"home/user", "~", "."} {
+		_, err = readHomeDir(lookupHome(relativeDir, true))
+		require.ErrorIs(t, err, errRelativeHome, relativeDir)
 	}
 }
 
 func TestDirectoriesCommandFailsWithoutAnAbsoluteHome(t *testing.T) {
 	t.Parallel()
-	program := buildProgram(t)
-	for _, home := range []string{"", "relative/home"} {
+	programPath := buildProgram(t)
+	for _, homeDir := range []string{"", "relative/home"} {
 		ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 		defer cancel()
-		command := exec.CommandContext(ctx, program, "picker", "directories", string(picker.RecentDirectories))
+		command := exec.CommandContext(ctx, programPath, "picker", "directories", string(picker.RecentDirectories))
 		command.Env = []string{dataHomeVariable + "=" + t.TempDir()}
 		wanted := errUnsetVariable
-		if home != "" {
-			command.Env = append(command.Env, homeVariable+"="+home)
+		if homeDir != "" {
+			command.Env = append(command.Env, homeVariable+"="+homeDir)
 			wanted = errRelativeHome
 		}
 		output, err := command.CombinedOutput()
-		require.Error(t, err, "HOME %q", home)
-		require.Contains(t, string(output), wanted.Error(), "HOME %q", home)
+		require.Error(t, err, "HOME %q", homeDir)
+		require.Contains(t, string(output), wanted.Error(), "HOME %q", homeDir)
 	}
 }
 
@@ -179,10 +179,10 @@ func TestPickerNeedsTheTmuxServerOnlyInsideTmux(t *testing.T) {
 
 func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 	t.Parallel()
-	program := buildProgram(t)
+	programPath := buildProgram(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, program, "picker", "open")
+	command := exec.CommandContext(ctx, programPath, "picker", "open")
 	command.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
@@ -200,12 +200,12 @@ func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
 // pane is the terminal of the user.
 type pickerFixture struct {
 	launchFixture
-	configHome    string
-	outerSocket   string
-	homePane      string
-	instanceID    model.InstanceID
-	sessionID     model.SessionID
-	commandTarget string
+	configHomeDir   string
+	outerSocketPath string
+	homePane        string
+	instanceID      model.InstanceID
+	sessionID       model.SessionID
+	commandTarget   string
 }
 
 // newPickerServer returns a fixture with the tmux server and the live
@@ -217,18 +217,18 @@ func newPickerServer(t *testing.T) pickerFixture {
 		require.NoError(t, err, "the picker tests need %s", program)
 	}
 	f := pickerFixture{launchFixture: newLaunchFixture(t)}
-	f.configHome = writeConfig(t, jiraConfigFor(f.config.JiraURL, f.config.JiraUser, f.config.JiraTokenPath))
+	f.configHomeDir = writeConfig(t, jiraConfigFor(f.config.JiraURL, f.config.JiraUser, f.config.JiraTokenPath))
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{
-		dataHomeVariable:   f.dataHome,
-		configHomeVariable: f.configHome,
+		dataHomeVariable:   f.dataHomeDir,
+		configHomeVariable: f.configHomeDir,
 		"PATH":             installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
 	} {
-		runTmux(t, f.socket, "set-environment", "-g", name, value)
+		runTmux(t, f.socketPath, "set-environment", "-g", name, value)
 	}
 	for _, name := range []string{"FZF_DEFAULT_OPTS", "FZF_DEFAULT_OPTS_FILE"} {
-		_, _ = exec.CommandContext(ctx, "tmux", "-S", f.socket, "set-environment", "-g", "-u", name).CombinedOutput()
+		_, _ = exec.CommandContext(ctx, "tmux", "-S", f.socketPath, "set-environment", "-g", "-u", name).CombinedOutput()
 	}
 
 	var err error
@@ -269,7 +269,7 @@ func (f pickerFixture) defaultSocketDirectory(t *testing.T) string {
 	dir := t.TempDir()
 	socketDir := filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()))
 	require.NoError(t, os.Mkdir(socketDir, 0o700))
-	require.NoError(t, os.Symlink(f.socket, filepath.Join(socketDir, "default")))
+	require.NoError(t, os.Symlink(f.socketPath, filepath.Join(socketDir, "default")))
 	return dir
 }
 
@@ -277,20 +277,20 @@ func (f pickerFixture) defaultSocketDirectory(t *testing.T) string {
 // command with the environment of the tmux server of the fixture.
 func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 	t.Helper()
-	f.outerSocket = filepath.Join(t.TempDir(), "outer")
+	f.outerSocketPath = filepath.Join(t.TempDir(), "outer")
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), tmuxTimeout)
 		defer cleanupCancel()
-		_ = exec.CommandContext(cleanupCtx, "tmux", "-S", f.outerSocket, "kill-server").Run()
+		_ = exec.CommandContext(cleanupCtx, "tmux", "-S", f.outerSocketPath, "kill-server").Run()
 	})
 	args := []string{"-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight}
-	for _, line := range strings.Split(strings.TrimSpace(runTmux(t, f.socket, "show-environment", "-g")), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(runTmux(t, f.socketPath, "show-environment", "-g")), "\n") {
 		if strings.Contains(line, "=") {
 			args = append(args, "-e", line)
 		}
 	}
-	runTmux(t, f.outerSocket, append(args, command)...)
-	f.commandTarget = strings.TrimSpace(runTmux(t, f.outerSocket, "list-panes", "-F", "#{pane_id}"))
+	runTmux(t, f.outerSocketPath, append(args, command)...)
+	f.commandTarget = strings.TrimSpace(runTmux(t, f.outerSocketPath, "list-panes", "-F", "#{pane_id}"))
 }
 
 // attachTerminal starts the terminal of the user with a client that
@@ -299,11 +299,11 @@ func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 func (f *pickerFixture) attachTerminal(t *testing.T) {
 	t.Helper()
 	attachedClientCount := func() int {
-		clients := runTmux(t, f.socket, "list-clients", "-f", "#{==:#{client_session},"+attachedSession+"}", "-F", "#{client_name}")
+		clients := runTmux(t, f.socketPath, "list-clients", "-f", "#{==:#{client_session},"+attachedSession+"}", "-F", "#{client_name}")
 		return len(strings.Fields(clients))
 	}
 	countBefore := attachedClientCount()
-	f.startTerminal(t, "env -u TMUX tmux -S "+f.socket+" attach-session -t ="+attachedSession+":")
+	f.startTerminal(t, "env -u TMUX tmux -S "+f.socketPath+" attach-session -t ="+attachedSession+":")
 	f.waitFor(t, "a client attaches", func() bool {
 		return attachedClientCount() == countBefore+1
 	})
@@ -347,12 +347,12 @@ func (f pickerFixture) waitFor(t *testing.T, what string, isDone func() bool) {
 // terminal returns what the terminal of the user shows.
 func (f pickerFixture) terminal(t *testing.T) string {
 	t.Helper()
-	return runTmux(t, f.outerSocket, "capture-pane", "-p", "-t", f.commandTarget)
+	return runTmux(t, f.outerSocketPath, "capture-pane", "-p", "-t", f.commandTarget)
 }
 
 func (f pickerFixture) clientPane(t *testing.T) string {
 	t.Helper()
-	return strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{pane_id}"))
+	return strings.TrimSpace(runTmux(t, f.socketPath, "list-clients", "-F", "#{pane_id}"))
 }
 
 // openPopup presses the popup key in the terminal of the user.
@@ -385,7 +385,7 @@ func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instan
 
 func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	t.Helper()
-	runTmux(t, f.outerSocket, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
+	runTmux(t, f.outerSocketPath, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
 }
 
 // waitForClosedPopup waits until the terminal shows no popup border. The
@@ -414,7 +414,7 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	f.sendKeys(t, "Enter")
 
 	sessionName := f.waitForClientOn(t, ctx, f.instanceID)
-	runTmux(t, f.socket, "detach-client", "-s", "="+sessionName+":")
+	runTmux(t, f.socketPath, "detach-client", "-s", "="+sessionName+":")
 	f.waitFor(t, "the picker ends well after the detach", func() bool {
 		return strings.Contains(f.terminal(t), pickerExitText+"0")
 	})
@@ -448,7 +448,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	recent := f.loadSession(t, ctx, f.sessionID).WorkDir
+	recentDir := f.loadSession(t, ctx, f.sessionID).WorkDir
 	f.openPopup(t)
 
 	f.sendKeys(t, "-l", "free session")
@@ -459,7 +459,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the directory menu shows the recent directory", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "RECENT") && strings.Contains(screen, recent)
+		return strings.Contains(screen, "RECENT") && strings.Contains(screen, recentDir)
 	})
 	f.sendKeys(t, "Enter")
 
@@ -473,15 +473,15 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	}
 	require.True(t, started.IsLive(), "no new live session")
 	require.True(t, started.IsFree())
-	require.Equal(t, recent, started.WorkDir)
+	require.Equal(t, recentDir, started.WorkDir)
 	record := f.waitForRecord(t, started.InstanceID)
 	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
-	mountedPlugin, err := hostPathOf(mounts, launch.ContainerPluginDir)
+	mountedPluginDir, err := hostPathOf(mounts, launch.ContainerPluginDir)
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPlugin))
-	require.FileExists(t, filepath.Join(mountedPlugin, plugin.HooksFile))
+	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPluginDir))
+	require.FileExists(t, filepath.Join(mountedPluginDir, plugin.HooksPath))
 	f.waitForClientOn(t, ctx, started.InstanceID)
 }
 
@@ -545,13 +545,13 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 
-	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
+	runTmux(t, f.socketPath, "switch-client", "-t", pane.ID)
 
 	f.waitFor(t, "the hook marks the session seen", func() bool {
 		return !f.loadSession(t, ctx, f.sessionID).IsUnread()
 	})
 	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instanceID))
-	require.Empty(t, runTmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
+	require.Empty(t, runTmux(t, f.socketPath, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }
 
 // runMM runs "mm" with the arguments outside tmux. The tmux server of
@@ -563,8 +563,8 @@ func (f pickerFixture) runMM(t *testing.T, ctx context.Context, args ...string) 
 	command.Env = append(os.Environ(),
 		"TMUX=",
 		"TMUX_TMPDIR="+f.defaultSocketDirectory(t),
-		dataHomeVariable+"="+f.dataHome,
-		configHomeVariable+"="+f.configHome,
+		dataHomeVariable+"="+f.dataHomeDir,
+		configHomeVariable+"="+f.configHomeDir,
 		homeVariable+"="+t.TempDir())
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -719,8 +719,8 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	runTmux(t, f.socket, "set-option", "-g", "status-interval", "0")
-	userClient := strings.TrimSpace(runTmux(t, f.socket, "list-clients", "-F", "#{client_name}"))
+	runTmux(t, f.socketPath, "set-option", "-g", "status-interval", "0")
+	userClient := strings.TrimSpace(runTmux(t, f.socketPath, "list-clients", "-F", "#{client_name}"))
 	other := f
 	other.attachTerminal(t)
 	f.reportHook(t, "user-prompt-submit-typed.json")
@@ -736,7 +736,7 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 
-	runTmux(t, f.socket, "switch-client", "-c", userClient, "-t", pane.ID)
+	runTmux(t, f.socketPath, "switch-client", "-c", userClient, "-t", pane.ID)
 	switched := time.Now()
 
 	other.waitFor(t, "the status line of the other client drops the ready session", func() bool {

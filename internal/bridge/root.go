@@ -93,7 +93,7 @@ func (r *Root) Instances() ([]model.InstanceID, error) {
 // empty log. It returns the path of the directory. It creates the root if
 // it is missing. An existing bridge directory of the instance is an error.
 func (r *Root) CreateBridge(instanceID model.InstanceID) (string, error) {
-	dir, err := r.bridgePath(instanceID)
+	dir, err := r.bridgeDir(instanceID)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +115,7 @@ func (r *Root) CreateBridge(instanceID model.InstanceID) (string, error) {
 // RemoveBridge removes the bridge directory of the instance with all its
 // content. A missing directory is not an error.
 func (r *Root) RemoveBridge(instanceID model.InstanceID) error {
-	dir, err := r.bridgePath(instanceID)
+	dir, err := r.bridgeDir(instanceID)
 	if err != nil {
 		return err
 	}
@@ -123,14 +123,14 @@ func (r *Root) RemoveBridge(instanceID model.InstanceID) error {
 }
 
 func (r *Root) logPath(instanceID model.InstanceID) (string, error) {
-	dir, err := r.bridgePath(instanceID)
+	dir, err := r.bridgeDir(instanceID)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, LogFileName), nil
 }
 
-func (r *Root) bridgePath(instanceID model.InstanceID) (string, error) {
+func (r *Root) bridgeDir(instanceID model.InstanceID) (string, error) {
 	if r.dir == "" {
 		return "", fmt.Errorf("%w: bridge root", errMissingPath)
 	}

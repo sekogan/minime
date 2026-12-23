@@ -59,10 +59,10 @@ func uncommentBlock(t *testing.T, text, key string) string {
 
 func TestConfigInitWritesTheExample(t *testing.T) {
 	t.Parallel()
-	configHome := filepath.Join(t.TempDir(), "config")
+	configHomeDir := filepath.Join(t.TempDir(), "config")
 	var output bytes.Buffer
-	require.NoError(t, initConfig(lookupIn(map[string]string{configHomeVariable: configHome}), &output))
-	path := filepath.Join(configHome, configFile)
+	require.NoError(t, initConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}), &output))
+	path := filepath.Join(configHomeDir, relativeConfigPath)
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, exampleConfig, content)
@@ -77,10 +77,10 @@ func TestConfigInitWritesTheExample(t *testing.T) {
 
 func TestConfigInitLeavesAnExistingFile(t *testing.T) {
 	t.Parallel()
-	configHome := writeConfig(t, jiraConfigText)
-	path := filepath.Join(configHome, configFile)
+	configHomeDir := writeConfig(t, jiraConfigText)
+	path := filepath.Join(configHomeDir, relativeConfigPath)
 	var output bytes.Buffer
-	err := initConfig(lookupIn(map[string]string{configHomeVariable: configHome}), &output)
+	err := initConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}), &output)
 	require.ErrorIs(t, err, os.ErrExist)
 	require.ErrorContains(t, err, path)
 	require.Empty(t, output.String())

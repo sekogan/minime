@@ -23,15 +23,15 @@ const (
 	dataDirName        = "minime"
 )
 
-// defaultDataHome and defaultConfigHome are the data home and the config
-// home under the home directory when their variables are unset.
+// defaultDataHomeDir and defaultConfigHomeDir are the data home and the
+// config home under the home directory when their variables are unset.
 var (
-	defaultDataHome   = filepath.Join(".local", "share")
-	defaultConfigHome = ".config"
+	defaultDataHomeDir   = filepath.Join(".local", "share")
+	defaultConfigHomeDir = ".config"
 )
 
-// configFile is the path of the config file under the config home.
-var configFile = filepath.Join("minime", "config.yaml")
+// relativeConfigPath is the path of the config file under the config home.
+var relativeConfigPath = filepath.Join("minime", "config.yaml")
 
 // defaultProjectMasks are the project masks when the config file has no
 // key "project-masks".
@@ -93,17 +93,17 @@ func requiredVariable(lookupEnv func(string) (string, bool), name string) (strin
 }
 
 // readBaseDir returns the value of the variable if it is set and not
-// empty. Otherwise it returns the fallback under HOME. The result must
-// be absolute.
-func readBaseDir(lookupEnv func(string) (string, bool), variable, fallback string) (string, error) {
+// empty. Otherwise it returns fallbackDir under HOME. The result must be
+// absolute.
+func readBaseDir(lookupEnv func(string) (string, bool), variable, fallbackDir string) (string, error) {
 	baseDir, ok := lookupEnv(variable)
 	name := variable
 	if !ok || baseDir == "" {
-		home, err := requiredVariable(lookupEnv, homeVariable)
+		homeDir, err := requiredVariable(lookupEnv, homeVariable)
 		if err != nil {
 			return "", fmt.Errorf("%w. %s is unset too", err, variable)
 		}
-		baseDir = filepath.Join(home, fallback)
+		baseDir = filepath.Join(homeDir, fallbackDir)
 		name = homeVariable
 	}
 	if !filepath.IsAbs(baseDir) {
@@ -116,11 +116,11 @@ func readBaseDir(lookupEnv func(string) (string, bool), variable, fallback strin
 // is XDG_DATA_HOME if it is set and not empty. Otherwise it is
 // ".local/share" under HOME. The data home must be absolute.
 func readDataDir(lookupEnv func(string) (string, bool)) (string, error) {
-	dataHome, err := readBaseDir(lookupEnv, dataHomeVariable, defaultDataHome)
+	dataHomeDir, err := readBaseDir(lookupEnv, dataHomeVariable, defaultDataHomeDir)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dataHome, dataDirName), nil
+	return filepath.Join(dataHomeDir, dataDirName), nil
 }
 
 // readConfigPath returns the path of the config file. It is
@@ -129,23 +129,23 @@ func readDataDir(lookupEnv func(string) (string, bool)) (string, error) {
 // under HOME. The config home must be absolute. This is the rule of
 // os.UserConfigDir.
 func readConfigPath(lookupEnv func(string) (string, bool)) (string, error) {
-	configHome, err := readBaseDir(lookupEnv, configHomeVariable, defaultConfigHome)
+	configHomeDir, err := readBaseDir(lookupEnv, configHomeVariable, defaultConfigHomeDir)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(configHome, configFile), nil
+	return filepath.Join(configHomeDir, relativeConfigPath), nil
 }
 
 // readHomeDir returns HOME. It must be set and absolute.
 func readHomeDir(lookupEnv func(string) (string, bool)) (string, error) {
-	home, err := requiredVariable(lookupEnv, homeVariable)
+	homeDir, err := requiredVariable(lookupEnv, homeVariable)
 	if err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf("%w: %s gives %q", errRelativeHome, homeVariable, home)
+	if !filepath.IsAbs(homeDir) {
+		return "", fmt.Errorf("%w: %s gives %q", errRelativeHome, homeVariable, homeDir)
 	}
-	return home, nil
+	return homeDir, nil
 }
 
 // readConfig reads and checks the config file. A missing file is an

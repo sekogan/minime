@@ -52,28 +52,28 @@ var (
 )
 
 // pickerSettings are the settings of the picker and of the start of an
-// instance. The plugin directory of the launch config is empty. The
-// plugin root holds one plugin directory per version.
+// instance. The plugin directory of the launch config is empty.
+// pluginVersionsDir holds one plugin directory per version.
 type pickerSettings struct {
-	dataDir    string
-	homeDir    string
-	pluginRoot string
-	launch     launch.Config
-	prompts    []picker.SessionPrompt
+	dataDir           string
+	homeDir           string
+	pluginVersionsDir string
+	launch            launch.Config
+	prompts           []picker.SessionPrompt
 }
 
 // readPickerSettings reads the settings. The config file must exist and
 // be valid. The rows command needs its project masks and session
 // prompts, but fzf hides the error text of that command. So a bad value
 // stops the picker before its first menu. The data directory must be
-// known. HOME must be absolute. The program is the path of the running
+// known. HOME must be absolute. programPath is the path of the running
 // "mm".
-func readPickerSettings(lookupEnv func(string) (string, bool), program string) (pickerSettings, error) {
-	data, err := readDataDir(lookupEnv)
+func readPickerSettings(lookupEnv func(string) (string, bool), programPath string) (pickerSettings, error) {
+	dataDir, err := readDataDir(lookupEnv)
 	if err != nil {
 		return pickerSettings{}, err
 	}
-	home, err := readHomeDir(lookupEnv)
+	homeDir, err := readHomeDir(lookupEnv)
 	if err != nil {
 		return pickerSettings{}, err
 	}
@@ -82,12 +82,12 @@ func readPickerSettings(lookupEnv func(string) (string, bool), program string) (
 		return pickerSettings{}, err
 	}
 	return pickerSettings{
-		dataDir:    data,
-		homeDir:    home,
-		pluginRoot: filepath.Join(data, pluginDirName),
+		dataDir:           dataDir,
+		homeDir:           homeDir,
+		pluginVersionsDir: filepath.Join(dataDir, pluginDirName),
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
-			BinaryPath:      program,
+			BinaryPath:      programPath,
 			JiraTokenPath:   settings.jira.TokenPath,
 			JiraURL:         settings.jira.URL,
 			JiraUser:        settings.jira.User,
@@ -100,7 +100,7 @@ func runPickerOpen(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
-	program, settings, err := programAndSettings()
+	programPath, settings, err := programAndSettings()
 	if err != nil {
 		return err
 	}
@@ -114,12 +114,12 @@ func runPickerOpen(ctx context.Context, args []string) error {
 		return err
 	}
 	if shouldSetup {
-		err = server.Setup(ctx, program)
+		err = server.Setup(ctx, programPath)
 		if err != nil {
 			return err
 		}
 	}
-	p, err := newPicker(settings, program, server)
+	p, err := newPicker(settings, programPath, server)
 	if err != nil {
 		return err
 	}
@@ -214,12 +214,12 @@ func parseWidth(text string) (int, error) {
 }
 
 func programAndSettings() (string, pickerSettings, error) {
-	program, err := os.Executable()
+	programPath, err := os.Executable()
 	if err != nil {
 		return "", pickerSettings{}, fmt.Errorf("path of %q: %w", programName, err)
 	}
-	settings, err := readPickerSettings(os.LookupEnv, program)
-	return program, settings, err
+	settings, err := readPickerSettings(os.LookupEnv, programPath)
+	return programPath, settings, err
 }
 
 func newList() (*picker.List, error) {
@@ -231,7 +231,7 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	home, err := readHomeDir(os.LookupEnv)
+	homeDir, err := readHomeDir(os.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,7 @@ func newList() (*picker.List, error) {
 	if err != nil {
 		return nil, err
 	}
-	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, home, settings.projectMasks, settings.sessionPrompts), nil
+	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionPrompts), nil
 }
 
 // fileDirectories looks at the directories of the file system.
@@ -255,24 +255,24 @@ func (fileDirectories) IsDir(path string) (bool, error) {
 }
 
 func (fileDirectories) Resolve(path string) (string, error) {
-	resolved, err := dirs.Resolve(path)
+	resolvedDir, err := dirs.Resolve(path)
 	if errors.Is(err, dirs.ErrNotDirectory) {
 		return "", fmt.Errorf("%w: %q", picker.ErrNotDirectory, path)
 	}
-	return resolved, err
+	return resolvedDir, err
 }
 
-func (fileDirectories) Walk(ctx context.Context, root string, visit func(path string) error) error {
-	return dirs.Walk(ctx, root, visit)
+func (fileDirectories) Walk(ctx context.Context, rootDir string, visit func(dir string) error) error {
+	return dirs.Walk(ctx, rootDir, visit)
 }
 
-func newPicker(settings pickerSettings, program string, server *tmux.Server) (*picker.Picker, error) {
+func newPicker(settings pickerSettings, programPath string, server *tmux.Server) (*picker.Picker, error) {
 	modelStore, err := store.New(settings.dataDir)
 	if err != nil {
 		return nil, err
 	}
 	launchConfig := settings.launch
-	launchConfig.PluginDir, err = plugin.Install(settings.pluginRoot)
+	launchConfig.PluginDir, err = plugin.Install(settings.pluginVersionsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +286,10 @@ func newPicker(settings pickerSettings, program string, server *tmux.Server) (*p
 	}
 	runner, err := fzf.New(fzf.Config{
 		Commands: fzf.Commands{
-			Rows:        []string{program, "picker", "rows"},
-			Preview:     []string{program, "picker", "preview"},
-			Directories: []string{program, "picker", "directories"},
-			Check:       []string{program, "bridge", "check"},
+			Rows:        []string{programPath, "picker", "rows"},
+			Preview:     []string{programPath, "picker", "preview"},
+			Directories: []string{programPath, "picker", "directories"},
+			Check:       []string{programPath, "bridge", "check"},
 		},
 		FieldSeparator:     picker.FieldSeparator,
 		CheckInterval:      listCheckInterval,

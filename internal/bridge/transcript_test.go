@@ -156,19 +156,19 @@ func TestTranscriptTailHoldsOnlyPromptsAndTextOfResponses(t *testing.T) {
 
 func TestTranscriptTailEndsWithTheLastResponseOfTheHook(t *testing.T) {
 	t.Parallel()
-	notWritten := writeTranscript(t, responseEntry(t, textBlock("Done.")), promptEntry(t, "again"))
-	_, ended := reportTurnEnd(t, notWritten, "Done.")
+	notWrittenPath := writeTranscript(t, responseEntry(t, textBlock("Done.")), promptEntry(t, "again"))
+	_, ended := reportTurnEnd(t, notWrittenPath, "Done.")
 	require.Equal(t, []model.TranscriptMessage{
 		{Role: model.MessageRoleAssistant, Text: "Done."},
 		{Role: model.MessageRoleUser, Text: "again"},
 		{Role: model.MessageRoleAssistant, Text: "Done."},
 	}, ended.TranscriptTail)
 
-	written := writeTranscript(t, promptEntry(t, "go"), responseEntry(t, textBlock("Done.\n")))
-	_, ended = reportTurnEnd(t, written, "Done.")
+	writtenPath := writeTranscript(t, promptEntry(t, "go"), responseEntry(t, textBlock("Done.\n")))
+	_, ended = reportTurnEnd(t, writtenPath, "Done.")
 	require.Len(t, ended.TranscriptTail, 2)
 
-	_, ended = reportTurnEnd(t, written, "")
+	_, ended = reportTurnEnd(t, writtenPath, "")
 	require.Len(t, ended.TranscriptTail, 2)
 }
 

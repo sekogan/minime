@@ -16,12 +16,12 @@ import (
 // window runs the instance command through "mm instance run" with a
 // message about its session.
 type tmuxWindows struct {
-	server  *tmux.Server
-	program string
+	server      *tmux.Server
+	programPath string
 }
 
 func (w tmuxWindows) OpenWindow(ctx context.Context, window launch.Window) error {
-	command := append([]string{w.program, "instance", "run", windowMessage(window)}, window.Command...)
+	command := append([]string{w.programPath, "instance", "run", windowMessage(window)}, window.Command...)
 	return w.server.OpenWindow(ctx, tmux.Window{
 		InstanceID: window.InstanceID,
 		TicketID:   window.TicketID,
@@ -62,5 +62,5 @@ func newLauncher(dataDir string, config launch.Config, windows *tmux.Server) (*l
 		return nil, err
 	}
 	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))}
-	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows, program: config.BinaryPath})
+	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows, programPath: config.BinaryPath})
 }

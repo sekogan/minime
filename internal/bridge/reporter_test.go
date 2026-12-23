@@ -15,7 +15,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-const rebuiltHookInputs = "testdata/rebuilt"
+const rebuiltHookInputsDir = "testdata/rebuilt"
 
 type reportedLog struct {
 	reporter *Reporter
@@ -31,7 +31,7 @@ func newReportedLog(t *testing.T) reportedLog {
 
 func readHookInput(t *testing.T, name string) []byte {
 	t.Helper()
-	input, err := os.ReadFile(filepath.Join(rebuiltHookInputs, name+".json"))
+	input, err := os.ReadFile(filepath.Join(rebuiltHookInputsDir, name+".json"))
 	require.NoError(t, err)
 	return input
 }

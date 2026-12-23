@@ -28,7 +28,7 @@ import (
 
 const (
 	standInMarker     = "minime-stand-in"
-	standInErrorFile  = "error"
+	errorRecordName   = "error"
 	recordSuffix      = ".json"
 	buildTimeout      = 3 * time.Minute
 	recordWaitTimeout = 30 * time.Second
@@ -78,7 +78,7 @@ func runStandIn(args []string) int {
 		record.Error = err.Error()
 	}
 	if recordName == "" {
-		recordName = standInErrorFile
+		recordName = errorRecordName
 	}
 	err = writeRecord(filepath.Join(recordDir, recordName+recordSuffix), record)
 	if err != nil {
@@ -98,7 +98,7 @@ func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 		return "", err
 	}
 	recordName := filepath.Base(bridgeDir)
-	program, err := hostPathOf(mounts, launch.ContainerBinaryPath)
+	programPath, err := hostPathOf(mounts, launch.ContainerBinaryPath)
 	if err != nil {
 		return recordName, err
 	}
@@ -111,7 +111,7 @@ func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 		startHook = "session-start-resume.json"
 	}
 	for _, hook := range []string{startHook, "user-prompt-submit-typed.json", "permission-request-bash.json"} {
-		_, err = reportHookInput(program, bridgeDir, filepath.Join(hooksDir, hook), session)
+		_, err = reportHookInput(programPath, bridgeDir, filepath.Join(hooksDir, hook), session)
 		if err != nil {
 			return recordName, err
 		}
@@ -122,7 +122,7 @@ func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 // reportHookInput runs "mm bridge report" with the hook input in the
 // file at hookPath. The input gets the session ID. It returns the
 // standard output of "mm".
-func reportHookInput(program, bridgeDir, hookPath, session string) (string, error) {
+func reportHookInput(programPath, bridgeDir, hookPath, session string) (string, error) {
 	content, err := os.ReadFile(hookPath)
 	if err != nil {
 		return "", err
@@ -139,7 +139,7 @@ func reportHookInput(program, bridgeDir, hookPath, session string) (string, erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, program, "bridge", "report", bridgeDir)
+	command := exec.CommandContext(ctx, programPath, "bridge", "report", bridgeDir)
 	command.Stdin = bytes.NewReader(content)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -203,63 +203,63 @@ func writeRecord(path string, record standInRecord) error {
 	if err != nil {
 		return err
 	}
-	temporary := path + ".new"
-	err = os.WriteFile(temporary, content, 0o600)
+	temporaryPath := path + ".new"
+	err = os.WriteFile(temporaryPath, content, 0o600)
 	if err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	return os.Rename(temporaryPath, path)
 }
 
 // buildProgram builds the "mm" binary into a temporary directory and
 // returns its path.
 func buildProgram(t *testing.T) string {
 	t.Helper()
-	program := filepath.Join(t.TempDir(), programName)
+	programPath := filepath.Join(t.TempDir(), programName)
 	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "go", "build", "-o", program, "./cmd/mm")
+	command := exec.CommandContext(ctx, "go", "build", "-o", programPath, "./cmd/mm")
 	command.Dir = moduleRoot(t)
 	command.Env = append(os.Environ(), "CGO_ENABLED=0")
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "go build: %s", output)
-	return program
+	return programPath
 }
 
 type launchFixture struct {
-	server    *tmux.Server
-	socket    string
-	config    launch.Config
-	dataHome  string
-	dataDir   string
-	recordDir string
-	launcher  *launch.Launcher
-	tracker   *track.Tracker
+	server      *tmux.Server
+	socketPath  string
+	config      launch.Config
+	dataHomeDir string
+	dataDir     string
+	recordDir   string
+	launcher    *launch.Launcher
+	tracker     *track.Tracker
 }
 
 func newLaunchFixture(t *testing.T) launchFixture {
 	t.Helper()
-	server, socket, dataHome := startTmuxServer(t)
-	standIn, err := os.Executable()
+	server, socketPath, dataHomeDir := startTmuxServer(t)
+	standInPath, err := os.Executable()
 	require.NoError(t, err)
 	hooksDir, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
 	require.NoError(t, err)
 	tokenPath := filepath.Join(t.TempDir(), "jira-token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte("token"), 0o600))
-	installedPlugin, err := plugin.Install(t.TempDir())
+	pluginDir, err := plugin.Install(t.TempDir())
 	require.NoError(t, err)
 
 	f := launchFixture{
-		server:    server,
-		socket:    socket,
-		dataHome:  dataHome,
-		dataDir:   filepath.Join(dataHome, dataDirName),
-		recordDir: t.TempDir(),
+		server:      server,
+		socketPath:  socketPath,
+		dataHomeDir: dataHomeDir,
+		dataDir:     filepath.Join(dataHomeDir, dataDirName),
+		recordDir:   t.TempDir(),
 	}
 	f.config = launch.Config{
-		InstanceCommand: []string{standIn, standInMarker, f.recordDir, hooksDir},
+		InstanceCommand: []string{standInPath, standInMarker, f.recordDir, hooksDir},
 		BinaryPath:      buildProgram(t),
-		PluginDir:       installedPlugin,
+		PluginDir:       pluginDir,
 		JiraTokenPath:   tokenPath,
 		JiraURL:         testJiraURL,
 		JiraUser:        testJiraUser,
@@ -274,11 +274,11 @@ func newLaunchFixture(t *testing.T) launchFixture {
 func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) standInRecord {
 	t.Helper()
 	path := filepath.Join(f.recordDir, string(instanceID)+recordSuffix)
-	errorPath := filepath.Join(f.recordDir, standInErrorFile+recordSuffix)
+	errorPath := filepath.Join(f.recordDir, errorRecordName+recordSuffix)
 	deadline := time.Now().Add(recordWaitTimeout)
 	for time.Now().Before(deadline) {
-		for _, candidate := range []string{path, errorPath} {
-			content, err := os.ReadFile(candidate)
+		for _, candidatePath := range []string{path, errorPath} {
+			content, err := os.ReadFile(candidatePath)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
@@ -286,7 +286,7 @@ func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) 
 			var record standInRecord
 			require.NoError(t, json.Unmarshal(content, &record))
 			require.Empty(t, record.Error, "the stand-in failed with the arguments %q", record.Arguments)
-			require.Equal(t, path, candidate)
+			require.Equal(t, path, candidatePath)
 			return record
 		}
 		time.Sleep(recordWaitPeriod)
@@ -403,7 +403,7 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	pane, found, err := f.server.FindPane(ctx, first)
 	require.NoError(t, err)
 	require.True(t, found)
-	output, err := exec.CommandContext(ctx, "tmux", "-S", f.socket, "kill-pane", "-t", pane.ID).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "tmux", "-S", f.socketPath, "kill-pane", "-t", pane.ID).CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
 	require.Equal(t, model.StateStopped, f.loadSession(t, ctx, session.ID).State)

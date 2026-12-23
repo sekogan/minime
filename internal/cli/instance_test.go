@@ -32,8 +32,8 @@ func TestInstanceRunFailsOnAMissingProgram(t *testing.T) {
 
 func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 	t.Parallel()
-	server, socket, _ := startTmuxServer(t)
-	program := buildProgram(t)
+	server, socketPath, _ := startTmuxServer(t)
+	programPath := buildProgram(t)
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	instanceID := model.InstanceID("k3f9")
@@ -41,7 +41,7 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 		InstanceID: instanceID,
 		TicketID:   model.NoTicket,
 		WorkDir:    t.TempDir(),
-		Command: []string{program, "instance", "run", "mm: the window message",
+		Command: []string{programPath, "instance", "run", "mm: the window message",
 			"sh", "-c", "echo 'the failed command printed this'; exit 3"},
 	})
 	require.NoError(t, err)
@@ -52,8 +52,8 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 		pane, found, err = server.FindPane(ctx, instanceID)
 		return err == nil && found && pane.IsDead
 	}, tmuxTimeout, recordWaitPeriod)
-	require.Equal(t, "3", strings.TrimSpace(runTmux(t, socket, "display-message", "-p", "-t", pane.ID, "#{pane_dead_status}")))
-	visible := runTmux(t, socket, "capture-pane", "-p", "-t", pane.ID)
+	require.Equal(t, "3", strings.TrimSpace(runTmux(t, socketPath, "display-message", "-p", "-t", pane.ID, "#{pane_dead_status}")))
+	visible := runTmux(t, socketPath, "capture-pane", "-p", "-t", pane.ID)
 	require.Contains(t, visible, "mm: the window message")
 	require.Contains(t, visible, "the failed command printed this")
 }
