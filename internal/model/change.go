@@ -20,30 +20,30 @@ func (m *Model) AddTicket(ticket Ticket) error {
 }
 
 // UpdateTicket replaces the stored ticket with the same ID. The sessions
-// of the ticket stay tied to it. It returns ErrUnknownTicket for an ID
+// of the ticket stay tied to it. It returns ErrNotFound for an ID
 // that the model does not hold. It rejects the same values as AddTicket.
 func (m *Model) UpdateTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
 	if _, ok := m.tickets[ticket.ID]; !ok {
-		return fmt.Errorf("%w %q", ErrUnknownTicket, ticket.ID)
+		return fmt.Errorf("ticket %q: %w", ticket.ID, ErrNotFound)
 	}
 	return m.AddTicket(ticket)
 }
 
-// RemoveTicket removes the ticket. It returns ErrUnknownTicket for an ID
-// that the model does not hold and ErrTicketInUse for a ticket that a
+// RemoveTicket removes the ticket. It returns ErrNotFound for an ID
+// that the model does not hold and ErrInUse for a ticket that a
 // session holds.
 func (m *Model) RemoveTicket(id TicketID) error {
 	if id == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
 	if _, ok := m.tickets[id]; !ok {
-		return fmt.Errorf("%w %q", ErrUnknownTicket, id)
+		return fmt.Errorf("ticket %q: %w", id, ErrNotFound)
 	}
 	if !m.CanRemoveTicket(id) {
-		return fmt.Errorf("%w %q", ErrTicketInUse, id)
+		return fmt.Errorf("ticket %q: %w", id, ErrInUse)
 	}
 	delete(m.tickets, id)
 	return nil
@@ -61,11 +61,11 @@ func (m *Model) StartSession(id SessionID, workDir string, ticketID TicketID, na
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
 	if _, ok := m.sessions[id]; ok {
-		return fmt.Errorf("%w %q", ErrSessionExists, id)
+		return fmt.Errorf("session %q: %w", id, ErrAlreadyExists)
 	}
 	if ticketID != NoTicket {
 		if _, ok := m.tickets[ticketID]; !ok {
-			return fmt.Errorf("%w %q", ErrUnknownTicket, ticketID)
+			return fmt.Errorf("ticket %q: %w", ticketID, ErrNotFound)
 		}
 	}
 	err := m.checkInstanceIsFree(instanceID)
@@ -87,7 +87,7 @@ func (m *Model) StartSession(id SessionID, workDir string, ticketID TicketID, na
 }
 
 // ResumeSession gives a stopped session a new instance. The user sees the
-// session from now on. It returns ErrUnknownSession for an ID that the
+// session from now on. It returns ErrNotFound for an ID that the
 // model does not hold. It changes nothing for a session that has an
 // instance.
 func (m *Model) ResumeSession(id SessionID, instanceID InstanceID, now time.Time) error {
@@ -96,7 +96,7 @@ func (m *Model) ResumeSession(id SessionID, instanceID InstanceID, now time.Time
 	}
 	session, ok := m.sessions[id]
 	if !ok {
-		return fmt.Errorf("%w %q", ErrUnknownSession, id)
+		return fmt.Errorf("session %q: %w", id, ErrNotFound)
 	}
 	if session.IsLive() {
 		return nil
@@ -117,7 +117,7 @@ func (m *Model) ResumeSession(id SessionID, instanceID InstanceID, now time.Time
 func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 	session, ok := m.sessions[id]
 	if !ok {
-		return fmt.Errorf("%w %q", ErrUnknownSession, id)
+		return fmt.Errorf("session %q: %w", id, ErrNotFound)
 	}
 	session.markSeen(now)
 	m.sessions[id] = session
@@ -167,7 +167,7 @@ func (m *Model) clearLeftForegrounds() {
 
 func (m *Model) checkInstanceIsFree(instanceID InstanceID) error {
 	if _, ok := m.instances[instanceID]; ok {
-		return fmt.Errorf("%w: %q", ErrInstanceInUse, instanceID)
+		return fmt.Errorf("instance %q: %w", instanceID, ErrAlreadyExists)
 	}
 	return nil
 }

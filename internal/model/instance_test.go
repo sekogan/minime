@@ -30,7 +30,7 @@ func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 			leave(t, m)
 			m.StopSessionsNotIn([]InstanceID{instanceA, instanceB}, at(3))
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 42}, requireInstance(t, m, instanceA))
-			require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(3)), ErrInstanceInUse)
+			require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(3)), ErrAlreadyExists)
 			m.StopSessionsNotIn([]InstanceID{instanceB}, at(4))
 			_, found := m.Instance(instanceA)
 			require.False(t, found)
@@ -47,8 +47,8 @@ func TestNewRejectsAnInvalidInstance(t *testing.T) {
 		want      error
 	}{
 		"no ID":                        {instances: []Instance{{}}, want: ErrMissingInput},
-		"duplicate":                    {instances: []Instance{{ID: instanceA}, {ID: instanceA}}, want: ErrDuplicateInstance},
-		"unknown to the session":       {instances: []Instance{{ID: instanceB}}, want: ErrUnknownInstance},
+		"duplicate":                    {instances: []Instance{{ID: instanceA}, {ID: instanceA}}, want: ErrAlreadyExists},
+		"unknown to the session":       {instances: []Instance{{ID: instanceB}}, want: ErrNotFound},
 		"unknown foreground":           {instances: []Instance{{ID: instanceA, ForegroundSessionID: sessionB}}, want: ErrInvalidInstance},
 		"foreground is somewhere else": {instances: []Instance{{ID: instanceA}, {ID: instanceB, ForegroundSessionID: sessionA}}, want: ErrInvalidInstance},
 	} {
@@ -178,8 +178,8 @@ func TestInstanceWithoutAForegroundSessionIsNotFree(t *testing.T) {
 	t.Parallel()
 	m := newSharedInstance(t)
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
-	require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(2)), ErrInstanceInUse)
-	require.ErrorIs(t, m.ResumeSession(sessionA, instanceA, at(2)), ErrInstanceInUse)
+	require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(2)), ErrAlreadyExists)
+	require.ErrorIs(t, m.ResumeSession(sessionA, instanceA, at(2)), ErrAlreadyExists)
 }
 
 func TestEndsInASharedInstanceKeepTheInstance(t *testing.T) {

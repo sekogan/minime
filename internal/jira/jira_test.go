@@ -106,13 +106,13 @@ func TestEveryKindOfAnIssueTypeIsAKnownKind(t *testing.T) {
 	}
 }
 
-func TestFetchOfAnUnknownTicketWrapsUnknownTicket(t *testing.T) {
+func TestFetchOfAnUnknownTicketIsNotFound(t *testing.T) {
 	t.Parallel()
 	server := newJiraServer(t)
 	client := newTestClient(t, server, basePath, testToken)
 
 	_, err := client.Fetch(context.Background(), "PROJ-1")
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	require.ErrorContains(t, err, "PROJ-1")
 }
 
@@ -124,7 +124,7 @@ func TestFetchWithAWrongTokenFailsWithoutTheToken(t *testing.T) {
 
 	_, err := client.Fetch(context.Background(), "PROJ-1234")
 	require.ErrorIs(t, err, errRejected)
-	require.NotErrorIs(t, err, model.ErrUnknownTicket)
+	require.NotErrorIs(t, err, model.ErrNotFound)
 	require.NotContains(t, err.Error(), wrongToken)
 }
 
@@ -139,7 +139,7 @@ func TestFetchFromAServerThatCannotBeReachedFails(t *testing.T) {
 
 	_, err = client.Fetch(context.Background(), "PROJ-1234")
 	require.Error(t, err)
-	require.NotErrorIs(t, err, model.ErrUnknownTicket)
+	require.NotErrorIs(t, err, model.ErrNotFound)
 	require.ErrorContains(t, err, "PROJ-1234")
 	require.NotContains(t, err.Error(), testToken)
 }

@@ -769,7 +769,7 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
 	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testWidth, testNow)
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 }
 
 func TestProjectColumnStandsBeforeTheNameInTheSessionTables(t *testing.T) {

@@ -293,7 +293,7 @@ type StoreReader interface {
 	Load(ctx context.Context) (*model.Model, error)
 	// TranscriptTail returns the last messages of the transcript at the
 	// last end of a turn, oldest first. It can be empty. An unknown
-	// session is an error that wraps model.ErrUnknownSession.
+	// session is an error that wraps model.ErrNotFound.
 	TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error)
 }
 
@@ -472,7 +472,7 @@ func ticketHeader(ticket model.Ticket) []string {
 // right before the row that creates a plain session.
 func ticketRows(m *model.Model, columns []column, ticketID model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
 	if _, found := m.Ticket(ticketID); !found {
-		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticketID)
+		return nil, fmt.Errorf("ticket %q: %w", ticketID, model.ErrNotFound)
 	}
 	rows := ticketSessionRows(m, columns, ticketID, names, now)
 	for _, prompt := range prompts {

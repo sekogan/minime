@@ -154,7 +154,7 @@ func (f *fakeTickets) Fetch(_ context.Context, id model.TicketID) (model.Ticket,
 	f.fetched = append(f.fetched, id)
 	ticket, ok := f.known[id]
 	if !ok {
-		return model.Ticket{}, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
+		return model.Ticket{}, fmt.Errorf("ticket %q: %w", id, model.ErrNotFound)
 	}
 	return ticket, nil
 }
@@ -785,7 +785,7 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
 
 	err := f.open(accept("", forgetTicketRowID(ticket.ID)))
-	require.ErrorIs(t, err, model.ErrTicketInUse)
+	require.ErrorIs(t, err, model.ErrInUse)
 	_, found := f.store.model.Ticket(ticket.ID)
 	require.True(t, found)
 	require.Empty(t, f.laterRuns())
@@ -816,7 +816,7 @@ func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 
 	err := f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
 	stored, _ := f.store.model.Ticket(ticket.ID)
 	require.Equal(t, ticket, stored)
@@ -873,7 +873,7 @@ func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
 	f := newFixture(t, nil, nil)
 
 	err := f.open(accept("PROJ-9999", ""))
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	require.Empty(t, f.store.model.Tickets())
 	require.Empty(t, f.laterRuns())
 }
@@ -897,8 +897,8 @@ func TestEnterRejectsABadRowID(t *testing.T) {
 	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-session:"} {
 		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
 	}
-	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrUnknownSession)
-	require.ErrorIs(t, f.open(accept("", ticketRowID("PROJ-404"))), model.ErrUnknownTicket)
+	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrNotFound)
+	require.ErrorIs(t, f.open(accept("", ticketRowID("PROJ-404"))), model.ErrNotFound)
 }
 
 func TestRowIDKeepsAnyValueAndHoldsOnlySafeCharacters(t *testing.T) {

@@ -98,11 +98,11 @@ func TestNewRejectsAnInconsistentModel(t *testing.T) {
 		sessions []Session
 		want     error
 	}{
-		"duplicate ticket":     {tickets: []Ticket{{ID: ticketA}, {ID: ticketA}}, want: ErrDuplicateTicket},
+		"duplicate ticket":     {tickets: []Ticket{{ID: ticketA}, {ID: ticketA}}, want: ErrAlreadyExists},
 		"ticket without ID":    {tickets: []Ticket{{Title: "x"}}, want: ErrMissingInput},
-		"duplicate session":    {sessions: []Session{live, live}, want: ErrDuplicateSession},
+		"duplicate session":    {sessions: []Session{live, live}, want: ErrAlreadyExists},
 		"session without ID":   {sessions: []Session{{State: StateStopped}}, want: ErrMissingInput},
-		"unknown ticket":       {sessions: []Session{{ID: sessionA, TicketID: ticketA, State: StateStopped}}, want: ErrUnknownTicket},
+		"unknown ticket":       {sessions: []Session{{ID: sessionA, TicketID: ticketA, State: StateStopped}}, want: ErrNotFound},
 		"stopped and live":     {sessions: []Session{{ID: sessionA, State: StateStopped, InstanceID: instanceA}}, want: ErrInvalidSession},
 		"ready without window": {sessions: []Session{{ID: sessionA, State: StateReady}}, want: ErrInvalidSession},
 		"unknown state":        {sessions: []Session{{ID: sessionA, State: "sleeping"}}, want: ErrInvalidSession},
@@ -222,7 +222,7 @@ func TestUpdateTicketReplacesTheJiraData(t *testing.T) {
 func TestUpdateTicketRejectsAnUnknownTicket(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketB, Title: "fresh"}), ErrUnknownTicket)
+	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketB, Title: "fresh"}), ErrNotFound)
 	_, found := m.Ticket(ticketB)
 	require.False(t, found)
 	require.ErrorIs(t, m.UpdateTicket(Ticket{Title: "no ID"}), ErrMissingInput)
@@ -243,7 +243,7 @@ func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
 	m.StopSessionsNotIn(nil, at(1))
 	require.NoError(t, m.AddTicket(Ticket{ID: ticketB, Title: "unused", Type: "Task"}))
 
-	require.ErrorIs(t, m.RemoveTicket(ticketA), ErrTicketInUse, "a stopped session still holds its ticket")
+	require.ErrorIs(t, m.RemoveTicket(ticketA), ErrInUse, "a stopped session still holds its ticket")
 	require.NoError(t, m.RemoveTicket(ticketB))
 	requireInvariants(t, m)
 	_, found := m.Ticket(ticketB)
@@ -251,7 +251,7 @@ func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
 	_, found = m.Ticket(ticketA)
 	require.True(t, found)
 
-	require.ErrorIs(t, m.RemoveTicket(ticketB), ErrUnknownTicket)
+	require.ErrorIs(t, m.RemoveTicket(ticketB), ErrNotFound)
 	require.ErrorIs(t, m.RemoveTicket(NoTicket), ErrMissingInput)
 }
 
@@ -261,9 +261,9 @@ func TestStartSessionRejectsMissingOrConflictingInput(t *testing.T) {
 	require.ErrorIs(t, m.StartSession("", workDirA, NoTicket, "", instanceB, at(1)), ErrMissingInput)
 	require.ErrorIs(t, m.StartSession(sessionB, "", NoTicket, "", instanceB, at(1)), ErrMissingInput)
 	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", "", at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, ticketB, "", instanceB, at(1)), ErrUnknownTicket)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceA, at(1)), ErrInstanceInUse)
-	require.ErrorIs(t, m.StartSession(sessionA, workDirA, NoTicket, "", instanceB, at(1)), ErrSessionExists)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, ticketB, "", instanceB, at(1)), ErrNotFound)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceA, at(1)), ErrAlreadyExists)
+	require.ErrorIs(t, m.StartSession(sessionA, workDirA, NoTicket, "", instanceB, at(1)), ErrAlreadyExists)
 	requireInvariants(t, m)
 	require.Len(t, m.Sessions(), 1)
 }
@@ -275,7 +275,7 @@ func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
 	require.Equal(t, instanceA, requireSession(t, m, sessionA).InstanceID)
 	_, found := m.ForegroundSession(instanceB)
 	require.False(t, found)
-	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrUnknownSession)
+	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrNotFound)
 }
 
 func TestResumeOfAStoppedSessionGivesItANewInstance(t *testing.T) {
@@ -295,7 +295,7 @@ func TestResumeOfAStoppedSessionGivesItANewInstance(t *testing.T) {
 func TestMarkSeenRejectsAnUnknownSession(t *testing.T) {
 	t.Parallel()
 	m := newEmptyModel(t)
-	require.ErrorIs(t, m.MarkSeen(sessionA, at(0)), ErrUnknownSession)
+	require.ErrorIs(t, m.MarkSeen(sessionA, at(0)), ErrNotFound)
 }
 
 func TestAdvanceLogMovesTheOffsetOfTheInstance(t *testing.T) {

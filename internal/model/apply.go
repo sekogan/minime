@@ -221,7 +221,7 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 	switch event.Source {
 	case StartSourceClear:
 		if ok {
-			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
+			return fmt.Errorf("session %q started by \"/clear\": %w", event.SessionID, ErrAlreadyExists)
 		}
 		next = successor
 	case StartSourceFork:

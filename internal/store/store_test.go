@@ -517,7 +517,7 @@ func TestRemovedSessionLeavesNoTail(t *testing.T) {
 
 	applyEvents(t, store, freeInstance, end)
 	_, err := store.TranscriptTail(context.Background(), tiedID)
-	require.ErrorIs(t, err, model.ErrUnknownSession)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	requireTail(t, store, freeID, secondTail)
 }
 

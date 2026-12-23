@@ -130,7 +130,7 @@ func TestTieOfAnUnknownTicketFailsAndAppendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	_, err := f.tie(t, "PROJ-1")
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	require.ErrorContains(t, err, "PROJ-1")
 	require.Len(t, f.events(t), 1)
 }
@@ -145,7 +145,7 @@ func TestTieFailsAndAppendsNothingWhenJiraCannotBeReached(t *testing.T) {
 
 	_, err = f.tie(t, tieKey)
 	require.Error(t, err)
-	require.NotErrorIs(t, err, model.ErrUnknownTicket)
+	require.NotErrorIs(t, err, model.ErrNotFound)
 	require.Len(t, f.events(t), 1)
 }
 

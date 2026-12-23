@@ -125,7 +125,7 @@ func (s *Store) Update(ctx context.Context, change func(*model.Model) error) err
 // TranscriptTail returns the transcript tail of the session as the last
 // finished Update left it. The tail is empty if the last end of a turn
 // carried none or if no turn ended yet. An unknown session is an error
-// that wraps model.ErrUnknownSession. TranscriptTail waits like Load.
+// that wraps model.ErrNotFound. TranscriptTail waits like Load.
 func (s *Store) TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error) {
 	db, err := s.open(ctx)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *Store) TranscriptTail(ctx context.Context, id model.SessionID) ([]model
 	var encoded string
 	err = db.QueryRowContext(ctx, selectTranscriptTail, string(id)).Scan(&encoded)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
+		return nil, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	if err != nil {
 		return nil, s.withPath(err)

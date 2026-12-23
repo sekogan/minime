@@ -169,7 +169,7 @@ type issue struct {
 
 // Fetch returns the ID, the title, the issue type and the priority of
 // the ticket. The ID is the key as Jira returns it. Fetch returns an
-// error that wraps model.ErrUnknownTicket if Jira does not show the
+// error that wraps model.ErrNotFound if Jira does not show the
 // ticket.
 func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error) {
 	if !ticketIDPattern.MatchString(string(id)) {
@@ -194,7 +194,7 @@ func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, er
 	case http.StatusOK:
 		return decodeIssue(response.Body, id)
 	case http.StatusNotFound:
-		return model.Ticket{}, fmt.Errorf("%w %s. It does not exist in Jira, or the account may not see it", model.ErrUnknownTicket, id)
+		return model.Ticket{}, fmt.Errorf("ticket %q: %w. It does not exist in Jira, or the account may not see it", id, model.ErrNotFound)
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return model.Ticket{}, fmt.Errorf("look up %s: %w. Jira answered %q", id, errRejected, response.Status)
 	default:

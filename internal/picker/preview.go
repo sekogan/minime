@@ -57,7 +57,7 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 	}
 	session, found := m.Session(id)
 	if !found {
-		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
+		return nil, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	if !session.IsLive() {
 		tail, err := l.store.TranscriptTail(ctx, id)
@@ -129,7 +129,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 		return nil, err
 	}
 	if _, found := m.Ticket(id); !found {
-		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
+		return nil, fmt.Errorf("ticket %q: %w", id, model.ErrNotFound)
 	}
 	paneTitles, err := l.screen.PaneTitles(ctx)
 	if err != nil {

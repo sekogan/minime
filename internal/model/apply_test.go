@@ -301,7 +301,7 @@ func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	err := m.Apply(instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceClear})
-	require.ErrorIs(t, err, ErrSessionExists)
+	require.ErrorIs(t, err, ErrAlreadyExists)
 }
 
 func TestForkInheritsTheDataOfThePreviousSession(t *testing.T) {

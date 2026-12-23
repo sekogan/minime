@@ -198,7 +198,7 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 	err := l.store.Update(ctx, func(m *model.Model) error {
 		stored, found := m.Session(sessionID)
 		if !found {
-			return fmt.Errorf("%w %q", model.ErrUnknownSession, sessionID)
+			return fmt.Errorf("session %q: %w", sessionID, model.ErrNotFound)
 		}
 		if stored.IsLive() {
 			instanceID = stored.InstanceID

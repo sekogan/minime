@@ -69,7 +69,7 @@ type Launcher interface {
 // Tickets looks up tickets in Jira.
 type Tickets interface {
 	// Fetch returns the ticket. It returns an error that wraps
-	// model.ErrUnknownTicket for an ID that Jira does not show.
+	// model.ErrNotFound for an ID that Jira does not show.
 	Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error)
 }
 
@@ -412,7 +412,7 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	}
 	ticket, found := m.Ticket(ticketID)
 	if !found {
-		return "", nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticketID)
+		return "", nil, fmt.Errorf("ticket %q: %w", ticketID, model.ErrNotFound)
 	}
 	if menu.Kind == DirectoryMenu {
 		return ticketPrompt(ticketID, prompt), nil, nil
@@ -513,7 +513,7 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	}
 	session, found := m.Session(id)
 	if !found {
-		return fmt.Errorf("%w %q", model.ErrUnknownSession, id)
+		return fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	if !session.IsLive() {
 		instanceID, err := p.launcher.Resume(ctx, id, now)

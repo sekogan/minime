@@ -191,20 +191,15 @@ type Ticket struct {
 	Priority Priority
 }
 
-// The errors of the model.
+// The errors of the model and the store. The text around an error names
+// the kind and the ID of the object.
 var (
-	ErrUnknownTicket     = errors.New("unknown ticket")
-	ErrTicketInUse       = errors.New("ticket has sessions")
-	ErrUnknownSession    = errors.New("unknown session")
-	ErrSessionExists     = errors.New("session exists")
-	ErrInstanceInUse     = errors.New("instance is in use")
-	ErrUnknownInstance   = errors.New("unknown instance")
-	ErrDuplicateInstance = errors.New("duplicate instance")
+	ErrNotFound          = errors.New("not found")
+	ErrAlreadyExists     = errors.New("already exists")
+	ErrInUse             = errors.New("in use")
 	ErrInvalidInstance   = errors.New("invalid instance")
 	ErrMissingInput      = errors.New("missing input")
 	ErrInvalidSession    = errors.New("invalid session")
-	ErrDuplicateTicket   = errors.New("duplicate ticket")
-	ErrDuplicateSession  = errors.New("duplicate session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
 )
@@ -235,7 +230,7 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 			return nil, fmt.Errorf("%w: ticket ID", ErrMissingInput)
 		}
 		if _, ok := m.tickets[ticket.ID]; ok {
-			return nil, fmt.Errorf("%w %q", ErrDuplicateTicket, ticket.ID)
+			return nil, fmt.Errorf("ticket %q: %w", ticket.ID, ErrAlreadyExists)
 		}
 		if err := checkTicket(ticket); err != nil {
 			return nil, err
@@ -247,7 +242,7 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 			return nil, fmt.Errorf("%w: instance ID", ErrMissingInput)
 		}
 		if _, ok := m.instances[instance.ID]; ok {
-			return nil, fmt.Errorf("%w %q", ErrDuplicateInstance, instance.ID)
+			return nil, fmt.Errorf("instance %q: %w", instance.ID, ErrAlreadyExists)
 		}
 		m.instances[instance.ID] = instance
 	}
@@ -257,7 +252,7 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 			return nil, err
 		}
 		if _, ok := m.sessions[session.ID]; ok {
-			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
+			return nil, fmt.Errorf("session %q: %w", session.ID, ErrAlreadyExists)
 		}
 		m.sessions[session.ID] = session
 	}
@@ -288,7 +283,7 @@ func (m *Model) checkSession(session Session) error {
 	}
 	if !session.IsFree() {
 		if _, ok := m.tickets[session.TicketID]; !ok {
-			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownTicket, session.TicketID)
+			return fmt.Errorf("session %q: ticket %q: %w", session.ID, session.TicketID, ErrNotFound)
 		}
 	}
 	if err := session.Priority.Validate(); err != nil {
@@ -296,7 +291,7 @@ func (m *Model) checkSession(session Session) error {
 	}
 	if session.IsLive() {
 		if _, ok := m.instances[session.InstanceID]; !ok {
-			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownInstance, session.InstanceID)
+			return fmt.Errorf("session %q: instance %q: %w", session.ID, session.InstanceID, ErrNotFound)
 		}
 	}
 	switch session.State {

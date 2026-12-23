@@ -315,11 +315,11 @@ func TestSessionThatTheModelRejectsGetsNoWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, err := f.launcher.Start(context.Background(), testWorkDir, "PROJ-9999", "", at(5))
-	require.ErrorIs(t, err, model.ErrUnknownTicket)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	_, err = f.launcher.Start(context.Background(), "", model.NoTicket, "", at(5))
 	require.ErrorIs(t, err, model.ErrMissingInput)
 	_, err = f.launcher.Resume(context.Background(), "2ab00538-0000-4000-8000-000000000009", at(5))
-	require.ErrorIs(t, err, model.ErrUnknownSession)
+	require.ErrorIs(t, err, model.ErrNotFound)
 	require.Empty(t, f.bridges.created)
 	require.Empty(t, f.windows.opened)
 }
