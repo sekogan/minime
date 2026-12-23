@@ -27,8 +27,24 @@ const (
 	tieTitle                      = "Login timeout on retry"
 )
 
-// tieFixture is a bridge directory with a started session and a Jira
-// token file.
+func TestSessionIDComesFromTheVariableOfClaudeCode(t *testing.T) {
+	t.Parallel()
+	sessionID, err := readSessionID(lookupIn(map[string]string{sessionIDVariable: string(tieSessionID)}))
+	require.NoError(t, err)
+	require.Equal(t, tieSessionID, sessionID)
+}
+
+func TestMissingSessionIDIsAnErrorThatNamesTheVariable(t *testing.T) {
+	t.Parallel()
+	for _, environment := range []map[string]string{{}, {sessionIDVariable: ""}} {
+		_, err := readSessionID(lookupIn(environment))
+		require.ErrorIs(t, err, errUnsetVariable, "%v", environment)
+		require.ErrorContains(t, err, sessionIDVariable)
+	}
+}
+
+// tieFixture is a bridge directory and a Jira token file. The last
+// session that started there is not the one that runs the commands.
 type tieFixture struct {
 	root      *bridge.Root
 	bridgeDir string
@@ -44,7 +60,7 @@ func newTieFixture(t *testing.T, jiraURL string, transport http.RoundTripper) ti
 	dir, err := root.CreateBridge(tieInstance)
 	require.NoError(t, err)
 	require.NoError(t, root.WriteSettings(tieInstance, bridge.Settings{JiraURL: jiraURL, JiraUser: tieUser}))
-	hook := `{"hook_event_name":"SessionStart","session_id":"` + string(tieSessionID) + `","source":"startup"}`
+	hook := `{"hook_event_name":"SessionStart","session_id":"another-session","source":"startup"}`
 	require.NoError(t, reportHook(dir, strings.NewReader(hook), time.Now()))
 	tokenPath := filepath.Join(t.TempDir(), "jira-token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte(tieToken+"\n"), 0o600))
@@ -61,7 +77,7 @@ func newTieFixtureWithJira(t *testing.T) tieFixture {
 func (f tieFixture) tie(t *testing.T, typedID string) (string, error) {
 	t.Helper()
 	var output bytes.Buffer
-	err := tieSession(context.Background(), &output, f.bridgeDir, f.tokenPath, f.transport, typedID, time.Now())
+	err := tieSession(context.Background(), &output, tieSessionID, f.bridgeDir, f.tokenPath, f.transport, typedID, time.Now())
 	if err != nil {
 		require.NotContains(t, err.Error(), tieToken)
 	}
@@ -95,7 +111,7 @@ func newTieJiraServer(t *testing.T) *httptest.Server {
 	return server
 }
 
-func TestTieAppendsTheTicketLineForTheCurrentSession(t *testing.T) {
+func TestTieAppendsTheTicketLineOfTheSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	output, err := f.tie(t, " proj-1234 ")
@@ -133,15 +149,6 @@ func TestTieFailsAndAppendsNothingWhenJiraCannotBeReached(t *testing.T) {
 	require.Len(t, f.events(t), 1)
 }
 
-func TestTieFailsWithoutAStartedSession(t *testing.T) {
-	t.Parallel()
-	f := newTieFixtureWithJira(t)
-	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDir, bridge.LogFileName), 0))
-	_, err := f.tie(t, tieKey)
-	require.Error(t, err)
-	require.Empty(t, f.events(t))
-}
-
 func TestTieWithoutABridgeSettingsFileNamesTheFile(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
@@ -165,11 +172,11 @@ func TestTieNeedsOneTicketID(t *testing.T) {
 	}
 }
 
-func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
+func TestUntieAppendsTheUntieLineOfTheSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	var output bytes.Buffer
-	require.NoError(t, untieSession(&output, f.bridgeDir, time.Now()))
+	require.NoError(t, untieSession(&output, tieSessionID, f.bridgeDir, time.Now()))
 	require.NotEmpty(t, output.String())
 
 	events := f.events(t)
@@ -177,14 +184,6 @@ func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
 	untied, ok := events[1].(model.TicketUntiedEvent)
 	require.True(t, ok, "%T", events[1])
 	require.Equal(t, tieSessionID, untied.SessionID)
-}
-
-func TestUntieFailsWithoutAStartedSession(t *testing.T) {
-	t.Parallel()
-	f := newTieFixtureWithJira(t)
-	require.NoError(t, os.Truncate(filepath.Join(f.bridgeDir, bridge.LogFileName), 0))
-	require.Error(t, untieSession(&bytes.Buffer{}, f.bridgeDir, time.Now()))
-	require.Empty(t, f.events(t))
 }
 
 func TestUntieTakesNoArguments(t *testing.T) {
@@ -195,14 +194,14 @@ func TestUntieTakesNoArguments(t *testing.T) {
 
 func (f tieFixture) setPriority(t *testing.T, typed string) error {
 	t.Helper()
-	return setSessionPriority(&bytes.Buffer{}, f.bridgeDir, typed, time.Now())
+	return setSessionPriority(&bytes.Buffer{}, tieSessionID, f.bridgeDir, typed, time.Now())
 }
 
-func TestPriorityAppendsThePriorityLineForTheCurrentSession(t *testing.T) {
+func TestPriorityAppendsThePriorityLineOfTheSession(t *testing.T) {
 	t.Parallel()
 	f := newTieFixtureWithJira(t)
 	var output bytes.Buffer
-	require.NoError(t, setSessionPriority(&output, f.bridgeDir, "critical", time.Now()))
+	require.NoError(t, setSessionPriority(&output, tieSessionID, f.bridgeDir, "critical", time.Now()))
 	require.Contains(t, output.String(), string(model.PriorityCritical))
 
 	events := f.events(t)

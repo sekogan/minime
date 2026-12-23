@@ -40,10 +40,7 @@ const (
 	transcriptAITitle     = "ai-title"
 )
 
-var (
-	errBadHookInput = errors.New("bad hook input")
-	errNoSession    = errors.New("no session has started in this instance")
-)
+var errBadHookInput = errors.New("bad hook input")
 
 // Reporter writes the log of one instance. It runs in the container.
 type Reporter struct {
@@ -106,38 +103,6 @@ func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 		return fmt.Errorf("%s: %w", input.HookEventName, hookErr)
 	}
 	return nil
-}
-
-// CurrentSession returns the session of the last "start" line of the
-// log. That is the session that runs in the instance now. A log without
-// a "start" line is an error.
-func (r *Reporter) CurrentSession() (model.SessionID, error) {
-	if r.logPath == "" {
-		return "", fmt.Errorf("%w: bridge log", errMissingPath)
-	}
-	text, err := os.ReadFile(r.logPath)
-	if err != nil {
-		return "", err
-	}
-	var currentID model.SessionID
-	for {
-		end := bytes.IndexByte(text, lineSeparator)
-		if end < 0 {
-			break
-		}
-		event, err := decodeLine(text[:end])
-		if err != nil {
-			return "", fmt.Errorf("%s: line %q: %w", r.logPath, text[:end], err)
-		}
-		if started, ok := event.(model.SessionStartedEvent); ok {
-			currentID = started.SessionID
-		}
-		text = text[end+1:]
-	}
-	if currentID == "" {
-		return "", fmt.Errorf("%s: %w", r.logPath, errNoSession)
-	}
-	return currentID, nil
 }
 
 // Tie appends the "ticket" line of the session.
