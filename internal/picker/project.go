@@ -10,9 +10,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// maximumProjectWidth is the most cells of the project column. A longer
+// maxProjectWidth is the most cells of the project column. A longer
 // project name is cut.
-const maximumProjectWidth = 8
+const maxProjectWidth = 8
 
 // projectMaskWildcard stands for the project name in a project mask.
 const projectMaskWildcard = "*"
@@ -80,11 +80,11 @@ func (l *List) projectNames(sessions []model.Session) map[model.SessionID]string
 
 // projectColumn returns the column of the project names. It is as wide
 // as the longest of the names. It is never narrower than its header and
-// never wider than maximumProjectWidth.
+// never wider than maxProjectWidth.
 func projectColumn(names map[model.SessionID]string) column {
 	width := utf8.RuneCountInString(projectHeader)
 	for _, name := range names {
 		width = max(width, utf8.RuneCountInString(name))
 	}
-	return column{name: projectHeader, width: min(width, maximumProjectWidth), text: func(cells rowCells) string { return cells.project }}
+	return column{name: projectHeader, width: min(width, maxProjectWidth), text: func(cells rowCells) string { return cells.project }}
 }

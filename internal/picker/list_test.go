@@ -781,7 +781,7 @@ func TestProjectColumnFitsTheLongestNameUpToItsMaximum(t *testing.T) {
 		{names: nil, width: utf8.RuneCountInString(projectHeader)},
 		{names: []string{"a", "bc"}, width: utf8.RuneCountInString(projectHeader)},
 		{names: []string{"a", "abcdefgh"}, width: 8},
-		{names: []string{"a", "abcdefghijklmnopqrstuvwxyz"}, width: maximumProjectWidth},
+		{names: []string{"a", "abcdefghijklmnopqrstuvwxyz"}, width: maxProjectWidth},
 	} {
 		names := map[model.SessionID]string{}
 		for _, name := range want.names {
@@ -793,8 +793,8 @@ func TestProjectColumnFitsTheLongestNameUpToItsMaximum(t *testing.T) {
 	long.WorkDir = "/home/user/abcdefghijklmnopqrstuvwxyz"
 	f := newFixture(t, nil, []model.Session{long})
 	text := withoutColors(findRow(t, printRows(t, f.list, sessionsMenu), sessionRowID(long.ID)).text)
-	require.Contains(t, text, truncate("abcdefghijklmnopqrstuvwxyz", maximumProjectWidth)+columnGap, "%q", text)
-	require.NotContains(t, text, "abcdefghijklmnopqrstuvwxyz"[:maximumProjectWidth], "%q", text)
+	require.Contains(t, text, truncate("abcdefghijklmnopqrstuvwxyz", maxProjectWidth)+columnGap, "%q", text)
+	require.NotContains(t, text, "abcdefghijklmnopqrstuvwxyz"[:maxProjectWidth], "%q", text)
 }
 
 func TestTicketListCountsOnlyTheProjectsOfItsTicket(t *testing.T) {
@@ -805,7 +805,7 @@ func TestTicketListCountsOnlyTheProjectsOfItsTicket(t *testing.T) {
 	free := session("free", model.NoTicket, model.StateReady, time.Minute, false)
 	free.WorkDir = "/home/user/abcdefghijklmnopqrstuvwxyz"
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied, free})
-	require.Equal(t, maximumProjectWidth, sessionsTableOf(f).columns[1].width)
+	require.Equal(t, maxProjectWidth, sessionsTableOf(f).columns[1].width)
 	require.Equal(t, utf8.RuneCountInString(projectHeader), ticketListTableOf(f, ticket.ID).columns[0].width)
 	header, _ := printTable(t, f.list, ticketListOf(ticket.ID), testWidth)
 	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), header.text)
@@ -878,13 +878,13 @@ func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
 	for _, list := range []Menu{sessionsMenu, ticketListOf(long)} {
 		_, narrow := printTable(t, f.list, list, 0)
 		text := withoutColors(findRow(t, narrow, sessionRowID(named.ID)).text)
-		require.True(t, strings.HasSuffix(text, columnGap+truncate(named.Name, minimumNameWidth)), "%q", text)
-		require.NotContains(t, text, truncate(named.Name, minimumNameWidth+1), "%q", text)
+		require.True(t, strings.HasSuffix(text, columnGap+truncate(named.Name, minNameWidth)), "%q", text)
+		require.NotContains(t, text, truncate(named.Name, minNameWidth+1), "%q", text)
 	}
 	ticket, _ := f.store.model.Ticket(long)
 	_, narrow := printTable(t, f.list, ticketsMenu, 0)
 	text := withoutColors(findRow(t, narrow, ticketRowID(long)).text)
-	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minimumNameWidth)), "%q", text)
+	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minNameWidth)), "%q", text)
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {

@@ -21,31 +21,31 @@ import (
 const FieldSeparator = "\t"
 
 const (
-	glyphWidth         = 2
-	stateWordWidth     = 8
-	minimumTicketWidth = 12
-	minimumNameWidth   = 20
-	ageWidth           = 4
-	priorityWidth      = 1
-	columnGap          = "  "
-	markGap            = " "
-	unreadMark         = "●"
-	readMark           = " "
-	noTicketMark       = "-"
-	actionMark         = "+ "
-	actionColor        = "\x1b[32m"
-	askingColor        = "\x1b[30;43m"
-	workingColor       = "\x1b[36m"
-	waitingColor       = "\x1b[34m"
-	readyColor         = "\x1b[32m"
-	unreadColor        = "\x1b[33m"
-	quietColor         = "\x1b[2m"
-	blockerColor       = "\x1b[1;31m"
-	criticalColor      = "\x1b[31m"
-	promptColor        = "\x1b[1m"
-	promptMark         = "> "
-	colorReset         = "\x1b[0m"
-	hoursPerDay        = 24
+	glyphWidth     = 2
+	stateWordWidth = 8
+	minTicketWidth = 12
+	minNameWidth   = 20
+	ageWidth       = 4
+	priorityWidth  = 1
+	columnGap      = "  "
+	markGap        = " "
+	unreadMark     = "●"
+	readMark       = " "
+	noTicketMark   = "-"
+	actionMark     = "+ "
+	actionColor    = "\x1b[32m"
+	askingColor    = "\x1b[30;43m"
+	workingColor   = "\x1b[36m"
+	waitingColor   = "\x1b[34m"
+	readyColor     = "\x1b[32m"
+	unreadColor    = "\x1b[33m"
+	quietColor     = "\x1b[2m"
+	blockerColor   = "\x1b[1;31m"
+	criticalColor  = "\x1b[31m"
+	promptColor    = "\x1b[1m"
+	promptMark     = "> "
+	colorReset     = "\x1b[0m"
+	hoursPerDay    = 24
 )
 
 // stateStyle is the look of the state of a row. The glyph is one
@@ -214,14 +214,14 @@ func ticketColumn(m *model.Model) column {
 // lastColumn returns the last column of a table of the width. It has the
 // name and shows the name cell of a row. The fixed columns come
 // before it. The last column takes the cells that the rest of a line
-// leaves. It is never narrower than minimumNameWidth.
+// leaves. It is never narrower than minNameWidth.
 func lastColumn(name string, width int, fixed ...column) column {
 	texts := make([]string, 0, len(fixed)+1)
 	for _, c := range fixed {
 		texts = append(texts, fit(c.name, c.width))
 	}
 	used := utf8.RuneCountInString(tableLine{cells: append(texts, "")}.text())
-	return column{name: name, width: max(width-used, minimumNameWidth), text: func(cells rowCells) string { return cells.name }}
+	return column{name: name, width: max(width-used, minNameWidth), text: func(cells rowCells) string { return cells.name }}
 }
 
 // tableLine is one line of a table: the header or an object row. Every
@@ -280,7 +280,7 @@ func glyphCell(glyph string) string {
 // holds the longest ticket ID of the model in full. A cut ID would not
 // match its own rows.
 func ticketColumnWidth(m *model.Model) int {
-	width := minimumTicketWidth
+	width := minTicketWidth
 	for _, ticket := range m.Tickets() {
 		width = max(width, utf8.RuneCountInString(cleanLine(string(ticket.ID))))
 	}
