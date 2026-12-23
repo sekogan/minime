@@ -40,8 +40,8 @@ const (
 var hookNames = []string{"session-window-changed", "client-session-changed"}
 
 const (
-	titleHookName   = "pane-title-changed"
-	goodTitleOption = "@minime-title"
+	titleHookName       = "pane-title-changed"
+	lastGoodTitleOption = "@minime-title"
 	// kittyQueryTitlePattern matches the title that tmux takes from the
 	// Kitty graphics query "ESC _ G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \".
 	// tmux reads "#," as a comma that does not end the pattern.
@@ -71,7 +71,7 @@ var chooserFormat = "#{?pane_format," +
 
 var repairTitle = fmt.Sprintf(
 	`if-shell -F "#{m:%s,#{pane_title}}" "select-pane -T \"#{%s}\"" "set-option -p -F %s \"#{pane_title}\""`,
-	kittyQueryTitlePattern, goodTitleOption, goodTitleOption)
+	kittyQueryTitlePattern, lastGoodTitleOption, lastGoodTitleOption)
 
 var (
 	errBadInstance  = errors.New("bad instance ID")

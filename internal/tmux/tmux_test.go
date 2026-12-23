@@ -665,7 +665,7 @@ func writeTitles(t *testing.T, server testServer, instanceID model.InstanceID, s
 		}
 		lastTakenTitle = server.paneTitle(paneID)
 		require.Eventually(t, func() bool {
-			return server.tmux("display-message", "-p", "-t", paneID, "#{"+goodTitleOption+"}") == lastTakenTitle
+			return server.tmux("display-message", "-p", "-t", paneID, "#{"+lastGoodTitleOption+"}") == lastTakenTitle
 		}, waitTimeout, waitInterval, "the hook saves %q", lastTakenTitle)
 	}
 	return paneID, lastTakenTitle
