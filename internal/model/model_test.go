@@ -121,7 +121,6 @@ func TestNewRejectsAnInconsistentModel(t *testing.T) {
 			sessions: []Session{{ID: sessionA, State: StateAsking, StateBeforeDialog: StateAsking, InstanceID: instanceA}},
 			want:     ErrInvalidSession,
 		},
-		"two in one instance": {sessions: []Session{live, {ID: sessionB, State: StateWorking, InstanceID: instanceA}}, want: ErrInstanceInUse},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -17,6 +17,7 @@ Terms:
 
 - session: one Claude Code conversation
 - instance: one running Claude Code in its own container and tmux window
+- foreground session: the session that the window of an instance shows
 - curb: the program that starts Claude Code in a container
 - tie: the link of a session to one Jira ticket
 - free session: a session tied to no ticket
@@ -64,9 +65,8 @@ change of the model is a method of it. The model does no I/O and no
 formatting.
 
 The model holds no object whose life cycle the user must manage by
-hand. It holds sessions, tickets and instances. An instance enters the
-model with its first session. It leaves the model with its last one.
-"mm" does both.
+hand. An instance can hold several sessions. At most one of them is the
+foreground session.
 
 Reason: three parts of the code change sessions. They are the refresh,
 the start of an instance and the picker. If each held its own
@@ -188,11 +188,11 @@ Reason: a hook can be missing. A killed instance fires no hook at all.
 tmux always knows which panes exist.
 
 The tmux layout follows the model. "mm" creates the tmux sessions. It
-moves windows to fit the tie of their sessions. The model stores
-nothing about tmux sessions and no ID that tmux assigns. Reason: the
-tmux layout follows from the ties of the sessions. A stored copy of it
-could differ from tmux. An ID that tmux assigns is not stable across a
-restart of the tmux server.
+moves windows to fit the tie of their foreground sessions. The model
+stores nothing about tmux sessions and no ID that tmux assigns. Reason:
+the tmux layout follows from the ties of the sessions. A stored copy of
+it could differ from tmux. An ID that tmux assigns is not stable across
+a restart of the tmux server.
 
 A command that starts, resumes or shows an instance refreshes the
 model first. Reason: the stored model can be old. "mm" never starts a

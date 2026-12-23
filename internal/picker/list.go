@@ -374,7 +374,7 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID m
 		if err != nil {
 			return err
 		}
-		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsByTicket(ticketID))}
+		names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.SessionsByTicket(ticketID))}
 		shape = ticketListTable(names.projects, width)
 		rows, err = ticketRows(m, shape.columns, ticketID, l.prompts, names, now)
 		if err != nil {
@@ -385,7 +385,7 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID m
 		if err != nil {
 			return err
 		}
-		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.Sessions())}
+		names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.Sessions())}
 		shape = sessionsTable(m, names.projects, width)
 		rows = sessionsViewRows(m, shape.columns, names, now)
 	case view == TicketsView:
@@ -496,10 +496,10 @@ func ticketSessionRows(m *model.Model, columns []column, ticketID model.TicketID
 }
 
 // sessionNames are the names that the rows of sessions show and that
-// do not come from the sessions alone. The pane titles name the live
-// sessions. The projects map holds the project name of each session.
+// do not come from the sessions alone. The pane titles name the
+// foreground sessions. The projects map holds the project name of each session.
 type sessionNames struct {
-	paneTitles map[model.InstanceID]string
+	paneTitles map[model.SessionID]string
 	projects   map[model.SessionID]string
 }
 
@@ -525,11 +525,24 @@ func sessionListRow(columns []column, session model.Session, priority model.Prio
 	}
 }
 
-// sessionDisplayName returns the pane title of a live session, as tmux
-// shows it. The title can be empty. A session without a live pane
-// returns its own display name.
-func sessionDisplayName(session model.Session, paneTitles map[model.InstanceID]string) string {
-	title, ok := paneTitles[session.InstanceID]
+// foregroundTitles returns the pane titles by the foreground session of
+// each instance.
+func foregroundTitles(m *model.Model, paneTitles map[model.InstanceID]string) map[model.SessionID]string {
+	titles := make(map[model.SessionID]string, len(paneTitles))
+	for instanceID, title := range paneTitles {
+		session, found := m.ForegroundSession(instanceID)
+		if found {
+			titles[session.ID] = title
+		}
+	}
+	return titles
+}
+
+// sessionDisplayName returns the pane title of a foreground session, as
+// tmux shows it. The title can be empty. Any other session returns its
+// own display name.
+func sessionDisplayName(session model.Session, paneTitles map[model.SessionID]string) string {
+	title, ok := paneTitles[session.ID]
 	if ok {
 		return title
 	}

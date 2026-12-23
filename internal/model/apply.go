@@ -12,10 +12,12 @@ import (
 var ErrInvalidEvent = errors.New("invalid event")
 
 // Apply changes the model by one event from the log of this instance. An
-// event changes only the foreground session of the instance. A start by
-// "/clear" or "/resume" makes another session the foreground session. An
-// event from an unknown instance changes nothing. An event about another
-// session changes nothing too. Both happen after "/resume" in
+// event changes only the session that it names. A start by "/clear" or
+// "/resume" stops the foreground session and puts another session in its
+// place. The other sessions of the instance stay. If the instance has no
+// foreground session, no session stops. An event about a session outside
+// the instance changes nothing, except such a start. An event from an
+// unknown instance changes nothing too. Both happen after "/resume" in
 // another instance took the session away. A tie replaces the stored data
 // of its ticket. An end without a transcript removes the session, because
 // Claude Code cannot resume it. An end of a turn replaces the transcript
@@ -37,7 +39,7 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	case SessionStartedEvent:
 		return m.applySessionStarted(instanceID, typed)
 	case WorkStartedEvent:
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.setNameIfSet(typed.SessionName)
 			if session.PromptHead == "" && !isClaudeCodePrompt(typed.PromptHead) {
 				session.PromptHead = typed.PromptHead
@@ -45,43 +47,43 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 			session.setState(StateWorking, typed.Time)
 		})
 	case DialogOpenedEvent:
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.openDialog(typed.Time)
 		})
 	case DialogClosedEvent:
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.closeDialog(typed.Time)
 		})
 	case TurnEndedEvent:
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.setState(stateAtEndOfTurn(typed), typed.Time)
 			m.changedTails[session.ID] = slices.Clone(typed.TranscriptTail)
 		})
 	case TicketTiedEvent:
 		return m.applyTicketTied(instanceID, typed)
 	case TicketUntiedEvent:
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.TicketID = NoTicket
 		})
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
 		}
-		m.changeCurrentSession(instanceID, header, func(session *Session) {
+		m.changeSession(instanceID, header, func(session *Session) {
 			session.Priority = typed.Priority
 		})
 	case SessionEndedEvent:
-		current, found := m.currentSession(instanceID, header)
+		session, found := m.sessionInInstance(header.SessionID, instanceID)
 		if !found {
 			return nil
 		}
 		if typed.HasNoTranscript {
-			delete(m.sessions, current.ID)
-			m.changedTails[current.ID] = nil
+			delete(m.sessions, session.ID)
+			m.changedTails[session.ID] = nil
 		} else {
-			current.setNameIfSet(typed.SessionName)
-			current.stop(typed.Time)
-			m.sessions[current.ID] = current
+			session.setNameIfSet(typed.SessionName)
+			session.stop(typed.Time)
+			m.sessions[session.ID] = session
 		}
 		m.syncInstances()
 	default:
@@ -90,18 +92,18 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	return nil
 }
 
-func (m *Model) changeCurrentSession(instanceID InstanceID, header EventHeader, change func(*Session)) {
-	current, found := m.currentSession(instanceID, header)
+func (m *Model) changeSession(instanceID InstanceID, header EventHeader, change func(*Session)) {
+	session, found := m.sessionInInstance(header.SessionID, instanceID)
 	if !found {
 		return
 	}
-	change(&current)
-	m.sessions[current.ID] = current
+	change(&session)
+	m.sessions[session.ID] = session
 }
 
-func (m *Model) currentSession(instanceID InstanceID, header EventHeader) (Session, bool) {
-	current, found := m.ForegroundSession(instanceID)
-	return current, found && current.ID == header.SessionID
+func (m *Model) sessionInInstance(id SessionID, instanceID InstanceID) (Session, bool) {
+	session, ok := m.sessions[id]
+	return session, ok && session.InstanceID == instanceID
 }
 
 var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}
@@ -129,27 +131,32 @@ func (m *Model) applyTicketTied(instanceID InstanceID, event TicketTiedEvent) er
 	if event.Ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	current, found := m.ForegroundSession(instanceID)
-	if !found || current.ID != event.SessionID {
+	session, found := m.sessionInInstance(event.SessionID, instanceID)
+	if !found {
 		return nil
 	}
 	if err := m.AddTicket(event.Ticket); err != nil {
 		return err
 	}
-	current.TicketID = event.Ticket.ID
-	m.sessions[current.ID] = current
+	session.TicketID = event.Ticket.ID
+	m.sessions[session.ID] = session
 	return nil
 }
 
 func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedEvent) error {
-	current, found := m.ForegroundSession(instanceID)
-	if !found {
+	session, found := m.sessionInInstance(event.SessionID, instanceID)
+	if found {
+		session.setNameIfSet(event.SessionName)
+		m.sessions[session.ID] = session
 		return nil
 	}
-	if current.ID == event.SessionID {
-		current.setNameIfSet(event.SessionName)
-		m.sessions[current.ID] = current
+	others := m.sessionsWhere(func(s Session) bool { return s.InstanceID == instanceID })
+	if len(others) == 0 {
 		return nil
+	}
+	previous, hasForeground := m.ForegroundSession(instanceID)
+	if !hasForeground {
+		previous = others[0]
 	}
 	next, ok := m.sessions[event.SessionID]
 	switch event.Source {
@@ -157,10 +164,10 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 		if ok {
 			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
 		}
-		next = Session{ID: event.SessionID, TicketID: current.TicketID, WorkDir: current.WorkDir, Priority: current.Priority}
+		next = Session{ID: event.SessionID, TicketID: previous.TicketID, WorkDir: previous.WorkDir, Priority: previous.Priority}
 	case StartSourceResume:
 		if !ok {
-			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: current.WorkDir}
+			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: previous.WorkDir}
 		}
 	default:
 		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
@@ -172,8 +179,10 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 	}
 	next.setNameIfSet(event.SessionName)
 	next.setState(initialState(), event.Time)
-	current.stop(event.Time)
-	m.sessions[current.ID] = current
+	if hasForeground {
+		previous.stop(event.Time)
+		m.sessions[previous.ID] = previous
+	}
 	m.sessions[next.ID] = next
 	instance := m.instances[instanceID]
 	instance.ForegroundSessionID = next.ID

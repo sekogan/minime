@@ -69,8 +69,9 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
 // Then Refresh moves each live window that is not in the tmux session
-// that fits its session. It removes each bridge directory whose instance is not
-// live. It reads only the logs of instances that hold a session.
+// that fits its foreground session. It removes each bridge directory
+// whose instance is not live. It reads only the logs of instances that
+// the model holds.
 //
 // A bridge directory without a log has no events yet. Claude Code has
 // not run a hook there yet.

@@ -18,7 +18,11 @@ func liveSession(id model.SessionID, instanceID model.InstanceID) model.Session 
 func TestInstancesAndSessionsChangeInEveryOrder(t *testing.T) {
 	t.Parallel()
 	models := map[string]*model.Model{
-		"empty":         newModel(t, nil, nil, nil),
+		"empty": newModel(t, nil, nil, nil),
+		"foreground a": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "a"}},
+			[]model.Session{liveSession("a", tiedInstance), liveSession("b", tiedInstance)}),
+		"foreground b": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "b"}},
+			[]model.Session{liveSession("a", tiedInstance), liveSession("b", tiedInstance)}),
 		"no foreground": newModel(t, nil, []model.Instance{{ID: tiedInstance}}, []model.Session{liveSession("b", tiedInstance)}),
 		"two instances": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "a"}, {ID: otherInstance, ForegroundSessionID: "b"}},
 			[]model.Session{liveSession("a", tiedInstance), liveSession("b", otherInstance)}),

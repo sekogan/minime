@@ -135,7 +135,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 	if err != nil {
 		return nil, err
 	}
-	names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsByTicket(id))}
+	names := sessionNames{paneTitles: foregroundTitles(m, paneTitles), projects: l.projectNames(m.SessionsByTicket(id))}
 	shape := ticketListTable(names.projects, width)
 	lines := []string{paint(quietColor, shape.header())}
 	for _, session := range ticketSessionRows(m, shape.columns, id, names, now) {

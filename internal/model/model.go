@@ -197,7 +197,7 @@ var (
 	ErrTicketInUse       = errors.New("ticket has sessions")
 	ErrUnknownSession    = errors.New("unknown session")
 	ErrSessionExists     = errors.New("session exists")
-	ErrInstanceInUse     = errors.New("instance holds another session")
+	ErrInstanceInUse     = errors.New("instance is in use")
 	ErrUnknownInstance   = errors.New("unknown instance")
 	ErrDuplicateInstance = errors.New("duplicate instance")
 	ErrInvalidInstance   = errors.New("invalid instance")
@@ -221,8 +221,7 @@ type Model struct {
 // New builds a model. It rejects a missing instance ID and a duplicate ID.
 // It rejects a session with an unknown ticket or an unknown instance. It
 // rejects a session whose state does not fit its instance. It also rejects
-// two sessions in one instance and a foreground session that is not in its
-// instance. An unknown ticket kind and an unknown priority are errors too.
+// a foreground session that is not in its instance. An unknown ticket kind and an unknown priority are errors too.
 func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:      make(map[TicketID]Ticket, len(tickets)),
@@ -251,7 +250,6 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 		}
 		m.instances[instance.ID] = instance
 	}
-	holders := make(map[InstanceID]SessionID)
 	for _, session := range sessions {
 		err := m.checkSession(session)
 		if err != nil {
@@ -260,21 +258,13 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 		if _, ok := m.sessions[session.ID]; ok {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
 		}
-		if session.IsLive() {
-			otherID, ok := holders[session.InstanceID]
-			if ok {
-				return nil, fmt.Errorf("%w: %q and %q are both in instance %q",
-					ErrInstanceInUse, otherID, session.ID, session.InstanceID)
-			}
-			holders[session.InstanceID] = session.ID
-		}
 		m.sessions[session.ID] = session
 	}
 	for _, instance := range instances {
 		if instance.ForegroundSessionID == "" {
 			continue
 		}
-		if m.sessions[instance.ForegroundSessionID].InstanceID != instance.ID {
+		if _, found := m.sessionInInstance(instance.ForegroundSessionID, instance.ID); !found {
 			return nil, fmt.Errorf("%w %q: foreground session %q is not in it", ErrInvalidInstance, instance.ID, instance.ForegroundSessionID)
 		}
 	}
@@ -418,11 +408,12 @@ type AttentionCounts struct {
 }
 
 // AttentionCounts counts the sessions that need the user. No other state
-// counts. It leaves out the sessions of the excluded instances.
+// counts. It leaves out the foreground sessions of the excluded instances.
 func (m *Model) AttentionCounts(excluded ...InstanceID) AttentionCounts {
 	var counts AttentionCounts
 	for _, session := range m.sessions {
-		if slices.Contains(excluded, session.InstanceID) {
+		isForeground := m.instances[session.InstanceID].ForegroundSessionID == session.ID
+		if isForeground && slices.Contains(excluded, session.InstanceID) {
 			continue
 		}
 		switch {

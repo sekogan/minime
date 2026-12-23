@@ -58,3 +58,163 @@ func TestNewRejectsAnInvalidInstance(t *testing.T) {
 		})
 	}
 }
+
+func newSharedInstance(t *testing.T) *Model {
+	t.Helper()
+	m, err := New([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}}, []Session{
+		{ID: sessionA, WorkDir: workDirA, State: StateReady, StateSince: at(0), InstanceID: instanceA},
+		{ID: sessionB, WorkDir: "/work/background", TicketID: ticketA, Priority: PriorityMajor, State: StateReady, StateSince: at(0), InstanceID: instanceA},
+	})
+	require.NoError(t, err)
+	return m
+}
+
+func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	foreground := requireSession(t, m, sessionA)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceResume, SessionName: "a name"})
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
+	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionB, 3)})
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
+	background := requireSession(t, m, sessionB)
+	require.Equal(t, "a name", background.Name)
+	require.Equal(t, StateAsking, background.State)
+	require.True(t, background.IsFree())
+	require.Equal(t, PriorityMinor, background.Priority)
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 5), Ticket: Ticket{ID: ticketA}})
+	require.Equal(t, ticketA, requireSession(t, m, sessionB).TicketID)
+	require.Equal(t, foreground, requireSession(t, m, sessionA))
+	require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
+}
+
+func TestClearAndResumeStopOnlyTheForegroundSession(t *testing.T) {
+	t.Parallel()
+	for _, source := range []StartSource{StartSourceClear, StartSourceResume} {
+		t.Run(string(source), func(t *testing.T) {
+			t.Parallel()
+			m := newSharedInstance(t)
+			background := requireSession(t, m, sessionB)
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: source})
+			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+			require.Equal(t, background, requireSession(t, m, sessionB))
+			require.Equal(t, workDirA, requireSession(t, m, sessionC).WorkDir)
+			require.True(t, requireSession(t, m, sessionC).IsFree())
+			require.Equal(t, Instance{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionC}, requireInstance(t, m, instanceA))
+			requireInvariants(t, m)
+		})
+	}
+}
+
+func TestResumeTakesTheForegroundSessionOfASharedInstance(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	background := requireSession(t, m, sessionB)
+	require.NoError(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceB, at(1)))
+	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
+	require.Equal(t, sessionA, requireInstance(t, m, instanceB).ForegroundSessionID)
+	require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
+	require.Equal(t, background, requireSession(t, m, sessionB))
+	requireInvariants(t, m)
+}
+
+func newInstanceWithoutAForegroundSession(t *testing.T) *Model {
+	t.Helper()
+	m, err := New([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA}}, []Session{
+		{ID: sessionB, WorkDir: "/work/other", State: StateWorking, StateSince: at(0), InstanceID: instanceA},
+		{ID: sessionA, WorkDir: workDirA, TicketID: ticketA, Priority: PriorityMajor, State: StateReady, StateSince: at(0), InstanceID: instanceA},
+	})
+	require.NoError(t, err)
+	return m
+}
+
+func TestClearWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutAForegroundSession(t)
+	remaining := m.LiveSessions()
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: StartSourceClear})
+	added := requireSession(t, m, sessionC)
+	require.Equal(t, ticketA, added.TicketID)
+	require.Equal(t, workDirA, added.WorkDir)
+	require.Equal(t, PriorityMajor, added.Priority)
+	require.Equal(t, sessionC, requireInstance(t, m, instanceA).ForegroundSessionID)
+	require.Equal(t, append(remaining, added), m.LiveSessions(), "no session stops")
+	requireInvariants(t, m)
+}
+
+func TestResumeWithoutAForegroundSessionStopsNoSession(t *testing.T) {
+	t.Parallel()
+	known := Session{ID: sessionC, WorkDir: "/work/known", Name: "a name", Priority: PriorityBlocker, State: StateStopped, StateSince: at(0)}
+	for name, stored := range map[string][]Session{"known session": {known}, "unknown session": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutAForegroundSession(t)
+			want := Session{WorkDir: workDirA}
+			for _, session := range stored {
+				m.sessions[session.ID] = session
+				want = session
+			}
+			remaining := m.LiveSessions()
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: StartSourceResume})
+			added := requireSession(t, m, sessionC)
+			require.True(t, added.IsFree())
+			require.Equal(t, want.WorkDir, added.WorkDir)
+			require.Equal(t, want.Name, added.Name)
+			require.Equal(t, want.Priority, added.Priority)
+			require.Equal(t, sessionC, requireInstance(t, m, instanceA).ForegroundSessionID)
+			require.Equal(t, append(remaining, added), m.LiveSessions(), "no session stops")
+			requireInvariants(t, m)
+		})
+	}
+}
+
+func TestInstanceWithoutAForegroundSessionIsNotFree(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
+	require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(2)), ErrInstanceInUse)
+	require.ErrorIs(t, m.ResumeSession(sessionA, instanceA, at(2)), ErrInstanceInUse)
+}
+
+func TestSharedInstanceStaysUntilItsLastSessionEnds(t *testing.T) {
+	t.Parallel()
+	for _, hasNoTranscript := range []bool{false, true} {
+		m := newSharedInstance(t)
+		apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1), HasNoTranscript: hasNoTranscript})
+		require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
+		require.True(t, requireSession(t, m, sessionB).IsLive())
+		requireInvariants(t, m)
+		apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionB, 2), HasNoTranscript: hasNoTranscript})
+		require.Empty(t, m.Instances())
+		requireInvariants(t, m)
+	}
+}
+
+func TestEndOfABackgroundSessionKeepsTheForegroundSession(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionB, 1)})
+	require.Equal(t, Instance{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}, requireInstance(t, m, instanceA))
+	require.Equal(t, StateStopped, requireSession(t, m, sessionB).State)
+	require.True(t, requireSession(t, m, sessionA).IsLive())
+}
+
+func TestSessionsOfASharedInstanceStopWithItsWindow(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionB, 1)})
+	m.StopSessionsNotIn(nil, at(2))
+	require.Empty(t, m.LiveSessions())
+	require.Empty(t, m.Instances())
+	require.False(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+	require.True(t, requireSession(t, m, sessionB).HasStoppedDuringTurn)
+}
+
+func TestAttentionCountsKeepTheBackgroundSessionsOfExcludedInstances(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 1)})
+	require.Equal(t, AttentionCounts{Asking: 2}, m.AttentionCounts())
+	require.Equal(t, AttentionCounts{Asking: 1}, m.AttentionCounts(instanceA))
+}

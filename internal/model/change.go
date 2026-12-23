@@ -166,7 +166,7 @@ func (m *Model) syncInstances() {
 			delete(m.instances, id)
 			continue
 		}
-		if m.sessions[instance.ForegroundSessionID].InstanceID != id {
+		if _, found := m.sessionInInstance(instance.ForegroundSessionID, id); !found {
 			instance.ForegroundSessionID = ""
 			m.instances[id] = instance
 		}

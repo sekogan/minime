@@ -593,6 +593,28 @@ func TestLiveSessionRowShowsThePaneTitleAsItIs(t *testing.T) {
 	}
 }
 
+func TestBackgroundSessionDoesNotShowThePaneTitle(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task"}
+	foreground := session("foreground", ticket.ID, model.StateReady, time.Minute, false)
+	background := session("background", ticket.ID, model.StateReady, time.Minute, false)
+	background.Name = "name-of-background"
+	background.InstanceID = foreground.InstanceID
+	f := newFixture(t, nil, nil)
+	shared, err := model.New([]model.Ticket{ticket}, instancesOf([]model.Session{foreground}), []model.Session{foreground, background})
+	require.NoError(t, err)
+	f.store.model = shared
+	f.screen.titles[foreground.InstanceID] = "pane title"
+
+	for _, list := range []Menu{sessionsMenu, ticketListOf(ticket.ID)} {
+		rows := printRows(t, f.list, list)
+		require.Contains(t, findRow(t, rows, sessionRowID(foreground.ID)).text, "pane title")
+		backgroundText := findRow(t, rows, sessionRowID(background.ID)).text
+		require.Contains(t, backgroundText, background.Name)
+		require.NotContains(t, backgroundText, "pane title")
+	}
+}
+
 func TestSessionRowWithoutALivePaneShowsTheDisplayName(t *testing.T) {
 	t.Parallel()
 	paneless := session("paneless", model.NoTicket, model.StateReady, time.Minute, false)
