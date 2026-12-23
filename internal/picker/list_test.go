@@ -32,7 +32,7 @@ const testHeight = 40
 func printTable(t *testing.T, list *List, shown Menu, width int) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, list.Rows(context.Background(), &output, shown.Mode, shown.Ticket, width, testNow))
+	require.NoError(t, list.Rows(context.Background(), &output, shown.Mode, shown.TicketID, width, testNow))
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
 	rows := parseRows(t, output.String())
 	return rows[0], rows[1:]

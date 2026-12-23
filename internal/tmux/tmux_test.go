@@ -141,10 +141,10 @@ func (s testServer) tmux(args ...string) string {
 func (s testServer) open(instanceID model.InstanceID, ticketID model.TicketID, command ...string) {
 	s.t.Helper()
 	require.NoError(s.t, s.OpenWindow(testContext(s.t), Window{
-		Instance: instanceID,
-		Ticket:   ticketID,
-		WorkDir:  s.t.TempDir(),
-		Command:  command,
+		InstanceID: instanceID,
+		TicketID:   ticketID,
+		WorkDir:    s.t.TempDir(),
+		Command:    command,
 	}))
 }
 
@@ -202,10 +202,10 @@ func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
 		workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S")
 		require.NoError(t, os.Mkdir(workDir, 0o700))
 		require.NoError(t, server.OpenWindow(testContext(t), Window{
-			Instance: instanceID,
-			Ticket:   ticketID,
-			WorkDir:  workDir,
-			Command:  longCommand,
+			InstanceID: instanceID,
+			TicketID:   ticketID,
+			WorkDir:    workDir,
+			Command:    longCommand,
 		}))
 
 		pid := server.tmux("display-message", "-p", "-t", server.pane(instanceID).ID, "#{pane_pid}")
@@ -238,10 +238,10 @@ func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	for _, workDir := range []string{filepath.Join(t.TempDir(), "missing"), file} {
 		err := server.OpenWindow(testContext(t), Window{
-			Instance: testInstance,
-			Ticket:   model.NoTicket,
-			WorkDir:  workDir,
-			Command:  longCommand,
+			InstanceID: testInstance,
+			TicketID:   model.NoTicket,
+			WorkDir:    workDir,
+			Command:    longCommand,
 		})
 		require.Error(t, err, workDir)
 		require.ErrorContains(t, err, workDir)
@@ -493,17 +493,17 @@ func TestBadInputIsAnError(t *testing.T) {
 	t.Parallel()
 	server := newStoppedServer(t)
 	ctx := testContext(t)
-	window := Window{Instance: testInstance, WorkDir: t.TempDir(), Command: longCommand}
+	window := Window{InstanceID: testInstance, WorkDir: t.TempDir(), Command: longCommand}
 
 	for _, instanceID := range []model.InstanceID{"", "a b", "a}", "a:b", "a,b", "a'b"} {
 		bad := window
-		bad.Instance = instanceID
+		bad.InstanceID = instanceID
 		require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadInstance, "%q", instanceID)
 		_, _, err := server.FindPane(ctx, instanceID)
 		require.ErrorIs(t, err, errBadInstance, "%q", instanceID)
 	}
 	bad := window
-	bad.Ticket = "PROJ 1"
+	bad.TicketID = "PROJ 1"
 	require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadTicket)
 	require.ErrorIs(t, server.MoveToTicket(ctx, testInstance, "a:b"), errBadTicket)
 	bad = window

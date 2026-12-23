@@ -336,7 +336,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, Ticket: menu.Ticket, Mode: fzf.Mode(menu.Mode), Query: menu.Query})
+	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query})
 	if err != nil {
 		return picker.Choice{}, err
 	}

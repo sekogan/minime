@@ -73,7 +73,7 @@ const (
 // The lists of the tests. Both have a mode.
 var (
 	mainList   = Menu{Kind: MainList, Mode: listMode}
-	ticketList = Menu{Kind: TicketList, Ticket: testTicket, Mode: listMode}
+	ticketList = Menu{Kind: TicketList, TicketID: testTicket, Mode: listMode}
 )
 
 // testKeys are the keys of every test menu. Ctrl-C has no hint.
@@ -135,7 +135,7 @@ func runHelper(args []string) int {
 		return 2
 	}
 	recordDirectory := args[0]
-	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), Ticket: model.TicketID(args[3]), Query: args[4]}
+	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4]}
 	program, err := os.Executable()
 	if err != nil {
 		return 1
@@ -325,7 +325,7 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		rowsFileVariable+"="+filepath.Join(m.recordDirectory, rowsFile),
-		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.Ticket), shown.Query,
+		program, runMarker, m.recordDirectory, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
 		interval.String())
 	m.waitForScreen(shownText)
 	return m
@@ -606,7 +606,7 @@ func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 }
 
 func recentMenu(ticketID model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: recentMode}
+	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: recentMode}
 }
 
 func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
@@ -618,7 +618,7 @@ func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
 	require.NotContains(t, screen, previewPrefix, "the directory menu has no preview")
 	require.NotContains(t, screen, borderCorner, "the directory menu has no preview")
 
-	m = openMenu(t, Menu{Kind: DirectoryMenu, Ticket: testTicket, Mode: allMode}, "all-three of "+string(testTicket))
+	m = openMenu(t, Menu{Kind: DirectoryMenu, TicketID: testTicket, Mode: allMode}, "all-three of "+string(testTicket))
 	screen = m.screen()
 	require.Contains(t, screen, allHeader)
 	require.NotContains(t, screen, "recent-two")
@@ -708,14 +708,14 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Ticket: "{q}", Mode: listMode})
+	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, TicketID: "{q}", Mode: listMode})
 	require.ErrorIs(t, err, errBadCommand)
 	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Mode: listMode})
 	require.ErrorIs(t, err, errBadMenu)
 	for _, kind := range []MenuKind{MainList, TicketList, DirectoryMenu} {
-		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, Ticket: testTicket})
+		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, TicketID: testTicket})
 		require.ErrorIs(t, err, model.ErrMissingInput, "kind %d", kind)
-		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, Ticket: testTicket, Mode: "{q}"})
+		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, TicketID: testTicket, Mode: "{q}"})
 		require.ErrorIs(t, err, errBadCommand, "kind %d", kind)
 	}
 }

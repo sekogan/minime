@@ -215,10 +215,10 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
-	require.Equal(t, instanceID, window.Instance)
-	require.Equal(t, testTicketID, window.Ticket)
+	require.Equal(t, instanceID, window.InstanceID)
+	require.Equal(t, testTicketID, window.TicketID)
 	require.Equal(t, testWorkDir, window.WorkDir)
-	require.Equal(t, session.ID, window.Session)
+	require.Equal(t, session.ID, window.SessionID)
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
@@ -235,7 +235,7 @@ func TestEachStartGetsNewIDs(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, first, second)
 	require.NotEqual(t, f.store.sessionOf(t, first).ID, f.store.sessionOf(t, second).ID)
-	require.Equal(t, model.NoTicket, f.windows.opened[0].Ticket)
+	require.Equal(t, model.NoTicket, f.windows.opened[0].TicketID)
 }
 
 func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
@@ -254,10 +254,10 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
-	require.Equal(t, instanceID, window.Instance)
-	require.Equal(t, testTicketID, window.Ticket)
+	require.Equal(t, instanceID, window.InstanceID)
+	require.Equal(t, testTicketID, window.TicketID)
 	require.Equal(t, "/work/stopped", window.WorkDir)
-	require.Equal(t, stoppedSession, window.Session)
+	require.Equal(t, stoppedSession, window.SessionID)
 	require.True(t, window.IsResume)
 	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
 	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, ResumeOption, string(stoppedSession)},

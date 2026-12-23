@@ -191,9 +191,9 @@ type Mode string
 // Menu describes the menu that fzf shows.
 type Menu struct {
 	Kind MenuKind
-	// Ticket is the ticket of a ticket list. A directory menu may have a
+	// TicketID names the ticket of a ticket list. A directory menu may have a
 	// ticket too.
-	Ticket model.TicketID
+	TicketID model.TicketID
 	// Mode is the mode of the menu. Every menu needs one.
 	Mode Mode
 	// Query is the typed text that the menu starts with.
@@ -272,7 +272,7 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	if err != nil {
 		return nil, nil, err
 	}
-	ticketArgument, err := ticketArguments(menu.Ticket)
+	ticketArgument, err := ticketArguments(menu.TicketID)
 	if err != nil {
 		return nil, nil, err
 	}

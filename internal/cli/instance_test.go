@@ -38,9 +38,9 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 	defer cancel()
 	instanceID := model.InstanceID("k3f9")
 	err := server.OpenWindow(ctx, tmux.Window{
-		Instance: instanceID,
-		Ticket:   model.NoTicket,
-		WorkDir:  t.TempDir(),
+		InstanceID: instanceID,
+		TicketID:   model.NoTicket,
+		WorkDir:    t.TempDir(),
 		Command: []string{program, "instance", "run", "mm: the window message",
 			"sh", "-c", "echo 'the failed command printed this'; exit 3"},
 	})

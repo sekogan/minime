@@ -278,7 +278,7 @@ func withQuery(menu Menu, query string) Menu {
 }
 
 func ticketList(ticketID model.TicketID, view Mode) Menu {
-	return Menu{Kind: TicketList, Ticket: ticketID, Mode: view}
+	return Menu{Kind: TicketList, TicketID: ticketID, Mode: view}
 }
 
 func clock() time.Time {
@@ -569,11 +569,11 @@ func TestEnterOnATicketOpensItsTicketList(t *testing.T) {
 }
 
 func directoryMenu(ticketID model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: RecentDirectories}
+	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories}
 }
 
 func allDirectoriesMenu(ticketID model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: AllDirectories}
+	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: AllDirectories}
 }
 
 func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {

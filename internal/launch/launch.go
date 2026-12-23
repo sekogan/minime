@@ -90,13 +90,13 @@ type Windows interface {
 
 // Window describes the window of a new instance.
 type Window struct {
-	Instance model.InstanceID
-	// Ticket names the tmux session of the window. NoTicket means a free
+	InstanceID model.InstanceID
+	// TicketID names the tmux session of the window. NoTicket means a free
 	// session.
-	Ticket  model.TicketID
-	WorkDir string
-	// Session is the session that the instance starts or resumes.
-	Session model.SessionID
+	TicketID model.TicketID
+	WorkDir  string
+	// SessionID names the session that the instance starts or resumes.
+	SessionID model.SessionID
 	// IsResume is true when the instance resumes a stopped session.
 	IsResume bool
 	// Command is the program and its arguments. It has no shell around it.
@@ -181,7 +181,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instanceID, Ticket: ticketID, WorkDir: workDir, Session: sessionID}, claudeStart{name: name, prompt: prompt})
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: ticketID, WorkDir: workDir, SessionID: sessionID}, claudeStart{name: name, prompt: prompt})
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
@@ -209,7 +209,7 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instanceID, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: sessionID, IsResume: true}, claudeStart{})
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: stored.TicketID, WorkDir: stored.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{})
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume session %q: %w", sessionID, err)
@@ -225,7 +225,7 @@ type claudeStart struct {
 }
 
 func (l *Launcher) openInstance(ctx context.Context, window Window, start claudeStart) error {
-	bridgeDir, err := l.bridges.CreateBridge(window.Instance, ContainerSettings{
+	bridgeDir, err := l.bridges.CreateBridge(window.InstanceID, ContainerSettings{
 		JiraURL:  l.config.JiraURL,
 		JiraUser: l.config.JiraUser,
 	})
@@ -253,7 +253,7 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 		MountOption, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
 		ArgumentSeparator,
 		PluginDirOption, ContainerPluginDirectory,
-		sessionOption, string(window.Session),
+		sessionOption, string(window.SessionID),
 	)
 	if start.name != "" {
 		command = append(command, NameOption+"="+start.name)

@@ -225,10 +225,10 @@ const (
 // Menu describes one menu of the picker.
 type Menu struct {
 	Kind MenuKind
-	// Ticket is the ticket of a ticket list. In a directory menu it is the
+	// TicketID names the ticket of a ticket list. In a directory menu it is the
 	// ticket of the new session. It is NoTicket in the main list and for
 	// a new free session.
-	Ticket model.TicketID
+	TicketID model.TicketID
 	// Mode is the view of the main list or the mode of the directory menu.
 	// In a ticket list it is the view that Esc goes back to.
 	Mode Mode
@@ -245,7 +245,7 @@ func listOf(ticketID model.TicketID, view Mode) Menu {
 	if ticketID == model.NoTicket {
 		return Menu{Kind: MainList, Mode: view}
 	}
-	return Menu{Kind: TicketList, Ticket: ticketID, Mode: view}
+	return Menu{Kind: TicketList, TicketID: ticketID, Mode: view}
 }
 
 // Chooser shows one menu to the user.
@@ -390,7 +390,7 @@ func otherMode(menu Menu, query string) Menu {
 // header. A main list of an unknown view is an error. So is a ticket
 // that the model does not hold.
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
-	ticketID := menu.Ticket
+	ticketID := menu.TicketID
 	switch menu.Kind {
 	case MainList:
 		if !isView(menu.Mode) {
@@ -477,13 +477,13 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case ticketRow:
 		return listOf(model.TicketID(value), menu.Mode), false, nil
 	case newFreeRow, newSessionRow:
-		return Menu{Kind: DirectoryMenu, Ticket: model.TicketID(value), Mode: RecentDirectories}, false, nil
+		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case promptedRow:
 		ticketID, prompt, err := promptOfRow(p.prompts, value)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticketID)}, false, nil
+		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticketID)}, false, nil
 	case directoryRow:
 		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:
@@ -539,7 +539,7 @@ func (p *Picker) startSessionIn(ctx context.Context, directory string, menu Menu
 	if err != nil {
 		return err
 	}
-	instanceID, err := p.launcher.Start(ctx, resolved, menu.Ticket, menu.FirstMessage, now)
+	instanceID, err := p.launcher.Start(ctx, resolved, menu.TicketID, menu.FirstMessage, now)
 	if err != nil {
 		return err
 	}

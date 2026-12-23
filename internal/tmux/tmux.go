@@ -118,11 +118,11 @@ func NewOnSocket(socketPath string) (*Server, error) {
 
 // Window describes a window to open for an instance.
 type Window struct {
-	Instance model.InstanceID
-	// Ticket names the tmux session of the window. NoTicket means the
+	InstanceID model.InstanceID
+	// TicketID names the tmux session of the window. NoTicket means the
 	// tmux session "free".
-	Ticket  model.TicketID
-	WorkDir string
+	TicketID model.TicketID
+	WorkDir  string
 	// Command is the program and its arguments. The window has no shell
 	// around it. A command of one element runs in the shell.
 	Command []string
@@ -149,11 +149,11 @@ type Pane struct {
 // title of its pane. A tmux session that it creates switches its client
 // to another tmux session when its last window closes.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
-	err := checkName(window.Instance, errBadInstance)
+	err := checkName(window.InstanceID, errBadInstance)
 	if err != nil {
 		return err
 	}
-	sessionName, err := sessionNameOf(window.Ticket)
+	sessionName, err := sessionNameOf(window.TicketID)
 	if err != nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	if err != nil {
 		return err
 	}
-	windowName := string(window.Instance)
+	windowName := string(window.InstanceID)
 	windowTarget := sessionTarget(sessionName) + "=" + windowName
 	var args []string
 	if hasSession {
@@ -193,7 +193,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	}
 	args = append(args,
 		commandSeparator, "set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed",
-		commandSeparator, "set-option", "-p", "-t", windowTarget, tagOption, string(window.Instance),
+		commandSeparator, "set-option", "-p", "-t", windowTarget, tagOption, string(window.InstanceID),
 		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat,
 		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename", "on",
 	)

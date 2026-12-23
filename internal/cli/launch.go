@@ -23,10 +23,10 @@ type tmuxWindows struct {
 func (w tmuxWindows) OpenWindow(ctx context.Context, window launch.Window) error {
 	command := append([]string{w.program, "instance", "run", windowMessage(window)}, window.Command...)
 	return w.server.OpenWindow(ctx, tmux.Window{
-		Instance: window.Instance,
-		Ticket:   window.Ticket,
-		WorkDir:  window.WorkDir,
-		Command:  command,
+		InstanceID: window.InstanceID,
+		TicketID:   window.TicketID,
+		WorkDir:    window.WorkDir,
+		Command:    command,
 	})
 }
 
@@ -35,7 +35,7 @@ func windowMessage(window launch.Window) string {
 	if window.IsResume {
 		action = "resuming"
 	}
-	return fmt.Sprintf("%s: %s session %s", programName, action, window.Session)
+	return fmt.Sprintf("%s: %s session %s", programName, action, window.SessionID)
 }
 
 // bridgeRoot makes the bridge directories of new instances with their
