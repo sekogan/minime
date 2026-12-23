@@ -375,7 +375,7 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID m
 		if err != nil {
 			return err
 		}
-		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsOfTicket(ticketID))}
+		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsByTicket(ticketID))}
 		shape = ticketListTable(names.projects, width)
 		rows, err = ticketRows(m, shape.middle, ticketID, l.prompts, names, now)
 		if err != nil {
@@ -427,7 +427,7 @@ func sessionsViewRows(m *model.Model, middle []column, names sessionNames, now t
 func ticketsViewRows(m *model.Model, middle []column, now time.Time) []row {
 	var rows []row
 	for _, ticket := range m.Tickets() {
-		sessions := m.SessionsOfTicket(ticket.ID)
+		sessions := m.SessionsByTicket(ticket.ID)
 		activity := ticketActivity(sessions)
 		style, word := ticketStyle(ticket)
 		rows = append(rows, row{
@@ -489,7 +489,7 @@ func ticketRows(m *model.Model, middle []column, ticketID model.TicketID, prompt
 
 func ticketSessionRows(m *model.Model, middle []column, ticketID model.TicketID, names sessionNames, now time.Time) []row {
 	var rows []row
-	for _, session := range m.SessionsOfTicket(ticketID) {
+	for _, session := range m.SessionsByTicket(ticketID) {
 		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), names, now))
 	}
 	sortRows(rows)

@@ -161,7 +161,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 	}
 	wasUnread := false
 	err = t.store.Update(ctx, func(m *model.Model) error {
-		session, found := m.SessionOfInstance(instanceID)
+		session, found := m.SessionByInstance(instanceID)
 		if !found {
 			return nil
 		}
@@ -181,7 +181,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
 	for _, listed := range m.LiveSessions() {
 		instanceID := listed.InstanceID
-		session, found := m.SessionOfInstance(instanceID)
+		session, found := m.SessionByInstance(instanceID)
 		if !found {
 			continue
 		}

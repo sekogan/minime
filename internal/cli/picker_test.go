@@ -234,7 +234,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 	var err error
 	f.instanceID, err = f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
-	f.sessionID = f.sessionOfInstance(t, ctx, f.instanceID).ID
+	f.sessionID = f.sessionByInstance(t, ctx, f.instanceID).ID
 	f.waitForRecord(t, f.instanceID)
 	return f
 }

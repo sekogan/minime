@@ -185,7 +185,7 @@ func TestUpdateOfATicketKeepsItsSessions(t *testing.T) {
 
 	loaded := loadModel(t, store)
 	require.Equal(t, []model.Ticket{changed}, loaded.Tickets())
-	require.Len(t, loaded.SessionsOfTicket(ticketID), 1)
+	require.Len(t, loaded.SessionsByTicket(ticketID), 1)
 }
 
 func TestCreateKeepsAnExistingDatabase(t *testing.T) {
@@ -248,7 +248,7 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		group.Go(func() {
 			for range updatesPerUser {
 				errs <- store.Update(context.Background(), func(m *model.Model) error {
-					session, _ := m.SessionOfInstance(tiedInstance)
+					session, _ := m.SessionByInstance(tiedInstance)
 					m.AdvanceLog(tiedInstance, session.LogOffset+1)
 					return nil
 				})
@@ -329,9 +329,9 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 					Source:      model.StartSourceResume,
 				})
 			}))
-			holder, found := loadModel(t, store).SessionOfInstance(tiedInstance)
+			current, found := loadModel(t, store).SessionByInstance(tiedInstance)
 			require.True(t, found)
-			require.Equal(t, to, holder.ID)
+			require.Equal(t, to, current.ID)
 		})
 	}
 }
@@ -518,7 +518,7 @@ func TestRemovedSessionLeavesNoTail(t *testing.T) {
 	requireTail(t, store, freeID, secondTail)
 }
 
-func TestCreateWritesTheNewTailsOfTheModel(t *testing.T) {
+func TestCreateWritesTheChangedTailsOfTheModel(t *testing.T) {
 	t.Parallel()
 	m := newModel(t, nil, nil)
 	require.NoError(t, addTicketAndTwoSessions(m))
@@ -544,7 +544,7 @@ func TestTicketAndItsSessionArriveAndGoInOneUpdate(t *testing.T) {
 	t.Parallel()
 	store := newStore(t, t.TempDir())
 	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
-	require.Len(t, loadModel(t, store).SessionsOfTicket(ticketID), 1)
+	require.Len(t, loadModel(t, store).SessionsByTicket(ticketID), 1)
 
 	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
 		err := m.Apply(tiedInstance, model.SessionEndedEvent{

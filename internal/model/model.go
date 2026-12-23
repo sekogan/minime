@@ -201,9 +201,9 @@ var (
 // Model holds the tickets and the sessions. A lookup returns a copy. Only
 // the change methods change the model.
 type Model struct {
-	tickets  map[TicketID]Ticket
-	sessions map[SessionID]Session
-	newTails map[SessionID][]TranscriptMessage
+	tickets      map[TicketID]Ticket
+	sessions     map[SessionID]Session
+	changedTails map[SessionID][]TranscriptMessage
 }
 
 // New builds a model. It rejects a duplicate ID, a session with an unknown
@@ -212,9 +212,9 @@ type Model struct {
 // unknown priority.
 func New(tickets []Ticket, sessions []Session) (*Model, error) {
 	m := &Model{
-		tickets:  make(map[TicketID]Ticket, len(tickets)),
-		sessions: make(map[SessionID]Session, len(sessions)),
-		newTails: map[SessionID][]TranscriptMessage{},
+		tickets:      make(map[TicketID]Ticket, len(tickets)),
+		sessions:     make(map[SessionID]Session, len(sessions)),
+		changedTails: map[SessionID][]TranscriptMessage{},
 	}
 	for _, ticket := range tickets {
 		if ticket.ID == NoTicket {
@@ -328,8 +328,8 @@ func (m *Model) Session(id SessionID) (Session, bool) {
 	return session, ok
 }
 
-// SessionOfInstance returns the session that the instance holds.
-func (m *Model) SessionOfInstance(id InstanceID) (Session, bool) {
+// SessionByInstance returns the current session of the instance.
+func (m *Model) SessionByInstance(id InstanceID) (Session, bool) {
 	if id == "" {
 		return Session{}, false
 	}
@@ -341,14 +341,14 @@ func (m *Model) SessionOfInstance(id InstanceID) (Session, bool) {
 	return Session{}, false
 }
 
-// NewTranscriptTails returns the transcript tails that changed since New.
+// ChangedTranscriptTails returns the transcript tails that changed since New.
 // A tail holds the last messages of the transcript at the last end of a
 // turn, oldest first. An empty tail also replaces the tail before it. The
 // tail of a removed session is empty. The model does not know the tails
 // that did not change.
-func (m *Model) NewTranscriptTails() map[SessionID][]TranscriptMessage {
-	tails := make(map[SessionID][]TranscriptMessage, len(m.newTails))
-	for id, tail := range m.newTails {
+func (m *Model) ChangedTranscriptTails() map[SessionID][]TranscriptMessage {
+	tails := make(map[SessionID][]TranscriptMessage, len(m.changedTails))
+	for id, tail := range m.changedTails {
 		tails[id] = slices.Clone(tail)
 	}
 	return tails
@@ -397,8 +397,8 @@ func (m *Model) FreeSessions() []Session {
 	return m.sessionsWhere(Session.IsFree)
 }
 
-// SessionsOfTicket returns the sessions tied to the ticket, ordered by ID.
-func (m *Model) SessionsOfTicket(id TicketID) []Session {
+// SessionsByTicket returns the sessions tied to the ticket, ordered by ID.
+func (m *Model) SessionsByTicket(id TicketID) []Session {
 	if id == NoTicket {
 		return nil
 	}
@@ -407,7 +407,7 @@ func (m *Model) SessionsOfTicket(id TicketID) []Session {
 
 // CanRemoveTicket reports whether no session holds the ticket.
 func (m *Model) CanRemoveTicket(id TicketID) bool {
-	return len(m.SessionsOfTicket(id)) == 0
+	return len(m.SessionsByTicket(id)) == 0
 }
 
 // LiveSessions returns the sessions that have an instance, ordered by ID.

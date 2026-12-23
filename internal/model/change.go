@@ -124,9 +124,9 @@ func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 }
 
 // AdvanceLog records that the log of this instance is applied up to next.
-// It changes nothing if the instance holds no session.
+// It changes nothing if the instance has no session.
 func (m *Model) AdvanceLog(instanceID InstanceID, next LogOffset) {
-	session, found := m.SessionOfInstance(instanceID)
+	session, found := m.SessionByInstance(instanceID)
 	if !found {
 		return
 	}
@@ -152,9 +152,9 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 }
 
 func (m *Model) checkInstanceIsFree(instanceID InstanceID) error {
-	holder, found := m.SessionOfInstance(instanceID)
+	current, found := m.SessionByInstance(instanceID)
 	if found {
-		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instanceID, holder.ID)
+		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instanceID, current.ID)
 	}
 	return nil
 }

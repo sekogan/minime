@@ -118,7 +118,7 @@ func writeNewDatabase(ctx context.Context, path string, m *model.Model) error {
 }
 
 func fillDatabase(ctx context.Context, path string, m *model.Model) (err error) {
-	wanted, err := rowsOfModel(m)
+	wanted, err := rowsFromModel(m)
 	if err != nil {
 		return err
 	}

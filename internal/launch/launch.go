@@ -275,7 +275,7 @@ func newSessionName(m *model.Model, ticketID model.TicketID) string {
 		return ""
 	}
 	taken := map[string]bool{}
-	for _, session := range m.SessionsOfTicket(ticketID) {
+	for _, session := range m.SessionsByTicket(ticketID) {
 		taken[session.Name] = true
 	}
 	name := numberedName(title, "")

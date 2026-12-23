@@ -107,7 +107,7 @@ func (s *Store) Update(ctx context.Context, change func(*model.Model) error) err
 	if err != nil {
 		return err
 	}
-	wanted, err := rowsOfModel(m)
+	wanted, err := rowsFromModel(m)
 	if err != nil {
 		return s.withPath(err)
 	}

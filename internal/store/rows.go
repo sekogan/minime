@@ -84,13 +84,13 @@ type messageRecord struct {
 	Text string            `json:"text"`
 }
 
-// rows holds the rows of both tables by their ID. newTails holds the new
+// rows holds the rows of both tables by their ID. changedTails holds the new
 // values of the column "transcript_tail" by the ID of the session. Rows
 // that are read from the database have none.
 type rows struct {
-	tickets  map[string]ticketRow
-	sessions map[string]sessionRow
-	newTails map[string]string
+	tickets      map[string]ticketRow
+	sessions     map[string]sessionRow
+	changedTails map[string]string
 }
 
 // statement is one SQL statement with its arguments. A statement without
@@ -176,8 +176,8 @@ func (r rows) toModel() (*model.Model, error) {
 	return model.New(tickets, sessions)
 }
 
-func rowsOfModel(m *model.Model) (rows, error) {
-	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}, newTails: map[string]string{}}
+func rowsFromModel(m *model.Model) (rows, error) {
+	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}, changedTails: map[string]string{}}
 	for _, ticket := range m.Tickets() {
 		row, err := rowOfTicket(ticket)
 		if err != nil {
@@ -192,12 +192,12 @@ func rowsOfModel(m *model.Model) (rows, error) {
 		}
 		converted.sessions[row.id] = row
 	}
-	for id, tail := range m.NewTranscriptTails() {
+	for id, tail := range m.ChangedTranscriptTails() {
 		encoded, err := encodeTranscriptTail(tail)
 		if err != nil {
 			return rows{}, fmt.Errorf("transcript tail of session %q: %w", id, err)
 		}
-		converted.newTails[string(id)] = encoded
+		converted.changedTails[string(id)] = encoded
 	}
 	return converted, nil
 }
@@ -235,8 +235,8 @@ func difference(stored, wanted rows) []statement {
 			statements = append(statements, statement{query: writeSession, args: row.columns()})
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(wanted.newTails)) {
-		statements = append(statements, statement{query: writeTranscriptTail, args: []any{wanted.newTails[id], id}})
+	for _, id := range slices.Sorted(maps.Keys(wanted.changedTails)) {
+		statements = append(statements, statement{query: writeTranscriptTail, args: []any{wanted.changedTails[id], id}})
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.tickets)) {
 		if _, ok := wanted.tickets[id]; !ok {

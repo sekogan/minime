@@ -354,10 +354,10 @@ func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.S
 	return session
 }
 
-func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instanceID model.InstanceID) model.Session {
+func (f launchFixture) sessionByInstance(t *testing.T, ctx context.Context, instanceID model.InstanceID) model.Session {
 	t.Helper()
 	loaded := f.loadModel(t, ctx)
-	session, found := loaded.SessionOfInstance(instanceID)
+	session, found := loaded.SessionByInstance(instanceID)
 	require.True(t, found, "instance %q", instanceID)
 	return session
 }
@@ -383,7 +383,7 @@ func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 
 	instanceID, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
-	session := f.sessionOfInstance(t, ctx, instanceID)
+	session := f.sessionByInstance(t, ctx, instanceID)
 	record := f.waitForRecord(t, instanceID)
 	f.requireCommandLine(t, record, instanceID, launch.SessionIDOption, session.ID)
 	f.requirePaneShows(t, ctx, instanceID, "starting session "+string(session.ID))
@@ -398,7 +398,7 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 
 	first, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
-	session := f.sessionOfInstance(t, ctx, first)
+	session := f.sessionByInstance(t, ctx, first)
 	f.waitForRecord(t, first)
 	pane, found, err := f.server.FindPane(ctx, first)
 	require.NoError(t, err)

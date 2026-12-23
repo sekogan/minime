@@ -670,7 +670,7 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 		require.NoError(t, f.open(want.choices...))
 		require.Equal(t, []startCall{{workDir: "/src/project", ticketID: want.ticketID}}, f.launcher.starts)
 		require.Len(t, f.screen.shown, 1)
-		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
+		started, found := f.store.model.SessionByInstance(f.screen.shown[0])
 		require.True(t, found)
 		require.Equal(t, "/src/project", started.WorkDir)
 		require.Len(t, f.chooser.runs, len(want.choices), "the picker ends after the start")
@@ -703,7 +703,7 @@ func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {
 		f.directories.links[testHomeDir+"/link"] = "/srv/target"
 		require.NoError(t, f.open(accept("", newFreeRowID()), choice), "%+v", choice)
 		require.Equal(t, []startCall{{workDir: "/srv/target", ticketID: model.NoTicket}}, f.launcher.starts, "%+v", choice)
-		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
+		started, found := f.store.model.SessionByInstance(f.screen.shown[0])
 		require.True(t, found)
 		require.Equal(t, "/srv/target", started.WorkDir)
 	}

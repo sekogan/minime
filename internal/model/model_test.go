@@ -61,14 +61,14 @@ func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
 
 func requireInvariants(t *testing.T, m *Model) {
 	t.Helper()
-	holders := make(map[InstanceID]SessionID)
+	instances := make(map[InstanceID]SessionID)
 	for _, session := range m.Sessions() {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
 			"session %q is %s with instance %q", session.ID, session.State, session.InstanceID)
 		if session.IsLive() {
-			otherID, ok := holders[session.InstanceID]
+			otherID, ok := instances[session.InstanceID]
 			require.False(t, ok, "instance %q holds %q and %q", session.InstanceID, otherID, session.ID)
-			holders[session.InstanceID] = session.ID
+			instances[session.InstanceID] = session.ID
 		} else {
 			require.Zero(t, session.LogOffset, "stopped session %q", session.ID)
 		}
@@ -142,14 +142,14 @@ func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
 	m.StopSessionsNotIn([]InstanceID{instanceA}, at(2))
 	requireInvariants(t, m)
 
-	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.SessionsOfTicket(ticketA)))
+	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.SessionsByTicket(ticketA)))
 	require.Equal(t, []SessionID{sessionB}, sessionIDs(m.FreeSessions()))
 	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.LiveSessions()))
-	require.Empty(t, m.SessionsOfTicket(NoTicket))
-	holder, found := m.SessionOfInstance(instanceA)
+	require.Empty(t, m.SessionsByTicket(NoTicket))
+	session, found := m.SessionByInstance(instanceA)
 	require.True(t, found)
-	require.Equal(t, sessionA, holder.ID)
-	_, found = m.SessionOfInstance(instanceB)
+	require.Equal(t, sessionA, session.ID)
+	_, found = m.SessionByInstance(instanceB)
 	require.False(t, found)
 	require.True(t, requireSession(t, m, sessionB).IsFree())
 	require.False(t, requireSession(t, m, sessionA).IsFree())
@@ -265,7 +265,7 @@ func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(1)))
 	require.Equal(t, instanceA, requireSession(t, m, sessionA).InstanceID)
-	_, found := m.SessionOfInstance(instanceB)
+	_, found := m.SessionByInstance(instanceB)
 	require.False(t, found)
 	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrUnknownSession)
 }
@@ -290,7 +290,7 @@ func TestMarkSeenRejectsAnUnknownSession(t *testing.T) {
 	require.ErrorIs(t, m.MarkSeen(sessionA, at(0)), ErrUnknownSession)
 }
 
-func TestAdvanceLogMovesTheOffsetOfTheHolder(t *testing.T) {
+func TestAdvanceLogMovesTheOffsetOfTheCurrentSession(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	m.AdvanceLog(instanceA, 42)

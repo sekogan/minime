@@ -76,7 +76,7 @@ func sessionsTableOf(f fixture) table {
 // ticketListTableOf returns the table of the ticket list of the ticket
 // that Rows prints at testWidth.
 func ticketListTableOf(f fixture, ticketID model.TicketID) table {
-	return ticketListTable(f.list.projectNames(f.store.model.SessionsOfTicket(ticketID)), testWidth)
+	return ticketListTable(f.list.projectNames(f.store.model.SessionsByTicket(ticketID)), testWidth)
 }
 
 // printRows returns the rows that Rows prints after the header line.
