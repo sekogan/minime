@@ -17,14 +17,30 @@ import (
 
 var errMissingBridge = errors.New("live instance without a bridge directory")
 
-// Store keeps the model.
+// Store keeps the sessions, the tickets and the instances. An unknown ID
+// is an error that wraps model.ErrNotFound.
 type Store interface {
-	// Load returns the stored model for reading. A change of it is never
-	// written.
-	Load(ctx context.Context) (*model.Model, error)
-	// UpdateModel loads the model under the lock, runs change and writes the
-	// changes. If change returns an error, nothing is written.
-	UpdateModel(ctx context.Context, change func(*model.Model) error) error
+	// Update runs change in one write transaction. If change returns an
+	// error, nothing is written.
+	Update(ctx context.Context, change func() error) error
+
+	Instances(ctx context.Context) ([]model.Instance, error)
+	LiveSessions(ctx context.Context) ([]model.Session, error)
+	ForegroundSession(ctx context.Context, instanceID model.InstanceID) (model.Session, error)
+	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
+	InstanceByID(ctx context.Context, instanceID model.InstanceID) (model.Instance, error)
+	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+
+	AddInstance(ctx context.Context, instance model.Instance) error
+	UpdateInstance(ctx context.Context, instance model.Instance) error
+	RemoveInstance(ctx context.Context, instanceID model.InstanceID) error
+	AddSession(ctx context.Context, session model.Session) error
+	UpdateSession(ctx context.Context, session model.Session) error
+	RemoveSession(ctx context.Context, sessionID model.SessionID) error
+	UpdateTranscriptTail(ctx context.Context, sessionID model.SessionID, tail []model.TranscriptMessage) error
+	AddTicket(ctx context.Context, ticket model.Ticket) error
+	UpdateTicket(ctx context.Context, ticket model.Ticket) error
+	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 }
 
 // Logs reads the bridge logs of the instances.
@@ -97,7 +113,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	var skipped []error
 	var moveErr error
 	var unusedBridges []model.InstanceID
-	err := t.store.UpdateModel(ctx, func(m *model.Model) error {
+	err := t.store.Update(ctx, func() error {
 		live, err := t.panes.LiveInstances(ctx)
 		if err != nil {
 			return err
@@ -106,16 +122,28 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		skipped, err = t.applyLogs(m, bridges, live)
+		work, err := newUnitOfWork(ctx, t.store)
 		if err != nil {
 			return err
 		}
-		m.StopSessionsNotIn(slices.Collect(maps.Keys(live)), now)
-		err = t.returnLastSessions(m)
+		skipped, err = t.applyLogs(ctx, work, bridges, live)
 		if err != nil {
 			return err
 		}
-		moveErr = t.moveMisplacedWindows(ctx, m, live)
+		stopInstancesWithoutPane(work, live, now)
+		err = t.returnLastSessions(ctx, work)
+		if err != nil {
+			return err
+		}
+		misplaced, err := misplacedWindows(ctx, work, live)
+		if err != nil {
+			return err
+		}
+		err = work.flush(ctx)
+		if err != nil {
+			return err
+		}
+		moveErr = t.moveWindows(ctx, misplaced)
 		unusedBridges = bridgesWithoutPane(bridges, live)
 		return nil
 	})
@@ -132,7 +160,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 // be read is an error. PendingInstances changes nothing and does not look
 // at tmux.
 func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
-	m, err := t.store.Load(ctx)
+	instances, err := t.store.Instances(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +169,7 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 		return nil, err
 	}
 	var pending []model.InstanceID
-	for _, instance := range m.Instances() {
+	for _, instance := range instances {
 		events, _, err := t.readNewEvents(instance, bridges)
 		isBridgeMissing := errors.Is(err, errMissingBridge)
 		if err != nil && !isBridgeMissing {
@@ -167,13 +195,17 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 		return false, err
 	}
 	wasUnread := false
-	err = t.store.UpdateModel(ctx, func(m *model.Model) error {
-		session, found := m.ForegroundSession(instanceID)
-		if !found {
+	err = t.store.Update(ctx, func() error {
+		session, err := t.store.ForegroundSession(ctx, instanceID)
+		if errors.Is(err, model.ErrNotFound) {
 			return nil
 		}
+		if err != nil {
+			return err
+		}
 		wasUnread = session.IsUnread()
-		return m.MarkSeen(session.ID, now)
+		session.MarkSeen(now)
+		return t.store.UpdateSession(ctx, session)
 	})
 	if err != nil {
 		return false, err
@@ -185,12 +217,11 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 // is an error if the instance has a live pane. Otherwise applyLogs skips
 // the log. skipped holds the errors of the skipped logs, without those
 // of missing bridge directories. err must undo the whole change.
-func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
-	for _, instance := range m.Instances() {
-		instanceID := instance.ID
+func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
+	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
 		events, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
-			if _, ok := live[instanceID]; ok {
+			if _, ok := live[instance.ID]; ok {
 				return nil, err
 			}
 			if !errors.Is(err, errMissingBridge) {
@@ -198,37 +229,63 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map
 			}
 			continue
 		}
-		for _, event := range events {
-			err := m.Apply(instanceID, event)
-			if err != nil {
-				return nil, fmt.Errorf("log of instance %q: %w", instanceID, err)
-			}
-		}
-		err = m.AdvanceLog(instanceID, next)
+		err = applyEvents(ctx, work, instance.ID, events, next)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
 	}
 	return skipped, nil
+}
+
+// applyEvents applies the events and advances the log offset to next.
+func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset) error {
+	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
+	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
+	for _, event := range events {
+		instance, err := instanceByID(instanceID)
+		if err != nil {
+			return err
+		}
+		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID)
+		if err != nil {
+			return err
+		}
+		work.apply(changes)
+	}
+	instance, err := instanceByID(instanceID)
+	if err != nil || instance.LogOffset == next {
+		return err
+	}
+	return work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
+}
+
+func stopInstancesWithoutPane(work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) {
+	hasNoPane := func(instance model.Instance) bool {
+		_, ok := live[instance.ID]
+		return !ok
+	}
+	for _, instance := range work.instances.Select(hasNoPane) {
+		work.apply(model.StopInstance(instance, work.sessionsByInstance(instance.ID), now))
+	}
 }
 
 // returnLastSessions reads the whole log of each instance without a
 // foreground session. It skips a log with lines that are not applied yet,
 // because the next refresh applies them. It also skips a log that cannot
 // be read. The session then comes back with its next event.
-func (t *Tracker) returnLastSessions(m *model.Model) error {
-	for _, instance := range m.Instances() {
-		if instance.ForegroundSessionID != "" {
-			continue
-		}
+func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) error {
+	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
+	hasNoForeground := func(instance model.Instance) bool { return instance.ForegroundSessionID == "" }
+	for _, instance := range work.sortedInstances(hasNoForeground) {
 		events, next, err := t.logs.Events(instance.ID, 0)
 		if err != nil || next != instance.LogOffset || len(events) == 0 {
 			continue
 		}
-		err = m.ReturnLastSession(instance.ID, events[len(events)-1])
+		changes, err := model.ReturnLastSession(instance, work.sessionsByInstance(instance.ID), events[len(events)-1], sessionByID)
 		if err != nil {
 			return err
 		}
+		work.apply(changes)
 	}
 	return nil
 }
@@ -250,16 +307,30 @@ func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.Instanc
 	return events, next, nil
 }
 
-func (t *Tracker) moveMisplacedWindows(ctx context.Context, m *model.Model, live map[model.InstanceID]model.TicketID) error {
-	var errs []error
-	for _, instance := range m.Instances() {
-		session, found := m.ForegroundSession(instance.ID)
-		if !found || live[instance.ID] == session.TicketID {
-			continue
-		}
-		err := t.panes.MoveToTicket(ctx, instance.ID, session.TicketID)
+// misplacedWindows returns the instances whose window is not in the tmux
+// session that fits the foreground session. The value is the ticket of
+// that session.
+func misplacedWindows(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID) (map[model.InstanceID]model.TicketID, error) {
+	misplaced := map[model.InstanceID]model.TicketID{}
+	hasForeground := func(instance model.Instance) bool { return instance.ForegroundSessionID != "" }
+	for _, instance := range work.instances.Select(hasForeground) {
+		session, err := work.sessions.Get(ctx, instance.ForegroundSessionID)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("move the window of instance %q: %w", instance.ID, err))
+			return nil, err
+		}
+		if live[instance.ID] != session.TicketID {
+			misplaced[instance.ID] = session.TicketID
+		}
+	}
+	return misplaced, nil
+}
+
+func (t *Tracker) moveWindows(ctx context.Context, tickets map[model.InstanceID]model.TicketID) error {
+	var errs []error
+	for _, instanceID := range slices.Sorted(maps.Keys(tickets)) {
+		err := t.panes.MoveToTicket(ctx, instanceID, tickets[instanceID])
+		if err != nil {
+			errs = append(errs, fmt.Errorf("move the window of instance %q: %w", instanceID, err))
 		}
 	}
 	return errors.Join(errs...)

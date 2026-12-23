@@ -2,6 +2,7 @@ package track
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,12 +13,10 @@ import (
 func TestSharedInstanceIsReadOnceAndItsWindowFollowsTheForegroundSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
-	f.store.tickets = []model.Ticket{{ID: testTicketID}}
-	f.store.instances = []model.Instance{{ID: firstInstance, ForegroundSessionID: secondSession}}
-	f.store.sessions = []model.Session{
-		{ID: firstSession, WorkDir: workDir, State: model.StateReady, InstanceID: firstInstance},
-		{ID: secondSession, WorkDir: workDir, TicketID: testTicketID, State: model.StateReady, InstanceID: firstInstance},
-	}
+	f.store.tickets[testTicketID] = model.Ticket{ID: testTicketID}
+	tied := newSession(secondSession, firstInstance)
+	tied.TicketID = testTicketID
+	f.store.put(t, model.Instance{ID: firstInstance, ForegroundSessionID: secondSession}, newSession(firstSession, firstInstance), tied)
 	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"})
 	pending, err := f.tracker.PendingInstances(context.Background())
 	require.NoError(t, err)
@@ -75,7 +74,7 @@ func TestSessionOpenInTwoWindows(t *testing.T) {
 	refresh(6)
 	refresh(7)
 	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
-	require.Equal(t, []model.Instance{{ID: secondInstance, LogOffset: 3}}, f.store.instances)
+	require.Equal(t, map[model.InstanceID]model.Instance{secondInstance: {ID: secondInstance, LogOffset: 3}}, f.store.instances)
 
 	delete(f.panes.ticketOf, secondInstance)
 	refresh(8)
@@ -86,9 +85,11 @@ func TestSessionOpenInTwoWindows(t *testing.T) {
 func newFixtureWithoutLiveSessions(t *testing.T) fixture {
 	t.Helper()
 	f := newFixture(t, firstInstance, secondInstance)
-	f.store.tickets = []model.Ticket{{ID: testTicketID}}
-	f.store.instances = []model.Instance{{ID: firstInstance, LogOffset: 1}, {ID: secondInstance, LogOffset: 1}}
-	f.store.sessions = []model.Session{{ID: firstSession, WorkDir: workDir, TicketID: testTicketID, State: model.StateStopped, StateSince: at(5)}}
+	f.store.tickets[testTicketID] = model.Ticket{ID: testTicketID}
+	stopped := newSession(firstSession, "")
+	stopped.TicketID, stopped.StateSince = testTicketID, at(5)
+	f.store.put(t, model.Instance{ID: firstInstance, LogOffset: 1}, stopped)
+	f.store.put(t, model.Instance{ID: secondInstance, LogOffset: 1})
 	f.logs.append(firstInstance, model.TurnEndedEvent{EventHeader: header(1, firstSession), ResponseTail: "Done."})
 	f.logs.append(secondInstance, model.TurnEndedEvent{EventHeader: header(2, firstSession), ResponseTail: "Done."})
 	return f
@@ -131,10 +132,232 @@ func (l growingLogs) Events(instanceID model.InstanceID, from model.LogOffset) (
 
 func TestLineAfterTheOffsetIsLeftToTheNextRefresh(t *testing.T) {
 	t.Parallel()
+	for name, late := range map[string]model.SessionEvent{
+		"end":    model.SessionEndedEvent{EventHeader: header(6, firstSession)},
+		"prompt": model.WorkStartedEvent{EventHeader: header(6, firstSession)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixtureWithoutLiveSessions(t)
+			tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes)
+			require.NoError(t, tracker.Refresh(context.Background(), at(6)))
+			require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
+			require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)
+		})
+	}
+}
+
+func TestInstanceWithoutASessionAndWithoutALogIsNoError(t *testing.T) {
+	t.Parallel()
 	f := newFixtureWithoutLiveSessions(t)
-	late := model.SessionEndedEvent{EventHeader: header(6, firstSession)}
-	tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes)
-	require.NoError(t, tracker.Refresh(context.Background(), at(6)))
-	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
-	require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)
+	f.logs.logless[firstInstance] = true
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
+	require.Empty(t, f.store.instance(t, firstInstance).ForegroundSessionID)
+	require.Equal(t, secondInstance, f.store.session(t, firstSession).InstanceID)
+}
+
+func TestEventsAfterTheReturnOfASessionReachIt(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWithoutLiveSessions(t)
+	tail := []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Go on?"}}
+	f.logs.append(firstInstance,
+		model.WorkStartedEvent{EventHeader: header(6, firstSession), PromptHead: "go on"},
+		model.TurnEndedEvent{EventHeader: header(7, firstSession), ResponseTail: "Go on?", TranscriptTail: tail},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(8)))
+	session := f.store.session(t, firstSession)
+	require.Equal(t, "go on", session.PromptHead)
+	require.Equal(t, model.StateAsking, session.State)
+	require.Equal(t, at(7), session.StateSince)
+	require.Equal(t, tail, f.store.tails[firstSession])
+	require.Equal(t, model.Instance{ID: firstInstance, LogOffset: 3, ForegroundSessionID: firstSession}, f.store.instance(t, firstInstance))
+}
+
+func newSharedFixture(t *testing.T) fixture {
+	t.Helper()
+	f := newFixture(t, firstInstance, secondInstance)
+	first, second := newSession(firstSession, firstInstance), newSession(secondSession, firstInstance)
+	first.State, second.State = model.StateWorking, model.StateWorking
+	f.store.put(t, model.Instance{ID: firstInstance, ForegroundSessionID: firstSession}, first, second)
+	f.logs.bridges[firstInstance] = nil
+	return f
+}
+
+func TestInstanceIsReadUntilItsWindowIsGone(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.logs.append(firstInstance,
+		model.SessionEndedEvent{EventHeader: header(1, firstSession)},
+		model.WorkStartedEvent{EventHeader: header(2, secondSession), PromptHead: "still here"},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, model.Instance{ID: firstInstance, LogOffset: 2}, f.store.instance(t, firstInstance))
+	require.Equal(t, "still here", f.store.session(t, secondSession).PromptHead)
+
+	f.logs.append(firstInstance, model.SessionEndedEvent{EventHeader: header(4, secondSession), HasNoTranscript: true})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(5)))
+	require.Equal(t, model.Instance{ID: firstInstance, LogOffset: 3}, f.store.instance(t, firstInstance))
+	require.NotContains(t, f.store.sessions, secondSession)
+}
+
+func TestTwoWindowsCanSwapTheirSessionsInOneRefresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance, secondInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.startSession(t, secondSession, secondInstance)
+	f.logs.append(firstInstance, model.SessionStartedEvent{EventHeader: header(1, secondSession), Source: model.StartSourceResume})
+	f.logs.append(secondInstance, model.SessionStartedEvent{EventHeader: header(2, firstSession), Source: model.StartSourceResume})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, secondSession, f.store.instance(t, firstInstance).ForegroundSessionID)
+	require.Equal(t, firstSession, f.store.instance(t, secondInstance).ForegroundSessionID)
+	require.Equal(t, firstInstance, f.store.session(t, secondSession).InstanceID)
+	require.Equal(t, secondInstance, f.store.session(t, firstSession).InstanceID)
+	require.Len(t, f.store.writes, 4)
+}
+
+func TestSessionThatIsRemovedAndStartsAgainHasNoTranscriptTail(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.store.tails[firstSession] = []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Done."}}
+	f.logs.append(firstInstance,
+		model.SessionEndedEvent{EventHeader: header(1, firstSession), HasNoTranscript: true},
+		model.SessionStartedEvent{EventHeader: header(2, firstSession), Source: model.StartSourceResume},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, model.StateReady, f.store.session(t, firstSession).State)
+	require.Empty(t, f.store.tails[firstSession])
+}
+
+func TestResumeOfABackgroundSessionKeepsTheForegroundSessionOfItsInstance(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.startSession(t, clearedSession, secondInstance)
+	f.logs.append(secondInstance, model.SessionStartedEvent{EventHeader: header(1, secondSession), Source: model.StartSourceResume})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Equal(t, firstSession, f.store.instance(t, firstInstance).ForegroundSessionID)
+	require.Equal(t, secondSession, f.store.instance(t, secondInstance).ForegroundSessionID)
+}
+
+func TestResumeTakesASessionOutOfASharedInstance(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.startSession(t, clearedSession, secondInstance)
+	f.logs.append(secondInstance, model.SessionStartedEvent{EventHeader: header(1, firstSession), Source: model.StartSourceResume})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Empty(t, f.store.instance(t, firstInstance).ForegroundSessionID)
+	require.Equal(t, firstSession, f.store.instance(t, secondInstance).ForegroundSessionID)
+	require.Equal(t, model.StateStopped, f.store.session(t, clearedSession).State)
+	require.Equal(t, firstInstance, f.store.session(t, secondSession).InstanceID)
+}
+
+func TestAllSessionsOfAnInstanceStopWithItsWindow(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	delete(f.panes.ticketOf, firstInstance)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Empty(t, f.store.instances)
+	for _, session := range f.store.sessions {
+		require.True(t, session.HasStoppedDuringTurn)
+	}
+}
+
+func TestTurnEndReplacesTheTranscriptTailOfItsSession(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	tail := []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Done."}}
+	f.store.tails[firstSession] = tail
+	f.logs.append(firstInstance, model.TurnEndedEvent{EventHeader: header(1, secondSession), TranscriptTail: tail})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Equal(t, tail, f.store.tails[secondSession])
+
+	f.logs.append(firstInstance, model.TurnEndedEvent{EventHeader: header(3, secondSession)})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(4)))
+	require.Empty(t, f.store.tails[secondSession])
+	require.Equal(t, tail, f.store.tails[firstSession])
+}
+
+func TestLogThatGoesBackIsAnErrorAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.store.put(t, model.Instance{ID: firstInstance, LogOffset: 1, ForegroundSessionID: firstSession}, newSession(firstSession, firstInstance))
+	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(1, firstSession)})
+	f.logs.next = map[model.InstanceID]model.LogOffset{firstInstance: 0}
+	before := maps.Clone(f.store.instances)
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(2)), model.ErrInvalidInstance)
+	require.Equal(t, before, f.store.instances)
+}
+
+func TestRefreshWithoutNewsWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(1, firstSession)})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	writes := f.store.writes
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, writes, f.store.writes)
+}
+
+func TestEventAfterTheEndOfABackgroundSessionChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.logs.append(firstInstance,
+		model.SessionEndedEvent{EventHeader: header(1, secondSession)},
+		model.WorkStartedEvent{EventHeader: header(2, secondSession), PromptHead: "too late"},
+		model.TurnEndedEvent{EventHeader: header(3, firstSession)},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(4)))
+	ended := newSession(secondSession, "")
+	ended.StateSince = at(1)
+	require.Equal(t, ended, f.store.session(t, secondSession))
+	require.Equal(t, model.StateReady, f.store.session(t, firstSession).State)
+	require.Equal(t, model.Instance{ID: firstInstance, LogOffset: 3, ForegroundSessionID: firstSession}, f.store.instance(t, firstInstance))
+}
+
+func TestEventsAfterASwitchReachOnlyTheSessionsOfTheInstance(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	f.logs.append(firstInstance,
+		model.WorkStartedEvent{EventHeader: header(1, firstSession), SessionName: "before"},
+		model.SessionStartedEvent{EventHeader: header(2, clearedSession), Source: model.StartSourceClear},
+		model.WorkStartedEvent{EventHeader: header(3, clearedSession), PromptHead: "next"},
+		model.WorkStartedEvent{EventHeader: header(4, firstSession), SessionName: "too late"},
+		model.TurnEndedEvent{EventHeader: header(5, secondSession)},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
+	next, previous := f.store.session(t, clearedSession), f.store.session(t, firstSession)
+	require.Equal(t, model.StateWorking, next.State)
+	require.Equal(t, "next", next.PromptHead)
+	require.Equal(t, model.StateStopped, previous.State)
+	require.Equal(t, "before", previous.Name)
+	require.Equal(t, model.StateReady, f.store.session(t, secondSession).State)
+	require.Equal(t, model.Instance{ID: firstInstance, LogOffset: 5, ForegroundSessionID: clearedSession}, f.store.instance(t, firstInstance))
+}
+
+func TestManyEventsWriteEachChangedObjectOnce(t *testing.T) {
+	t.Parallel()
+	f := newSharedFixture(t)
+	tail := []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Done."}}
+	for i := range 20 {
+		f.logs.append(firstInstance,
+			model.WorkStartedEvent{EventHeader: header(i, firstSession), PromptHead: "first prompt"},
+			model.TurnEndedEvent{EventHeader: header(i, secondSession), TranscriptTail: tail},
+			model.TicketTiedEvent{EventHeader: header(i, secondSession), Ticket: model.Ticket{ID: testTicketID, Title: "Fix it"}},
+			model.WorkStartedEvent{EventHeader: header(i, clearedSession)},
+		)
+	}
+	f.logs.append(firstInstance,
+		model.SessionStartedEvent{EventHeader: header(20, clearedSession), Source: model.StartSourceClear},
+		model.WorkStartedEvent{EventHeader: header(21, clearedSession), PromptHead: "next"},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(22)))
+	require.ElementsMatch(t, []string{
+		"ticket " + string(testTicketID),
+		"session " + string(firstSession), "session " + string(secondSession), "session " + string(clearedSession),
+		"instance " + string(firstInstance),
+		"tail " + string(secondSession),
+	}, f.store.writes)
+	require.Equal(t, "first prompt", f.store.session(t, firstSession).PromptHead)
+	require.Equal(t, "next", f.store.session(t, clearedSession).PromptHead)
+	require.Equal(t, model.StateReady, f.store.session(t, secondSession).State)
+	require.Equal(t, tail, f.store.tails[secondSession])
 }

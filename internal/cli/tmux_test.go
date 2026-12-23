@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 )
 
@@ -45,6 +47,36 @@ func TestTmuxStatusTakesAtMostOneArgument(t *testing.T) {
 	err := Run(context.Background(), []string{"tmux", "status", "k3f9", "m2x7"}, &bytes.Buffer{})
 	require.ErrorIs(t, err, errWrongArgumentCount)
 	require.ErrorContains(t, err, "tmux status")
+}
+
+func TestStatusLeavesOutOnlyTheForegroundSessionOfTheInstance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	modelStore, err := store.Open(ctx, t.TempDir())
+	require.NoError(t, err)
+	defer func() { _ = modelStore.Close() }()
+	const viewedID, otherID = model.InstanceID("k3f9"), model.InstanceID("m2x7")
+	require.NoError(t, modelStore.AddInstance(ctx, model.Instance{ID: viewedID}))
+	require.NoError(t, modelStore.AddInstance(ctx, model.Instance{ID: otherID}))
+	for _, session := range []model.Session{
+		{ID: "foreground", InstanceID: viewedID, State: model.StateAsking},
+		{ID: "background", InstanceID: viewedID, State: model.StateAsking},
+		{ID: "other", InstanceID: otherID, State: model.StateReady, StateSince: time.Now()},
+	} {
+		require.NoError(t, modelStore.AddSession(ctx, session))
+	}
+	require.NoError(t, modelStore.UpdateInstance(ctx, model.Instance{ID: viewedID, ForegroundSessionID: "foreground"}))
+
+	for excludedID, want := range map[model.InstanceID]model.AttentionCounts{
+		"":        {Asking: 2, UnreadReady: 1},
+		viewedID:  {Asking: 1, UnreadReady: 1},
+		otherID:   {Asking: 2, UnreadReady: 1},
+		"unknown": {Asking: 2, UnreadReady: 1},
+	} {
+		counts, err := countAttention(ctx, modelStore, excludedID)
+		require.NoError(t, err)
+		require.Equal(t, want, counts, "%q", excludedID)
+	}
 }
 
 // runTmux runs tmux on the socket at socketPath and returns its output.

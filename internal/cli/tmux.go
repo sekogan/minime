@@ -67,9 +67,9 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	if len(args) > 1 {
 		return fmt.Errorf("%w: want at most one instance ID, got %q", errWrongArgumentCount, args)
 	}
-	var excluded []model.InstanceID
-	if len(args) == 1 && args[0] != "" {
-		excluded = []model.InstanceID{model.InstanceID(args[0])}
+	excludedID := model.InstanceID("")
+	if len(args) == 1 {
+		excludedID = model.InstanceID(args[0])
 	}
 	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
@@ -81,12 +81,29 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
 	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, tmux.New())}.Refresh(ctx, time.Now())
-	m, err := modelStore.Load(ctx)
+	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
 	}
-	_, err = io.WriteString(os.Stdout, tmux.StatusText(m.AttentionCounts(excluded...)))
+	_, err = io.WriteString(os.Stdout, tmux.StatusText(counts))
 	return errors.Join(refreshErr, err)
+}
+
+// countAttention counts the sessions that need the user. It leaves out the
+// foreground session of the excluded instance. An empty ID excludes none.
+func countAttention(ctx context.Context, modelStore *store.Store, excludedID model.InstanceID) (model.AttentionCounts, error) {
+	sessions, err := modelStore.LiveSessions(ctx)
+	if err != nil {
+		return model.AttentionCounts{}, err
+	}
+	foreground, err := modelStore.ForegroundSession(ctx, excludedID)
+	if errors.Is(err, model.ErrNotFound) {
+		return model.CountAttention(sessions), nil
+	}
+	if err != nil {
+		return model.AttentionCounts{}, err
+	}
+	return model.CountAttention(sessions, foreground.ID), nil
 }
 
 func newTracker(modelStore *store.Store, dataDir string, panes *tmux.Server) *track.Tracker {

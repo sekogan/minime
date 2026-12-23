@@ -32,64 +32,12 @@ func at(minute int) time.Time {
 	return time.Date(2026, 12, 11, 10, minute, 0, 0, time.UTC)
 }
 
-type fakeStore struct {
-	tickets   []model.Ticket
-	instances []model.Instance
-	sessions  []model.Session
-	updates   int
-	writeErr  error
-}
-
-func (s *fakeStore) Load(context.Context) (*model.Model, error) {
-	return model.New(s.tickets, s.instances, s.sessions)
-}
-
-func (s *fakeStore) UpdateModel(_ context.Context, change func(*model.Model) error) error {
-	s.updates++
-	loaded, err := model.New(s.tickets, s.instances, s.sessions)
-	if err != nil {
-		return err
-	}
-	err = change(loaded)
-	if err != nil {
-		return err
-	}
-	if s.writeErr != nil {
-		return s.writeErr
-	}
-	s.tickets = loaded.Tickets()
-	s.instances = loaded.Instances()
-	s.sessions = loaded.Sessions()
-	return nil
-}
-
-func (s *fakeStore) session(t *testing.T, id model.SessionID) model.Session {
-	t.Helper()
-	for _, session := range s.sessions {
-		if session.ID == id {
-			return session
-		}
-	}
-	require.Failf(t, "no session", "%q", id)
-	return model.Session{}
-}
-
-func (s *fakeStore) instance(t *testing.T, id model.InstanceID) model.Instance {
-	t.Helper()
-	for _, instance := range s.instances {
-		if instance.ID == id {
-			return instance
-		}
-	}
-	require.Failf(t, "no instance", "%q", id)
-	return model.Instance{}
-}
-
 type fakeLogs struct {
 	bridges   map[model.InstanceID][]model.SessionEvent
 	logless   map[model.InstanceID]bool
 	badLog    map[model.InstanceID]bool
 	reads     map[model.InstanceID][]model.LogOffset
+	next      map[model.InstanceID]model.LogOffset
 	removed   []model.InstanceID
 	removeErr error
 }
@@ -120,7 +68,11 @@ func (l *fakeLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]
 	if l.badLog[instanceID] {
 		return nil, from, fmt.Errorf("line at offset %d: %w", from, errInjected)
 	}
-	return slices.Clone(events[from:]), model.LogOffset(len(events)), nil
+	next, ok := l.next[instanceID]
+	if !ok {
+		next = model.LogOffset(len(events))
+	}
+	return slices.Clone(events[from:]), next, nil
 }
 
 func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {
@@ -179,16 +131,14 @@ type fixture struct {
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
-	f := fixture{store: &fakeStore{}, logs: newFakeLogs(), panes: newFakePanes(live...)}
+	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...)}
 	f.tracker = New(f.store, f.logs, f.panes)
 	return f
 }
 
 func (f fixture) startSession(t *testing.T, id model.SessionID, instanceID model.InstanceID) {
 	t.Helper()
-	require.NoError(t, f.store.UpdateModel(context.Background(), func(m *model.Model) error {
-		return m.StartSession(id, workDir, model.NoTicket, "", instanceID, at(0))
-	}))
+	f.store.put(t, model.Instance{ID: instanceID, ForegroundSessionID: id}, newSession(id, instanceID))
 	f.logs.bridges[instanceID] = nil
 }
 
@@ -319,6 +269,28 @@ func TestBridgeWithoutLiveInstanceIsRemoved(t *testing.T) {
 	require.NotContains(t, f.logs.reads, orphanInstance)
 }
 
+func TestFailedWriteMovesNoWindowAndFailedCommitWritesNothing(t *testing.T) {
+	t.Parallel()
+	for _, isCommit := range []bool{false, true} {
+		f := newFixture(t, firstInstance)
+		f.startSession(t, firstSession, firstInstance)
+		f.logs.append(firstInstance, model.TicketTiedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID}})
+		if isCommit {
+			f.store.commitErr = errInjected
+		} else {
+			f.store.writeErr = errInjected
+		}
+		require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(2)), errInjected)
+		require.True(t, f.store.session(t, firstSession).IsFree())
+		require.Empty(t, f.store.tickets)
+		require.Equal(t, isCommit, f.panes.ticketOf[firstInstance] == testTicketID)
+
+		f.store.commitErr, f.store.writeErr = nil, nil
+		require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+		require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID)
+	}
+}
+
 func TestFailedActionKeepsTheModelAndIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
@@ -351,7 +323,7 @@ func TestFailedReadWritesNothingAndDoesNothing(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
 	f.logs.append(orphanInstance)
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 
 	f.logs.badLog[firstInstance] = true
 	err := f.tracker.Refresh(context.Background(), at(1))
@@ -377,7 +349,7 @@ func TestFailedWriteRemovesNoBridge(t *testing.T) {
 		Ticket:      model.Ticket{ID: testTicketID},
 	})
 	f.logs.append(orphanInstance)
-	f.store.writeErr = errInjected
+	f.store.commitErr = errInjected
 
 	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(2)), errInjected)
 	require.Empty(t, f.logs.removed)
@@ -404,7 +376,7 @@ func TestLiveSessionWithoutBridgeIsAnError(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
 	delete(f.logs.bridges, firstInstance)
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 
 	err := f.tracker.Refresh(context.Background(), at(1))
 	require.ErrorIs(t, err, errMissingBridge)
@@ -448,7 +420,7 @@ func TestInvalidEventWithoutPaneWritesNothing(t *testing.T) {
 	f := newFixture(t)
 	f.startSession(t, firstSession, firstInstance)
 	f.logs.append(firstInstance, model.TicketTiedEvent{EventHeader: header(1, firstSession)})
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 
 	require.Error(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.Equal(t, before, f.store.sessions)
@@ -496,7 +468,7 @@ func TestMarkSeenWithoutSessionDoesNothing(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.panes.visible[orphanInstance] = true
-	before := slices.Clone(f.store.sessions)
+	before := maps.Clone(f.store.sessions)
 	updates := f.store.updates
 
 	wasUnread, err := f.tracker.MarkSeen(context.Background(), "", at(5))
@@ -528,7 +500,7 @@ func TestPendingInstancesNameTheLogsThatTheNextRefreshReads(t *testing.T) {
 	pending, err = f.tracker.PendingInstances(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []model.InstanceID{firstInstance}, pending)
-	require.Equal(t, 2, f.store.updates, "the check writes nothing")
+	require.Zero(t, f.store.updates, "the check writes nothing")
 
 	require.NoError(t, f.tracker.Refresh(ctx, at(3)))
 	pending, err = f.tracker.PendingInstances(ctx)
