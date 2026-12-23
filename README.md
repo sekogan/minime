@@ -19,6 +19,10 @@ A session can be tied to a Jira ticket.
 - Go, to build "mm"
 - tmux and fzf on the host
 - curb and Claude Code
+- "CLAUDE_CODE_DISABLE_AGENT_VIEW=1" in the environment of each
+  container. It turns off background agents. With them, "/fork" starts a
+  session in the background. "mm" would take it for the session in the
+  window and show the old one as stopped.
 
 ## Install
 

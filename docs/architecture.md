@@ -138,10 +138,17 @@ This holds for a session that the user created outside "mm" too.
 Reason: the user switches sessions inside an instance. The picker must
 still show the session that each tracked instance runs.
 
+Background agents of Claude Code must be off in the container. Reason:
+the bridge log does not say whether a session runs in the window or in
+the background. "mm" could then take a background session for the
+foreground session. The window moves and the picker would use the wrong
+session.
+
 This breaks the shape:
 
 - the tracking of an instance that "mm" did not start
 - a session that enters the model in another way
+- a container with background agents turned on
 
 ## The bridge
 
