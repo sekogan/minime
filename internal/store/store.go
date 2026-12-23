@@ -31,7 +31,7 @@ const (
 	databaseFileName = "model.db"
 	driverName       = "sqlite"
 	connectionValues = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	schemaVersion    = 1
+	schemaVersion    = 2
 )
 
 var (
@@ -228,7 +228,7 @@ func checkSchemaVersion(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("%w %d: this \"mm\" knows version %d. Install a newer \"mm\"", errSchemaVersion, version, schemaVersion)
 	}
 	if version != schemaVersion {
-		return fmt.Errorf("%w %d: this \"mm\" needs version %d", errSchemaVersion, version, schemaVersion)
+		return fmt.Errorf("%w %d: this \"mm\" needs version %d. Run \"mm store upgrade\"", errSchemaVersion, version, schemaVersion)
 	}
 	return nil
 }

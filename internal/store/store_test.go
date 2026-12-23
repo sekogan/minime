@@ -579,8 +579,8 @@ func TestStoreRejectsAnotherSchemaVersion(t *testing.T) {
 		change string
 		wanted string
 	}{
-		"newer":   {change: "PRAGMA user_version = 2", wanted: "Install a newer"},
-		"missing": {change: "PRAGMA user_version = 0", wanted: "needs version 1"},
+		"newer":   {change: "PRAGMA user_version = 3", wanted: "Install a newer"},
+		"missing": {change: "PRAGMA user_version = 0", wanted: "needs version 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

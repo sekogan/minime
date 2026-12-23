@@ -121,6 +121,32 @@ Leave out steps 1 and 2 if you checked out a tag.
 5. Run "make install". Running sessions keep the old binary until they
    end.
 
+This version needs schema version 2 of the database. A database of version
+0.9 has schema version 1. "mm" then prints an error that names the command
+"mm store upgrade". Run it once. You can also install and upgrade at once:
+
+```
+make install && "$HOME/.local/bin/mm" store upgrade
+```
+
+The command fails if the database needs no upgrade. It changes nothing
+then. Sessions keep running, and tmux needs no restart.
+
+The upgrade keeps the old database as "model-v1.db" in the data
+directory. "mm" never deletes this copy. Delete it when you do not need
+it any more. To go back to the old version:
+
+1. Close every open picker. Run "tmux set-option -g status off" to stop
+   the counter.
+2. Move "model.db" away. Move "model.db-wal" and "model.db-shm" too, if
+   they exist.
+3. Rename "model-v1.db" to "model.db".
+4. Run "git checkout v0.9.1" and then "make install". Run
+   "git switch master" before the next "git pull".
+5. Run "tmux set-option -g status on".
+
+The changes since the upgrade are lost then.
+
 ### Update from a much older version
 
 Some versions change the settings or the data. Later versions no longer

@@ -8,6 +8,12 @@ CREATE TABLE tickets (
   kind     TEXT NOT NULL,
   priority INTEGER CHECK (priority > 0)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE instances (
+  id                    TEXT PRIMARY KEY CHECK (id <> ''),
+  log_offset            INTEGER NOT NULL CHECK (log_offset >= 0),
+  foreground_session_id TEXT,
+  FOREIGN KEY (foreground_session_id, id) REFERENCES sessions (id, instance_id)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE sessions (
   id                      TEXT PRIMARY KEY CHECK (id <> ''),
   ticket_id               TEXT REFERENCES tickets (id) ON DELETE RESTRICT,
@@ -18,11 +24,12 @@ CREATE TABLE sessions (
   state_since             INTEGER NOT NULL,
   state_before_dialog     TEXT CHECK (state_before_dialog <> ''),
   last_seen_at            INTEGER NOT NULL,
-  instance_id             TEXT UNIQUE CHECK (instance_id <> ''),
-  log_offset              INTEGER NOT NULL CHECK (log_offset >= 0),
+  instance_id             TEXT REFERENCES instances (id),
   transcript_tail         TEXT NOT NULL CHECK (json_valid(transcript_tail)),
   has_stopped_during_turn INTEGER NOT NULL CHECK (has_stopped_during_turn IN (0, 1)),
-  priority                INTEGER CHECK (priority > 0)
+  priority                INTEGER CHECK (priority > 0),
+  UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
-PRAGMA user_version = 1;
+CREATE INDEX sessions_by_instance ON sessions (instance_id);
+PRAGMA user_version = 2;

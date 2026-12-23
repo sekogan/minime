@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/sekogan/minime/internal/model"
 )
 
 //go:embed testdata/schema1.sql
@@ -52,6 +55,53 @@ func upgradeStore(t *testing.T, store *Store) string {
 	return backupPath
 }
 
+func TestOldDatabaseNamesTheUpgradeCommand(t *testing.T) {
+	t.Parallel()
+	store := newVersion1Store(t)
+	_, err := store.Load(context.Background())
+	require.ErrorIs(t, err, errSchemaVersion)
+	require.ErrorContains(t, err, "mm store upgrade")
+	require.ErrorIs(t, store.Update(context.Background(), changeNothing), errSchemaVersion)
+}
+
+func TestUpgradeKeepsAllDataAndMovesTheOffset(t *testing.T) {
+	t.Parallel()
+	store := newVersion1Store(t)
+	upgradeStore(t, store)
+	loaded := loadModel(t, store)
+	require.Equal(t, newModel(t,
+		[]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker}},
+		[]model.Instance{{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}},
+		[]model.Session{
+			{
+				ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a name", PromptHead: "a prompt",
+				State: model.StateAsking, StateSince: timeFromMillis(1000), StateBeforeDialog: model.StateWaiting,
+				LastSeenAt: timeFromMillis(900), InstanceID: tiedInstance, Priority: model.PriorityMinor,
+			},
+			{
+				ID: freeID, WorkDir: "/work/free", State: model.StateStopped, StateSince: timeFromMillis(2000),
+				LastSeenAt: timeFromMillis(1900), HasStoppedDuringTurn: true,
+			},
+		}), loaded)
+	requireTail(t, store, tiedID, []model.TranscriptMessage{{Role: model.MessageRoleUser, Text: "fix it"}})
+	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+		return m.MarkSeen(tiedID, startTime)
+	}))
+}
+
+func TestUpgradedDatabaseHasTheSchemaOfANewOne(t *testing.T) {
+	t.Parallel()
+	upgraded := newVersion1Store(t)
+	upgradeStore(t, upgraded)
+	fresh := newStore(t, t.TempDir())
+	loadModel(t, fresh)
+	require.Equal(t, readSchemaTexts(t, fresh), readSchemaTexts(t, upgraded))
+	var problems string
+	require.NoError(t, openRaw(t, upgraded).QueryRowContext(context.Background(), "PRAGMA integrity_check").Scan(&problems))
+	require.Equal(t, "ok", problems)
+	require.ErrorIs(t, openRaw(t, upgraded).QueryRowContext(context.Background(), "PRAGMA foreign_key_check").Scan(&problems), sql.ErrNoRows)
+}
+
 func TestUpgradeLeavesACopyOfTheOldDatabase(t *testing.T) {
 	t.Parallel()
 	store := newVersion1Store(t)
@@ -71,6 +121,8 @@ func TestUpgradeLeavesACopyOfTheOldDatabase(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(context.Background(), "PRAGMA journal_mode").Scan(&mode))
 	require.Equal(t, "wal", mode)
 	require.NoError(t, db.Close())
+	upgradeStore(t, restored)
+	require.Equal(t, loadModel(t, store), loadModel(t, restored))
 }
 
 func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
@@ -83,6 +135,7 @@ func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
 	require.Equal(t, before, readSchemaTexts(t, store))
 	executeRaw(t, store, "DROP TABLE old_sessions")
 	upgradeStore(t, store)
+	require.Len(t, loadModel(t, store).Sessions(), 2)
 }
 
 func TestUpgradeRejectsAnyOtherVersion(t *testing.T) {

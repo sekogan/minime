@@ -15,8 +15,10 @@ import (
 const (
 	selectTickets = `SELECT id, title, type, kind, coalesce(priority, 0) FROM tickets`
 
+	selectInstances = `SELECT id, log_offset, coalesce(foreground_session_id, '') FROM instances`
+
 	selectSessions = `SELECT id, coalesce(ticket_id, ''), work_dir, name, prompt_head, state, state_since,
-  coalesce(state_before_dialog, ''), last_seen_at, coalesce(instance_id, ''), log_offset,
+  coalesce(state_before_dialog, ''), last_seen_at, coalesce(instance_id, ''),
   has_stopped_during_turn, coalesce(priority, 0)
 FROM sessions`
 
@@ -25,23 +27,27 @@ VALUES (?, ?, ?, ?, nullif(?, 0))
 ON CONFLICT (id) DO UPDATE SET
   title = excluded.title, type = excluded.type, kind = excluded.kind, priority = excluded.priority`
 
+	addInstance    = `INSERT INTO instances (id, log_offset) VALUES (?, 0)`
+	updateInstance = `UPDATE instances SET log_offset = ?, foreground_session_id = nullif(?, '') WHERE id = ?`
+
 	writeSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
-  state_before_dialog, last_seen_at, instance_id, log_offset,
+  state_before_dialog, last_seen_at, instance_id,
   transcript_tail, has_stopped_during_turn, priority)
-VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), ?, '[]', ?, nullif(?, 0))
+VALUES (?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), ?, nullif(?, ''), '[]', ?, nullif(?, 0))
 ON CONFLICT (id) DO UPDATE SET
   ticket_id = excluded.ticket_id, work_dir = excluded.work_dir, name = excluded.name,
   prompt_head = excluded.prompt_head, state = excluded.state, state_since = excluded.state_since,
   state_before_dialog = excluded.state_before_dialog, last_seen_at = excluded.last_seen_at,
-  instance_id = excluded.instance_id, log_offset = excluded.log_offset,
+  instance_id = excluded.instance_id,
   has_stopped_during_turn = excluded.has_stopped_during_turn, priority = excluded.priority`
 
 	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
 	writeTranscriptTail  = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
-	clearInstance        = `UPDATE sessions SET instance_id = NULL WHERE id = ?`
+	clearForeground      = `UPDATE instances SET foreground_session_id = NULL WHERE id = ?`
 
-	deleteSession = `DELETE FROM sessions WHERE id = ?`
-	deleteTicket  = `DELETE FROM tickets WHERE id = ?`
+	deleteSession  = `DELETE FROM sessions WHERE id = ?`
+	deleteInstance = `DELETE FROM instances WHERE id = ?`
+	deleteTicket   = `DELETE FROM tickets WHERE id = ?`
 )
 
 // priorityNumbers holds the number of each priority in the database. A
@@ -62,6 +68,14 @@ type ticketRow struct {
 	priority                    int64
 }
 
+// instanceRow is a row of the table "instances". An empty
+// foregroundSessionID stands for NULL.
+type instanceRow struct {
+	id                  string
+	logOffset           int64
+	foregroundSessionID string
+}
+
 // sessionRow is a row of the table "sessions" without the column
 // "transcript_tail". An empty ticketID, stateBeforeDialog or instanceID
 // stands for NULL. So does the priority 0.
@@ -72,7 +86,6 @@ type sessionRow struct {
 	stateBeforeDialog                       string
 	lastSeenAt                              int64
 	instanceID                              string
-	logOffset                               int64
 	hasStoppedDuringTurn                    bool
 	priority                                int64
 }
@@ -84,11 +97,12 @@ type messageRecord struct {
 	Text string            `json:"text"`
 }
 
-// rows holds the rows of both tables by their ID. changedTails holds the new
+// rows holds the rows of all tables by their ID. changedTails holds the new
 // values of the column "transcript_tail" by the ID of the session. Rows
 // that are read from the database have none.
 type rows struct {
 	tickets      map[string]ticketRow
+	instances    map[string]instanceRow
 	sessions     map[string]sessionRow
 	changedTails map[string]string
 }
@@ -119,11 +133,20 @@ func execute(ctx context.Context, target executor, statements []statement) error
 }
 
 func readRows(ctx context.Context, source querier) (rows, error) {
-	read := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}}
+	read := rows{tickets: map[string]ticketRow{}, instances: map[string]instanceRow{}, sessions: map[string]sessionRow{}}
 	err := readEach(ctx, source, selectTickets, func(result *sql.Rows) error {
 		var row ticketRow
 		err := result.Scan(row.columns()...)
 		read.tickets[row.id] = row
+		return err
+	})
+	if err != nil {
+		return rows{}, err
+	}
+	err = readEach(ctx, source, selectInstances, func(result *sql.Rows) error {
+		var row instanceRow
+		err := result.Scan(&row.id, &row.logOffset, &row.foregroundSessionID)
+		read.instances[row.id] = row
 		return err
 	})
 	if err != nil {
@@ -165,7 +188,14 @@ func (r rows) toModel() (*model.Model, error) {
 		}
 		tickets = append(tickets, ticket)
 	}
-	var instances []model.Instance
+	instances := make([]model.Instance, 0, len(r.instances))
+	for _, row := range r.instances {
+		instances = append(instances, model.Instance{
+			ID:                  model.InstanceID(row.id),
+			LogOffset:           model.LogOffset(row.logOffset),
+			ForegroundSessionID: model.SessionID(row.foregroundSessionID),
+		})
+	}
 	sessions := make([]model.Session, 0, len(r.sessions))
 	for _, row := range r.sessions {
 		session, err := row.toSession()
@@ -173,19 +203,12 @@ func (r rows) toModel() (*model.Model, error) {
 			return nil, fmt.Errorf("session %q: %w", row.id, err)
 		}
 		sessions = append(sessions, session)
-		if session.IsLive() {
-			instances = append(instances, model.Instance{
-				ID:                  session.InstanceID,
-				LogOffset:           model.LogOffset(row.logOffset),
-				ForegroundSessionID: session.ID,
-			})
-		}
 	}
 	return model.New(tickets, instances, sessions)
 }
 
 func rowsFromModel(m *model.Model) (rows, error) {
-	converted := rows{tickets: map[string]ticketRow{}, sessions: map[string]sessionRow{}, changedTails: map[string]string{}}
+	converted := rows{tickets: map[string]ticketRow{}, instances: map[string]instanceRow{}, sessions: map[string]sessionRow{}, changedTails: map[string]string{}}
 	for _, ticket := range m.Tickets() {
 		row, err := newTicketRow(ticket)
 		if err != nil {
@@ -193,14 +216,17 @@ func rowsFromModel(m *model.Model) (rows, error) {
 		}
 		converted.tickets[row.id] = row
 	}
+	for _, instance := range m.Instances() {
+		converted.instances[string(instance.ID)] = instanceRow{
+			id:                  string(instance.ID),
+			logOffset:           int64(instance.LogOffset),
+			foregroundSessionID: string(instance.ForegroundSessionID),
+		}
+	}
 	for _, session := range m.Sessions() {
 		row, err := newSessionRow(session)
 		if err != nil {
 			return rows{}, fmt.Errorf("session %q: %w", session.ID, err)
-		}
-		if session.IsLive() {
-			instance, _ := m.Instance(session.InstanceID)
-			row.logOffset = int64(instance.LogOffset)
 		}
 		converted.sessions[row.id] = row
 	}
@@ -219,11 +245,11 @@ func rowsFromModel(m *model.Model) (rows, error) {
 // rows are equal and no tail is new.
 //
 // A changed session is updated in place. So it keeps its transcript tail.
-// SQLite checks a unique column after each statement. An instance can move
-// from one session to another in one change. So each session that loses
-// its instance is cleared of it before any session is written. A ticket is
-// written before its sessions and deleted after them. This fits the
-// foreign key. A tail is written after its session.
+// SQLite checks a foreign key after each statement. A ticket and an
+// instance are written before their sessions and deleted after them. A
+// foreground session must be in its instance. So a foreground that changes
+// is cleared before any session is written and set after all of them. A
+// tail is written after its session.
 func difference(stored, wanted rows) []statement {
 	var statements []statement
 	for _, id := range slices.Sorted(maps.Keys(wanted.tickets)) {
@@ -232,13 +258,19 @@ func difference(stored, wanted rows) []statement {
 			statements = append(statements, statement{query: writeTicket, args: row.columns()})
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(stored.instances)) {
+		if wanted.instances[id].foregroundSessionID != stored.instances[id].foregroundSessionID {
+			statements = append(statements, statement{query: clearForeground, args: []any{id}})
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(wanted.instances)) {
+		if _, ok := stored.instances[id]; !ok {
+			statements = append(statements, statement{query: addInstance, args: []any{id}})
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(stored.sessions)) {
-		row, ok := wanted.sessions[id]
-		switch {
-		case !ok:
+		if _, ok := wanted.sessions[id]; !ok {
 			statements = append(statements, statement{query: deleteSession, args: []any{id}})
-		case row.instanceID != stored.sessions[id].instanceID:
-			statements = append(statements, statement{query: clearInstance, args: []any{id}})
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(wanted.sessions)) {
@@ -247,8 +279,19 @@ func difference(stored, wanted rows) []statement {
 			statements = append(statements, statement{query: writeSession, args: row.columns()})
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(wanted.instances)) {
+		row := wanted.instances[id]
+		if stored.instances[id] != row {
+			statements = append(statements, statement{query: updateInstance, args: []any{row.logOffset, row.foregroundSessionID, id}})
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(wanted.changedTails)) {
 		statements = append(statements, statement{query: writeTranscriptTail, args: []any{wanted.changedTails[id], id}})
+	}
+	for _, id := range slices.Sorted(maps.Keys(stored.instances)) {
+		if _, ok := wanted.instances[id]; !ok {
+			statements = append(statements, statement{query: deleteInstance, args: []any{id}})
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.tickets)) {
 		if _, ok := wanted.tickets[id]; !ok {
@@ -297,7 +340,7 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 func (r *sessionRow) columns() []any {
 	return []any{
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
-		&r.stateBeforeDialog, &r.lastSeenAt, &r.instanceID, &r.logOffset,
+		&r.stateBeforeDialog, &r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority,
 	}
 }
