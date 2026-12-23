@@ -20,7 +20,7 @@ func TestPromptMakesTheSessionWorking(t *testing.T) {
 	}
 }
 
-func moveToState(t *testing.T, m *Model, state SessionState, minutes int) {
+func moveToState(t *testing.T, m *memory, state SessionState, minutes int) {
 	t.Helper()
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, minutes)})
 	switch state {
@@ -523,7 +523,7 @@ func TestTieAddsAnUnknownTicket(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, tied, ticket)
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
-	require.Empty(t, m.FreeSessions())
+	require.Empty(t, m.sessionsWhere(Session.IsFree))
 }
 
 func TestTieToAKnownTicketUpdatesItsData(t *testing.T) {
@@ -535,7 +535,7 @@ func TestTieToAKnownTicketUpdatesItsData(t *testing.T) {
 	ticket, _ := m.Ticket(ticketB)
 	require.Equal(t, second, ticket)
 	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
-	require.Empty(t, m.SessionsByTicket(ticketA))
+	require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
 }
 
 func TestPriorityLineSetsTheSessionPriority(t *testing.T) {
@@ -565,7 +565,7 @@ func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {
 	require.True(t, requireSession(t, m, sessionA).IsFree())
 	_, found := m.Ticket(ticketA)
 	require.True(t, found)
-	require.Empty(t, m.SessionsByTicket(ticketA))
+	require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
 	requireInvariants(t, m)
 
 	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 2)})
@@ -579,7 +579,6 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		event      SessionEvent
 		want       error
 	}{
-		"no instance":      {event: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
 		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
 		"tie without ID":   {instanceID: instanceA, event: TicketTiedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
@@ -599,17 +598,17 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 func TestLastTurnEndGivesTheNewTranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	require.Empty(t, m.ChangedTranscriptTails())
+	require.Empty(t, m.tails)
 	first := []TranscriptMessage{{Role: MessageRoleUser, Text: "go"}, {Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: first})
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: first}, m.ChangedTranscriptTails())
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: first}, m.tails)
 
 	second := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Next?"}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), TranscriptTail: second})
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: second}, m.ChangedTranscriptTails())
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: second}, m.tails)
 
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 3)})
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: nil}, m.ChangedTranscriptTails())
+	require.Empty(t, m.tails[sessionA])
 }
 
 func TestOnlyATurnEndOfTheCurrentSessionGivesATranscriptTail(t *testing.T) {
@@ -619,7 +618,7 @@ func TestOnlyATurnEndOfTheCurrentSessionGivesATranscriptTail(t *testing.T) {
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 1)})
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionB, 2), TranscriptTail: tail})
 	m.StopSessionsNotIn(nil, at(3))
-	require.Empty(t, m.ChangedTranscriptTails())
+	require.Empty(t, m.tails)
 }
 
 func TestNewTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
@@ -629,7 +628,7 @@ func TestNewTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 2)})
 	m.StopSessionsNotIn(nil, at(3))
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: tail}, m.ChangedTranscriptTails())
+	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: tail}, m.tails)
 }
 
 func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
@@ -638,17 +637,16 @@ func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
-	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: nil}, m.ChangedTranscriptTails())
+	require.Empty(t, m.tails[sessionA])
 }
 
-func TestTranscriptTailOfTheModelIsACopy(t *testing.T) {
+func TestTranscriptTailIsACopyOfTheEvent(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
 	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
 	tail[0].Text = "changed"
-	m.ChangedTranscriptTails()[sessionA][0].Text = "changed"
-	require.Equal(t, "Done.", m.ChangedTranscriptTails()[sessionA][0].Text)
+	require.Equal(t, "Done.", m.tails[sessionA][0].Text)
 }
 
 func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {
@@ -663,17 +661,17 @@ func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {
 
 func TestCleanStopOfAWorkingSessionIsNoStopDuringATurn(t *testing.T) {
 	t.Parallel()
-	stopCleanly := map[string]func(*testing.T, *Model){
-		"end": func(t *testing.T, m *Model) {
+	stopCleanly := map[string]func(*testing.T, *memory){
+		"end": func(t *testing.T, m *memory) {
 			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 4)})
 		},
-		"switch by /clear": func(t *testing.T, m *Model) {
+		"switch by /clear": func(t *testing.T, m *memory) {
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceClear})
 		},
-		"switch by /branch": func(t *testing.T, m *Model) {
+		"switch by /branch": func(t *testing.T, m *memory) {
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceFork})
 		},
-		"switch by /resume": func(t *testing.T, m *Model) {
+		"switch by /resume": func(t *testing.T, m *memory) {
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceResume})
 		},
 	}

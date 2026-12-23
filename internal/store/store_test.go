@@ -647,7 +647,7 @@ func TestCreateKeepsAnExistingDatabase(t *testing.T) {
 	t.Parallel()
 	store := newSharedStore(t)
 	require.FileExists(t, store.path+"-wal")
-	require.ErrorIs(t, Create(context.Background(), filepath.Dir(store.path), newModel(t, nil, nil, nil)), fs.ErrExist)
+	require.ErrorIs(t, create(context.Background(), filepath.Dir(store.path)), fs.ErrExist)
 	_, err := store.SessionByID(context.Background(), tiedID)
 	require.NoError(t, err)
 	requireNoPrivateDirectory(t, filepath.Dir(store.path))

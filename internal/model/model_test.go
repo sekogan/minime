@@ -38,14 +38,14 @@ func newSession(id SessionID, instanceID InstanceID) Session {
 	return session
 }
 
-func newEmptyModel(t *testing.T) *Model {
+func newEmptyModel(t *testing.T) *memory {
 	t.Helper()
-	m, err := New(nil, nil, nil)
+	m, err := newMemory(nil, nil, nil)
 	require.NoError(t, err)
 	return m
 }
 
-func newModelWithLiveSession(t *testing.T, ticketID TicketID) *Model {
+func newModelWithLiveSession(t *testing.T, ticketID TicketID) *memory {
 	t.Helper()
 	m := newEmptyModel(t)
 	if ticketID != NoTicket {
@@ -56,14 +56,14 @@ func newModelWithLiveSession(t *testing.T, ticketID TicketID) *Model {
 	return m
 }
 
-func requireSession(t *testing.T, m *Model, id SessionID) Session {
+func requireSession(t *testing.T, m *memory, id SessionID) Session {
 	t.Helper()
 	session, found := m.Session(id)
 	require.True(t, found, "session %q", id)
 	return session
 }
 
-func requireInstance(t *testing.T, m *Model, id InstanceID) Instance {
+func requireInstance(t *testing.T, m *memory, id InstanceID) Instance {
 	t.Helper()
 	instance, found := m.Instance(id)
 	require.True(t, found, "no instance %q", id)
@@ -80,13 +80,13 @@ func instancesOf(sessions ...Session) []Instance {
 	return instances
 }
 
-func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
+func apply(t *testing.T, m *memory, instanceID InstanceID, event SessionEvent) {
 	t.Helper()
 	require.NoError(t, m.Apply(instanceID, event))
 	requireInvariants(t, m)
 }
 
-func requireInvariants(t *testing.T, m *Model) {
+func requireInvariants(t *testing.T, m *memory) {
 	t.Helper()
 	for _, session := range m.Sessions() {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
@@ -96,42 +96,7 @@ func requireInvariants(t *testing.T, m *Model) {
 			require.True(t, found, "session %q has unknown ticket %q", session.ID, session.TicketID)
 		}
 	}
-	_, err := New(m.Tickets(), m.Instances(), m.Sessions())
-	require.NoError(t, err)
-}
-
-func TestNewRejectsAnInconsistentModel(t *testing.T) {
-	t.Parallel()
-	live := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA}
-	cases := map[string]struct {
-		tickets  []Ticket
-		sessions []Session
-		want     error
-	}{
-		"duplicate ticket":     {tickets: []Ticket{{ID: ticketA}, {ID: ticketA}}, want: ErrAlreadyExists},
-		"ticket without ID":    {tickets: []Ticket{{Title: "x"}}, want: ErrMissingInput},
-		"duplicate session":    {sessions: []Session{live, live}, want: ErrAlreadyExists},
-		"session without ID":   {sessions: []Session{{State: StateStopped}}, want: ErrMissingInput},
-		"unknown ticket":       {sessions: []Session{{ID: sessionA, TicketID: ticketA, State: StateStopped}}, want: ErrNotFound},
-		"stopped and live":     {sessions: []Session{{ID: sessionA, State: StateStopped, InstanceID: instanceA}}, want: ErrInvalidSession},
-		"ready without window": {sessions: []Session{{ID: sessionA, State: StateReady}}, want: ErrInvalidSession},
-		"unknown state":        {sessions: []Session{{ID: sessionA, State: "sleeping"}}, want: ErrInvalidSession},
-		"dialog while ready": {
-			sessions: []Session{{ID: sessionA, State: StateReady, StateBeforeDialog: StateWorking, InstanceID: instanceA}},
-			want:     ErrInvalidSession,
-		},
-		"asking before dialog": {
-			sessions: []Session{{ID: sessionA, State: StateAsking, StateBeforeDialog: StateAsking, InstanceID: instanceA}},
-			want:     ErrInvalidSession,
-		},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			_, err := New(testCase.tickets, []Instance{{ID: instanceA}}, testCase.sessions)
-			require.ErrorIs(t, err, testCase.want)
-		})
-	}
+	require.NoError(t, m.check())
 }
 
 func TestStartSessionStoresTheName(t *testing.T) {
@@ -141,44 +106,6 @@ func TestStartSessionStoresTheName(t *testing.T) {
 	require.Equal(t, "given", requireSession(t, m, sessionA).Name)
 	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(0)))
 	require.Empty(t, requireSession(t, m, sessionB).Name)
-}
-
-func TestLookupReturnsACopy(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	session := requireSession(t, m, sessionA)
-	session.State = StateAsking
-	sessions := m.Sessions()
-	sessions[0].State = StateAsking
-	require.Equal(t, StateReady, requireSession(t, m, sessionA).State)
-}
-
-func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
-	m.StopSessionsNotIn([]InstanceID{instanceA}, at(2))
-	requireInvariants(t, m)
-
-	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.SessionsByTicket(ticketA)))
-	require.Equal(t, []SessionID{sessionB}, sessionIDs(m.FreeSessions()))
-	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.LiveSessions()))
-	require.Empty(t, m.SessionsByTicket(NoTicket))
-	session, found := m.ForegroundSession(instanceA)
-	require.True(t, found)
-	require.Equal(t, sessionA, session.ID)
-	_, found = m.ForegroundSession(instanceB)
-	require.False(t, found)
-	require.True(t, requireSession(t, m, sessionB).IsFree())
-	require.False(t, requireSession(t, m, sessionA).IsFree())
-}
-
-func sessionIDs(sessions []Session) []SessionID {
-	ids := make([]SessionID, 0, len(sessions))
-	for _, session := range sessions {
-		ids = append(ids, session.ID)
-	}
-	return ids
 }
 
 func TestPromptOfClaudeCodeIsNeverTheDisplayName(t *testing.T) {
@@ -205,117 +132,6 @@ func TestDisplayNameIsTheNameOrElseTheFirstPrompt(t *testing.T) {
 	require.Equal(t, "named", requireSession(t, m, sessionA).DisplayName())
 }
 
-func TestAddTicketReplacesTheStoredTicket(t *testing.T) {
-	t.Parallel()
-	m := newEmptyModel(t)
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "first", Type: "Bug"}))
-	second := Ticket{ID: ticketA, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityMinor}
-	require.NoError(t, m.AddTicket(second))
-	ticket, found := m.Ticket(ticketA)
-	require.True(t, found)
-	require.Equal(t, second, ticket)
-	require.ErrorIs(t, m.AddTicket(Ticket{Title: "no ID"}), ErrMissingInput)
-}
-
-func TestUpdateTicketReplacesTheJiraData(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	fresh := Ticket{ID: ticketA, Title: "fresh", Type: "Task", Kind: TicketKindTask, Priority: PriorityBlocker}
-	require.NoError(t, m.UpdateTicket(fresh))
-	ticket, found := m.Ticket(ticketA)
-	require.True(t, found)
-	require.Equal(t, fresh, ticket)
-	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
-	requireInvariants(t, m)
-}
-
-func TestUpdateTicketRejectsAnUnknownTicket(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketB, Title: "fresh"}), ErrNotFound)
-	_, found := m.Ticket(ticketB)
-	require.False(t, found)
-	require.ErrorIs(t, m.UpdateTicket(Ticket{Title: "no ID"}), ErrMissingInput)
-}
-
-func TestUpdateTicketRejectsAnUnknownPriority(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	before, _ := m.Ticket(ticketA)
-	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketA, Title: "fresh", Priority: "urgent"}), ErrUnknownPriority)
-	after, _ := m.Ticket(ticketA)
-	require.Equal(t, before, after)
-}
-
-func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	m.StopSessionsNotIn(nil, at(1))
-	require.NoError(t, m.AddTicket(Ticket{ID: ticketB, Title: "unused", Type: "Task"}))
-
-	require.ErrorIs(t, m.RemoveTicket(ticketA), ErrInUse, "a stopped session still holds its ticket")
-	require.NoError(t, m.RemoveTicket(ticketB))
-	requireInvariants(t, m)
-	_, found := m.Ticket(ticketB)
-	require.False(t, found)
-	_, found = m.Ticket(ticketA)
-	require.True(t, found)
-
-	require.ErrorIs(t, m.RemoveTicket(ticketB), ErrNotFound)
-	require.ErrorIs(t, m.RemoveTicket(NoTicket), ErrMissingInput)
-}
-
-func TestStartSessionRejectsMissingOrConflictingInput(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	require.ErrorIs(t, m.StartSession("", workDirA, NoTicket, "", instanceB, at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, "", NoTicket, "", instanceB, at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", "", at(1)), ErrMissingInput)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, ticketB, "", instanceB, at(1)), ErrNotFound)
-	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceA, at(1)), ErrAlreadyExists)
-	require.ErrorIs(t, m.StartSession(sessionA, workDirA, NoTicket, "", instanceB, at(1)), ErrAlreadyExists)
-	requireInvariants(t, m)
-	require.Len(t, m.Sessions(), 1)
-}
-
-func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(1)))
-	require.Equal(t, instanceA, requireSession(t, m, sessionA).InstanceID)
-	_, found := m.ForegroundSession(instanceB)
-	require.False(t, found)
-	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrNotFound)
-}
-
-func TestResumeOfAStoppedSessionGivesItANewInstance(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	require.NoError(t, m.AdvanceLog(instanceA, 100))
-	m.StopSessionsNotIn(nil, at(1))
-	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(2)))
-	requireInvariants(t, m)
-	session := requireSession(t, m, sessionA)
-	require.Equal(t, instanceB, session.InstanceID)
-	require.Equal(t, ticketA, session.TicketID)
-	require.Zero(t, requireInstance(t, m, instanceB).LogOffset)
-	require.NotEqual(t, StateStopped, session.State)
-}
-
-func TestMarkSeenRejectsAnUnknownSession(t *testing.T) {
-	t.Parallel()
-	m := newEmptyModel(t)
-	require.ErrorIs(t, m.MarkSeen(sessionA, at(0)), ErrNotFound)
-}
-
-func TestAdvanceLogMovesTheOffsetOfTheInstance(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.AdvanceLog(instanceA, 42))
-	require.NoError(t, m.AdvanceLog(instanceB, 7))
-	require.Equal(t, LogOffset(42), requireInstance(t, m, instanceA).LogOffset)
-}
-
 func TestPrioritiesRiseFromMinorToBlocker(t *testing.T) {
 	t.Parallel()
 	for lower := range Priorities {
@@ -336,8 +152,9 @@ func TestSessionWithoutPriorityHasTheDefault(t *testing.T) {
 func TestFreeSessionUsesItsOwnPriority(t *testing.T) {
 	t.Parallel()
 	for _, priority := range Priorities {
-		session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
-		m, err := New(nil, instancesOf(session), []Session{session})
+		session := newSession(sessionA, instanceA)
+		session.Priority = priority
+		m, err := newMemory(nil, instancesOf(session), []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
 	}
@@ -351,18 +168,12 @@ func TestPriorityValidateRejectsAnUnknownValue(t *testing.T) {
 	}
 }
 
-func TestNewRejectsASessionWithAnUnknownPriority(t *testing.T) {
-	t.Parallel()
-	session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: "urgent"}
-	_, err := New(nil, instancesOf(session), []Session{session})
-	require.ErrorIs(t, err, ErrInvalidSession)
-}
-
 func TestTicketPriorityBeatsTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Priority: PriorityBlocker}
-	session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: PriorityMinor}
-	m, err := New([]Ticket{ticket}, instancesOf(session), []Session{session})
+	session := newSession(sessionA, instanceA)
+	session.TicketID, session.Priority = ticketA, PriorityMinor
+	m, err := newMemory([]Ticket{ticket}, instancesOf(session), []Session{session})
 	require.NoError(t, err)
 	require.Equal(t, PriorityBlocker, m.EffectivePriority(requireSession(t, m, sessionA)))
 }
@@ -371,8 +182,9 @@ func TestTicketWithoutPriorityLeavesTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
 	for _, priority := range Priorities {
-		session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
-		m, err := New([]Ticket{ticket}, instancesOf(session), []Session{session})
+		session := newSession(sessionA, instanceA)
+		session.TicketID, session.Priority = ticketA, priority
+		m, err := newMemory([]Ticket{ticket}, instancesOf(session), []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
 	}
@@ -380,65 +192,37 @@ func TestTicketWithoutPriorityLeavesTheSessionPriority(t *testing.T) {
 	require.Equal(t, DefaultPriority, m.EffectivePriority(requireSession(t, m, sessionA)))
 }
 
-func TestUnknownTicketKindIsRejectedAndAnEmptyOneIsNot(t *testing.T) {
-	t.Parallel()
-	for _, kind := range append([]TicketKind{""}, TicketKinds...) {
-		ticket := Ticket{ID: ticketA, Kind: kind}
-		m, err := New([]Ticket{ticket}, nil, nil)
-		require.NoError(t, err)
-		require.NoError(t, m.AddTicket(ticket))
-		require.NoError(t, m.UpdateTicket(ticket))
-	}
-
-	unknown := Ticket{ID: ticketA, Title: "fresh", Kind: "chore"}
-	_, err := New([]Ticket{unknown}, nil, nil)
-	require.ErrorIs(t, err, ErrUnknownTicketKind)
-	m := newModelWithLiveSession(t, ticketA)
-	before := m.Tickets()
-	require.ErrorIs(t, m.UpdateTicket(unknown), ErrUnknownTicketKind)
-	unknown.ID = ticketB
-	require.ErrorIs(t, m.AddTicket(unknown), ErrUnknownTicketKind)
-	require.Equal(t, before, m.Tickets())
-}
-
-func TestNewRejectsATicketWithAnUnknownPriority(t *testing.T) {
-	t.Parallel()
-	_, err := New([]Ticket{{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}}, nil, nil)
-	require.ErrorIs(t, err, ErrUnknownPriority)
-}
-
-func TestAddTicketRejectsAnUnknownPriority(t *testing.T) {
-	t.Parallel()
-	m := newEmptyModel(t)
-	require.ErrorIs(t, m.AddTicket(Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}), ErrUnknownPriority)
-	_, found := m.Ticket(ticketA)
-	require.False(t, found)
+func newUnreadSession(id SessionID, state SessionState) Session {
+	session := newSession(id, InstanceID("instance-"+id))
+	session.State, session.StateSince, session.LastSeenAt = state, at(2), at(1)
+	return session
 }
 
 func TestAttentionCountsAskingAlwaysAndReadyOnlyWhenUnread(t *testing.T) {
 	t.Parallel()
-	read := func(id SessionID, state SessionState) Session {
-		return Session{ID: id, State: state, StateSince: at(1), LastSeenAt: at(2), InstanceID: InstanceID("instance-" + id)}
+	read := func(state SessionState) Session {
+		session := newUnreadSession("s", state)
+		session.MarkSeen(at(3))
+		return session
 	}
-	unread := func(id SessionID, state SessionState) Session {
-		return Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID("instance-" + id)}
-	}
+	stopped := newSession("s", "")
+	stopped.StateSince = at(1)
 	cases := map[string]struct {
 		session Session
 		want    AttentionCounts
 	}{
-		"unread asking":  {session: unread("s", StateAsking), want: AttentionCounts{Asking: 1}},
-		"read asking":    {session: read("s", StateAsking), want: AttentionCounts{Asking: 1}},
-		"unread ready":   {session: unread("s", StateReady), want: AttentionCounts{UnreadReady: 1}},
-		"read ready":     {session: read("s", StateReady)},
-		"unread working": {session: unread("s", StateWorking)},
-		"unread waiting": {session: unread("s", StateWaiting)},
-		"stopped":        {session: Session{ID: "s", State: StateStopped, StateSince: at(2), LastSeenAt: at(1)}},
+		"unread asking":  {session: newUnreadSession("s", StateAsking), want: AttentionCounts{Asking: 1}},
+		"read asking":    {session: read(StateAsking), want: AttentionCounts{Asking: 1}},
+		"unread ready":   {session: newUnreadSession("s", StateReady), want: AttentionCounts{UnreadReady: 1}},
+		"read ready":     {session: read(StateReady)},
+		"unread working": {session: newUnreadSession("s", StateWorking)},
+		"unread waiting": {session: newUnreadSession("s", StateWaiting)},
+		"stopped":        {session: stopped},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			m, err := New(nil, instancesOf(testCase.session), []Session{testCase.session})
+			m, err := newMemory(nil, instancesOf(testCase.session), []Session{testCase.session})
 			require.NoError(t, err)
 			require.Equal(t, testCase.want, m.AttentionCounts())
 		})
@@ -449,26 +233,22 @@ func TestAttentionCountsAddUpOverSessions(t *testing.T) {
 	t.Parallel()
 	var sessions []Session
 	for i, state := range []SessionState{StateAsking, StateAsking, StateReady, StateReady, StateReady} {
-		id := SessionID(string(rune('a' + i)))
-		sessions = append(sessions, Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID(id)})
+		sessions = append(sessions, newUnreadSession(SessionID(rune('a'+i)), state))
 	}
-	m, err := New(nil, instancesOf(sessions...), sessions)
+	m, err := newMemory(nil, instancesOf(sessions...), sessions)
 	require.NoError(t, err)
 	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 3}, m.AttentionCounts())
 }
 
 func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
 	t.Parallel()
-	unread := func(id SessionID, state SessionState) Session {
-		return Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID("instance-" + id)}
-	}
 	sessions := []Session{
-		unread("asking", StateAsking),
-		unread("other-asking", StateAsking),
-		unread("ready", StateReady),
-		unread("other-ready", StateReady),
+		newUnreadSession("asking", StateAsking),
+		newUnreadSession("other-asking", StateAsking),
+		newUnreadSession("ready", StateReady),
+		newUnreadSession("other-ready", StateReady),
 	}
-	m, err := New(nil, instancesOf(sessions...), sessions)
+	m, err := newMemory(nil, instancesOf(sessions...), sessions)
 	require.NoError(t, err)
 	all := m.AttentionCounts()
 	require.Equal(t, AttentionCounts{Asking: 1, UnreadReady: 2}, m.AttentionCounts("instance-asking"))
@@ -509,6 +289,14 @@ func TestValidateRejectsAnInvalidInstance(t *testing.T) {
 	require.NoError(t, Instance{ID: instanceA}.Validate())
 	require.ErrorIs(t, Instance{}.Validate(), ErrMissingInput)
 	require.ErrorIs(t, Instance{ID: instanceA, LogOffset: -1}.Validate(), ErrInvalidInstance)
+}
+
+func TestNewSessionRejectsMissingInput(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.ErrorIs(t, m.StartSession("", workDirA, NoTicket, "", instanceB, at(1)), ErrMissingInput)
+	require.ErrorIs(t, m.StartSession(sessionB, "", NoTicket, "", instanceB, at(1)), ErrMissingInput)
+	require.ErrorIs(t, m.StartSession(sessionB, workDirA, NoTicket, "", "", at(1)), ErrMissingInput)
 }
 
 func TestOnlyAStoppedSessionResumes(t *testing.T) {
@@ -553,4 +341,14 @@ func TestLogOffsetNeverGoesBack(t *testing.T) {
 		require.ErrorIs(t, instance.AdvanceLog(test.next), test.err, name)
 		require.Equal(t, test.want, instance.LogOffset, name)
 	}
+}
+
+func TestTicketValidateRejectsUnknownValues(t *testing.T) {
+	t.Parallel()
+	for _, kind := range append([]TicketKind{""}, TicketKinds...) {
+		require.NoError(t, Ticket{ID: ticketA, Kind: kind}.Validate())
+	}
+	require.ErrorIs(t, Ticket{Title: "no ID"}.Validate(), ErrMissingInput)
+	require.ErrorIs(t, Ticket{ID: ticketA, Kind: "chore"}.Validate(), ErrUnknownTicketKind)
+	require.ErrorIs(t, Ticket{ID: ticketA, Priority: "urgent"}.Validate(), ErrUnknownPriority)
 }

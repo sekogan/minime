@@ -45,8 +45,15 @@ Tests may also import testify.
 
 ## Rules for the code
 
-- "model" does no I/O and no formatting. Every change of the model is a
-  method of "model".
+- "model" does no I/O and no formatting. Every change of a stored
+  "Session" or "Instance" is a method or a function of "model".
+- Code outside "model" reads the fields of a "Session" and an "Instance".
+  It does not set them. The doc comments of the two types list the ways to
+  change them.
+- Only "store" builds a "Session" or an "Instance" from single values. It
+  does so only from a row. Tests may build them and set their fields.
+- The store calls "Validate" on each value that it reads or saves. A new
+  rule about the fields of one value belongs there.
 - "track", "launch" and "picker" are the application layer. They run
   no program, open no file and read no environment variable.
 - An application package declares the interfaces it needs. The

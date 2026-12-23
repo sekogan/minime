@@ -8,16 +8,16 @@ import (
 
 func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 	t.Parallel()
-	for name, leave := range map[string]func(t *testing.T, m *Model){
-		"end": func(t *testing.T, m *Model) {
+	for name, leave := range map[string]func(t *testing.T, m *memory){
+		"end": func(t *testing.T, m *memory) {
 			t.Helper()
 			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
 		},
-		"end without a transcript": func(t *testing.T, m *Model) {
+		"end without a transcript": func(t *testing.T, m *memory) {
 			t.Helper()
 			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1), HasNoTranscript: true})
 		},
-		"resume in another instance": func(t *testing.T, m *Model) {
+		"resume in another instance": func(t *testing.T, m *memory) {
 			t.Helper()
 			require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 			apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
@@ -39,33 +39,15 @@ func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 	}
 }
 
-func TestNewRejectsAnInvalidInstance(t *testing.T) {
-	t.Parallel()
-	live := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA}
-	for name, testCase := range map[string]struct {
-		instances []Instance
-		want      error
-	}{
-		"no ID":                        {instances: []Instance{{}}, want: ErrMissingInput},
-		"duplicate":                    {instances: []Instance{{ID: instanceA}, {ID: instanceA}}, want: ErrAlreadyExists},
-		"unknown to the session":       {instances: []Instance{{ID: instanceB}}, want: ErrNotFound},
-		"unknown foreground":           {instances: []Instance{{ID: instanceA, ForegroundSessionID: sessionB}}, want: ErrInvalidInstance},
-		"foreground is somewhere else": {instances: []Instance{{ID: instanceA}, {ID: instanceB, ForegroundSessionID: sessionA}}, want: ErrInvalidInstance},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			_, err := New(nil, testCase.instances, []Session{live})
-			require.ErrorIs(t, err, testCase.want)
-		})
-	}
-}
-
-func newSharedInstance(t *testing.T) *Model {
+func newSharedInstance(t *testing.T) *memory {
 	t.Helper()
-	m, err := New([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}}, []Session{
-		{ID: sessionA, WorkDir: workDirA, State: StateReady, StateSince: at(0), InstanceID: instanceA},
-		{ID: sessionB, WorkDir: "/work/background", TicketID: ticketA, Priority: PriorityMajor, State: StateReady, StateSince: at(0), InstanceID: instanceA},
-	})
+	background := newSession(sessionB, instanceA)
+	background.WorkDir, background.TicketID, background.Priority = "/work/background", ticketA, PriorityMajor
+	m, err := newMemory(
+		[]Ticket{{ID: ticketA}},
+		[]Instance{{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}},
+		[]Session{newSession(sessionA, instanceA), background},
+	)
 	require.NoError(t, err)
 	return m
 }
@@ -119,12 +101,13 @@ func TestResumeTakesTheForegroundSessionOfASharedInstance(t *testing.T) {
 	requireInvariants(t, m)
 }
 
-func newInstanceWithoutAForegroundSession(t *testing.T) *Model {
+func newInstanceWithoutAForegroundSession(t *testing.T) *memory {
 	t.Helper()
-	m, err := New([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA}}, []Session{
-		{ID: sessionB, WorkDir: "/work/other", State: StateWorking, StateSince: at(0), InstanceID: instanceA},
-		{ID: sessionA, WorkDir: workDirA, TicketID: ticketA, Priority: PriorityMajor, State: StateReady, StateSince: at(0), InstanceID: instanceA},
-	})
+	other := newSession(sessionB, instanceA)
+	other.WorkDir, other.State = "/work/other", StateWorking
+	tied := newSession(sessionA, instanceA)
+	tied.TicketID, tied.Priority = ticketA, PriorityMajor
+	m, err := newMemory([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA}}, []Session{other, tied})
 	require.NoError(t, err)
 	return m
 }
@@ -150,7 +133,8 @@ func TestClearOrForkWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *t
 
 func TestResumeWithoutAForegroundSessionStopsNoSession(t *testing.T) {
 	t.Parallel()
-	known := Session{ID: sessionC, WorkDir: "/work/known", Name: "a name", Priority: PriorityBlocker, State: StateStopped, StateSince: at(0)}
+	known := newSession(sessionC, "")
+	known.WorkDir, known.Name, known.Priority = "/work/known", "a name", PriorityBlocker
 	for name, stored := range map[string][]Session{"known session": {known}, "unknown session": nil} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -225,12 +209,14 @@ func TestAttentionCountsKeepTheBackgroundSessionsOfExcludedInstances(t *testing.
 	require.Equal(t, AttentionCounts{Asking: 1}, m.AttentionCounts(instanceA))
 }
 
-func newInstanceWithoutASession(t *testing.T) *Model {
+func newInstanceWithoutASession(t *testing.T) *memory {
 	t.Helper()
-	m, err := New(nil, []Instance{{ID: instanceA, LogOffset: 7}, {ID: instanceB, ForegroundSessionID: sessionB}}, []Session{
-		{ID: sessionA, WorkDir: workDirA, State: StateStopped, StateSince: at(0), HasStoppedDuringTurn: true},
-		{ID: sessionB, WorkDir: workDirA, State: StateReady, StateSince: at(0), InstanceID: instanceB},
-	})
+	stopped := newSession(sessionA, "")
+	stopped.HasStoppedDuringTurn = true
+	m, err := newMemory(nil,
+		[]Instance{{ID: instanceA, LogOffset: 7}, {ID: instanceB, ForegroundSessionID: sessionB}},
+		[]Session{stopped, newSession(sessionB, instanceB)},
+	)
 	require.NoError(t, err)
 	return m
 }
@@ -314,7 +300,7 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutASession(t)
-			require.NoError(t, m.ReturnLastSession(instanceA, testCase.last))
+			require.NoError(t, m.returnLastSession(instanceA, testCase.last))
 			requireInvariants(t, m)
 			session := requireSession(t, m, sessionA)
 			require.Equal(t, instanceA, session.InstanceID)
@@ -322,7 +308,7 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 			require.Equal(t, at(1), session.StateSince)
 			require.Equal(t, testCase.wantUnread, session.IsUnread())
 			require.True(t, session.IsFree(), "the tie is not applied again")
-			require.Empty(t, m.ChangedTranscriptTails())
+			require.Empty(t, m.tails)
 			require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
 		})
 	}
@@ -339,7 +325,7 @@ func TestLastSessionDoesNotComeBack(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutASession(t)
 			before := m.Sessions()
-			require.NoError(t, m.ReturnLastSession(instanceA, last))
+			require.NoError(t, m.returnLastSession(instanceA, last))
 			require.Equal(t, before, m.Sessions())
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
 		})
@@ -351,6 +337,6 @@ func TestLastSessionDoesNotComeBackToAnInstanceWithASession(t *testing.T) {
 	m := newSharedInstance(t)
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
 	before := m.Sessions()
-	require.NoError(t, m.ReturnLastSession(instanceA, WorkStartedEvent{EventHeader: header(sessionA, 0)}))
+	require.NoError(t, m.returnLastSession(instanceA, WorkStartedEvent{EventHeader: header(sessionA, 0)}))
 	require.Equal(t, before, m.Sessions())
 }

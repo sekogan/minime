@@ -105,27 +105,30 @@ func TestHooksOfABranchReplaceTheSessionInTheModel(t *testing.T) {
 	const ticketID model.TicketID = "PROJ-1"
 	oldID := model.SessionID(hookField(t, readHookInput(t, "session-end-resume"), "session_id").(string))
 	branchID := model.SessionID(hookField(t, readHookInput(t, "session-start-fork"), "session_id").(string))
-	m, err := model.New([]model.Ticket{{ID: ticketID}}, nil, nil)
+	old, instance, err := model.NewSession(oldID, "/work", ticketID, "", testInstance, at(0))
 	require.NoError(t, err)
-	require.NoError(t, m.StartSession(oldID, "/work", ticketID, "", testInstance, at(0)))
+	sessionByID := func(model.SessionID) (model.Session, error) { return model.Session{}, model.ErrNotFound }
 
 	log := newReportedLog(t)
 	log.report(t, "session-start-startup", 1)
 	log.report(t, "session-end-resume", 2)
 	log.report(t, "session-start-fork", 3)
+	var changes model.SessionChanges
 	for _, event := range log.events(t) {
-		require.NoError(t, m.Apply(testInstance, event))
+		changes, err = model.ApplyEvent(instance, []model.Session{old}, event, sessionByID, nil)
+		require.NoError(t, err)
 	}
 
-	branch, found := m.ForegroundSession(testInstance)
-	require.True(t, found)
+	require.Len(t, changes.Sessions, 2)
+	require.Len(t, changes.Instances, 1)
+	branch, previous := changes.Sessions[0], changes.Sessions[1]
 	require.Equal(t, branchID, branch.ID)
+	require.Equal(t, branchID, changes.Instances[0].ForegroundSessionID)
 	require.Equal(t, ticketID, branch.TicketID)
 	require.Equal(t, "build logs (Branch)", branch.Name)
-	old, found := m.Session(oldID)
-	require.True(t, found)
-	require.Equal(t, model.StateStopped, old.State)
-	require.Equal(t, ticketID, old.TicketID)
+	require.Equal(t, oldID, previous.ID)
+	require.Equal(t, model.StateStopped, previous.State)
+	require.Equal(t, ticketID, previous.TicketID)
 }
 
 func TestStartLineCarriesTheSessionTitle(t *testing.T) {

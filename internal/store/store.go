@@ -1,15 +1,16 @@
-// Package store keeps the model in a SQLite database.
+// Package store keeps the sessions, the tickets and the instances in a
+// SQLite database.
 //
 // The database is the file "model.db" in the directory of the store. It
 // uses the WAL mode of SQLite. The files "model.db-wal" and
 // "model.db-shm" belong to it while they exist. WAL needs memory that all
 // processes share. So the directory must be on a local disk.
 //
-// The database keeps times in milliseconds. A model that is read back has
-// shortened times in UTC.
+// The database keeps times in milliseconds. A session that is read
+// back has shortened times in UTC.
 //
 // After a power loss the last changes can be missing. The database still
-// holds a complete earlier model.
+// holds a complete earlier state.
 package store
 
 import (
@@ -23,8 +24,6 @@ import (
 	"path/filepath"
 
 	_ "modernc.org/sqlite"
-
-	"github.com/sekogan/minime/internal/model"
 )
 
 const (
@@ -75,7 +74,10 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	path := filepath.Join(dir, databaseFileName)
 	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		err = createEmpty(ctx, dir)
+		err = create(ctx, dir)
+		if errors.Is(err, fs.ErrExist) {
+			err = nil
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -100,29 +102,6 @@ func (s *Store) Close() error {
 	return errors.Join(s.conn.Close(), s.db.Close())
 }
 
-// Load returns the model of the last finished Update. The model holds no
-// transcript tails. TranscriptTail reads them. Load does not wait for a
-// running Update of another store. A wait for another lock of the database
-// ends with the context. Without a deadline it ends after 60 seconds at
-// most. A Load inside Update is an error.
-func (s *Store) Load(ctx context.Context) (loaded *model.Model, err error) {
-	err = s.runInTransaction(ctx, "BEGIN", func() error {
-		stored, err := readRows(ctx, s.conn)
-		if err != nil {
-			return s.withPath(err)
-		}
-		loaded, err = stored.toModel()
-		if err != nil {
-			return s.withPath(err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return loaded, nil
-}
-
 // Update runs change in one write transaction. No other process writes
 // between a read and a write of change. If change returns an error or
 // panics, nothing is written. An Update inside change is an error.
@@ -134,39 +113,6 @@ func (s *Store) Load(ctx context.Context) (loaded *model.Model, err error) {
 // deadline it waits 60 seconds at most. A context that ends after change
 // returns does not stop the commit.
 func (s *Store) Update(ctx context.Context, change func() error) error {
-	return s.runInTransaction(ctx, beginUpdate, change)
-}
-
-// UpdateModel loads the model, calls change on it and writes the difference
-// and the new transcript tails in one Update.
-func (s *Store) UpdateModel(ctx context.Context, change func(*model.Model) error) error {
-	locked := context.WithoutCancel(ctx)
-	return s.Update(ctx, func() error {
-		stored, err := readRows(locked, s.conn)
-		if err != nil {
-			return s.withPath(err)
-		}
-		m, err := stored.toModel()
-		if err != nil {
-			return s.withPath(err)
-		}
-		err = change(m)
-		if err != nil {
-			return err
-		}
-		wanted, err := rowsFromModel(m)
-		if err != nil {
-			return s.withPath(err)
-		}
-		err = execute(locked, s.conn, difference(stored, wanted))
-		if err != nil {
-			return s.withPath(err)
-		}
-		return nil
-	})
-}
-
-func (s *Store) runInTransaction(ctx context.Context, begin string, change func() error) error {
 	if s.isUpdating {
 		return s.withPath(errNestedUpdate)
 	}
@@ -178,7 +124,7 @@ func (s *Store) runInTransaction(ctx context.Context, begin string, change func(
 			s.rollBack(locked)
 		}
 	}()
-	_, err := s.conn.ExecContext(ctx, begin)
+	_, err := s.conn.ExecContext(ctx, beginUpdate)
 	if err != nil {
 		return s.withPath(err)
 	}
@@ -207,18 +153,6 @@ func (s *Store) rollBack(ctx context.Context) {
 	if err != nil {
 		_ = s.Close()
 	}
-}
-
-func createEmpty(ctx context.Context, dir string) error {
-	empty, err := model.New(nil, nil, nil)
-	if err != nil {
-		return err
-	}
-	err = Create(ctx, dir, empty)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	return err
 }
 
 func connect(ctx context.Context, path string) (*Store, error) {

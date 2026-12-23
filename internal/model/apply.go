@@ -3,7 +3,6 @@ package model
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -316,76 +315,4 @@ func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
 		return StateWaiting
 	}
 	return StateReady
-}
-
-// Apply changes the model by one event from the log of this instance.
-// ApplyEvent says what an event changes. An event from an unknown instance
-// changes nothing.
-func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
-	if instanceID == "" {
-		return fmt.Errorf("%w: instance ID", ErrMissingInput)
-	}
-	instance, ok := m.instances[instanceID]
-	if !ok {
-		return checkEvent(event)
-	}
-	changes, err := ApplyEvent(instance, m.sessionsByInstance(instanceID), event, m.sessionByID, m.instanceByID)
-	if err != nil {
-		return err
-	}
-	m.keep(changes)
-	return nil
-}
-
-// ReturnLastSession gives the session of the last applied event back to an
-// instance without a session. The function ReturnLastSession says when.
-func (m *Model) ReturnLastSession(instanceID InstanceID, last SessionEvent) error {
-	instance, ok := m.instances[instanceID]
-	if !ok {
-		return nil
-	}
-	changes, err := ReturnLastSession(instance, m.sessionsByInstance(instanceID), last, m.sessionByID)
-	if err != nil {
-		return err
-	}
-	m.keep(changes)
-	return nil
-}
-
-func (m *Model) keep(changes SessionChanges) {
-	if changes.Ticket != nil {
-		m.tickets[changes.Ticket.ID] = *changes.Ticket
-	}
-	for _, session := range changes.Sessions {
-		m.sessions[session.ID] = session
-	}
-	for _, instance := range changes.Instances {
-		m.instances[instance.ID] = instance
-	}
-	maps.Copy(m.changedTails, changes.TranscriptTails)
-	if changes.RemovedSessionID != "" {
-		delete(m.sessions, changes.RemovedSessionID)
-		m.changedTails[changes.RemovedSessionID] = nil
-	}
-	delete(m.instances, changes.RemovedInstanceID)
-}
-
-func (m *Model) sessionByID(id SessionID) (Session, error) {
-	session, ok := m.sessions[id]
-	if !ok {
-		return Session{}, fmt.Errorf("session %q: %w", id, ErrNotFound)
-	}
-	return session, nil
-}
-
-func (m *Model) instanceByID(id InstanceID) (Instance, error) {
-	instance, ok := m.instances[id]
-	if !ok {
-		return Instance{}, fmt.Errorf("instance %q: %w", id, ErrNotFound)
-	}
-	return instance, nil
-}
-
-func (m *Model) sessionsByInstance(id InstanceID) []Session {
-	return m.sessionsWhere(func(s Session) bool { return s.InstanceID == id })
 }

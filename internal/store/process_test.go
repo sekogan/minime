@@ -63,9 +63,7 @@ func runChild(action, dir, prefix string) error {
 }
 
 func addTicket(store *Store, id string) error {
-	return store.UpdateModel(context.Background(), func(m *model.Model) error {
-		return m.AddTicket(model.Ticket{ID: model.TicketID(id), Kind: model.TicketKindBug})
-	})
+	return store.AddTicket(context.Background(), model.Ticket{ID: model.TicketID(id), Kind: model.TicketKindBug})
 }
 
 func childCommand(ctx context.Context, action, dir, prefix string) *exec.Cmd {
@@ -91,7 +89,9 @@ func TestProcessesThatCreateTheStoreAtOnceLoseNoChange(t *testing.T) {
 		require.NoError(t, <-errs)
 	}
 
-	require.Len(t, loadModel(t, newStore(t, dir)).Tickets(), processesAtOnce)
+	summaries, err := newStore(t, dir).TicketSummaries(ctx)
+	require.NoError(t, err)
+	require.Len(t, summaries, processesAtOnce)
 	requireNoPrivateDirectory(t, dir)
 }
 
@@ -120,12 +120,12 @@ func TestKilledProcessLosesNoCommit(t *testing.T) {
 			require.NoError(t, ctx.Err())
 			require.NotEmpty(t, committed)
 
-			loaded := loadModel(t, newStore(t, dir))
+			store := newStore(t, dir)
 			for _, id := range committed {
-				_, found := loaded.Ticket(id)
-				require.True(t, found, "%q is committed", id)
+				_, err := store.TicketByID(ctx, id)
+				require.NoError(t, err, "%q is committed", id)
 			}
-			require.NoError(t, addTicket(newStore(t, dir), "PROJ-after"))
+			require.NoError(t, addTicket(store, "PROJ-after"))
 		})
 	}
 }

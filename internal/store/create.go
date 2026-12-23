@@ -8,8 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/sekogan/minime/internal/model"
 )
 
 const (
@@ -30,15 +28,12 @@ var (
 	errWALLeft     = errors.New("the WAL file is left after the close")
 )
 
-// Create creates the database of the store in dir. The database
-// holds the model. Create also creates a missing directory. The database
-// is complete as soon as it exists under its name. An existing database is
-// an error that wraps fs.ErrExist. It stays as it is. A file
-// "model.db-wal" or "model.db-shm" without a database is an error too.
-func Create(ctx context.Context, dir string, m *model.Model) error {
-	if dir == "" {
-		return errMissingDir
-	}
+// create creates an empty database in dir. It also creates a missing
+// directory. The database is complete as soon as it exists under its name.
+// An existing database is an error that wraps fs.ErrExist. It stays as it
+// is. A file "model.db-wal" or "model.db-shm" without a database is an
+// error too.
+func create(ctx context.Context, dir string) error {
 	err := os.MkdirAll(dir, dirPerm)
 	if err != nil {
 		return err
@@ -49,7 +44,7 @@ func Create(ctx context.Context, dir string, m *model.Model) error {
 	}
 	defer func() { _ = os.RemoveAll(privateDir) }()
 	privatePath := filepath.Join(privateDir, databaseFileName)
-	err = writeNewDatabase(ctx, privatePath, m)
+	err = writeNewDatabase(ctx, privatePath)
 	if err != nil {
 		return fmt.Errorf("%s: %w", privatePath, err)
 	}
@@ -98,12 +93,12 @@ func checkNoStaleFile(databasePath, suffix string) error {
 	return fmt.Errorf("%s: %w", databasePath, fs.ErrExist)
 }
 
-func writeNewDatabase(ctx context.Context, path string, m *model.Model) error {
+func writeNewDatabase(ctx context.Context, path string) error {
 	err := os.WriteFile(path, nil, databasePerm)
 	if err != nil {
 		return err
 	}
-	err = fillDatabase(ctx, path, m)
+	err = fillDatabase(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -117,11 +112,7 @@ func writeNewDatabase(ctx context.Context, path string, m *model.Model) error {
 	return syncPath(path)
 }
 
-func fillDatabase(ctx context.Context, path string, m *model.Model) (err error) {
-	wanted, err := rowsFromModel(m)
-	if err != nil {
-		return err
-	}
+func fillDatabase(ctx context.Context, path string) (err error) {
 	db, err := openDatabase(path)
 	if err != nil {
 		return err
@@ -135,10 +126,7 @@ func fillDatabase(ctx context.Context, path string, m *model.Model) (err error) 
 	if mode != journalMode {
 		return fmt.Errorf("%w: the mode is %q", errJournalMode, mode)
 	}
-	statements := []statement{{query: "BEGIN IMMEDIATE"}, {query: schema}}
-	statements = append(statements, difference(rows{}, wanted)...)
-	statements = append(statements, statement{query: "COMMIT"})
-	return execute(ctx, db, statements)
+	return execute(ctx, db, []statement{{query: "BEGIN IMMEDIATE"}, {query: schema}, {query: "COMMIT"}})
 }
 
 func syncPath(path string) error {

@@ -61,8 +61,8 @@ a build with cgo. So would a plugin that the user installs apart from
 
 "internal/model" holds the sessions, the tickets and the instances. It
 also holds the rules about their states and the "unread" flag. Every
-change of the model is a method of it. The model does no I/O and no
-formatting.
+change of a session or an instance is a method or a function of it. The
+model does no I/O and no formatting.
 
 The model holds no object whose life cycle the user must manage by
 hand. An instance can hold several sessions. At most one of them is the
@@ -79,7 +79,7 @@ hand adds work instead.
 
 This breaks the shape:
 
-- code outside "model" that sets the state of a session
+- code outside "model" that sets a field of a stored session or instance
 - a rule about states in the picker or in the hook code
 - a model object whose life cycle the user must manage by hand
 
@@ -235,6 +235,11 @@ picker, the commands that fzf calls back and the tmux hooks. A crash
 inside a change must not leave half of it. SQLite needs no server. A
 server would be the daemon that "mm" avoids.
 
+Some changes may change the same object more than once. Such a change
+collects its writes in "writeback". Every other change calls the store
+directly. Reason: without "writeback" such a change would write the same
+object again and again.
+
 A power loss can drop the last commits. The database then holds an
 earlier model. No action outside the database may rely on a commit that
 survives. Such an action is the start of a window or the removal of a
@@ -244,7 +249,6 @@ change slower. A lost change costs the user little.
 
 This breaks the shape:
 
-- a write of the store outside a locked change
 - a second database or a second lock for a part of the model
 - a refresh that fails for good after a lost commit
 - a store on a network file system
@@ -263,7 +267,7 @@ tmux only with a deadline. Reason: every other change waits for the
 lock. A user who keeps a menu open would block them all. A tmux server
 that does not answer would do the same without a deadline.
 
-A step may therefore act on a model that it loaded earlier. Its later
+A step may therefore act on objects that it loaded earlier. Its later
 locked change checks that input again or is safe to repeat. Reason:
 another "mm" may change the model between the load and the change.
 
