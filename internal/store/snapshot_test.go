@@ -46,7 +46,7 @@ func TestLoadReadsBothTablesOfOneCommit(t *testing.T) {
 	db := sql.OpenDB(pausingConnector{
 		driver:         openRaw(t, store).Driver(),
 		path:           store.path,
-		beforeSessions: func() { updateErr = store.Update(context.Background(), addTicketAndTwoSessions) },
+		beforeSessions: func() { updateErr = store.UpdateModel(context.Background(), addTicketAndTwoSessions) },
 	})
 	conn, err := db.Conn(context.Background())
 	require.NoError(t, err)

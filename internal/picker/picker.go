@@ -44,9 +44,9 @@ type Store interface {
 	// Load returns the stored model for reading. A change of it is never
 	// written.
 	Load(ctx context.Context) (*model.Model, error)
-	// Update loads the model under the lock, runs change and writes the
+	// UpdateModel loads the model under the lock, runs change and writes the
 	// changes. If change returns an error, nothing is written.
-	Update(ctx context.Context, change func(*model.Model) error) error
+	UpdateModel(ctx context.Context, change func(*model.Model) error) error
 }
 
 // Refresher brings the stored model up to date with the bridge logs and
@@ -333,7 +333,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		return err
 	}
 	if currentID != "" {
-		err = p.store.Update(ctx, func(m *model.Model) error {
+		err = p.store.UpdateModel(ctx, func(m *model.Model) error {
 			session, found := m.ForegroundSession(currentID)
 			if !found {
 				return nil
@@ -488,7 +488,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case directoryRow:
 		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:
-		err = p.store.Update(ctx, func(m *model.Model) error {
+		err = p.store.UpdateModel(ctx, func(m *model.Model) error {
 			return m.RemoveTicket(model.TicketID(value))
 		})
 		if err != nil {
@@ -526,7 +526,7 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	if err != nil {
 		return err
 	}
-	return p.store.Update(ctx, func(m *model.Model) error {
+	return p.store.UpdateModel(ctx, func(m *model.Model) error {
 		return m.MarkSeen(id, now)
 	})
 }
@@ -571,7 +571,7 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 	if ticket.ID != id {
 		return fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
-	return p.store.Update(ctx, func(m *model.Model) error {
+	return p.store.UpdateModel(ctx, func(m *model.Model) error {
 		return m.UpdateTicket(ticket)
 	})
 }
@@ -601,7 +601,7 @@ func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, 
 	if _, ok := parseTicketID(string(ticket.ID)); !ok {
 		return model.NoTicket, fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
-	err = p.store.Update(ctx, func(m *model.Model) error {
+	err = p.store.UpdateModel(ctx, func(m *model.Model) error {
 		return m.AddTicket(ticket)
 	})
 	if err != nil {

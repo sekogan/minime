@@ -1200,7 +1200,7 @@ func TestRowsShowTheModelAfterARefresh(t *testing.T) {
 	working := session("working", model.NoTicket, model.StateWorking, time.Minute, false)
 	f := newFixture(t, nil, []model.Session{working})
 	f.refresher.change = func() {
-		require.NoError(t, f.store.Update(context.Background(), func(m *model.Model) error {
+		require.NoError(t, f.store.UpdateModel(context.Background(), func(m *model.Model) error {
 			return m.StartSession("added", "/work/added", model.NoTicket, "", "i-added", testNow)
 		}))
 	}

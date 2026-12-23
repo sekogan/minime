@@ -32,6 +32,7 @@ const (
 	driverName       = "sqlite"
 	connectionValues = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	schemaVersion    = 2
+	beginUpdate      = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
 )
 
 var (
@@ -39,15 +40,25 @@ var (
 	errSchemaVersion = errors.New("wrong schema version")
 	errNestedUpdate  = errors.New("Update inside Update")
 	errClosed        = errors.New("the store is closed")
+	// errBrokenReference is the error for a change that leaves a session
+	// or an instance with a reference to an object that does not fit.
+	// SQLite does not say which reference it is.
+	errBrokenReference = errors.New("a ticket, an instance or a foreground session is not stored")
 )
 
-// Store keeps the model in a SQLite database in one directory. Several
-// processes may use one directory at once.
+// Store keeps the sessions, the tickets and the instances in a SQLite
+// database in one directory. Several processes may use one directory at
+// once.
 //
 // A Store has one open connection. Its caller closes it. Only one
 // goroutine at a time may use a Store. Another goroutine uses a Clone. If
 // two goroutines share a Store, a call of one joins the open Update of the
 // other. No error reports this.
+//
+// Each method works inside and outside Update. A read sees the writes
+// before it. A write outside Update is a change of its own. The database
+// checks its references at once. If its context ends, it can return an
+// error although it is stored.
 type Store struct {
 	path       string
 	db         *sql.DB
@@ -112,17 +123,25 @@ func (s *Store) Load(ctx context.Context) (loaded *model.Model, err error) {
 	return loaded, nil
 }
 
-// Update loads the model, calls change on it and writes the difference and
-// the new transcript tails in one transaction. No other Update runs from
-// the load to the write. If change returns an error or panics, nothing is
-// written. An Update inside change is an error.
+// Update runs change in one write transaction. No other process writes
+// between a read and a write of change. If change returns an error or
+// panics, nothing is written. An Update inside change is an error.
+//
+// The writes of change can stand in any order. Update checks the references
+// between the objects after the last one. A broken reference is an error.
 //
 // Update waits for a running Update until the context ends. Without a
-// deadline it waits 60 seconds at most. A context that ends after the
-// wait does not stop the write.
-func (s *Store) Update(ctx context.Context, change func(*model.Model) error) error {
+// deadline it waits 60 seconds at most. A context that ends after change
+// returns does not stop the commit.
+func (s *Store) Update(ctx context.Context, change func() error) error {
+	return s.runInTransaction(ctx, beginUpdate, change)
+}
+
+// UpdateModel loads the model, calls change on it and writes the difference
+// and the new transcript tails in one Update.
+func (s *Store) UpdateModel(ctx context.Context, change func(*model.Model) error) error {
 	locked := context.WithoutCancel(ctx)
-	return s.runInTransaction(ctx, "BEGIN IMMEDIATE", func() error {
+	return s.Update(ctx, func() error {
 		stored, err := readRows(locked, s.conn)
 		if err != nil {
 			return s.withPath(err)
@@ -169,6 +188,9 @@ func (s *Store) runInTransaction(ctx context.Context, begin string, change func(
 		return err
 	}
 	_, err = s.conn.ExecContext(locked, "COMMIT")
+	if isBrokenForeignKey(err) {
+		return s.withPath(errBrokenReference)
+	}
 	if err != nil {
 		return s.withPath(err)
 	}

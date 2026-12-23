@@ -44,7 +44,7 @@ func (s *fakeStore) Load(context.Context) (*model.Model, error) {
 	return model.New(s.tickets, s.instances, s.sessions)
 }
 
-func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
+func (s *fakeStore) UpdateModel(_ context.Context, change func(*model.Model) error) error {
 	s.updates++
 	loaded, err := model.New(s.tickets, s.instances, s.sessions)
 	if err != nil {
@@ -186,7 +186,7 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 
 func (f fixture) startSession(t *testing.T, id model.SessionID, instanceID model.InstanceID) {
 	t.Helper()
-	require.NoError(t, f.store.Update(context.Background(), func(m *model.Model) error {
+	require.NoError(t, f.store.UpdateModel(context.Background(), func(m *model.Model) error {
 		return m.StartSession(id, workDir, model.NoTicket, "", instanceID, at(0))
 	}))
 	f.logs.bridges[instanceID] = nil

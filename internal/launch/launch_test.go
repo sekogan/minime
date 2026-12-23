@@ -55,7 +55,7 @@ type fakeStore struct {
 	writeErr   error
 }
 
-func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
+func (s *fakeStore) UpdateModel(_ context.Context, change func(*model.Model) error) error {
 	loaded, err := model.New(s.tickets, s.instances, s.sessions)
 	if err != nil {
 		return err

@@ -38,7 +38,7 @@ func TestInstancesAndSessionsChangeInEveryOrder(t *testing.T) {
 			t.Run(from+" to "+to, func(t *testing.T) {
 				t.Parallel()
 				store := newStoreWith(t, first)
-				require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
+				require.NoError(t, store.UpdateModel(context.Background(), func(m *model.Model) error {
 					*m = *second
 					return nil
 				}))

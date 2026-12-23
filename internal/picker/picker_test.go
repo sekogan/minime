@@ -71,7 +71,7 @@ func (s *fakeStore) TranscriptTail(_ context.Context, id model.SessionID) ([]mod
 	return s.tails[id], nil
 }
 
-func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
+func (s *fakeStore) UpdateModel(_ context.Context, change func(*model.Model) error) error {
 	s.isUpdating = true
 	defer func() { s.isUpdating = false }()
 	m := s.copyModel()
@@ -127,7 +127,7 @@ func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticketID model
 		return "", l.err
 	}
 	instanceID := l.newInstance()
-	err := l.store.Update(ctx, func(m *model.Model) error {
+	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
 		return m.StartSession(model.SessionID("session-"+string(instanceID)), workDir, ticketID, "", instanceID, now)
 	})
 	return instanceID, err
@@ -136,7 +136,7 @@ func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticketID model
 func (l *fakeLauncher) Resume(ctx context.Context, id model.SessionID, now time.Time) (model.InstanceID, error) {
 	l.resumes = append(l.resumes, id)
 	instanceID := l.newInstance()
-	err := l.store.Update(ctx, func(m *model.Model) error {
+	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
 		return m.ResumeSession(id, instanceID, now)
 	})
 	return instanceID, err

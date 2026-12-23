@@ -22,9 +22,9 @@ type Store interface {
 	// Load returns the stored model for reading. A change of it is never
 	// written.
 	Load(ctx context.Context) (*model.Model, error)
-	// Update loads the model under the lock, runs change and writes the
+	// UpdateModel loads the model under the lock, runs change and writes the
 	// changes. If change returns an error, nothing is written.
-	Update(ctx context.Context, change func(*model.Model) error) error
+	UpdateModel(ctx context.Context, change func(*model.Model) error) error
 }
 
 // Logs reads the bridge logs of the instances.
@@ -97,7 +97,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	var skipped []error
 	var moveErr error
 	var unusedBridges []model.InstanceID
-	err := t.store.Update(ctx, func(m *model.Model) error {
+	err := t.store.UpdateModel(ctx, func(m *model.Model) error {
 		live, err := t.panes.LiveInstances(ctx)
 		if err != nil {
 			return err
@@ -167,7 +167,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 		return false, err
 	}
 	wasUnread := false
-	err = t.store.Update(ctx, func(m *model.Model) error {
+	err = t.store.UpdateModel(ctx, func(m *model.Model) error {
 		session, found := m.ForegroundSession(instanceID)
 		if !found {
 			return nil

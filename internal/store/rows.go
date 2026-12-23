@@ -25,8 +25,7 @@ VALUES (?, ?, ?, ?, nullif(?, 0))
 ON CONFLICT (id) DO UPDATE SET
   title = excluded.title, type = excluded.type, kind = excluded.kind, priority = excluded.priority`
 
-	addInstance    = `INSERT INTO instances (id, log_offset) VALUES (?, 0)`
-	updateInstance = `UPDATE instances SET log_offset = ?, foreground_session_id = nullif(?, '') WHERE id = ?`
+	addInstance = `INSERT INTO instances (id, log_offset) VALUES (?, 0)`
 
 	writeSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
   state_before_dialog, last_seen_at, instance_id,
@@ -41,10 +40,6 @@ ON CONFLICT (id) DO UPDATE SET
 
 	writeTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
 	clearForeground     = `UPDATE instances SET foreground_session_id = NULL WHERE id = ?`
-
-	deleteSession  = `DELETE FROM sessions WHERE id = ?`
-	deleteInstance = `DELETE FROM instances WHERE id = ?`
-	deleteTicket   = `DELETE FROM tickets WHERE id = ?`
 )
 
 // priorityNumbers holds the number of each priority in the database. A
@@ -209,21 +204,21 @@ func rowsFromModel(m *model.Model) (rows, error) {
 	for _, ticket := range m.Tickets() {
 		row, err := newTicketRow(ticket)
 		if err != nil {
-			return rows{}, fmt.Errorf("ticket %q: %w", ticket.ID, err)
+			return rows{}, err
 		}
 		converted.tickets[row.id] = row
 	}
 	for _, instance := range m.Instances() {
-		converted.instances[string(instance.ID)] = instanceRow{
-			id:                  string(instance.ID),
-			logOffset:           int64(instance.LogOffset),
-			foregroundSessionID: string(instance.ForegroundSessionID),
+		row, err := newInstanceRow(instance)
+		if err != nil {
+			return rows{}, err
 		}
+		converted.instances[row.id] = row
 	}
 	for _, session := range m.Sessions() {
 		row, err := newSessionRow(session)
 		if err != nil {
-			return rows{}, fmt.Errorf("session %q: %w", session.ID, err)
+			return rows{}, err
 		}
 		converted.sessions[row.id] = row
 	}
@@ -279,7 +274,7 @@ func difference(stored, wanted rows) []statement {
 	for _, id := range slices.Sorted(maps.Keys(wanted.instances)) {
 		row := wanted.instances[id]
 		if stored.instances[id] != row {
-			statements = append(statements, statement{query: updateInstance, args: []any{row.logOffset, row.foregroundSessionID, id}})
+			statements = append(statements, statement{query: updateInstance, args: row.columns()})
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(wanted.changedTails)) {
@@ -320,6 +315,10 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 }
 
 func newTicketRow(ticket model.Ticket) (ticketRow, error) {
+	err := ticket.Validate()
+	if err != nil {
+		return ticketRow{}, err
+	}
 	priority, err := encodePriority(ticket.Priority)
 	if err != nil {
 		return ticketRow{}, err
@@ -366,6 +365,10 @@ func (r sessionRow) toSession() (model.Session, error) {
 }
 
 func newSessionRow(session model.Session) (sessionRow, error) {
+	err := session.Validate()
+	if err != nil {
+		return sessionRow{}, err
+	}
 	priority, err := encodePriority(session.Priority)
 	if err != nil {
 		return sessionRow{}, err
@@ -399,6 +402,18 @@ func (r instanceRow) toInstance() (model.Instance, error) {
 		ForegroundSessionID: model.SessionID(r.foregroundSessionID),
 	}
 	return instance, instance.Validate()
+}
+
+func newInstanceRow(instance model.Instance) (instanceRow, error) {
+	err := instance.Validate()
+	if err != nil {
+		return instanceRow{}, err
+	}
+	return instanceRow{
+		id:                  string(instance.ID),
+		logOffset:           int64(instance.LogOffset),
+		foregroundSessionID: string(instance.ForegroundSessionID),
+	}, nil
 }
 
 func encodeTranscriptTail(tail []model.TranscriptMessage) (string, error) {

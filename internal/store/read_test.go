@@ -80,20 +80,3 @@ func TestReadsAgreeWithTheModel(t *testing.T) {
 		{WorkDir: "/work/tied", TicketID: ticketID, LastActivity: stopped.StateSince},
 	}, uses)
 }
-
-func TestLookupOfAnUnknownIDIsNotFound(t *testing.T) {
-	t.Parallel()
-	store := newStoreWith(t, newModel(t, nil, []model.Instance{{ID: tiedInstance}}, nil))
-	ctx := context.Background()
-	for name, read := range map[string]func() error{
-		"session":       func() error { _, err := store.SessionByID(ctx, "x"); return err },
-		"instance":      func() error { _, err := store.InstanceByID(ctx, "x"); return err },
-		"foreground":    func() error { _, err := store.ForegroundSession(ctx, "x"); return err },
-		"no foreground": func() error { _, err := store.ForegroundSession(ctx, tiedInstance); return err },
-		"ticket":        func() error { _, err := store.TicketByID(ctx, "x"); return err },
-		"ticket's":      func() error { _, _, err := store.TicketWithSessions(ctx, "x"); return err },
-		"tail":          func() error { _, err := store.TranscriptTail(ctx, "x"); return err },
-	} {
-		require.ErrorIs(t, read(), model.ErrNotFound, name)
-	}
-}

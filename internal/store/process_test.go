@@ -63,7 +63,7 @@ func runChild(action, dir, prefix string) error {
 }
 
 func addTicket(store *Store, id string) error {
-	return store.Update(context.Background(), func(m *model.Model) error {
+	return store.UpdateModel(context.Background(), func(m *model.Model) error {
 		return m.AddTicket(model.Ticket{ID: model.TicketID(id), Kind: model.TicketKindBug})
 	})
 }

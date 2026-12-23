@@ -75,6 +75,13 @@ func upgradeDatabase(t *testing.T, dir string) string {
 	return backupPath
 }
 
+func readSummaries(t *testing.T, dir string) []model.SessionSummary {
+	t.Helper()
+	summaries, err := newStore(t, dir).SessionSummaries(context.Background())
+	require.NoError(t, err)
+	return summaries
+}
+
 func TestOldDatabaseNamesTheUpgradeCommand(t *testing.T) {
 	t.Parallel()
 	_, err := Open(context.Background(), newVersion1Database(t))
@@ -87,25 +94,29 @@ func TestUpgradeKeepsAllDataAndMovesTheOffset(t *testing.T) {
 	dir := newVersion1Database(t)
 	upgradeDatabase(t, dir)
 	store := newStore(t, dir)
-	loaded := loadModel(t, store)
-	require.Equal(t, newModel(t,
-		[]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker}},
-		[]model.Instance{{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}},
-		[]model.Session{
-			{
-				ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a name", PromptHead: "a prompt",
-				State: model.StateAsking, StateSince: timeFromMillis(1000), StateBeforeDialog: model.StateWaiting,
-				LastSeenAt: timeFromMillis(900), InstanceID: tiedInstance, Priority: model.PriorityMinor,
-			},
-			{
-				ID: freeID, WorkDir: "/work/free", State: model.StateStopped, StateSince: timeFromMillis(2000),
-				LastSeenAt: timeFromMillis(1900), HasStoppedDuringTurn: true,
-			},
-		}), loaded)
+	ctx := context.Background()
+	ticket, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker}, ticket)
+	instances, err := store.Instances(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []model.Instance{{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}}, instances)
+	require.Equal(t, []model.SessionSummary{
+		{Session: model.Session{
+			ID: freeID, WorkDir: "/work/free", State: model.StateStopped, StateSince: timeFromMillis(2000),
+			LastSeenAt: timeFromMillis(1900), HasStoppedDuringTurn: true,
+		}},
+		{TicketPriority: model.PriorityBlocker, Session: model.Session{
+			ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a name", PromptHead: "a prompt",
+			State: model.StateAsking, StateSince: timeFromMillis(1000), StateBeforeDialog: model.StateWaiting,
+			LastSeenAt: timeFromMillis(900), InstanceID: tiedInstance, Priority: model.PriorityMinor,
+		}},
+	}, readSummaries(t, dir))
 	requireTail(t, store, tiedID, []model.TranscriptMessage{{Role: model.MessageRoleUser, Text: "fix it"}})
-	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
-		return m.MarkSeen(tiedID, startTime)
-	}))
+	session, err := store.SessionByID(ctx, tiedID)
+	require.NoError(t, err)
+	session.LastSeenAt = startTime
+	require.NoError(t, store.UpdateSession(ctx, session))
 }
 
 func TestUpgradedDatabaseHasTheSchemaOfANewOne(t *testing.T) {
@@ -140,7 +151,7 @@ func TestUpgradeLeavesACopyOfTheOldDatabase(t *testing.T) {
 	require.Equal(t, "wal", mode)
 	require.NoError(t, db.Close())
 	upgradeDatabase(t, restored)
-	require.Equal(t, loadModel(t, newStore(t, dir)), loadModel(t, newStore(t, restored)))
+	require.Equal(t, readSummaries(t, dir), readSummaries(t, restored))
 }
 
 func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
@@ -153,7 +164,7 @@ func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
 	require.Equal(t, before, readSchemaTexts(t, dir))
 	execDatabase(t, dir, "DROP TABLE old_sessions")
 	upgradeDatabase(t, dir)
-	require.Len(t, loadModel(t, newStore(t, dir)).Sessions(), 2)
+	require.Len(t, readSummaries(t, dir), 2)
 }
 
 func TestUpgradeRejectsAnyOtherVersion(t *testing.T) {

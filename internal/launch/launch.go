@@ -57,9 +57,9 @@ var errBadHostPath = errors.New("bad host path")
 
 // Store keeps the model.
 type Store interface {
-	// Update loads the model under the lock, runs change and writes the
+	// UpdateModel loads the model under the lock, runs change and writes the
 	// changes. If change returns an error, nothing is written.
-	Update(ctx context.Context, change func(*model.Model) error) error
+	UpdateModel(ctx context.Context, change func(*model.Model) error) error
 }
 
 // Bridges makes the bridge directories of new instances.
@@ -175,7 +175,7 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	sessionID := newSessionID()
 	instanceID := newInstanceID()
-	err := l.store.Update(ctx, func(m *model.Model) error {
+	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
 		name := newSessionName(m, ticketID)
 		err := m.StartSession(sessionID, workDir, ticketID, name, instanceID, now)
 		if err != nil {
@@ -195,7 +195,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 // that instance. Resume writes the model as Start does.
 func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
-	err := l.store.Update(ctx, func(m *model.Model) error {
+	err := l.store.UpdateModel(ctx, func(m *model.Model) error {
 		stored, found := m.Session(sessionID)
 		if !found {
 			return fmt.Errorf("session %q: %w", sessionID, model.ErrNotFound)
