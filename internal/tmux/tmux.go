@@ -459,28 +459,28 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 
 // Setup binds the popup key and sets the hooks. The popup key opens the
 // picker in a popup over the whole terminal. The popup and its border
-// have the background of the terminal. The popup closes when the
-// picker ends well. After an error it stays open and shows the error
-// until the user closes it. The hooks run "program tmux
-// mark-seen" with the tag of the pane that the user sees now. The tag is
-// empty for a pane without one. Another hook repairs the pane title. A
-// program that does not see tmux may send a Kitty graphics query. tmux
-// takes the text of the query as the pane title. The hook then restores
-// the last other title of the pane. Setup uses one fixed slot of each
-// hook. So a second run replaces its own hooks and keeps the hooks of
-// the user. Setup also binds the chooser keys "w" and "s" to the tmux
-// default commands. Their lines omit the pane title of a window of an
-// instance. That title is already the window name. Setup puts the
-// counter of "program tmux status" in front of the global status-right
-// and redraws the status line every 10 seconds. The counter of a client
-// gets the tag of the pane that this client shows. The user option
-// "@minime-status" holds the command. status-right holds a reference to
-// the option. So a new path of the program changes only the option.
-// Setup adds the reference only if status-right does not hold it yet.
-// The rest of status-right stays.
-func (s *Server) Setup(ctx context.Context, program string) error {
-	if !programPattern.MatchString(program) {
-		return fmt.Errorf("%w %q", errBadProgram, program)
+// have the background of the terminal. The popup closes when the picker
+// ends well. After an error it stays open and shows the error until the
+// user closes it. programPath is the path of "mm". The hooks run "mm
+// tmux mark-seen" with the tag of the pane that the user sees now. The
+// tag is empty for a pane without one. Another hook repairs the pane
+// title. A program that does not see tmux may send a Kitty graphics
+// query. tmux takes the text of the query as the pane title. The hook
+// then restores the last other title of the pane. Setup uses one fixed
+// slot of each hook. So a second run replaces its own hooks and keeps
+// the hooks of the user. Setup also binds the chooser keys "w" and "s"
+// to the tmux default commands. Their lines omit the pane title of a
+// window of an instance. That title is already the window name. Setup
+// puts the counter of "mm tmux status" in front of the global
+// status-right and redraws the status line every 10 seconds. The
+// counter of a client gets the tag of the pane that this client shows.
+// The user option "@minime-status" holds the command. status-right
+// holds a reference to the option. So a new path of the program changes
+// only the option. Setup adds the reference only if status-right does
+// not hold it yet. The rest of status-right stays.
+func (s *Server) Setup(ctx context.Context, programPath string) error {
+	if !programPattern.MatchString(programPath) {
+		return fmt.Errorf("%w %q", errBadProgram, programPath)
 	}
 	output, err := s.run(ctx, "show-options", "-gv", "status-right")
 	if err != nil {
@@ -489,8 +489,8 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 	statusRight := strings.TrimSuffix(output, "\n")
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
 	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
-	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", program + " picker open"}
-	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, program, tagArgument)
+	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", programPath + " picker open"}
+	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)
 	for _, hook := range hookNames {
 		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
 	}
@@ -499,7 +499,7 @@ func (s *Server) Setup(ctx context.Context, program string) error {
 		args = append(args, commandSeparator, "bind-key", key, "choose-tree", flags, "-F", chooserFormat)
 	}
 	args = append(args,
-		commandSeparator, "set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", program, tagArgument),
+		commandSeparator, "set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", programPath, tagArgument),
 		commandSeparator, "set-option", "-g", "status-interval", statusInterval,
 	)
 	if !strings.Contains(statusRight, statusCounter) {

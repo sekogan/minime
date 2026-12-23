@@ -17,18 +17,18 @@ import (
 )
 
 const (
-	commandTimeout  = 10 * time.Second
-	waitTimeout     = 5 * time.Second
-	waitInterval    = 20 * time.Millisecond
-	testInstance    = model.InstanceID("k3f9")
-	otherInstance   = model.InstanceID("m2x7")
-	testTicket      = model.TicketID("PROJ-1234")
-	otherTicket     = model.TicketID("PROJ-5678")
-	baseSessionName = "base"
-	showMarker      = "minime-tmux-show"
-	showResultFile  = "show-result"
-	showResultOK    = "ok"
-	visibleMarker   = "minime-tmux-visible"
+	commandTimeout     = 10 * time.Second
+	waitTimeout        = 5 * time.Second
+	waitInterval       = 20 * time.Millisecond
+	testInstance       = model.InstanceID("k3f9")
+	otherInstance      = model.InstanceID("m2x7")
+	testTicket         = model.TicketID("PROJ-1234")
+	otherTicket        = model.TicketID("PROJ-5678")
+	baseSessionName    = "base"
+	showMarker         = "minime-tmux-show"
+	showResultFileName = "show-result"
+	showResultOK       = "ok"
+	visibleMarker      = "minime-tmux-visible"
 )
 
 var longCommand = []string{"sleep", "300"}
@@ -55,13 +55,13 @@ func visibleHelper(args []string) int {
 	if len(args) != 5 {
 		return 2
 	}
-	socket, reportPath, instanceID := args[0], args[1], model.InstanceID(args[4])
+	socketPath, reportPath, instanceID := args[0], args[1], model.InstanceID(args[4])
 	if instanceID == "" {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	server, err := NewOnSocket(socket)
+	server, err := NewOnSocket(socketPath)
 	isVisibleNow := false
 	if err == nil {
 		isVisibleNow, err = server.IsVisible(ctx, instanceID)
@@ -84,8 +84,8 @@ func showHelper(args []string) int {
 	if len(args) != 3 {
 		return 2
 	}
-	socket, instanceID, resultPath := args[0], model.InstanceID(args[1]), args[2]
-	server, err := NewOnSocket(socket)
+	socketPath, instanceID, resultPath := args[0], model.InstanceID(args[1]), args[2]
+	server, err := NewOnSocket(socketPath)
 	if err == nil {
 		err = server.Show(context.Background(), instanceID)
 	}
@@ -101,8 +101,8 @@ func showHelper(args []string) int {
 
 type testServer struct {
 	*Server
-	t      *testing.T
-	socket string
+	t              *testing.T
+	testSocketPath string
 }
 
 func startServer(t *testing.T) testServer {
@@ -116,24 +116,24 @@ func newStoppedServer(t *testing.T) testServer {
 	t.Helper()
 	_, err := exec.LookPath(tmuxProgram)
 	require.NoError(t, err, "the tests need tmux")
-	socket := filepath.Join(t.TempDir(), "tmux")
-	t.Cleanup(func() { stopServer(socket) })
-	server, err := NewOnSocket(socket)
+	socketPath := filepath.Join(t.TempDir(), "tmux")
+	t.Cleanup(func() { stopServer(socketPath) })
+	server, err := NewOnSocket(socketPath)
 	require.NoError(t, err)
-	return testServer{Server: server, t: t, socket: socket}
+	return testServer{Server: server, t: t, testSocketPath: socketPath}
 }
 
-func stopServer(socket string) {
+func stopServer(socketPath string) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	_ = exec.CommandContext(ctx, tmuxProgram, "-S", socket, "kill-server").Run()
+	_ = exec.CommandContext(ctx, tmuxProgram, "-S", socketPath, "kill-server").Run()
 }
 
 func (s testServer) tmux(args ...string) string {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, tmuxProgram, append([]string{"-S", s.socket}, args...)...).CombinedOutput()
+	output, err := exec.CommandContext(ctx, tmuxProgram, append([]string{"-S", s.testSocketPath}, args...)...).CombinedOutput()
 	require.NoError(s.t, err, "tmux %q: %s", args, output)
 	return strings.TrimSpace(string(output))
 }
@@ -209,11 +209,11 @@ func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
 		}))
 
 		pid := server.tmux("display-message", "-p", "-t", server.pane(instanceID).ID, "#{pane_pid}")
-		cwd, err := os.Readlink(filepath.Join("/proc", pid, "cwd"))
+		currentDir, err := os.Readlink(filepath.Join("/proc", pid, "cwd"))
 		require.NoError(t, err)
-		wanted, err := filepath.EvalSymlinks(workDir)
+		wantedDir, err := filepath.EvalSymlinks(workDir)
 		require.NoError(t, err)
-		require.Equal(t, wanted, cwd, "ticket %q", ticketID)
+		require.Equal(t, wantedDir, currentDir, "ticket %q", ticketID)
 	}
 }
 
@@ -234,9 +234,9 @@ func TestCommandArgumentsReachTheProgramUnchanged(t *testing.T) {
 func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	for _, workDir := range []string{filepath.Join(t.TempDir(), "missing"), file} {
+	filePath := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(filePath, nil, 0o600))
+	for _, workDir := range []string{filepath.Join(t.TempDir(), "missing"), filePath} {
 		err := server.OpenWindow(testContext(t), Window{
 			InstanceID: testInstance,
 			TicketID:   model.NoTicket,
@@ -435,18 +435,18 @@ func TestMoveToTicketDoesNotWaitForAHookJob(t *testing.T) {
 	attachClient(t, server, freeSessionName)
 
 	dir := t.TempDir()
-	started := filepath.Join(dir, "started")
-	ended := filepath.Join(dir, "ended")
-	release := filepath.Join(dir, "release")
-	job := filepath.Join(dir, "job")
-	script := fmt.Sprintf("#!/bin/sh\necho $$ >> '%s'\nwhile [ ! -e '%s' ]; do sleep 0.05; done\necho $$ >> '%s'\n", started, release, ended)
-	require.NoError(t, os.WriteFile(job, []byte(script), 0o755))
-	server.tmux("set-hook", "-g", "session-window-changed", "run-shell "+job)
+	startedPath := filepath.Join(dir, "started")
+	endedPath := filepath.Join(dir, "ended")
+	releasePath := filepath.Join(dir, "release")
+	jobPath := filepath.Join(dir, "job")
+	script := fmt.Sprintf("#!/bin/sh\necho $$ >> '%s'\nwhile [ ! -e '%s' ]; do sleep 0.05; done\necho $$ >> '%s'\n", startedPath, releasePath, endedPath)
+	require.NoError(t, os.WriteFile(jobPath, []byte(script), 0o755))
+	server.tmux("set-hook", "-g", "session-window-changed", "run-shell "+jobPath)
 	t.Cleanup(func() {
 		server.tmux("set-hook", "-g", "-u", "session-window-changed")
-		require.NoError(t, os.WriteFile(release, nil, 0o600))
+		require.NoError(t, os.WriteFile(releasePath, nil, 0o600))
 		require.Eventually(t, func() bool {
-			return lineCount(t, started) == lineCount(t, ended)
+			return lineCount(t, startedPath) == lineCount(t, endedPath)
 		}, waitTimeout, waitInterval, "every hook job ends before its directory goes")
 	})
 
@@ -454,7 +454,7 @@ func TestMoveToTicketDoesNotWaitForAHookJob(t *testing.T) {
 	defer cancel()
 	require.NoError(t, server.MoveToTicket(ctx, testInstance, testTicket))
 	require.Eventually(t, func() bool {
-		_, err := os.Stat(started)
+		_, err := os.Stat(startedPath)
 		return err == nil
 	}, waitTimeout, waitInterval, "the move fires the hook")
 	require.NoError(t, server.MoveToTicket(ctx, testInstance, model.NoTicket))
@@ -515,8 +515,8 @@ func TestBadInputIsAnError(t *testing.T) {
 	bad = window
 	bad.Command = []string{"sh", "-c", "true;"}
 	require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadCommand)
-	for _, program := range []string{"", "my mm", `mm"`, "mm;", "$HOME/mm"} {
-		require.ErrorIs(t, server.Setup(ctx, program), errBadProgram, "%q", program)
+	for _, programPath := range []string{"", "my mm", `mm"`, "mm;", "$HOME/mm"} {
+		require.ErrorIs(t, server.Setup(ctx, programPath), errBadProgram, "%q", programPath)
 	}
 	_, err := NewOnSocket("")
 	require.ErrorIs(t, err, model.ErrMissingInput)
@@ -541,9 +541,9 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 		userHooks[hook] = hookLines(server, hook)[0]
 	}
 
-	missingProgram := filepath.Join(t.TempDir(), "mm")
+	missingProgramPath := filepath.Join(t.TempDir(), "mm")
 	for range 2 {
-		require.NoError(t, server.Setup(testContext(t), missingProgram))
+		require.NoError(t, server.Setup(testContext(t), missingProgramPath))
 	}
 
 	for _, hook := range hookNames {
@@ -572,9 +572,9 @@ func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
 	server.tmux("set-hook", "-g", titleHookName+"[0]", "display-message user")
 	userHook := hookLines(server, titleHookName)[0]
 
-	missingProgram := filepath.Join(t.TempDir(), "mm")
+	missingProgramPath := filepath.Join(t.TempDir(), "mm")
 	for range 2 {
-		require.NoError(t, server.Setup(testContext(t), missingProgram))
+		require.NoError(t, server.Setup(testContext(t), missingProgramPath))
 	}
 
 	lines := hookLines(server, titleHookName)
@@ -585,8 +585,8 @@ func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
 func TestChooserShowsThePaneTitleOnlyForWindowsWithoutTag(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	missingProgram := filepath.Join(t.TempDir(), "mm")
-	require.NoError(t, server.Setup(testContext(t), missingProgram))
+	missingProgramPath := filepath.Join(t.TempDir(), "mm")
+	require.NoError(t, server.Setup(testContext(t), missingProgramPath))
 	printTitle := `printf '\033]2;%s\033\\' "$1"; exec sleep 300`
 	server.open(testInstance, model.NoTicket, "sh", "-c", printTitle, "sh", "tagged-title")
 	server.tmux("new-window", "-d", "-t", sessionTarget(freeSessionName), "-n", "untagged", "sh", "-c", printTitle, "sh", "untagged-title")
@@ -596,7 +596,7 @@ func TestChooserShowsThePaneTitleOnlyForWindowsWithoutTag(t *testing.T) {
 
 	for key := range chooserKeys {
 		outer := newStoppedServer(t)
-		attach := strings.Join([]string{"env", "-u", "TMUX", tmuxProgram, "-S", server.socket, "attach-session", "-t", sessionTarget(freeSessionName)}, " ")
+		attach := strings.Join([]string{"env", "-u", "TMUX", tmuxProgram, "-S", server.testSocketPath, "attach-session", "-t", sessionTarget(freeSessionName)}, " ")
 		outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "120", "-y", "30", attach)
 		var client string
 		require.Eventually(t, func() bool {
@@ -704,15 +704,15 @@ func TestTitleHookRunsNoCommandFromTheTitle(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm")))
-	commandResult := filepath.Join(t.TempDir(), "ran")
-	commandTitle := "#(touch " + commandResult + ") $(touch " + commandResult + ")"
+	resultPath := filepath.Join(t.TempDir(), "ran")
+	commandTitle := "#(touch " + resultPath + ") $(touch " + resultPath + ")"
 
 	paneID, takenTitle := writeTitles(t, server, testInstance, []string{commandTitle, kittyQueryStep})
 
 	require.Eventually(t, func() bool {
 		return server.paneTitle(paneID) == takenTitle
 	}, waitTimeout, waitInterval)
-	require.NoFileExists(t, commandResult)
+	require.NoFileExists(t, resultPath)
 }
 
 // setupReportingProgram sets up the hooks with a script in place of
@@ -729,18 +729,18 @@ func setupReportingProgram(t *testing.T, server testServer) string {
 func setupScriptProgram(t *testing.T, server testServer, body string) string {
 	t.Helper()
 	dir := t.TempDir()
-	report := filepath.Join(dir, "report")
-	program := filepath.Join(dir, "mm")
-	script := fmt.Sprintf("#!/bin/sh\nreport='%s'\n%s", report, body)
-	require.NoError(t, os.WriteFile(program, []byte(script), 0o755))
-	require.NoError(t, server.Setup(testContext(t), program))
-	return report
+	reportPath := filepath.Join(dir, "report")
+	programPath := filepath.Join(dir, "mm")
+	script := fmt.Sprintf("#!/bin/sh\nreport='%s'\n%s", reportPath, body)
+	require.NoError(t, os.WriteFile(programPath, []byte(script), 0o755))
+	require.NoError(t, server.Setup(testContext(t), programPath))
+	return reportPath
 }
 
-func requireReportEndsWith(t *testing.T, report string, want string) {
+func requireReportEndsWith(t *testing.T, reportPath string, want string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		text, err := os.ReadFile(report)
+		text, err := os.ReadFile(reportPath)
 		return err == nil && strings.HasSuffix(string(text), want)
 	}, waitTimeout, waitInterval)
 }
@@ -748,27 +748,27 @@ func requireReportEndsWith(t *testing.T, report string, want string) {
 func TestHookReportsTheTagOfThePaneThatBecomesCurrent(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	report := setupReportingProgram(t, server)
+	reportPath := setupReportingProgram(t, server)
 
 	server.open(testInstance, model.NoTicket, longCommand...)
 	untagged := server.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", sessionTarget(freeSessionName), placeholderCommand)
 	server.tmux("select-window", "-t", untagged)
 	server.tmux("select-window", "-t", server.pane(testInstance).ID)
 
-	requireReportEndsWith(t, report, "[tmux][mark-seen][]\n[tmux][mark-seen]["+string(testInstance)+"]\n")
+	requireReportEndsWith(t, reportPath, "[tmux][mark-seen][]\n[tmux][mark-seen]["+string(testInstance)+"]\n")
 }
 
 func TestHookReportsTheTagWhenTheClientSwitchesTmuxSession(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	report := setupReportingProgram(t, server)
+	reportPath := setupReportingProgram(t, server)
 	server.tmux("set-hook", "-g", "-u", fmt.Sprintf("session-window-changed[%d]", hookSlot))
 	server.open(testInstance, model.NoTicket, longCommand...)
 
 	attachClient(t, server, baseSessionName)
-	requireReportEndsWith(t, report, "[tmux][mark-seen][]\n")
+	requireReportEndsWith(t, reportPath, "[tmux][mark-seen][]\n")
 	server.tmux("switch-client", "-t", sessionTarget(freeSessionName))
-	requireReportEndsWith(t, report, "[tmux][mark-seen][]\n[tmux][mark-seen]["+string(testInstance)+"]\n")
+	requireReportEndsWith(t, reportPath, "[tmux][mark-seen][]\n[tmux][mark-seen]["+string(testInstance)+"]\n")
 }
 
 // attachClient attaches a client of the server to the tmux session. The
@@ -777,7 +777,7 @@ func TestHookReportsTheTagWhenTheClientSwitchesTmuxSession(t *testing.T) {
 func attachClient(t *testing.T, server testServer, sessionName string) testServer {
 	t.Helper()
 	outer := newStoppedServer(t)
-	attach := "env -u TMUX " + tmuxProgram + " -S " + server.socket + " attach-session -t " + sessionTarget(sessionName)
+	attach := "env -u TMUX " + tmuxProgram + " -S " + server.testSocketPath + " attach-session -t " + sessionTarget(sessionName)
 	outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "100", "-y", "30", attach)
 	require.Eventually(t, func() bool {
 		return slices.Contains(outputLines(server.tmux("list-clients", "-F", "#{client_session}")), sessionName)
@@ -790,19 +790,19 @@ func attachClient(t *testing.T, server testServer, sessionName string) testServe
 // tag. It returns the report path.
 func setupVisibleProgram(t *testing.T, server testServer) string {
 	t.Helper()
-	helper, err := os.Executable()
+	helperPath, err := os.Executable()
 	require.NoError(t, err)
-	body := fmt.Sprintf("[ \"$2\" = mark-seen ] && [ -n \"$3\" ] || exit 0\nexec '%s' %s '%s' \"$report\" \"$@\"\n", helper, visibleMarker, server.socket)
+	body := fmt.Sprintf("[ \"$2\" = mark-seen ] && [ -n \"$3\" ] || exit 0\nexec '%s' %s '%s' \"$report\" \"$@\"\n", helperPath, visibleMarker, server.testSocketPath)
 	return setupScriptProgram(t, server, body)
 }
 
 // waitForReportLines waits until the report has at least count lines and
 // returns its lines.
-func waitForReportLines(t *testing.T, report string, count int) []string {
+func waitForReportLines(t *testing.T, reportPath string, count int) []string {
 	t.Helper()
 	var lines []string
 	require.Eventually(t, func() bool {
-		text, err := os.ReadFile(report)
+		text, err := os.ReadFile(reportPath)
 		lines = outputLines(string(text))
 		return err == nil && len(lines) >= count
 	}, waitTimeout, waitInterval, "the hooks ran the helper %d times", count)
@@ -812,24 +812,24 @@ func waitForReportLines(t *testing.T, report string, count int) []string {
 func TestHookSeesTheWindowThatBecomesCurrentAsVisible(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	report := setupVisibleProgram(t, server)
+	reportPath := setupVisibleProgram(t, server)
 	server.open(testInstance, model.NoTicket, longCommand...)
 	tagged := server.pane(testInstance).ID
 	untagged := server.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", sessionTarget(freeSessionName), placeholderCommand)
 	attachClient(t, server, baseSessionName)
 
 	server.tmux("switch-client", "-t", tagged)
-	waitForReportLines(t, report, 1)
+	waitForReportLines(t, reportPath, 1)
 	server.tmux("select-window", "-t", untagged)
 	server.tmux("select-window", "-t", tagged)
 
-	for _, line := range waitForReportLines(t, report, 2) {
+	for _, line := range waitForReportLines(t, reportPath, 2) {
 		require.Equal(t, string(testInstance)+" true <nil>", line)
 	}
 }
 
 func insideTmux(server testServer) *Server {
-	return &Server{socketPath: server.socket, isInsideTmux: true}
+	return &Server{socketPath: server.testSocketPath, isInsideTmux: true}
 }
 
 func TestIsRunningTellsWhetherTheServerAnswers(t *testing.T) {
@@ -868,12 +868,12 @@ func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	server.open(testInstance, testTicket, longCommand...)
-	program, err := os.Executable()
+	programPath, err := os.Executable()
 	require.NoError(t, err)
-	resultPath := filepath.Join(t.TempDir(), showResultFile)
+	resultPath := filepath.Join(t.TempDir(), showResultFileName)
 
 	outer := newStoppedServer(t)
-	show := strings.Join([]string{"env", "-u", "TMUX", program, showMarker, server.socket, string(testInstance), resultPath}, " ")
+	show := strings.Join([]string{"env", "-u", "TMUX", programPath, showMarker, server.testSocketPath, string(testInstance), resultPath}, " ")
 	outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "100", "-y", "30", show)
 	require.Eventually(t, func() bool {
 		return server.tmux("list-clients", "-F", "#{pane_id}") == server.pane(testInstance).ID
@@ -1004,9 +1004,9 @@ func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
 	userRight := "#{pane_title} user-right"
 	server.tmux("set-option", "-g", "status-right", userRight)
 
-	for _, program := range []string{"/old/mm", "/new/mm"} {
+	for _, programPath := range []string{"/old/mm", "/new/mm"} {
 		for range 2 {
-			require.NoError(t, server.Setup(testContext(t), program))
+			require.NoError(t, server.Setup(testContext(t), programPath))
 		}
 	}
 
@@ -1060,14 +1060,14 @@ func TestStatusLineShowsTheOutputOfAFailingCounterCommand(t *testing.T) {
 func TestRefreshStatusRunsTheCommandsOfTheStatusLineAgain(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	report := setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\necho run >> \"$report\"\n")
+	reportPath := setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\necho run >> \"$report\"\n")
 	server.tmux("set-option", "-g", "status-interval", "0")
 	attachClient(t, server, baseSessionName)
-	before := len(waitForReportLines(t, report, 1))
+	before := len(waitForReportLines(t, reportPath, 1))
 
 	require.NoError(t, server.RefreshStatus(testContext(t)))
 
-	waitForReportLines(t, report, before+1)
+	waitForReportLines(t, reportPath, before+1)
 }
 
 func TestRefreshStatusWithoutClientOrServerDoesNothing(t *testing.T) {

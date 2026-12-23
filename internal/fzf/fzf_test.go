@@ -44,7 +44,7 @@ const (
 	menuHeight     = 30
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
-	resultFile     = "result.json"
+	resultFileName = "result.json"
 	commandTimeout = 10 * time.Second
 	waitTimeout    = 15 * time.Second
 	waitInterval   = 20 * time.Millisecond
@@ -56,14 +56,14 @@ const (
 	// rowsFileVariable names the file of the rows that the rows helper
 	// prints in place of its own rows.
 	rowsFileVariable = "TEST_ROWS_FILE"
-	rowsFile         = "rows"
-	// pendingFile next to the rows file makes the check helper report a
-	// change. The rows helper removes it.
-	pendingFile = "pending"
-	// rowsRunsFile and checkRunsFile get one line for each run of the
-	// rows helper and of the check helper.
-	rowsRunsFile  = "rows-runs"
-	checkRunsFile = "check-runs"
+	rowsFileName     = "rows"
+	// pendingFileName names a file next to the rows file. The file makes
+	// the check helper report a change. The rows helper removes it.
+	pendingFileName = "pending"
+	// rowsRunsFileName and checkRunsFileName name the files that get one
+	// line for each run of the rows helper and of the check helper.
+	rowsRunsFileName  = "rows-runs"
+	checkRunsFileName = "check-runs"
 
 	testCheckInterval = 100 * time.Millisecond
 	// noFullReload is a full reload interval that no test outlasts.
@@ -99,13 +99,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func testConfig(program string) Config {
+func testConfig(programPath string) Config {
 	return Config{
 		Commands: Commands{
-			Rows:        []string{program, rowsMarker},
-			Preview:     []string{program, previewMarker},
-			Directories: []string{program, dirsMarker},
-			Check:       []string{program, checkMarker},
+			Rows:        []string{programPath, rowsMarker},
+			Preview:     []string{programPath, previewMarker},
+			Directories: []string{programPath, dirsMarker},
+			Check:       []string{programPath, checkMarker},
 		},
 		FieldSeparator:     testSeparator,
 		CheckInterval:      testCheckInterval,
@@ -136,11 +136,11 @@ func runHelper(args []string) int {
 	}
 	recordDir := args[0]
 	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4]}
-	program, err := os.Executable()
+	programPath, err := os.Executable()
 	if err != nil {
 		return 1
 	}
-	config := testConfig(program)
+	config := testConfig(programPath)
 	config.FullReloadInterval, err = time.ParseDuration(args[5])
 	if err != nil {
 		return 2
@@ -165,7 +165,7 @@ func runHelper(args []string) int {
 	if err != nil {
 		return 1
 	}
-	path := filepath.Join(recordDir, resultFile)
+	path := filepath.Join(recordDir, resultFileName)
 	if os.WriteFile(path+".new", content, 0o600) != nil || os.Rename(path+".new", path) != nil {
 		return 1
 	}
@@ -186,10 +186,10 @@ func printRows(args []string) int {
 	}
 	header := headerID + testSeparator + testHeader
 	rowsPath := os.Getenv(rowsFileVariable)
-	if countRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFile)) != nil {
+	if countRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFileName)) != nil {
 		return 1
 	}
-	err := os.Remove(filepath.Join(filepath.Dir(rowsPath), pendingFile))
+	err := os.Remove(filepath.Join(filepath.Dir(rowsPath), pendingFileName))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 1
 	}
@@ -223,17 +223,17 @@ func printCheck(args []string) int {
 		return 2
 	}
 	dir := filepath.Dir(os.Getenv(rowsFileVariable))
-	if countRun(filepath.Join(dir, checkRunsFile)) != nil {
+	if countRun(filepath.Join(dir, checkRunsFileName)) != nil {
 		return 1
 	}
-	_, err := os.Stat(filepath.Join(dir, pendingFile))
+	_, err := os.Stat(filepath.Join(dir, pendingFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
 	}
 	if err != nil {
 		return 1
 	}
-	fmt.Println(pendingFile)
+	fmt.Println(pendingFileName)
 	return 0
 }
 
@@ -295,9 +295,9 @@ func printPreview(args []string) int {
 }
 
 type menu struct {
-	t         *testing.T
-	socket    string
-	recordDir string
+	t          *testing.T
+	socketPath string
+	recordDir  string
 }
 
 // openMenu runs Run in the pane of a private tmux server and waits until
@@ -314,18 +314,18 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 		_, err := exec.LookPath(program)
 		require.NoError(t, err, "the tests need %s", program)
 	}
-	program, err := os.Executable()
+	programPath, err := os.Executable()
 	require.NoError(t, err)
-	m := menu{t: t, socket: filepath.Join(t.TempDir(), "tmux"), recordDir: t.TempDir()}
+	m := menu{t: t, socketPath: filepath.Join(t.TempDir(), "tmux"), recordDir: t.TempDir()}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
-		_ = exec.CommandContext(ctx, "tmux", "-S", m.socket, "kill-server").Run()
+		_ = exec.CommandContext(ctx, "tmux", "-S", m.socketPath, "kill-server").Run()
 	})
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
-		rowsFileVariable+"="+filepath.Join(m.recordDir, rowsFile),
-		program, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
+		rowsFileVariable+"="+filepath.Join(m.recordDir, rowsFileName),
+		programPath, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
 		interval.String())
 	m.waitForScreen(shownText)
 	return m
@@ -335,7 +335,7 @@ func (m menu) tmux(args ...string) string {
 	m.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", m.socket}, args...)...).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", m.socketPath}, args...)...).CombinedOutput()
 	require.NoError(m.t, err, "tmux %q: %s", args, output)
 	return string(output)
 }
@@ -378,7 +378,7 @@ func (m menu) pressKey(key string) {
 // and returns the choice.
 func (m menu) waitForChoice() Choice {
 	m.t.Helper()
-	path := filepath.Join(m.recordDir, resultFile)
+	path := filepath.Join(m.recordDir, resultFileName)
 	deadline := time.Now().Add(waitTimeout)
 	for time.Now().Before(deadline) {
 		content, err := os.ReadFile(path)
@@ -789,14 +789,14 @@ func testRow(name string) string {
 func (m menu) setRows(rows ...string) {
 	m.t.Helper()
 	m.setRowsUnseen(rows...)
-	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDir, pendingFile), nil, 0o600))
+	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDir, pendingFileName), nil, 0o600))
 }
 
 // setRowsUnseen makes the rows helper print the rows from now on. The
 // check helper does not report the change.
 func (m menu) setRowsUnseen(rows ...string) {
 	m.t.Helper()
-	path := filepath.Join(m.recordDir, rowsFile)
+	path := filepath.Join(m.recordDir, rowsFileName)
 	require.NoError(m.t, os.WriteFile(path+".new", []byte(strings.Join(rows, "\n")+"\n"), 0o600))
 	require.NoError(m.t, os.Rename(path+".new", path))
 }
@@ -815,9 +815,9 @@ func (m menu) runs(name string) int {
 // waitForChecks waits until the check helper ran count more times.
 func (m menu) waitForChecks(count int) {
 	m.t.Helper()
-	wanted := m.runs(checkRunsFile) + count
+	wanted := m.runs(checkRunsFileName) + count
 	m.waitFor(fmt.Sprintf("%d runs of the check", wanted), func(string) bool {
-		return m.runs(checkRunsFile) >= wanted
+		return m.runs(checkRunsFileName) >= wanted
 	})
 }
 
@@ -909,15 +909,15 @@ func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, mainList, "beta row")
 	m.waitForChecks(1)
-	rowsRuns := m.runs(rowsRunsFile)
+	rowsRuns := m.runs(rowsRunsFileName)
 	m.waitForChecks(2)
-	require.Equal(t, rowsRuns, m.runs(rowsRunsFile))
+	require.Equal(t, rowsRuns, m.runs(rowsRunsFileName))
 
 	m.setRows(testRow("delta"))
 	m.waitForScreen("delta row")
-	rowsRuns = m.runs(rowsRunsFile)
+	rowsRuns = m.runs(rowsRunsFileName)
 	m.waitForChecks(2)
-	require.Equal(t, rowsRuns, m.runs(rowsRunsFile), "the rows command ran once for the change")
+	require.Equal(t, rowsRuns, m.runs(rowsRunsFileName), "the rows command ran once for the change")
 }
 
 func TestFullReloadShowsRowsThatTheCheckMissed(t *testing.T) {
