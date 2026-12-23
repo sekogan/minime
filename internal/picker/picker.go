@@ -476,9 +476,9 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return Menu{}, true, p.showSession(ctx, model.SessionID(value), now)
 	case ticketRow:
 		return listOf(model.TicketID(value), menu.Mode), false, nil
-	case newFreeRow, newSessionRow:
+	case startFreeSessionRow, startTicketSessionRow:
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
-	case promptedRow:
+	case startPromptedSessionRow:
 		ticketID, prompt, err := promptOfRow(p.prompts, value)
 		if err != nil {
 			return Menu{}, false, err

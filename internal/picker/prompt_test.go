@@ -97,15 +97,15 @@ func TestRepeatedSessionPromptNameIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "entry 0")
 }
 
-func TestPromptedRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
+func TestStartPromptedSessionRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"develop", "a/b", "a%2Fb", "a:b", "a b", "a=b", "/", "%", ";", "ü\t;"} {
-		id := promptedRowID(promptTicket.ID, name)
+		id := startPromptedSessionRowID(promptTicket.ID, name)
 		require.NotContains(t, string(id), FieldSeparator)
 		require.NotContains(t, string(id), " ")
 		kind, value, err := parseRowID(id)
 		require.NoError(t, err, "%q", name)
-		require.Equal(t, promptedRow, kind)
+		require.Equal(t, startPromptedSessionRow, kind)
 		ticketID, parsed, err := parsePromptedValue(value)
 		require.NoError(t, err, "%q", name)
 		require.Equal(t, promptTicket.ID, ticketID, "%q", name)
@@ -122,17 +122,17 @@ func TestPromptRowsPrecedeTheCreateRowInTheirOrder(t *testing.T) {
 	f := promptFixture(t, "develop=/start-ticket-dev {ticket}", "explore=read {ticket}")
 	rows := printRows(t, f.list, ticketListOf(promptTicket.ID))
 	require.Equal(t, []RowID{
-		promptedRowID(promptTicket.ID, "develop"),
-		promptedRowID(promptTicket.ID, "explore"),
-		newSessionRowID(promptTicket.ID),
+		startPromptedSessionRowID(promptTicket.ID, "develop"),
+		startPromptedSessionRowID(promptTicket.ID, "explore"),
+		startTicketSessionRowID(promptTicket.ID),
 		updateTicketRowID(promptTicket.ID),
 		forgetTicketRowID(promptTicket.ID),
 	}, rowIDs(rows))
-	require.Contains(t, findRow(t, rows, promptedRowID(promptTicket.ID, "explore")).text, "explore")
+	require.Contains(t, findRow(t, rows, startPromptedSessionRowID(promptTicket.ID, "explore")).text, "explore")
 	for _, row := range printRows(t, f.list, sessionsMenu) {
 		kind, _, err := parseRowID(row.id)
 		require.NoError(t, err)
-		require.NotEqual(t, promptedRow, kind, "a free session has no prompt rows")
+		require.NotEqual(t, startPromptedSessionRow, kind, "a free session has no prompt rows")
 	}
 }
 
@@ -140,7 +140,7 @@ func TestPromptRowShowsACleanName(t *testing.T) {
 	t.Parallel()
 	f := promptFixture(t, "dev\x1b[31m\nop=go")
 	rows := printRows(t, f.list, ticketListOf(promptTicket.ID))
-	text := findRow(t, rows, promptedRowID(promptTicket.ID, "dev\x1b[31m\nop")).text
+	text := findRow(t, rows, startPromptedSessionRowID(promptTicket.ID, "dev\x1b[31m\nop")).text
 	require.NotContains(t, withoutColors(text), "\x1b")
 	require.NotContains(t, text, "\n")
 }
@@ -148,11 +148,11 @@ func TestPromptRowShowsACleanName(t *testing.T) {
 func TestPreviewOfAPromptRowShowsTheTextForTheTicket(t *testing.T) {
 	t.Parallel()
 	f := promptFixture(t, "develop=/start-ticket-dev {ticket}\x07")
-	lines := previewOf(t, f, promptedRowID(promptTicket.ID, "develop"), testWidth)
+	lines := previewOf(t, f, startPromptedSessionRowID(promptTicket.ID, "develop"), testWidth)
 	require.Contains(t, lines[0], "Choose a directory")
 	require.Contains(t, lines, "/start-ticket-dev PROJ-1188")
 
-	err := f.list.Preview(context.Background(), &bytes.Buffer{}, promptedRowID(promptTicket.ID, "gone"), testWidth, testHeight, testNow)
+	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, startPromptedSessionRowID(promptTicket.ID, "gone"), testWidth, testHeight, testNow)
 	require.ErrorIs(t, err, errUnknownSessionPrompt)
 }
 
@@ -164,7 +164,7 @@ func TestPromptRowStartsASessionWithItsTextAfterTheDirectoryMenu(t *testing.T) {
 	require.NoError(t, f.open(
 		switchMode,
 		accept("", ticketRowID(promptTicket.ID)),
-		accept("", promptedRowID(promptTicket.ID, "explore")),
+		accept("", startPromptedSessionRowID(promptTicket.ID, "explore")),
 		switchMode,
 		switchMode,
 		accept("", directoryRowID("/src/project")),
@@ -184,7 +184,7 @@ func TestPlainCreateRowStartsWithoutAPrompt(t *testing.T) {
 	require.NoError(t, f.open(
 		switchMode,
 		accept("", ticketRowID(promptTicket.ID)),
-		accept("", newSessionRowID(promptTicket.ID)),
+		accept("", startTicketSessionRowID(promptTicket.ID)),
 		accept("~/src", ""),
 	))
 	require.Equal(t, []startCall{{workDir: testHomeDir + "/src", ticketID: promptTicket.ID}}, f.launcher.starts)
@@ -193,7 +193,7 @@ func TestPlainCreateRowStartsWithoutAPrompt(t *testing.T) {
 func TestUnknownPromptNameIsAnErrorAndStartsNothing(t *testing.T) {
 	t.Parallel()
 	f := promptFixture(t, "develop=go")
-	err := f.open(switchMode, accept("", ticketRowID(promptTicket.ID)), accept("", promptedRowID(promptTicket.ID, "gone")))
+	err := f.open(switchMode, accept("", ticketRowID(promptTicket.ID)), accept("", startPromptedSessionRowID(promptTicket.ID, "gone")))
 	require.ErrorIs(t, err, errUnknownSessionPrompt)
 	require.Empty(t, f.launcher.starts)
 }

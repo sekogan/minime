@@ -96,9 +96,9 @@ func afterOperatingCommand(text string) string {
 	return ""
 }
 
-// cut returns the line cut to width characters. A cut line ends with
-// an ellipsis.
-func cut(line string, width int) string {
+// truncate returns the line cut to width characters. A cut line ends
+// with an ellipsis.
+func truncate(line string, width int) string {
 	if utf8.RuneCountInString(line) <= width {
 		return line
 	}
@@ -113,6 +113,6 @@ func padding(line string, width int) string {
 // fit returns the line cut or padded with spaces to width characters. A
 // cut line ends with an ellipsis.
 func fit(line string, width int) string {
-	cutLine := cut(line, width)
-	return cutLine + padding(cutLine, width)
+	truncated := truncate(line, width)
+	return truncated + padding(truncated, width)
 }

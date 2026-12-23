@@ -20,7 +20,7 @@ var errWrite = errors.New("write failed")
 func printDirectories(t *testing.T, f fixture, mode Mode, ticketID model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticketID))
+	require.NoError(t, f.list.WriteDirectories(context.Background(), &output, mode, ticketID))
 	rows := parseRows(t, output.String())
 	require.NotEmpty(t, rows)
 	return rows[0], rows[1:]
@@ -165,7 +165,7 @@ func TestWalkStopsWhenAWriteFails(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	f.directories.walked = []string{"/a", "/b", "/c", "/d"}
 
-	err := f.list.Directories(context.Background(), &failingWriter{failure: 3}, AllDirectories, model.NoTicket)
+	err := f.list.WriteDirectories(context.Background(), &failingWriter{failure: 3}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, errWrite)
 	require.Equal(t, 2, f.directories.visits)
 }
@@ -173,10 +173,10 @@ func TestWalkStopsWhenAWriteFails(t *testing.T) {
 func TestDirectoriesRejectABadModeAndAWalkWithoutAHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	err := f.list.Directories(context.Background(), &bytes.Buffer{}, "some", model.NoTicket)
+	err := f.list.WriteDirectories(context.Background(), &bytes.Buffer{}, "some", model.NoTicket)
 	require.ErrorIs(t, err, errBadMode)
 	withoutHome := NewList(f.store, f.refresher, f.screen, f.directories, "", nil, nil)
-	err = withoutHome.Directories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket)
+	err = withoutHome.WriteDirectories(context.Background(), &bytes.Buffer{}, AllDirectories, model.NoTicket)
 	require.ErrorIs(t, err, model.ErrMissingInput)
 	require.Empty(t, f.directories.roots)
 }

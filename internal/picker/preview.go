@@ -11,8 +11,8 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// Preview prints the preview of the row. It shows only what Enter opens.
-// For a live session it is the last lines of the visible text of its
+// WritePreview prints the preview of the row. It shows only what Enter
+// opens. For a live session it is the last lines of the visible text of its
 // window. They fill at most the height. For a stopped session it is its
 // transcript tail, a note if it stopped during a turn and one sentence
 // that says what Enter does. Long lines of the tail wrap at the width.
@@ -21,7 +21,7 @@ import (
 // terminal cells. For a row with a session prompt it is one sentence and
 // the text of the prompt. For any other row one sentence says what Enter
 // does.
-func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
+func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
 		return err
@@ -32,11 +32,11 @@ func (l *List) Preview(ctx context.Context, w io.Writer, row RowID, width, heigh
 		lines, err = l.sessionPreview(ctx, model.SessionID(value), width, height)
 	case ticketRow:
 		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
-	case newFreeRow:
+	case startFreeSessionRow:
 		lines = []string{"Choose a directory. Then start a new free session there."}
-	case newSessionRow:
+	case startTicketSessionRow:
 		lines = []string{fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there.", cleanLine(value))}
-	case promptedRow:
+	case startPromptedSessionRow:
 		lines, err = l.promptedPreview(value)
 	case forgetTicketRow:
 		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value))}
@@ -138,7 +138,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 	names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsByTicket(id))}
 	shape := ticketListTable(names.projects, width)
 	lines := []string{paint(quietColor, shape.header())}
-	for _, session := range ticketSessionRows(m, shape.middle, id, names, now) {
+	for _, session := range ticketSessionRows(m, shape.columns, id, names, now) {
 		lines = append(lines, session.text)
 	}
 	return lines, nil

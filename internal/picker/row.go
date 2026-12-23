@@ -18,16 +18,16 @@ type RowID string
 type rowKind string
 
 const (
-	sessionRow      rowKind = "session"
-	ticketRow       rowKind = "ticket"
-	newFreeRow      rowKind = "new-free"
-	newSessionRow   rowKind = "new-session"
-	promptedRow     rowKind = "new-prompted"
-	forgetTicketRow rowKind = "forget-ticket"
-	updateTicketRow rowKind = "update-ticket"
-	directoryRow    rowKind = "directory"
-	kindSeparator           = ":"
-	partSeparator           = "/"
+	sessionRow              rowKind = "session"
+	ticketRow               rowKind = "ticket"
+	startFreeSessionRow     rowKind = "new-free"
+	startTicketSessionRow   rowKind = "new-session"
+	startPromptedSessionRow rowKind = "new-prompted"
+	forgetTicketRow         rowKind = "forget-ticket"
+	updateTicketRow         rowKind = "update-ticket"
+	directoryRow            rowKind = "directory"
+	kindSeparator                   = ":"
+	partSeparator                   = "/"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -46,11 +46,11 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, newSessionRow, promptedRow, forgetTicketRow, updateTicketRow, directoryRow:
+	case sessionRow, ticketRow, startTicketSessionRow, startPromptedSessionRow, forgetTicketRow, updateTicketRow, directoryRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
-	case newFreeRow:
+	case startFreeSessionRow:
 		if value != "" {
 			return "", "", fmt.Errorf("%w %q: unexpected ID", errBadRow, row)
 		}
@@ -68,12 +68,12 @@ func ticketRowID(id model.TicketID) RowID {
 	return newRowID(ticketRow, string(id))
 }
 
-func newFreeRowID() RowID {
-	return newRowID(newFreeRow, "")
+func startFreeSessionRowID() RowID {
+	return newRowID(startFreeSessionRow, "")
 }
 
-func newSessionRowID(ticketID model.TicketID) RowID {
-	return newRowID(newSessionRow, string(ticketID))
+func startTicketSessionRowID(ticketID model.TicketID) RowID {
+	return newRowID(startTicketSessionRow, string(ticketID))
 }
 
 func forgetTicketRowID(ticketID model.TicketID) RowID {
@@ -88,16 +88,17 @@ func directoryRowID(path string) RowID {
 	return newRowID(directoryRow, path)
 }
 
-// promptedRowID returns the ID of the row that creates a session of the
-// ticket with the named session prompt. The ticket ID comes first. A
-// ticket ID never holds partSeparator. So the first one ends the ID.
-func promptedRowID(ticketID model.TicketID, prompt string) RowID {
-	return newRowID(promptedRow, string(ticketID)+partSeparator+prompt)
+// startPromptedSessionRowID returns the ID of the row that creates a
+// session of the ticket with the named session prompt. The ticket ID
+// comes first. A ticket ID never holds partSeparator. So the first one
+// ends the ID.
+func startPromptedSessionRowID(ticketID model.TicketID, prompt string) RowID {
+	return newRowID(startPromptedSessionRow, string(ticketID)+partSeparator+prompt)
 }
 
 // parsePromptedValue returns the ticket and the prompt name of the value
-// of a row of the kind promptedRow. A bad ticket ID and an empty name are
-// errors.
+// of a row of the kind startPromptedSessionRow. A bad ticket ID and an
+// empty name are errors.
 func parsePromptedValue(value string) (model.TicketID, string, error) {
 	ticket, prompt, found := strings.Cut(value, partSeparator)
 	if !found || !ticketIDPattern.MatchString(ticket) || prompt == "" {

@@ -119,11 +119,11 @@ func runPickerOpen(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	menu, err := newPicker(settings, program, server)
+	p, err := newPicker(settings, program, server)
 	if err != nil {
 		return err
 	}
-	return menu.Open(ctx, time.Now)
+	return p.Open(ctx, time.Now)
 }
 
 // shouldSetupTmux decides whether the picker sets up tmux before it
@@ -153,7 +153,7 @@ func runPickerRows(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Rows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
+	return list.WriteRows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
 }
 
 func runPickerDirectories(ctx context.Context, args []string) error {
@@ -168,7 +168,7 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Directories(ctx, os.Stdout, picker.Mode(args[0]), ticketID)
+	return list.WriteDirectories(ctx, os.Stdout, picker.Mode(args[0]), ticketID)
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
@@ -187,7 +187,7 @@ func runPickerPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return list.Preview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
+	return list.WritePreview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
 }
 
 // parseHeight reads a height in lines. It must be a positive decimal

@@ -26,13 +26,13 @@ const testWidth = 120
 // testHeight is the height of the preview in most tests.
 const testHeight = 40
 
-// printTable returns the header line and the rows that Rows prints for
+// printTable returns the header line and the rows that WriteRows prints for
 // the shown list and the width. The shown list is a view of the main list
 // or a ticket list.
 func printTable(t *testing.T, list *List, shown Menu, width int) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, list.Rows(context.Background(), &output, shown.Mode, shown.TicketID, width, testNow))
+	require.NoError(t, list.WriteRows(context.Background(), &output, shown.Mode, shown.TicketID, width, testNow))
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
 	rows := parseRows(t, output.String())
 	return rows[0], rows[1:]
@@ -52,7 +52,7 @@ func parseRows(t *testing.T, output string) []printedRow {
 	return rows
 }
 
-// tableLines returns the header and the object rows that Rows prints for
+// tableLines returns the header and the object rows that WriteRows prints for
 // the width. It leaves out the action rows and the colors.
 func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 	t.Helper()
@@ -67,19 +67,19 @@ func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 	return lines
 }
 
-// sessionsTableOf returns the table of the sessions view that Rows prints
-// at testWidth.
+// sessionsTableOf returns the table of the sessions view that WriteRows
+// prints at testWidth.
 func sessionsTableOf(f fixture) table {
 	return sessionsTable(f.store.model, f.list.projectNames(f.store.model.Sessions()), testWidth)
 }
 
 // ticketListTableOf returns the table of the ticket list of the ticket
-// that Rows prints at testWidth.
+// that WriteRows prints at testWidth.
 func ticketListTableOf(f fixture, ticketID model.TicketID) table {
 	return ticketListTable(f.list.projectNames(f.store.model.SessionsByTicket(ticketID)), testWidth)
 }
 
-// printRows returns the rows that Rows prints after the header line.
+// printRows returns the rows that WriteRows prints after the header line.
 func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 	t.Helper()
 	_, rows := printTable(t, list, shown, testWidth)
@@ -227,7 +227,7 @@ func TestSessionsViewHoldsEverySessionAndOneAction(t *testing.T) {
 	for _, s := range f.store.model.Sessions() {
 		findRow(t, rows, sessionRowID(s.ID))
 	}
-	findRow(t, rows, newFreeRowID())
+	findRow(t, rows, startFreeSessionRowID())
 }
 
 func TestTicketsViewHoldsOnlyEveryTicket(t *testing.T) {
@@ -246,7 +246,7 @@ func TestRowsRejectAModeThatIsNotAView(t *testing.T) {
 	f := orderFixture(t)
 	for _, mode := range []Mode{"", RecentDirectories, AllDirectories, "other"} {
 		for _, ticketID := range []model.TicketID{model.NoTicket, unreadTicket} {
-			err := f.list.Rows(context.Background(), &bytes.Buffer{}, mode, ticketID, testWidth, testNow)
+			err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, mode, ticketID, testWidth, testNow)
 			require.ErrorIs(t, err, errBadMode, "%q", mode)
 		}
 	}
@@ -328,7 +328,7 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 func TestActionRowIsLast(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	require.Equal(t, newFreeRowID(), rows[len(rows)-1].id)
+	require.Equal(t, startFreeSessionRowID(), rows[len(rows)-1].id)
 }
 
 func TestGroupWinsOverTheOrderOfIDsAndOverActivity(t *testing.T) {
@@ -358,7 +358,7 @@ func TestTicketListUsesTheSameGroups(t *testing.T) {
 		sessionRowID("working"),
 		sessionRowID("read-ready"),
 		sessionRowID("stopped"),
-		newSessionRowID(ticket.ID),
+		startTicketSessionRowID(ticket.ID),
 	)
 }
 
@@ -686,11 +686,11 @@ func TestStatusColumnsComeFirstAndTheNameComesLast(t *testing.T) {
 		sessionsMenu:               sessionsTableOf(f),
 		ticketListOf(unreadTicket): ticketListTableOf(f, unreadTicket),
 	} {
-		middle := shape.middle
-		require.Equal(t, nameHeader, middle[len(middle)-1].name, "%v", list)
+		columns := shape.columns
+		require.Equal(t, nameHeader, columns[len(columns)-1].name, "%v", list)
 		header, rows := printTable(t, f.list, list, testWidth)
 		names := []string{stateHeader, unreadMark, priorityHeader, ageHeader}
-		for _, c := range middle {
+		for _, c := range columns {
 			names = append(names, c.name)
 		}
 		for i := 1; i < len(names); i++ {
@@ -732,21 +732,21 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	rows := printRows(t, f.list, ticketListOf(unreadTicket))
 	require.Equal(t, []RowID{
 		sessionRowID("tied-unread"), sessionRowID("asking-read"),
-		newSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
+		startTicketSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
 	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
 	require.Contains(t, askingText, "prompt of asking-read")
 	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, ticketListOf(emptyTicket))
-	require.Equal(t, []RowID{newSessionRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
+	require.Equal(t, []RowID{startTicketSessionRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
 		"only a ticket without sessions can be forgotten")
 
 	rows = printRows(t, f.list, ticketListOf(stoppedTicket))
 	require.Contains(t, rowIDs(rows), updateTicketRowID(stoppedTicket))
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
-	err := f.list.Rows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testWidth, testNow)
+	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testWidth, testNow)
 	require.ErrorIs(t, err, model.ErrUnknownTicket)
 }
 
@@ -760,9 +760,9 @@ func TestProjectColumnStandsBeforeTheNameInTheSessionTables(t *testing.T) {
 		sessionsMenu:            sessionsTableOf(f),
 		ticketListOf(ticket.ID): ticketListTableOf(f, ticket.ID),
 	} {
-		middle := shape.middle
-		require.GreaterOrEqual(t, len(middle), 2, "%v", list)
-		require.Equal(t, projectHeader, middle[len(middle)-2].name, "%v", list)
+		columns := shape.columns
+		require.GreaterOrEqual(t, len(columns), 2, "%v", list)
+		require.Equal(t, projectHeader, columns[len(columns)-2].name, "%v", list)
 		header, rows := printTable(t, f.list, list, testWidth)
 		require.Less(t, strings.Index(header.text, projectHeader), strings.Index(header.text, nameHeader), "%q", header.text)
 		text := withoutColors(findRow(t, rows, sessionRowID(tied.ID)).text)
@@ -793,7 +793,7 @@ func TestProjectColumnFitsTheLongestNameUpToItsMaximum(t *testing.T) {
 	long.WorkDir = "/home/user/abcdefghijklmnopqrstuvwxyz"
 	f := newFixture(t, nil, []model.Session{long})
 	text := withoutColors(findRow(t, printRows(t, f.list, sessionsMenu), sessionRowID(long.ID)).text)
-	require.Contains(t, text, cut("abcdefghijklmnopqrstuvwxyz", maximumProjectWidth)+columnGap, "%q", text)
+	require.Contains(t, text, truncate("abcdefghijklmnopqrstuvwxyz", maximumProjectWidth)+columnGap, "%q", text)
 	require.NotContains(t, text, "abcdefghijklmnopqrstuvwxyz"[:maximumProjectWidth], "%q", text)
 }
 
@@ -805,8 +805,8 @@ func TestTicketListCountsOnlyTheProjectsOfItsTicket(t *testing.T) {
 	free := session("free", model.NoTicket, model.StateReady, time.Minute, false)
 	free.WorkDir = "/home/user/abcdefghijklmnopqrstuvwxyz"
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied, free})
-	require.Equal(t, maximumProjectWidth, sessionsTableOf(f).middle[1].width)
-	require.Equal(t, utf8.RuneCountInString(projectHeader), ticketListTableOf(f, ticket.ID).middle[0].width)
+	require.Equal(t, maximumProjectWidth, sessionsTableOf(f).columns[1].width)
+	require.Equal(t, utf8.RuneCountInString(projectHeader), ticketListTableOf(f, ticket.ID).columns[0].width)
 	header, _ := printTable(t, f.list, ticketListOf(ticket.ID), testWidth)
 	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), header.text)
 	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, testHeight)[0])
@@ -878,13 +878,13 @@ func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
 	for _, list := range []Menu{sessionsMenu, ticketListOf(long)} {
 		_, narrow := printTable(t, f.list, list, 0)
 		text := withoutColors(findRow(t, narrow, sessionRowID(named.ID)).text)
-		require.True(t, strings.HasSuffix(text, columnGap+cut(named.Name, minimumNameWidth)), "%q", text)
-		require.NotContains(t, text, cut(named.Name, minimumNameWidth+1), "%q", text)
+		require.True(t, strings.HasSuffix(text, columnGap+truncate(named.Name, minimumNameWidth)), "%q", text)
+		require.NotContains(t, text, truncate(named.Name, minimumNameWidth+1), "%q", text)
 	}
 	ticket, _ := f.store.model.Ticket(long)
 	_, narrow := printTable(t, f.list, ticketsMenu, 0)
 	text := withoutColors(findRow(t, narrow, ticketRowID(long)).text)
-	require.True(t, strings.HasSuffix(text, columnGap+cut(ticket.Title, minimumNameWidth)), "%q", text)
+	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minimumNameWidth)), "%q", text)
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
@@ -904,7 +904,7 @@ func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
 }
 
 // frameColumn is a column of a table as a test sees it. The frame and
-// the middle columns are all frameColumns. The gap comes before the
+// the columns after it are all frameColumns. The gap comes before the
 // column. The first column has no gap.
 type frameColumn struct {
 	name           string
@@ -921,7 +921,7 @@ func tableColumns(shape table) []frameColumn {
 		{name: priorityHeader, width: priorityWidth, gap: markGap},
 		{name: ageHeader, width: ageWidth, gap: markGap, isRightAligned: true},
 	}
-	for _, c := range shape.middle {
+	for _, c := range shape.columns {
 		all = append(all, frameColumn{name: c.name, width: c.width, gap: columnGap})
 	}
 	return all
@@ -1196,7 +1196,7 @@ func TestRowsAfterAFailedRefreshShowTheStoredModelAndReturnTheError(t *testing.T
 	f.refresher.err = errFake
 	var output bytes.Buffer
 
-	err := f.list.Rows(context.Background(), &output, SessionsView, model.NoTicket, testWidth, testNow)
+	err := f.list.WriteRows(context.Background(), &output, SessionsView, model.NoTicket, testWidth, testNow)
 
 	require.ErrorIs(t, err, errFake)
 	require.Contains(t, rowIDs(parseRows(t, output.String())), sessionRowID("working"))

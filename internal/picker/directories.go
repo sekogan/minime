@@ -37,9 +37,9 @@ type Directories interface {
 	Walk(ctx context.Context, root string, visit func(path string) error) error
 }
 
-// Directories prints the rows of the directory menu in the form of Rows.
-// The first line is the header. It names the mode. Each other line is the
-// row of one directory. Its text is the path.
+// WriteDirectories prints the rows of the directory menu in the form of
+// WriteRows. The first line is the header. It names the mode. Each other
+// line is the row of one directory. Its text is the path.
 //
 // RecentDirectories prints the distinct work directories of the sessions.
 // It prints at most maxRecentDirectories of them. A directory that no
@@ -51,10 +51,10 @@ type Directories interface {
 // in the order of the walk. Each row is written as soon as the walk finds
 // it. The walk stops when a write fails. The ticket is not used. An empty
 // home directory is an error. So is any other mode.
-func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticketID model.TicketID) error {
+func (l *List) WriteDirectories(ctx context.Context, w io.Writer, mode Mode, ticketID model.TicketID) error {
 	switch mode {
 	case RecentDirectories:
-		return l.recentDirectories(ctx, w, ticketID)
+		return l.writeRecentDirectories(ctx, w, ticketID)
 	case AllDirectories:
 		if l.home == "" {
 			return fmt.Errorf("%w: home directory", model.ErrMissingInput)
@@ -70,7 +70,7 @@ func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticketID
 	return fmt.Errorf("%w %q", errBadMode, mode)
 }
 
-func (l *List) recentDirectories(ctx context.Context, w io.Writer, ticketID model.TicketID) error {
+func (l *List) writeRecentDirectories(ctx context.Context, w io.Writer, ticketID model.TicketID) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err

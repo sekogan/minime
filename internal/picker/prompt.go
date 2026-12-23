@@ -102,7 +102,8 @@ func (p SessionPrompt) textFor(ticketID model.TicketID) string {
 }
 
 // promptOfRow returns the ticket and the session prompt of the value of
-// a row of the kind promptedRow. A name that no prompt has is an error.
+// a row of the kind startPromptedSessionRow. A name that no prompt has is an
+// error.
 func promptOfRow(prompts []SessionPrompt, value string) (model.TicketID, SessionPrompt, error) {
 	ticketID, name, err := parsePromptedValue(value)
 	if err != nil {
