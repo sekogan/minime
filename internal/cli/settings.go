@@ -47,12 +47,12 @@ const (
 )
 
 var (
-	errUnsetVariable    = errors.New("required environment variable is unset")
-	errRelativeBaseHome = errors.New("the base directory is not an absolute path")
-	errRelativeHome     = errors.New("the home directory is not an absolute path")
-	errEmptyConfig      = errors.New("the config file is empty")
-	errManyConfigs      = errors.New("the config file holds more than one YAML document")
-	errMissingConfigKey = errors.New("required key of the config file is missing")
+	errUnsetVariable     = errors.New("required environment variable is unset")
+	errRelativeBaseDir   = errors.New("the base directory is not an absolute path")
+	errRelativeHome      = errors.New("the home directory is not an absolute path")
+	errEmptyConfig       = errors.New("the config file is empty")
+	errMultipleDocuments = errors.New("the config file holds more than one YAML document")
+	errMissingConfigKey  = errors.New("required key of the config file is missing")
 )
 
 // config holds the checked settings of the config file.
@@ -92,31 +92,31 @@ func requiredVariable(lookup func(string) (string, bool), name string) (string, 
 	return value, nil
 }
 
-// readBaseHome returns the value of the variable if it is set and not
+// readBaseDir returns the value of the variable if it is set and not
 // empty. Otherwise it returns the fallback under HOME. The result must
 // be absolute.
-func readBaseHome(lookup func(string) (string, bool), variable, fallback string) (string, error) {
-	baseHome, ok := lookup(variable)
+func readBaseDir(lookup func(string) (string, bool), variable, fallback string) (string, error) {
+	baseDir, ok := lookup(variable)
 	name := variable
-	if !ok || baseHome == "" {
+	if !ok || baseDir == "" {
 		home, err := requiredVariable(lookup, homeVariable)
 		if err != nil {
 			return "", fmt.Errorf("%w. %s is unset too", err, variable)
 		}
-		baseHome = filepath.Join(home, fallback)
+		baseDir = filepath.Join(home, fallback)
 		name = homeVariable
 	}
-	if !filepath.IsAbs(baseHome) {
-		return "", fmt.Errorf("%w: %s gives %q", errRelativeBaseHome, name, baseHome)
+	if !filepath.IsAbs(baseDir) {
+		return "", fmt.Errorf("%w: %s gives %q", errRelativeBaseDir, name, baseDir)
 	}
-	return baseHome, nil
+	return baseDir, nil
 }
 
 // readDataDirectory returns "minime" under the data home. The data home
 // is XDG_DATA_HOME if it is set and not empty. Otherwise it is
 // ".local/share" under HOME. The data home must be absolute.
 func readDataDirectory(lookup func(string) (string, bool)) (string, error) {
-	dataHome, err := readBaseHome(lookup, dataHomeVariable, defaultDataHome)
+	dataHome, err := readBaseDir(lookup, dataHomeVariable, defaultDataHome)
 	if err != nil {
 		return "", err
 	}
@@ -129,7 +129,7 @@ func readDataDirectory(lookup func(string) (string, bool)) (string, error) {
 // under HOME. The config home must be absolute. This is the rule of
 // os.UserConfigDir.
 func readConfigPath(lookup func(string) (string, bool)) (string, error) {
-	configHome, err := readBaseHome(lookup, configHomeVariable, defaultConfigHome)
+	configHome, err := readBaseDir(lookup, configHomeVariable, defaultConfigHome)
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +185,7 @@ func parseConfig(content []byte) (config, error) {
 	var next yaml.Node
 	err = decoder.Decode(&next)
 	if !errors.Is(err, io.EOF) {
-		return config{}, errManyConfigs
+		return config{}, errMultipleDocuments
 	}
 	for _, required := range []struct {
 		key, value string

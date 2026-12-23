@@ -65,7 +65,7 @@ func promptNames(prompts []picker.SessionPrompt) []string {
 	return names
 }
 
-func TestBaseHomeIsTheVariableOrAFallbackUnderHome(t *testing.T) {
+func TestBaseDirIsTheVariableOrAFallbackUnderHome(t *testing.T) {
 	t.Parallel()
 	const variable, fallback = "XDG_TEST_HOME", "fallback"
 	for _, test := range []struct {
@@ -79,12 +79,12 @@ func TestBaseHomeIsTheVariableOrAFallbackUnderHome(t *testing.T) {
 		{environment: map[string]string{variable: "", homeVariable: "/home/user"}, want: "/home/user/fallback"},
 		{environment: map[string]string{}, err: errUnsetVariable},
 		{environment: map[string]string{variable: "", homeVariable: ""}, err: errUnsetVariable},
-		{environment: map[string]string{variable: "xdg", homeVariable: "/home/user"}, err: errRelativeBaseHome},
-		{environment: map[string]string{homeVariable: "home/user"}, err: errRelativeBaseHome},
+		{environment: map[string]string{variable: "xdg", homeVariable: "/home/user"}, err: errRelativeBaseDir},
+		{environment: map[string]string{homeVariable: "home/user"}, err: errRelativeBaseDir},
 	} {
-		baseHome, err := readBaseHome(lookupIn(test.environment), variable, fallback)
+		baseDir, err := readBaseDir(lookupIn(test.environment), variable, fallback)
 		require.ErrorIs(t, err, test.err, "%v", test.environment)
-		require.Equal(t, test.want, baseHome, "%v", test.environment)
+		require.Equal(t, test.want, baseDir, "%v", test.environment)
 		if errors.Is(test.err, errUnsetVariable) {
 			require.ErrorContains(t, err, variable)
 			require.ErrorContains(t, err, homeVariable)
@@ -193,7 +193,7 @@ func TestSecondYAMLDocumentIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, second := range []string{"---\n" + jiraConfigText, "---\nunknown: 1\n", "---\n"} {
 		_, err := parseConfig([]byte(jiraConfigText + second))
-		require.ErrorIs(t, err, errManyConfigs, "%q", second)
+		require.ErrorIs(t, err, errMultipleDocuments, "%q", second)
 	}
 }
 
