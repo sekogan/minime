@@ -100,6 +100,34 @@ func TestStartLineForEverySource(t *testing.T) {
 	}
 }
 
+func TestHooksOfABranchReplaceTheSessionInTheModel(t *testing.T) {
+	t.Parallel()
+	const ticketID model.TicketID = "PROJ-1"
+	oldID := model.SessionID(hookField(t, readHookInput(t, "session-end-resume"), "session_id").(string))
+	branchID := model.SessionID(hookField(t, readHookInput(t, "session-start-fork"), "session_id").(string))
+	m, err := model.New([]model.Ticket{{ID: ticketID}}, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, m.StartSession(oldID, "/work", ticketID, "", testInstance, at(0)))
+
+	log := newReportedLog(t)
+	log.report(t, "session-start-startup", 1)
+	log.report(t, "session-end-resume", 2)
+	log.report(t, "session-start-fork", 3)
+	for _, event := range log.events(t) {
+		require.NoError(t, m.Apply(testInstance, event))
+	}
+
+	branch, found := m.ForegroundSession(testInstance)
+	require.True(t, found)
+	require.Equal(t, branchID, branch.ID)
+	require.Equal(t, ticketID, branch.TicketID)
+	require.Equal(t, "build logs (Branch)", branch.Name)
+	old, found := m.Session(oldID)
+	require.True(t, found)
+	require.Equal(t, model.StateStopped, old.State)
+	require.Equal(t, ticketID, old.TicketID)
+}
+
 func TestStartLineCarriesTheSessionTitle(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)

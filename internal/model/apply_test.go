@@ -304,6 +304,82 @@ func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
 	require.ErrorIs(t, err, ErrSessionExists)
 }
 
+func TestForkInheritsTheDataOfThePreviousSession(t *testing.T) {
+	t.Parallel()
+	for _, ticketID := range []TicketID{ticketA, NoTicket} {
+		t.Run("ticket "+string(ticketID), func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, ticketID)
+			apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityBlocker})
+			m.AdvanceLog(instanceA, 100)
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceFork, SessionName: "work (Branch)"})
+
+			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+			fork := requireSession(t, m, sessionB)
+			require.Equal(t, instanceA, fork.InstanceID)
+			require.Equal(t, ticketID, fork.TicketID)
+			require.Equal(t, PriorityBlocker, fork.Priority)
+			require.Equal(t, workDirA, fork.WorkDir)
+			require.Equal(t, "work (Branch)", fork.Name)
+			require.False(t, fork.IsUnread())
+			require.Equal(t, Instance{ID: instanceA, LogOffset: 100, ForegroundSessionID: sessionB}, requireInstance(t, m, instanceA))
+		})
+	}
+}
+
+func TestEventsAfterAForkChangeOnlyTheNewSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceFork})
+	previous := requireSession(t, m, sessionA)
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionB, 2), PromptHead: "try another way"})
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 3), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
+
+	fork := requireSession(t, m, sessionB)
+	require.Equal(t, StateWorking, fork.State)
+	require.Equal(t, "try another way", fork.PromptHead)
+	require.Equal(t, ticketB, fork.TicketID)
+	require.Equal(t, PriorityMinor, fork.Priority)
+	require.Equal(t, previous, requireSession(t, m, sessionA))
+}
+
+func TestResumeAfterAForkGoesBackToTheOldSession(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceFork})
+	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 2), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 3), Source: StartSourceResume})
+
+	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
+	require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
+	fork := requireSession(t, m, sessionB)
+	require.Equal(t, StateStopped, fork.State)
+	require.Equal(t, ticketB, fork.TicketID)
+}
+
+func TestForkOfAKnownSessionKeepsItsOwnData(t *testing.T) {
+	t.Parallel()
+	for name, live := range map[string][]InstanceID{"stopped": {instanceA}, "live": {instanceA, instanceB}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newModelWithLiveSession(t, ticketA)
+			require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
+			require.NoError(t, m.StartSession(sessionB, "/work/b", ticketB, "", instanceB, at(1)))
+			apply(t, m, instanceB, PrioritySetEvent{EventHeader: header(sessionB, 1), Priority: PriorityMinor})
+			m.StopSessionsNotIn(live, at(2))
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 3), Source: StartSourceFork})
+
+			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+			known := requireSession(t, m, sessionB)
+			require.Equal(t, instanceA, known.InstanceID)
+			require.Equal(t, ticketB, known.TicketID)
+			require.Equal(t, PriorityMinor, known.Priority)
+			require.Equal(t, "/work/b", known.WorkDir)
+		})
+	}
+}
+
 func TestResumeOfAKnownSessionKeepsItsOwnTie(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
@@ -380,6 +456,7 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceStartup})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: "compact"})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 2), Source: StartSourceStartup})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 2), Source: "compact"})
 	require.Equal(t, before, m.Sessions())
 }
@@ -429,7 +506,7 @@ func TestStartOfTheCurrentSessionChangesOnlyTheNameForAnySource(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	moveToState(t, m, StateWorking, 1)
-	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, "compact"} {
+	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, StartSourceFork, "compact"} {
 		apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: source, SessionName: "named"})
 		session := requireSession(t, m, sessionA)
 		require.Equal(t, StateWorking, session.State)
@@ -593,6 +670,9 @@ func TestCleanStopOfAWorkingSessionIsNoStopDuringATurn(t *testing.T) {
 		},
 		"switch by /clear": func(t *testing.T, m *Model) {
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceClear})
+		},
+		"switch by /branch": func(t *testing.T, m *Model) {
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceFork})
 		},
 		"switch by /resume": func(t *testing.T, m *Model) {
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 4), Source: StartSourceResume})

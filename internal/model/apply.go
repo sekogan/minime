@@ -12,18 +12,22 @@ import (
 var ErrInvalidEvent = errors.New("invalid event")
 
 // Apply changes the model by one event from the log of this instance. An
-// event changes only the session that it names. A start by "/clear" or
-// "/resume" stops the foreground session and puts another session in its
-// place. The other sessions of the instance stay. If the instance has no
-// foreground session, no session stops. An event about a session outside
-// the instance changes nothing, except such a start. An event from an
-// unknown instance changes nothing too. Both happen after "/resume" in
-// another instance took the session away. A tie replaces the stored data
-// of its ticket. An end without a transcript removes the session, because
-// Claude Code cannot resume it. An end of a turn replaces the transcript
-// tail of the session. ChangedTranscriptTails returns it. A closed dialog
-// gives the session back the state it had before the dialog. It changes
-// nothing if another event changed the state in between.
+// event changes only the session that it names. A start by "/clear",
+// "/resume" or "/branch" stops the foreground session and puts another
+// session in its place. The source of a start by "/branch" is "fork". A
+// new session after "/clear" or "/branch" gets the ticket, the directory
+// and the priority of the stopped one. After "/resume" or "/branch" a
+// session that the model already holds keeps its own data. The other
+// sessions of the instance stay. If the instance has no foreground
+// session, no session stops. An event about a session outside the
+// instance changes nothing, except such a start. An event from an unknown
+// instance changes nothing too. Both happen after "/resume" in another
+// instance took the session away. A tie replaces the stored data of its
+// ticket. An end without a transcript removes the session, because Claude
+// Code cannot resume it. An end of a turn replaces the transcript tail of
+// the session. ChangedTranscriptTails returns it. A closed dialog gives
+// the session back the state it had before the dialog. It changes nothing
+// if another event changed the state in between.
 func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	if instanceID == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -158,19 +162,24 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 	if !hasForeground {
 		previous = others[0]
 	}
+	successor := Session{ID: event.SessionID, TicketID: previous.TicketID, WorkDir: previous.WorkDir, Priority: previous.Priority}
 	next, ok := m.sessions[event.SessionID]
 	switch event.Source {
 	case StartSourceClear:
 		if ok {
 			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
 		}
-		next = Session{ID: event.SessionID, TicketID: previous.TicketID, WorkDir: previous.WorkDir, Priority: previous.Priority}
+		next = successor
+	case StartSourceFork:
+		if !ok {
+			next = successor
+		}
 	case StartSourceResume:
 		if !ok {
 			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: previous.WorkDir}
 		}
 	default:
-		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
+		// TODO(design): a start with a source other than "clear", "resume" or "fork" that names another session. It changes nothing for now.
 		return nil
 	}
 	next.attach(instanceID)

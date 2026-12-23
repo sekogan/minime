@@ -88,9 +88,9 @@ func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
 	require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
 }
 
-func TestClearAndResumeStopOnlyTheForegroundSession(t *testing.T) {
+func TestClearResumeAndForkStopOnlyTheForegroundSession(t *testing.T) {
 	t.Parallel()
-	for _, source := range []StartSource{StartSourceClear, StartSourceResume} {
+	for _, source := range []StartSource{StartSourceClear, StartSourceResume, StartSourceFork} {
 		t.Run(string(source), func(t *testing.T) {
 			t.Parallel()
 			m := newSharedInstance(t)
@@ -128,18 +128,23 @@ func newInstanceWithoutAForegroundSession(t *testing.T) *Model {
 	return m
 }
 
-func TestClearWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *testing.T) {
+func TestClearOrForkWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *testing.T) {
 	t.Parallel()
-	m := newInstanceWithoutAForegroundSession(t)
-	remaining := m.LiveSessions()
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: StartSourceClear})
-	added := requireSession(t, m, sessionC)
-	require.Equal(t, ticketA, added.TicketID)
-	require.Equal(t, workDirA, added.WorkDir)
-	require.Equal(t, PriorityMajor, added.Priority)
-	require.Equal(t, sessionC, requireInstance(t, m, instanceA).ForegroundSessionID)
-	require.Equal(t, append(remaining, added), m.LiveSessions(), "no session stops")
-	requireInvariants(t, m)
+	for _, source := range []StartSource{StartSourceClear, StartSourceFork} {
+		t.Run(string(source), func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutAForegroundSession(t)
+			remaining := m.LiveSessions()
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: source})
+			added := requireSession(t, m, sessionC)
+			require.Equal(t, ticketA, added.TicketID)
+			require.Equal(t, workDirA, added.WorkDir)
+			require.Equal(t, PriorityMajor, added.Priority)
+			require.Equal(t, sessionC, requireInstance(t, m, instanceA).ForegroundSessionID)
+			require.Equal(t, append(remaining, added), m.LiveSessions(), "no session stops")
+			requireInvariants(t, m)
+		})
+	}
 }
 
 func TestResumeWithoutAForegroundSessionStopsNoSession(t *testing.T) {

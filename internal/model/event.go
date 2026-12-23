@@ -27,6 +27,7 @@ const (
 	StartSourceStartup StartSource = "startup"
 	StartSourceClear   StartSource = "clear"
 	StartSourceResume  StartSource = "resume"
+	StartSourceFork    StartSource = "fork"
 )
 
 // SessionStartedEvent says that a session started in the instance.

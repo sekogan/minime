@@ -8,3 +8,7 @@ observed on Claude Code 2.1.348. A background subagent asked for a Bash
 command. Claude Code ran PostToolBatch of the subagent after the user
 answered with a yes, a no or Esc. It ran no PostToolUse after a no or
 Esc.
+
+"session-start-fork.json" holds the fields that were observed on Claude
+Code 2.1.357 after "/branch". It leaves out the fields about the context
+size.
