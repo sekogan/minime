@@ -20,14 +20,21 @@ var ErrInvalidEvent = errors.New("invalid event")
 // session that the model already holds keeps its own data. The other
 // sessions of the instance stay. If the instance has no foreground
 // session, no session stops. An event about a session outside the
-// instance changes nothing, except such a start. An event from an unknown
-// instance changes nothing too. Both happen after "/resume" in another
-// instance took the session away. A tie replaces the stored data of its
-// ticket. An end without a transcript removes the session, because Claude
-// Code cannot resume it. An end of a turn replaces the transcript tail of
-// the session. ChangedTranscriptTails returns it. A closed dialog gives
-// the session back the state it had before the dialog. It changes nothing
-// if another event changed the state in between.
+// instance changes nothing, except such a start. This happens after
+// "/resume" in another instance took the session away. An event from an
+// unknown instance changes nothing too.
+//
+// An instance without a session gets a stopped session back when it
+// reports an event of it. The session becomes its foreground session and
+// the event applies. Any other start in such an instance changes nothing.
+// The model then knows no directory for a new session.
+//
+// A tie replaces the stored data of its ticket. An end without a
+// transcript removes the session, because Claude Code cannot resume it. An
+// end of a turn replaces the transcript tail of the session.
+// ChangedTranscriptTails returns it. A closed dialog gives the session back
+// the state it had before the dialog. It changes nothing if another event
+// changed the state in between.
 func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	if instanceID == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -39,6 +46,7 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 	if header.SessionID == "" {
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
 	}
+	m.returnSession(instanceID, event)
 	switch typed := event.(type) {
 	case SessionStartedEvent:
 		return m.applySessionStarted(instanceID, typed)
@@ -89,11 +97,32 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 			session.stop(typed.Time)
 			m.sessions[session.ID] = session
 		}
-		m.syncInstances()
+		m.clearLeftForegrounds()
 	default:
 		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
 	}
 	return nil
+}
+
+// returnSession gives the stopped session of the event back to an instance
+// without a session. A session that reports an event other than a start is
+// in a turn.
+func (m *Model) returnSession(instanceID InstanceID, event SessionEvent) {
+	header := event.header()
+	instance, ok := m.instances[instanceID]
+	session, found := m.sessions[header.SessionID]
+	if !ok || !found || session.IsLive() || len(m.sessionsByInstance(instanceID)) > 0 {
+		return
+	}
+	session.attach(instanceID)
+	session.setState(StateWorking, header.Time)
+	if _, isStart := event.(SessionStartedEvent); isStart {
+		session.setState(initialState(), header.Time)
+		session.markSeen(header.Time)
+	}
+	m.sessions[session.ID] = session
+	instance.ForegroundSessionID = session.ID
+	m.instances[instanceID] = instance
 }
 
 func (m *Model) changeSession(instanceID InstanceID, header EventHeader, change func(*Session)) {
@@ -108,6 +137,10 @@ func (m *Model) changeSession(instanceID InstanceID, header EventHeader, change 
 func (m *Model) sessionInInstance(id SessionID, instanceID InstanceID) (Session, bool) {
 	session, ok := m.sessions[id]
 	return session, ok && session.InstanceID == instanceID
+}
+
+func (m *Model) sessionsByInstance(id InstanceID) []Session {
+	return m.sessionsWhere(func(s Session) bool { return s.InstanceID == id })
 }
 
 var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}
@@ -154,7 +187,7 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 		m.sessions[session.ID] = session
 		return nil
 	}
-	others := m.sessionsWhere(func(s Session) bool { return s.InstanceID == instanceID })
+	others := m.sessionsByInstance(instanceID)
 	if len(others) == 0 {
 		return nil
 	}
@@ -183,9 +216,7 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 		return nil
 	}
 	next.attach(instanceID)
-	if event.Time.After(next.LastSeenAt) {
-		next.LastSeenAt = event.Time
-	}
+	next.markSeen(event.Time)
 	next.setNameIfSet(event.SessionName)
 	next.setState(initialState(), event.Time)
 	if hasForeground {
@@ -196,7 +227,7 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 	instance := m.instances[instanceID]
 	instance.ForegroundSessionID = next.ID
 	m.instances[instanceID] = instance
-	m.syncInstances()
+	m.clearLeftForegrounds()
 	return nil
 }
 

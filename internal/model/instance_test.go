@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInstanceLeavesTheModelWithItsLastSession(t *testing.T) {
+func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 	t.Parallel()
 	for name, leave := range map[string]func(t *testing.T, m *Model){
 		"end": func(t *testing.T, m *Model) {
@@ -16,9 +16,6 @@ func TestInstanceLeavesTheModelWithItsLastSession(t *testing.T) {
 		"end without a transcript": func(t *testing.T, m *Model) {
 			t.Helper()
 			apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1), HasNoTranscript: true})
-		},
-		"window is gone": func(_ *testing.T, m *Model) {
-			m.StopSessionsNotIn(nil, at(1))
 		},
 		"resume in another instance": func(t *testing.T, m *Model) {
 			t.Helper()
@@ -31,6 +28,10 @@ func TestInstanceLeavesTheModelWithItsLastSession(t *testing.T) {
 			m := newModelWithLiveSession(t, NoTicket)
 			m.AdvanceLog(instanceA, 42)
 			leave(t, m)
+			m.StopSessionsNotIn([]InstanceID{instanceA, instanceB}, at(3))
+			require.Equal(t, Instance{ID: instanceA, LogOffset: 42}, requireInstance(t, m, instanceA))
+			require.ErrorIs(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceA, at(3)), ErrInstanceInUse)
+			m.StopSessionsNotIn([]InstanceID{instanceB}, at(4))
 			_, found := m.Instance(instanceA)
 			require.False(t, found)
 			requireInvariants(t, m)
@@ -181,7 +182,7 @@ func TestInstanceWithoutAForegroundSessionIsNotFree(t *testing.T) {
 	require.ErrorIs(t, m.ResumeSession(sessionA, instanceA, at(2)), ErrInstanceInUse)
 }
 
-func TestSharedInstanceStaysUntilItsLastSessionEnds(t *testing.T) {
+func TestEndsInASharedInstanceKeepTheInstance(t *testing.T) {
 	t.Parallel()
 	for _, hasNoTranscript := range []bool{false, true} {
 		m := newSharedInstance(t)
@@ -190,8 +191,8 @@ func TestSharedInstanceStaysUntilItsLastSessionEnds(t *testing.T) {
 		require.True(t, requireSession(t, m, sessionB).IsLive())
 		requireInvariants(t, m)
 		apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionB, 2), HasNoTranscript: hasNoTranscript})
-		require.Empty(t, m.Instances())
-		requireInvariants(t, m)
+		require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
+		require.Empty(t, m.LiveSessions())
 	}
 }
 
@@ -222,4 +223,76 @@ func TestAttentionCountsKeepTheBackgroundSessionsOfExcludedInstances(t *testing.
 	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 1)})
 	require.Equal(t, AttentionCounts{Asking: 2}, m.AttentionCounts())
 	require.Equal(t, AttentionCounts{Asking: 1}, m.AttentionCounts(instanceA))
+}
+
+func newInstanceWithoutASession(t *testing.T) *Model {
+	t.Helper()
+	m, err := New(nil, []Instance{{ID: instanceA, LogOffset: 7}, {ID: instanceB, ForegroundSessionID: sessionB}}, []Session{
+		{ID: sessionA, WorkDir: workDirA, State: StateStopped, StateSince: at(0), HasStoppedDuringTurn: true},
+		{ID: sessionB, WorkDir: workDirA, State: StateReady, StateSince: at(0), InstanceID: instanceB},
+	})
+	require.NoError(t, err)
+	return m
+}
+
+func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) {
+	t.Parallel()
+	for name, testCase := range map[string]struct {
+		event      SessionEvent
+		want       SessionState
+		wantUnread bool
+	}{
+		"prompt":        {event: WorkStartedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
+		"dialog":        {event: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: StateAsking, wantUnread: true},
+		"closed dialog": {event: DialogClosedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
+		"turn end":      {event: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Done."}, want: StateReady, wantUnread: true},
+		"priority":      {event: PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, want: StateWorking},
+		"clear":         {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceClear}, want: StateReady},
+		"resume":        {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
+		"branch":        {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceFork}, want: StateReady},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutASession(t)
+			apply(t, m, instanceA, testCase.event)
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, instanceA, session.InstanceID)
+			require.Equal(t, testCase.want, session.State)
+			require.Equal(t, at(1), session.StateSince)
+			require.Equal(t, testCase.wantUnread, session.IsUnread())
+			require.False(t, session.HasStoppedDuringTurn)
+			require.Equal(t, Instance{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}, requireInstance(t, m, instanceA))
+		})
+	}
+}
+
+func TestEndInAnInstanceWithoutASessionKeepsTheSessionStopped(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutASession(t)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1), SessionName: "renamed"})
+	require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
+	require.Equal(t, "renamed", requireSession(t, m, sessionA).Name)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
+	_, found := m.Session(sessionA)
+	require.False(t, found)
+	require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
+}
+
+func TestInstanceWithoutASessionTakesNoLiveSession(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutASession(t)
+	before := m.Sessions()
+	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionB, 1)})
+	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, StartSourceFork} {
+		apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: source})
+	}
+	require.Equal(t, before, m.Sessions())
+}
+
+func TestInstanceWithASessionTakesNoStoppedSessionBack(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutASession(t)
+	before := m.Sessions()
+	apply(t, m, instanceB, WorkStartedEvent{EventHeader: header(sessionA, 1)})
+	require.Equal(t, before, m.Sessions())
 }

@@ -24,6 +24,8 @@ func TestInstancesAndSessionsChangeInEveryOrder(t *testing.T) {
 		"foreground b": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "b"}},
 			[]model.Session{liveSession("a", tiedInstance), liveSession("b", tiedInstance)}),
 		"no foreground": newModel(t, nil, []model.Instance{{ID: tiedInstance}}, []model.Session{liveSession("b", tiedInstance)}),
+		"no session": newModel(t, nil, []model.Instance{{ID: tiedInstance, LogOffset: 7}},
+			[]model.Session{{ID: "a", State: model.StateStopped, StateSince: startTime, LastSeenAt: startTime}}),
 		"two instances": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "a"}, {ID: otherInstance, ForegroundSessionID: "b"}},
 			[]model.Session{liveSession("a", tiedInstance), liveSession("b", otherInstance)}),
 		"swapped": newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: "b"}, {ID: otherInstance, ForegroundSessionID: "a"}},

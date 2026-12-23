@@ -426,8 +426,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 	require.Equal(t, instanceB, moved.InstanceID)
 	require.Equal(t, ticketA, moved.TicketID)
 	require.Equal(t, StateStopped, requireSession(t, m, sessionB).State)
-	_, found := m.ForegroundSession(instanceA)
-	require.False(t, found, "the model holds no session for the other instance")
+	require.Equal(t, Instance{ID: instanceA}, requireInstance(t, m, instanceA))
 
 	before := m.Sessions()
 	for _, event := range []SessionEvent{

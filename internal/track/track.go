@@ -69,9 +69,10 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
 // Then Refresh moves each live window that is not in the tmux session
-// that fits its foreground session. It removes each bridge directory
-// whose instance is not live. It reads only the logs of instances that
-// the model holds.
+// that fits its foreground session. It removes each instance without a
+// live pane from the model and removes its bridge directory. It reads only
+// the logs of instances that the model holds. An instance without a
+// session is one of them.
 //
 // A bridge directory without a log has no events yet. Claude Code has
 // not run a hook there yet.
@@ -122,7 +123,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 // PendingInstances returns the instances that the next Refresh has work
 // for. The bridge log of such an instance holds new events. Or the model
 // holds the instance, but it has no bridge directory. The next Refresh
-// then stops its sessions or returns an error. A log that cannot
+// then removes the instance or returns an error. A log that cannot
 // be read is an error. PendingInstances changes nothing and does not look
 // at tmux.
 func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
@@ -180,12 +181,8 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 // the log. skipped holds the errors of the skipped logs, without those
 // of missing bridge directories. err must undo the whole change.
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
-	for _, listed := range m.Instances() {
-		instanceID := listed.ID
-		instance, found := m.Instance(instanceID)
-		if !found {
-			continue
-		}
+	for _, instance := range m.Instances() {
+		instanceID := instance.ID
 		events, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
 			if _, ok := live[instanceID]; ok {

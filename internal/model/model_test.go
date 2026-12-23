@@ -78,20 +78,13 @@ func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
 
 func requireInvariants(t *testing.T, m *Model) {
 	t.Helper()
-	used := make(map[InstanceID]bool)
 	for _, session := range m.Sessions() {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
 			"session %q is %s with instance %q", session.ID, session.State, session.InstanceID)
-		if session.IsLive() {
-			used[session.InstanceID] = true
-		}
 		if !session.IsFree() {
 			_, found := m.Ticket(session.TicketID)
 			require.True(t, found, "session %q has unknown ticket %q", session.ID, session.TicketID)
 		}
-	}
-	for _, instance := range m.Instances() {
-		require.True(t, used[instance.ID], "instance %q has no session", instance.ID)
 	}
 	_, err := New(m.Tickets(), m.Instances(), m.Sessions())
 	require.NoError(t, err)

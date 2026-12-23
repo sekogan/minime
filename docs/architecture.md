@@ -138,6 +138,10 @@ This holds for a session that the user created outside "mm" too.
 Reason: the user switches sessions inside an instance. The picker must
 still show the session that each tracked instance runs.
 
+There is one exception. A session that is new to the model is not tracked
+if its instance has no session in the model. Reason: the model then knows
+no directory for it.
+
 Background agents of Claude Code must be off in the container. Reason:
 the bridge log does not say whether a session runs in the window or in
 the background. "mm" could then take a background session for the

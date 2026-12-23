@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"time"
 )
 
@@ -118,10 +119,8 @@ func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 	if !ok {
 		return fmt.Errorf("%w %q", ErrUnknownSession, id)
 	}
-	if now.After(session.LastSeenAt) {
-		session.LastSeenAt = now
-		m.sessions[id] = session
-	}
+	session.markSeen(now)
+	m.sessions[id] = session
 	return nil
 }
 
@@ -136,8 +135,9 @@ func (m *Model) AdvanceLog(instanceID InstanceID, next LogOffset) {
 	m.instances[instanceID] = instance
 }
 
-// StopSessionsNotIn stops each session whose instance is not in the list.
-// A session that was working records that it stopped during a turn.
+// StopSessionsNotIn stops each session whose instance is not in the list
+// and removes each such instance. A session that was working records that
+// it stopped during a turn.
 func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 	isLive := make(map[InstanceID]bool, len(live))
 	for _, instanceID := range live {
@@ -151,21 +151,13 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 			m.sessions[id] = session
 		}
 	}
-	m.syncInstances()
+	maps.DeleteFunc(m.instances, func(id InstanceID, _ Instance) bool { return !isLive[id] })
 }
 
-// syncInstances removes each instance without a session. It also clears
-// each foreground session that left its instance.
-func (m *Model) syncInstances() {
-	used := make(map[InstanceID]bool, len(m.instances))
-	for _, session := range m.sessions {
-		used[session.InstanceID] = true
-	}
+// clearLeftForegrounds clears each foreground session that left its
+// instance.
+func (m *Model) clearLeftForegrounds() {
 	for id, instance := range m.instances {
-		if !used[id] {
-			delete(m.instances, id)
-			continue
-		}
 		if _, found := m.sessionInInstance(instance.ForegroundSessionID, id); !found {
 			instance.ForegroundSessionID = ""
 			m.instances[id] = instance
@@ -207,6 +199,12 @@ func (s *Session) closeDialog(now time.Time) {
 		return
 	}
 	s.setState(s.StateBeforeDialog, now)
+}
+
+func (s *Session) markSeen(now time.Time) {
+	if now.After(s.LastSeenAt) {
+		s.LastSeenAt = now
+	}
 }
 
 func (s *Session) attach(instanceID InstanceID) {

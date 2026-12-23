@@ -23,8 +23,8 @@ type InstanceID string
 // LogOffset is a byte offset in the bridge log of an instance.
 type LogOffset int64
 
-// Instance is one running Claude Code. It is in the model as long as it
-// has a session.
+// Instance is one running Claude Code. It stays in the model until its
+// window is gone, also without a session.
 type Instance struct {
 	ID InstanceID
 	// LogOffset is the offset up to which the bridge log is applied.
