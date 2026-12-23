@@ -60,10 +60,10 @@ type Launcher interface {
 	// Start starts a new session in a new instance and returns the
 	// instance. NoTicket starts a free session. A prompt that is not
 	// empty is the first message of the session.
-	Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error)
+	Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error)
 	// Resume gives a stopped session a new instance and returns it. For a
 	// session that has an instance it returns that instance.
-	Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error)
+	Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 
 // Tickets looks up tickets in Jira.
@@ -241,11 +241,11 @@ type Menu struct {
 
 // listOf returns the ticket list of the ticket in the view. It returns
 // the main list in the view for NoTicket.
-func listOf(ticket model.TicketID, view Mode) Menu {
-	if ticket == model.NoTicket {
+func listOf(ticketID model.TicketID, view Mode) Menu {
+	if ticketID == model.NoTicket {
 		return Menu{Kind: MainList, Mode: view}
 	}
-	return Menu{Kind: TicketList, Ticket: ticket, Mode: view}
+	return Menu{Kind: TicketList, Ticket: ticketID, Mode: view}
 }
 
 // Chooser shows one menu to the user.
@@ -327,13 +327,13 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	if err != nil {
 		return err
 	}
-	current, err := p.screen.CurrentInstance(ctx)
+	currentID, err := p.screen.CurrentInstance(ctx)
 	if err != nil {
 		return err
 	}
-	if current != "" {
+	if currentID != "" {
 		err = p.store.Update(ctx, func(m *model.Model) error {
-			session, found := m.SessionOfInstance(current)
+			session, found := m.SessionOfInstance(currentID)
 			if !found {
 				return nil
 			}
@@ -427,8 +427,8 @@ func viewPrompt(view Mode) string {
 
 // ticketPrompt returns the prompt of a menu of the ticket. It names the
 // ticket before the prompt of the menu.
-func ticketPrompt(ticket model.TicketID, prompt string) string {
-	return cleanLine(string(ticket)) + " " + prompt
+func ticketPrompt(ticketID model.TicketID, prompt string) string {
+	return cleanLine(string(ticketID)) + " " + prompt
 }
 
 // accept acts on the row that the user chose in the menu. An empty row
@@ -461,11 +461,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return Menu{}, true, p.startSessionIn(ctx, directory, menu, now)
 	}
 	if row == "" {
-		ticket, err := p.acceptText(ctx, query)
+		ticketID, err := p.acceptText(ctx, query)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return listOf(ticket, menu.Mode), false, nil
+		return listOf(ticketID, menu.Mode), false, nil
 	}
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -479,11 +479,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case newFreeRow, newSessionRow:
 		return Menu{Kind: DirectoryMenu, Ticket: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case promptedRow:
-		ticket, prompt, err := promptOfRow(p.prompts, value)
+		ticketID, prompt, err := promptOfRow(p.prompts, value)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticket)}, false, nil
+		return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticketID)}, false, nil
 	case directoryRow:
 		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:
@@ -515,11 +515,11 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 		return fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
-		instance, err := p.launcher.Resume(ctx, id, now)
+		instanceID, err := p.launcher.Resume(ctx, id, now)
 		if err != nil {
 			return err
 		}
-		return p.screen.Show(ctx, instance)
+		return p.screen.Show(ctx, instanceID)
 	}
 	err = p.screen.Show(ctx, session.InstanceID)
 	if err != nil {
@@ -539,11 +539,11 @@ func (p *Picker) startSessionIn(ctx context.Context, directory string, menu Menu
 	if err != nil {
 		return err
 	}
-	instance, err := p.launcher.Start(ctx, resolved, menu.Ticket, menu.FirstMessage, now)
+	instanceID, err := p.launcher.Start(ctx, resolved, menu.Ticket, menu.FirstMessage, now)
 	if err != nil {
 		return err
 	}
-	return p.screen.Show(ctx, instance)
+	return p.screen.Show(ctx, instanceID)
 }
 
 // typedDirectory returns the path that the user typed in the directory

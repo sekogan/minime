@@ -301,9 +301,9 @@ type StoreReader interface {
 // Screen shows the windows of instances to the user.
 type Screen interface {
 	// Show shows the window of the instance to the user.
-	Show(ctx context.Context, instance model.InstanceID) error
+	Show(ctx context.Context, instanceID model.InstanceID) error
 	// Capture returns the visible text of the window of a live instance.
-	Capture(ctx context.Context, instance model.InstanceID) (string, error)
+	Capture(ctx context.Context, instanceID model.InstanceID) (string, error)
 	// CurrentInstance returns the instance whose window the user sees
 	// now. It is empty if the user sees no window of an instance.
 	CurrentInstance(ctx context.Context) (model.InstanceID, error)
@@ -354,15 +354,15 @@ type row struct {
 // Rows first brings the model up to date. A failed refresh does not stop
 // the rows. Rows then prints the rows of the stored model and returns
 // the error of the refresh.
-func (l *List) Rows(ctx context.Context, w io.Writer, view Mode, ticket model.TicketID, width int, now time.Time) error {
+func (l *List) Rows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
 	if !isView(view) {
 		return fmt.Errorf("%w %q", errBadMode, view)
 	}
 	refreshErr := l.refresher.Refresh(ctx, now)
-	return errors.Join(l.printRows(ctx, w, view, ticket, width, now), refreshErr)
+	return errors.Join(l.printRows(ctx, w, view, ticketID, width, now), refreshErr)
 }
 
-func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket model.TicketID, width int, now time.Time) error {
+func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err
@@ -370,14 +370,14 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticket mod
 	var shape table
 	var rows []row
 	switch {
-	case ticket != model.NoTicket:
+	case ticketID != model.NoTicket:
 		paneTitles, err := l.screen.PaneTitles(ctx)
 		if err != nil {
 			return err
 		}
-		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsOfTicket(ticket))}
+		names := sessionNames{paneTitles: paneTitles, projects: l.projectNames(m.SessionsOfTicket(ticketID))}
 		shape = ticketListTable(names.projects, width)
-		rows, err = ticketRows(m, shape.middle, ticket, l.prompts, names, now)
+		rows, err = ticketRows(m, shape.middle, ticketID, l.prompts, names, now)
 		if err != nil {
 			return err
 		}
@@ -471,25 +471,25 @@ func ticketHeader(ticket model.Ticket) []string {
 // ticketRows returns the rows of the ticket list. The sessions come
 // first. The action rows follow. A row for each session prompt comes
 // right before the row that creates a plain session.
-func ticketRows(m *model.Model, middle []column, ticket model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
-	if _, found := m.Ticket(ticket); !found {
-		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
+func ticketRows(m *model.Model, middle []column, ticketID model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
+	if _, found := m.Ticket(ticketID); !found {
+		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticketID)
 	}
-	rows := ticketSessionRows(m, middle, ticket, names, now)
+	rows := ticketSessionRows(m, middle, ticketID, names, now)
 	for _, prompt := range prompts {
-		rows = append(rows, actionRow(promptedRowID(ticket, prompt.name), "create a new session: "+cleanLine(prompt.name)+"..."))
+		rows = append(rows, actionRow(promptedRowID(ticketID, prompt.name), "create a new session: "+cleanLine(prompt.name)+"..."))
 	}
-	rows = append(rows, actionRow(newSessionRowID(ticket), "create a new session..."))
-	rows = append(rows, actionRow(updateTicketRowID(ticket), "update from Jira"))
-	if m.CanRemoveTicket(ticket) {
-		rows = append(rows, actionRow(forgetTicketRowID(ticket), "forget this ticket"))
+	rows = append(rows, actionRow(newSessionRowID(ticketID), "create a new session..."))
+	rows = append(rows, actionRow(updateTicketRowID(ticketID), "update from Jira"))
+	if m.CanRemoveTicket(ticketID) {
+		rows = append(rows, actionRow(forgetTicketRowID(ticketID), "forget this ticket"))
 	}
 	return rows, nil
 }
 
-func ticketSessionRows(m *model.Model, middle []column, ticket model.TicketID, names sessionNames, now time.Time) []row {
+func ticketSessionRows(m *model.Model, middle []column, ticketID model.TicketID, names sessionNames, now time.Time) []row {
 	var rows []row
-	for _, session := range m.SessionsOfTicket(ticket) {
+	for _, session := range m.SessionsOfTicket(ticketID) {
 		rows = append(rows, sessionListRow(middle, session, m.EffectivePriority(session), names, now))
 	}
 	sortRows(rows)

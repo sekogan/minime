@@ -90,32 +90,32 @@ func newFakeLogs() *fakeLogs {
 	}
 }
 
-func (l *fakeLogs) append(instance model.InstanceID, events ...model.SessionEvent) {
-	l.bridges[instance] = append(l.bridges[instance], events...)
+func (l *fakeLogs) append(instanceID model.InstanceID, events ...model.SessionEvent) {
+	l.bridges[instanceID] = append(l.bridges[instanceID], events...)
 }
 
 func (l *fakeLogs) Instances() ([]model.InstanceID, error) {
 	return slices.Sorted(maps.Keys(l.bridges)), nil
 }
 
-func (l *fakeLogs) Events(instance model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
-	l.reads[instance] = append(l.reads[instance], from)
-	events, ok := l.bridges[instance]
-	if !ok || l.logless[instance] {
-		return nil, from, fmt.Errorf("log of %q: %w", instance, fs.ErrNotExist)
+func (l *fakeLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
+	l.reads[instanceID] = append(l.reads[instanceID], from)
+	events, ok := l.bridges[instanceID]
+	if !ok || l.logless[instanceID] {
+		return nil, from, fmt.Errorf("log of %q: %w", instanceID, fs.ErrNotExist)
 	}
-	if l.badLog[instance] {
+	if l.badLog[instanceID] {
 		return nil, from, fmt.Errorf("line at offset %d: %w", from, errInjected)
 	}
 	return slices.Clone(events[from:]), model.LogOffset(len(events)), nil
 }
 
-func (l *fakeLogs) RemoveBridge(instance model.InstanceID) error {
+func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {
 	if l.removeErr != nil {
 		return l.removeErr
 	}
-	delete(l.bridges, instance)
-	l.removed = append(l.removed, instance)
+	delete(l.bridges, instanceID)
+	l.removed = append(l.removed, instanceID)
 	return nil
 }
 
@@ -129,8 +129,8 @@ type fakePanes struct {
 
 func newFakePanes(live ...model.InstanceID) *fakePanes {
 	panes := &fakePanes{ticketOf: map[model.InstanceID]model.TicketID{}, visible: map[model.InstanceID]bool{}}
-	for _, instance := range live {
-		panes.ticketOf[instance] = model.NoTicket
+	for _, instanceID := range live {
+		panes.ticketOf[instanceID] = model.NoTicket
 	}
 	return panes
 }
@@ -143,17 +143,17 @@ func (p *fakePanes) LiveInstances(context.Context) (map[model.InstanceID]model.T
 	return maps.Clone(p.ticketOf), nil
 }
 
-func (p *fakePanes) IsVisible(_ context.Context, instance model.InstanceID) (bool, error) {
-	p.calls = append(p.calls, "is-visible "+string(instance))
-	return p.visible[instance], nil
+func (p *fakePanes) IsVisible(_ context.Context, instanceID model.InstanceID) (bool, error) {
+	p.calls = append(p.calls, "is-visible "+string(instanceID))
+	return p.visible[instanceID], nil
 }
 
-func (p *fakePanes) MoveToTicket(_ context.Context, instance model.InstanceID, ticket model.TicketID) error {
-	p.calls = append(p.calls, "move "+string(instance))
+func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
+	p.calls = append(p.calls, "move "+string(instanceID))
 	if p.moveErr != nil {
 		return p.moveErr
 	}
-	p.ticketOf[instance] = ticket
+	p.ticketOf[instanceID] = ticketID
 	return nil
 }
 
@@ -171,16 +171,16 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	return f
 }
 
-func (f fixture) startSession(t *testing.T, id model.SessionID, instance model.InstanceID) {
+func (f fixture) startSession(t *testing.T, id model.SessionID, instanceID model.InstanceID) {
 	t.Helper()
 	require.NoError(t, f.store.Update(context.Background(), func(m *model.Model) error {
-		return m.StartSession(id, workDir, model.NoTicket, "", instance, at(0))
+		return m.StartSession(id, workDir, model.NoTicket, "", instanceID, at(0))
 	}))
-	f.logs.bridges[instance] = nil
+	f.logs.bridges[instanceID] = nil
 }
 
-func header(minute int, session model.SessionID) model.EventHeader {
-	return model.EventHeader{Time: at(minute), SessionID: session}
+func header(minute int, sessionID model.SessionID) model.EventHeader {
+	return model.EventHeader{Time: at(minute), SessionID: sessionID}
 }
 
 func TestRefreshAppliesEachNewLineOnce(t *testing.T) {

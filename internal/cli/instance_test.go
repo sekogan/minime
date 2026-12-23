@@ -36,9 +36,9 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 	program := buildProgram(t)
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	instance := model.InstanceID("k3f9")
+	instanceID := model.InstanceID("k3f9")
 	err := server.OpenWindow(ctx, tmux.Window{
-		Instance: instance,
+		Instance: instanceID,
 		Ticket:   model.NoTicket,
 		WorkDir:  t.TempDir(),
 		Command: []string{program, "instance", "run", "mm: the window message",
@@ -49,7 +49,7 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 	var pane tmux.Pane
 	require.Eventually(t, func() bool {
 		var found bool
-		pane, found, err = server.FindPane(ctx, instance)
+		pane, found, err = server.FindPane(ctx, instanceID)
 		return err == nil && found && pane.IsDead
 	}, tmuxTimeout, recordWaitPeriod)
 	require.Equal(t, "3", strings.TrimSpace(runTmux(t, socket, "display-message", "-p", "-t", pane.ID, "#{pane_dead_status}")))

@@ -24,8 +24,8 @@ func at(minutes int) time.Time {
 	return startTime.Add(time.Duration(minutes) * time.Minute)
 }
 
-func header(session SessionID, minutes int) EventHeader {
-	return EventHeader{Time: at(minutes), SessionID: session}
+func header(sessionID SessionID, minutes int) EventHeader {
+	return EventHeader{Time: at(minutes), SessionID: sessionID}
 }
 
 func newEmptyModel(t *testing.T) *Model {
@@ -35,13 +35,13 @@ func newEmptyModel(t *testing.T) *Model {
 	return m
 }
 
-func newModelWithLiveSession(t *testing.T, ticket TicketID) *Model {
+func newModelWithLiveSession(t *testing.T, ticketID TicketID) *Model {
 	t.Helper()
 	m := newEmptyModel(t)
-	if ticket != NoTicket {
-		require.NoError(t, m.AddTicket(Ticket{ID: ticket, Title: "title of " + string(ticket), Type: "Bug"}))
+	if ticketID != NoTicket {
+		require.NoError(t, m.AddTicket(Ticket{ID: ticketID, Title: "title of " + string(ticketID), Type: "Bug"}))
 	}
-	require.NoError(t, m.StartSession(sessionA, workDirA, ticket, "", instanceA, at(0)))
+	require.NoError(t, m.StartSession(sessionA, workDirA, ticketID, "", instanceA, at(0)))
 	requireInvariants(t, m)
 	return m
 }
@@ -53,9 +53,9 @@ func requireSession(t *testing.T, m *Model, id SessionID) Session {
 	return session
 }
 
-func apply(t *testing.T, m *Model, instance InstanceID, event SessionEvent) {
+func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
 	t.Helper()
-	require.NoError(t, m.Apply(instance, event))
+	require.NoError(t, m.Apply(instanceID, event))
 	requireInvariants(t, m)
 }
 
@@ -66,8 +66,8 @@ func requireInvariants(t *testing.T, m *Model) {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
 			"session %q is %s with instance %q", session.ID, session.State, session.InstanceID)
 		if session.IsLive() {
-			other, ok := holders[session.InstanceID]
-			require.False(t, ok, "instance %q holds %q and %q", session.InstanceID, other, session.ID)
+			otherID, ok := holders[session.InstanceID]
+			require.False(t, ok, "instance %q holds %q and %q", session.InstanceID, otherID, session.ID)
 			holders[session.InstanceID] = session.ID
 		} else {
 			require.Zero(t, session.LogOffset, "stopped session %q", session.ID)

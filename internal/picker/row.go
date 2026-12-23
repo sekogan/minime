@@ -72,16 +72,16 @@ func newFreeRowID() RowID {
 	return newRowID(newFreeRow, "")
 }
 
-func newSessionRowID(ticket model.TicketID) RowID {
-	return newRowID(newSessionRow, string(ticket))
+func newSessionRowID(ticketID model.TicketID) RowID {
+	return newRowID(newSessionRow, string(ticketID))
 }
 
-func forgetTicketRowID(ticket model.TicketID) RowID {
-	return newRowID(forgetTicketRow, string(ticket))
+func forgetTicketRowID(ticketID model.TicketID) RowID {
+	return newRowID(forgetTicketRow, string(ticketID))
 }
 
-func updateTicketRowID(ticket model.TicketID) RowID {
-	return newRowID(updateTicketRow, string(ticket))
+func updateTicketRowID(ticketID model.TicketID) RowID {
+	return newRowID(updateTicketRow, string(ticketID))
 }
 
 func directoryRowID(path string) RowID {
@@ -91,8 +91,8 @@ func directoryRowID(path string) RowID {
 // promptedRowID returns the ID of the row that creates a session of the
 // ticket with the named session prompt. The ticket ID comes first. A
 // ticket ID never holds partSeparator. So the first one ends the ID.
-func promptedRowID(ticket model.TicketID, prompt string) RowID {
-	return newRowID(promptedRow, string(ticket)+partSeparator+prompt)
+func promptedRowID(ticketID model.TicketID, prompt string) RowID {
+	return newRowID(promptedRow, string(ticketID)+partSeparator+prompt)
 }
 
 // parsePromptedValue returns the ticket and the prompt name of the value

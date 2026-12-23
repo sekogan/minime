@@ -75,8 +75,8 @@ func sessionsTableOf(f fixture) table {
 
 // ticketListTableOf returns the table of the ticket list of the ticket
 // that Rows prints at testWidth.
-func ticketListTableOf(f fixture, ticket model.TicketID) table {
-	return ticketListTable(f.list.projectNames(f.store.model.SessionsOfTicket(ticket)), testWidth)
+func ticketListTableOf(f fixture, ticketID model.TicketID) table {
+	return ticketListTable(f.list.projectNames(f.store.model.SessionsOfTicket(ticketID)), testWidth)
 }
 
 // printRows returns the rows that Rows prints after the header line.
@@ -123,8 +123,8 @@ func isGlyph(r rune) bool {
 
 // ticketListOf returns the ticket list of the ticket. The view of a
 // ticket list does not change its rows.
-func ticketListOf(ticket model.TicketID) Menu {
-	return ticketList(ticket, SessionsView)
+func ticketListOf(ticketID model.TicketID) Menu {
+	return ticketList(ticketID, SessionsView)
 }
 
 func rowIDs(rows []printedRow) []RowID {
@@ -245,8 +245,8 @@ func TestRowsRejectAModeThatIsNotAView(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, mode := range []Mode{"", RecentDirectories, AllDirectories, "other"} {
-		for _, ticket := range []model.TicketID{model.NoTicket, unreadTicket} {
-			err := f.list.Rows(context.Background(), &bytes.Buffer{}, mode, ticket, testWidth, testNow)
+		for _, ticketID := range []model.TicketID{model.NoTicket, unreadTicket} {
+			err := f.list.Rows(context.Background(), &bytes.Buffer{}, mode, ticketID, testWidth, testNow)
 			require.ErrorIs(t, err, errBadMode, "%q", mode)
 		}
 	}
@@ -319,9 +319,9 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 	f := orderFixture(t)
 	rows := printRows(t, f.list, ticketsMenu)
 	shape := ticketsTable(f.store.model, testWidth)
-	for ticket, count := range map[model.TicketID]string{unreadTicket: "2", stoppedTicket: "1", emptyTicket: "0"} {
-		cell := namedCell(shape, sessionsHeader, findRow(t, rows, ticketRowID(ticket)).text)
-		require.Equal(t, count, strings.TrimSpace(cell), "%q", ticket)
+	for ticketID, count := range map[model.TicketID]string{unreadTicket: "2", stoppedTicket: "1", emptyTicket: "0"} {
+		cell := namedCell(shape, sessionsHeader, findRow(t, rows, ticketRowID(ticketID)).text)
+		require.Equal(t, count, strings.TrimSpace(cell), "%q", ticketID)
 	}
 }
 
@@ -994,13 +994,13 @@ var allPriorities = append([]model.Priority{model.NoPriority}, model.Priorities.
 
 // sessionsOfEveryPriority returns a live and a stopped session of each
 // priority. Each is tied to the ticket.
-func sessionsOfEveryPriority(ticket model.TicketID) []model.Session {
+func sessionsOfEveryPriority(ticketID model.TicketID) []model.Session {
 	var sessions []model.Session
 	for _, priority := range allPriorities {
 		name := "priority-" + string(priority)
 		sessions = append(sessions,
-			withPriority(session(name+"-live", ticket, model.StateWorking, time.Minute, true), priority),
-			withPriority(session(name+"-stopped", ticket, model.StateStopped, time.Hour, false), priority),
+			withPriority(session(name+"-live", ticketID, model.StateWorking, time.Minute, true), priority),
+			withPriority(session(name+"-stopped", ticketID, model.StateStopped, time.Hour, false), priority),
 		)
 	}
 	return sessions

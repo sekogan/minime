@@ -97,20 +97,20 @@ func (p SessionPrompt) Name() string {
 
 // textFor returns the text of the prompt with the ticket ID in place of
 // each placeholder.
-func (p SessionPrompt) textFor(ticket model.TicketID) string {
-	return strings.ReplaceAll(p.text, ticketPlaceholder, string(ticket))
+func (p SessionPrompt) textFor(ticketID model.TicketID) string {
+	return strings.ReplaceAll(p.text, ticketPlaceholder, string(ticketID))
 }
 
 // promptOfRow returns the ticket and the session prompt of the value of
 // a row of the kind promptedRow. A name that no prompt has is an error.
 func promptOfRow(prompts []SessionPrompt, value string) (model.TicketID, SessionPrompt, error) {
-	ticket, name, err := parsePromptedValue(value)
+	ticketID, name, err := parsePromptedValue(value)
 	if err != nil {
 		return model.NoTicket, SessionPrompt{}, err
 	}
 	for _, prompt := range prompts {
 		if prompt.name == name {
-			return ticket, prompt, nil
+			return ticketID, prompt, nil
 		}
 	}
 	return model.NoTicket, SessionPrompt{}, fmt.Errorf("%w %q", errUnknownSessionPrompt, name)

@@ -203,13 +203,13 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 
 // FindPane returns the pane that carries the tag of the instance. It
 // returns false if no pane carries it or if no tmux server runs.
-func (s *Server) FindPane(ctx context.Context, instance model.InstanceID) (Pane, bool, error) {
-	err := checkName(instance, errBadInstance)
+func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pane, bool, error) {
+	err := checkName(instanceID, errBadInstance)
 	if err != nil {
 		return Pane{}, false, err
 	}
 	output, err := s.run(ctx, "list-panes", "-a",
-		"-f", "#{==:#{"+tagOption+"},"+string(instance)+"}",
+		"-f", "#{==:#{"+tagOption+"},"+string(instanceID)+"}",
 		"-F", "#{pane_id} #{pane_dead} #{window_active} #{session_attached} #{session_name}")
 	if errors.Is(err, errNoServer) {
 		return Pane{}, false, nil
@@ -223,7 +223,7 @@ func (s *Server) FindPane(ctx context.Context, instance model.InstanceID) (Pane,
 		return Pane{}, false, nil
 	case 1:
 	default:
-		return Pane{}, false, fmt.Errorf("%w %q: %q", errSharedTag, instance, lines)
+		return Pane{}, false, fmt.Errorf("%w %q: %q", errSharedTag, instanceID, lines)
 	}
 	fields := strings.SplitN(lines[0], fieldSeparator, 5)
 	if len(fields) != 5 {
@@ -247,8 +247,8 @@ func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.
 		return nil, err
 	}
 	tickets := make(map[model.InstanceID]model.TicketID, len(sessionNames))
-	for instance, name := range sessionNames {
-		tickets[instance] = ticketOfSessionName(name)
+	for instanceID, name := range sessionNames {
+		tickets[instanceID] = ticketOfSessionName(name)
 	}
 	return tickets, nil
 }
@@ -282,19 +282,19 @@ func (s *Server) valuesOfLivePanes(ctx context.Context, format string) (map[mode
 		if fields[0] == flagTrue {
 			continue
 		}
-		instance := model.InstanceID(fields[1])
-		if _, ok := values[instance]; ok {
-			return nil, fmt.Errorf("%w %q", errSharedTag, instance)
+		instanceID := model.InstanceID(fields[1])
+		if _, ok := values[instanceID]; ok {
+			return nil, fmt.Errorf("%w %q", errSharedTag, instanceID)
 		}
-		values[instance] = fields[2]
+		values[instanceID] = fields[2]
 	}
 	return values, nil
 }
 
 // IsVisible reports whether an attached client shows the window of the
 // instance now.
-func (s *Server) IsVisible(ctx context.Context, instance model.InstanceID) (bool, error) {
-	pane, found, err := s.FindPane(ctx, instance)
+func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bool, error) {
+	pane, found, err := s.FindPane(ctx, instanceID)
 	if err != nil {
 		return false, err
 	}
@@ -305,12 +305,12 @@ func (s *Server) IsVisible(ctx context.Context, instance model.InstanceID) (bool
 // the ticket. NoTicket means the tmux session "free". It creates the tmux
 // session if it does not exist. It does nothing if the window is there
 // already or if no pane carries the tag.
-func (s *Server) MoveToTicket(ctx context.Context, instance model.InstanceID, ticket model.TicketID) error {
-	sessionName, err := sessionNameOf(ticket)
+func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
+	sessionName, err := sessionNameOf(ticketID)
 	if err != nil {
 		return err
 	}
-	pane, found, err := s.FindPane(ctx, instance)
+	pane, found, err := s.FindPane(ctx, instanceID)
 	if err != nil || !found || pane.SessionName == sessionName {
 		return err
 	}
@@ -354,8 +354,8 @@ func (s *Server) IsRunning(ctx context.Context) (bool, error) {
 // the active one. Inside tmux it switches the client of the caller.
 // Outside tmux it attaches the terminal of the caller and returns when
 // the terminal detaches. A pane that is dead is shown too.
-func (s *Server) Show(ctx context.Context, instance model.InstanceID) error {
-	pane, err := s.requirePane(ctx, instance)
+func (s *Server) Show(ctx context.Context, instanceID model.InstanceID) error {
+	pane, err := s.requirePane(ctx, instanceID)
 	if err != nil {
 		return err
 	}
@@ -377,13 +377,13 @@ func (s *Server) Show(ctx context.Context, instance model.InstanceID) error {
 // Capture returns the visible text of the pane of the instance, without
 // colors. A dead pane is an error. Some builds of tmux end the server
 // when a client reads a dead pane.
-func (s *Server) Capture(ctx context.Context, instance model.InstanceID) (string, error) {
-	pane, err := s.requirePane(ctx, instance)
+func (s *Server) Capture(ctx context.Context, instanceID model.InstanceID) (string, error) {
+	pane, err := s.requirePane(ctx, instanceID)
 	if err != nil {
 		return "", err
 	}
 	if pane.IsDead {
-		return "", fmt.Errorf("%w %q", errDeadPane, instance)
+		return "", fmt.Errorf("%w %q", errDeadPane, instanceID)
 	}
 	return s.run(ctx, "capture-pane", "-p", "-t", pane.ID)
 }
@@ -402,13 +402,13 @@ func (s *Server) CurrentInstance(ctx context.Context) (model.InstanceID, error) 
 	return model.InstanceID(strings.TrimSpace(output)), nil
 }
 
-func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pane, error) {
-	pane, found, err := s.FindPane(ctx, instance)
+func (s *Server) requirePane(ctx context.Context, instanceID model.InstanceID) (Pane, error) {
+	pane, found, err := s.FindPane(ctx, instanceID)
 	if err != nil {
 		return Pane{}, err
 	}
 	if !found {
-		return Pane{}, fmt.Errorf("%w %q", errNoPane, instance)
+		return Pane{}, fmt.Errorf("%w %q", errNoPane, instanceID)
 	}
 	return pane, nil
 }
@@ -558,15 +558,15 @@ func isNoServerMessage(message string) bool {
 		strings.HasSuffix(message, "(No such file or directory)")
 }
 
-func sessionNameOf(ticket model.TicketID) (string, error) {
-	if ticket == model.NoTicket {
+func sessionNameOf(ticketID model.TicketID) (string, error) {
+	if ticketID == model.NoTicket {
 		return freeSessionName, nil
 	}
-	err := checkName(ticket, errBadTicket)
+	err := checkName(ticketID, errBadTicket)
 	if err != nil {
 		return "", err
 	}
-	return string(ticket), nil
+	return string(ticketID), nil
 }
 
 func ticketOfSessionName(name string) model.TicketID {

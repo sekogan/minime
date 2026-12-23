@@ -67,7 +67,7 @@ type Bridges interface {
 	// CreateBridge creates the bridge directory of the instance with an
 	// empty log and the settings of the container. It returns the path of
 	// the directory on the host. An existing directory is an error.
-	CreateBridge(instance model.InstanceID, settings ContainerSettings) (string, error)
+	CreateBridge(instanceID model.InstanceID, settings ContainerSettings) (string, error)
 }
 
 // ContainerSettings are the values that the commands inside the
@@ -172,49 +172,49 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 // A prompt that is not empty is the first message of the session. It
 // stands after a second ArgumentSeparator. So Claude Code never reads it
 // as an option. The prompt does not change the name.
-func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
-	session := newSessionID()
-	instance := newInstanceID()
+func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
+	sessionID := newSessionID()
+	instanceID := newInstanceID()
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		name := newSessionName(m, ticket)
-		err := m.StartSession(session, workDir, ticket, name, instance, now)
+		name := newSessionName(m, ticketID)
+		err := m.StartSession(sessionID, workDir, ticketID, name, instanceID, now)
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: ticket, WorkDir: workDir, Session: session}, claudeStart{name: name, prompt: prompt})
+		return l.openInstance(ctx, Window{Instance: instanceID, Ticket: ticketID, WorkDir: workDir, Session: sessionID}, claudeStart{name: name, prompt: prompt})
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
 	}
-	return instance, nil
+	return instanceID, nil
 }
 
 // Resume gives a stopped session a new instance and returns the
 // instance. The session keeps its ID, its ticket and its directory. For
 // a session that has an instance, Resume opens no window and returns
 // that instance. Resume writes the model as Start does.
-func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {
-	var instance model.InstanceID
+func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		stored, found := m.Session(session)
+		stored, found := m.Session(sessionID)
 		if !found {
-			return fmt.Errorf("%w %q", model.ErrUnknownSession, session)
+			return fmt.Errorf("%w %q", model.ErrUnknownSession, sessionID)
 		}
 		if stored.IsLive() {
-			instance = stored.InstanceID
+			instanceID = stored.InstanceID
 			return nil
 		}
-		instance = newInstanceID()
-		err := m.ResumeSession(session, instance, now)
+		instanceID = newInstanceID()
+		err := m.ResumeSession(sessionID, instanceID, now)
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{Instance: instance, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: session, IsResume: true}, claudeStart{})
+		return l.openInstance(ctx, Window{Instance: instanceID, Ticket: stored.TicketID, WorkDir: stored.WorkDir, Session: sessionID, IsResume: true}, claudeStart{})
 	})
 	if err != nil {
-		return "", fmt.Errorf("resume session %q: %w", session, err)
+		return "", fmt.Errorf("resume session %q: %w", sessionID, err)
 	}
-	return instance, nil
+	return instanceID, nil
 }
 
 // claudeStart holds the session name and the first message that a new
@@ -265,8 +265,8 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 }
 
 // newSessionName returns the name for a new session of the ticket.
-func newSessionName(m *model.Model, ticket model.TicketID) string {
-	stored, found := m.Ticket(ticket)
+func newSessionName(m *model.Model, ticketID model.TicketID) string {
+	stored, found := m.Ticket(ticketID)
 	if !found {
 		return ""
 	}
@@ -275,7 +275,7 @@ func newSessionName(m *model.Model, ticket model.TicketID) string {
 		return ""
 	}
 	taken := map[string]bool{}
-	for _, session := range m.SessionsOfTicket(ticket) {
+	for _, session := range m.SessionsOfTicket(ticketID) {
 		taken[session.Name] = true
 	}
 	name := numberedName(title, "")

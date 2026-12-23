@@ -119,7 +119,7 @@ func (r *Reporter) CurrentSession() (model.SessionID, error) {
 	if err != nil {
 		return "", err
 	}
-	var current model.SessionID
+	var currentID model.SessionID
 	for {
 		end := bytes.IndexByte(text, lineSeparator)
 		if end < 0 {
@@ -130,35 +130,35 @@ func (r *Reporter) CurrentSession() (model.SessionID, error) {
 			return "", fmt.Errorf("%s: line %q: %w", r.logPath, text[:end], err)
 		}
 		if started, ok := event.(model.SessionStartedEvent); ok {
-			current = started.SessionID
+			currentID = started.SessionID
 		}
 		text = text[end+1:]
 	}
-	if current == "" {
+	if currentID == "" {
 		return "", fmt.Errorf("%s: %w", r.logPath, errNoSession)
 	}
-	return current, nil
+	return currentID, nil
 }
 
 // Tie appends the "ticket" line of the session.
-func (r *Reporter) Tie(session model.SessionID, ticket model.Ticket, now time.Time) error {
+func (r *Reporter) Tie(sessionID model.SessionID, ticket model.Ticket, now time.Time) error {
 	return r.appendEvent(model.TicketTiedEvent{
-		EventHeader: model.EventHeader{Time: now, SessionID: session},
+		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
 		Ticket:      ticket,
 	})
 }
 
 // Untie appends the "untie" line of the session.
-func (r *Reporter) Untie(session model.SessionID, now time.Time) error {
+func (r *Reporter) Untie(sessionID model.SessionID, now time.Time) error {
 	return r.appendEvent(model.TicketUntiedEvent{
-		EventHeader: model.EventHeader{Time: now, SessionID: session},
+		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
 	})
 }
 
 // SetPriority appends the "priority" line of the session.
-func (r *Reporter) SetPriority(session model.SessionID, priority model.Priority, now time.Time) error {
+func (r *Reporter) SetPriority(sessionID model.SessionID, priority model.Priority, now time.Time) error {
 	return r.appendEvent(model.PrioritySetEvent{
-		EventHeader: model.EventHeader{Time: now, SessionID: session},
+		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
 		Priority:    priority,
 	})
 }
@@ -296,7 +296,7 @@ func lastRunes(text string, count int) string {
 	return string(runes[len(runes)-count:])
 }
 
-func (r *Reporter) isAfterDialog(session model.SessionID, agent string) (bool, error) {
+func (r *Reporter) isAfterDialog(sessionID model.SessionID, agent string) (bool, error) {
 	last, err := readLastLine(r.logPath)
 	if err != nil || last == nil {
 		return false, err
@@ -306,7 +306,7 @@ func (r *Reporter) isAfterDialog(session model.SessionID, agent string) (bool, e
 		return false, fmt.Errorf("%s: last line %q: %w", r.logPath, last, err)
 	}
 	dialog, ok := event.(model.DialogOpenedEvent)
-	return ok && dialog.SessionID == session && dialog.AgentID == agent, nil
+	return ok && dialog.SessionID == sessionID && dialog.AgentID == agent, nil
 }
 
 func (r *Reporter) appendEvent(event model.SessionEvent) error {

@@ -73,14 +73,14 @@ func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) e
 	return nil
 }
 
-func (s *fakeStore) sessionOf(t *testing.T, instance model.InstanceID) model.Session {
+func (s *fakeStore) sessionOf(t *testing.T, instanceID model.InstanceID) model.Session {
 	t.Helper()
 	for _, session := range s.sessions {
-		if session.InstanceID == instance {
+		if session.InstanceID == instanceID {
 			return session
 		}
 	}
-	require.Failf(t, "no session", "instance %q", instance)
+	require.Failf(t, "no session", "instance %q", instanceID)
 	return model.Session{}
 }
 
@@ -92,16 +92,16 @@ type fakeBridges struct {
 	err           error
 }
 
-func (b *fakeBridges) CreateBridge(instance model.InstanceID, settings ContainerSettings) (string, error) {
+func (b *fakeBridges) CreateBridge(instanceID model.InstanceID, settings ContainerSettings) (string, error) {
 	if !b.store.isUpdating {
 		b.isOutsideLock = true
 	}
 	if b.err != nil {
 		return "", b.err
 	}
-	b.created = append(b.created, instance)
+	b.created = append(b.created, instanceID)
 	b.settings = append(b.settings, settings)
-	return filepath.Join(bridgeRoot, string(instance)), nil
+	return filepath.Join(bridgeRoot, string(instanceID)), nil
 }
 
 type fakeWindows struct {
@@ -199,29 +199,29 @@ func requireJiraSettings(t *testing.T, settings []ContainerSettings) {
 func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
+	instanceID, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	f.requireBridgeAndWindowInsideTheUpdate(t)
 
-	session := f.store.sessionOf(t, instance)
+	session := f.store.sessionOf(t, instanceID)
 	require.Regexp(t, uuidPattern, string(session.ID))
-	require.Regexp(t, instancePattern, string(instance))
+	require.Regexp(t, instancePattern, string(instanceID))
 	require.Equal(t, testTicketID, session.TicketID)
 	require.Equal(t, testWorkDir, session.WorkDir)
 	require.Equal(t, "Fix timeout", session.Name)
 	require.Equal(t, at(5), session.LastSeenAt)
-	require.Equal(t, []model.InstanceID{instance}, f.bridges.created)
+	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
 	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
-	require.Equal(t, instance, window.Instance)
+	require.Equal(t, instanceID, window.Instance)
 	require.Equal(t, testTicketID, window.Ticket)
 	require.Equal(t, testWorkDir, window.WorkDir)
 	require.Equal(t, session.ID, window.Session)
 	require.False(t, window.IsResume)
 	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
-	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instance)))
+	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
 	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, SessionIDOption, string(session.ID), NameOption + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
@@ -241,25 +241,25 @@ func TestEachStartGetsNewIDs(t *testing.T) {
 func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	instance, err := f.launcher.Resume(context.Background(), stoppedSession, at(5))
+	instanceID, err := f.launcher.Resume(context.Background(), stoppedSession, at(5))
 	require.NoError(t, err)
 	f.requireBridgeAndWindowInsideTheUpdate(t)
 
-	session := f.store.sessionOf(t, instance)
+	session := f.store.sessionOf(t, instanceID)
 	require.Equal(t, stoppedSession, session.ID)
 	require.True(t, session.IsLive())
-	require.NotEqual(t, liveInstance, instance)
-	require.Equal(t, []model.InstanceID{instance}, f.bridges.created)
+	require.NotEqual(t, liveInstance, instanceID)
+	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
 	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
-	require.Equal(t, instance, window.Instance)
+	require.Equal(t, instanceID, window.Instance)
 	require.Equal(t, testTicketID, window.Ticket)
 	require.Equal(t, "/work/stopped", window.WorkDir)
 	require.Equal(t, stoppedSession, window.Session)
 	require.True(t, window.IsResume)
-	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instance)))
+	requireMounts(t, window.Command, filepath.Join(bridgeRoot, string(instanceID)))
 	require.Equal(t, []string{PluginDirOption, ContainerPluginDirectory, ResumeOption, string(stoppedSession)},
 		claudeArguments(t, window.Command))
 }
@@ -268,9 +268,9 @@ func TestResumeOfALiveSessionReturnsItsInstanceAndOpensNoWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	before := slices.Clone(f.store.sessions)
-	instance, err := f.launcher.Resume(context.Background(), liveSession, at(5))
+	instanceID, err := f.launcher.Resume(context.Background(), liveSession, at(5))
 	require.NoError(t, err)
-	require.Equal(t, liveInstance, instance)
+	require.Equal(t, liveInstance, instanceID)
 	require.Empty(t, f.bridges.created)
 	require.Empty(t, f.windows.opened)
 	require.Equal(t, before, f.store.sessions)
@@ -289,9 +289,9 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 		f := newFixture(t)
 		f.windows.err = errInjected
 		before := slices.Clone(f.store.sessions)
-		instance, err := launch(f.launcher)
+		instanceID, err := launch(f.launcher)
 		require.ErrorIs(t, err, errInjected, name)
-		require.Empty(t, instance, name)
+		require.Empty(t, instanceID, name)
 		require.Equal(t, before, f.store.sessions, name)
 		require.Len(t, f.bridges.created, 1, name)
 	}
@@ -353,8 +353,8 @@ func TestBridgeDirectoryThatCannotBeMountedOpensNoWindow(t *testing.T) {
 
 type relativeBridges struct{}
 
-func (relativeBridges) CreateBridge(instance model.InstanceID, _ ContainerSettings) (string, error) {
-	return filepath.Join("bridges", string(instance)), nil
+func (relativeBridges) CreateBridge(instanceID model.InstanceID, _ ContainerSettings) (string, error) {
+	return filepath.Join("bridges", string(instanceID)), nil
 }
 
 func nameArguments(command []string) []string {
@@ -369,7 +369,7 @@ func nameArguments(command []string) []string {
 
 func startedName(t *testing.T, f fixture) string {
 	t.Helper()
-	instance, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
+	instanceID, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
 	require.NoError(t, err)
 	window := f.windows.opened[len(f.windows.opened)-1]
 	names := nameArguments(claudeArguments(t, window.Command))
@@ -378,7 +378,7 @@ func startedName(t *testing.T, f fixture) string {
 		require.Len(t, names, 1)
 		name = strings.TrimPrefix(names[0], NameOption+"=")
 	}
-	require.Equal(t, name, f.store.sessionOf(t, instance).Name)
+	require.Equal(t, name, f.store.sessionOf(t, instanceID).Name)
 	return name
 }
 
@@ -507,17 +507,17 @@ func TestStartsOneAfterAnotherGetDistinctNames(t *testing.T) {
 func TestPromptStandsAfterASecondSeparatorAtTheEnd(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
-		ticket model.TicketID
-		prompt string
-		name   string
+		ticketID model.TicketID
+		prompt   string
+		name     string
 	}{
-		{ticket: testTicketID, prompt: "/start-ticket-dev PROJ-1234", name: "Fix timeout"},
-		{ticket: testTicketID, prompt: "-x --resume", name: "Fix timeout"},
-		{ticket: testTicketID, prompt: "--", name: "Fix timeout"},
-		{ticket: model.NoTicket, prompt: "hello"},
+		{ticketID: testTicketID, prompt: "/start-ticket-dev PROJ-1234", name: "Fix timeout"},
+		{ticketID: testTicketID, prompt: "-x --resume", name: "Fix timeout"},
+		{ticketID: testTicketID, prompt: "--", name: "Fix timeout"},
+		{ticketID: model.NoTicket, prompt: "hello"},
 	} {
 		f := newFixture(t)
-		instance, err := f.launcher.Start(context.Background(), testWorkDir, test.ticket, test.prompt, at(5))
+		instanceID, err := f.launcher.Start(context.Background(), testWorkDir, test.ticketID, test.prompt, at(5))
 		require.NoError(t, err)
 		arguments := claudeArguments(t, f.windows.opened[0].Command)
 		require.Equal(t, []string{ArgumentSeparator, test.prompt}, arguments[len(arguments)-2:], "%q", test.prompt)
@@ -527,7 +527,7 @@ func TestPromptStandsAfterASecondSeparatorAtTheEnd(t *testing.T) {
 		} else {
 			require.Equal(t, []string{NameOption + "=" + test.name}, names, "%q", test.prompt)
 		}
-		require.Equal(t, test.name, f.store.sessionOf(t, instance).Name)
+		require.Equal(t, test.name, f.store.sessionOf(t, instanceID).Name)
 	}
 }
 

@@ -398,11 +398,11 @@ func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Cho
 
 // ticketArguments returns the ticket as the last argument of a command.
 // NoTicket gives no argument.
-func ticketArguments(ticket model.TicketID) ([]string, error) {
-	if ticket == model.NoTicket {
+func ticketArguments(ticketID model.TicketID) ([]string, error) {
+	if ticketID == model.NoTicket {
 		return nil, nil
 	}
-	argument := []string{string(ticket)}
+	argument := []string{string(ticketID)}
 	return argument, checkArguments(argument)
 }
 

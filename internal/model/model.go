@@ -238,10 +238,10 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
 		}
 		if session.IsLive() {
-			other, ok := instances[session.InstanceID]
+			otherID, ok := instances[session.InstanceID]
 			if ok {
 				return nil, fmt.Errorf("%w: %q and %q are both in instance %q",
-					ErrInstanceInUse, other, session.ID, session.InstanceID)
+					ErrInstanceInUse, otherID, session.ID, session.InstanceID)
 			}
 			instances[session.InstanceID] = session.ID
 		}

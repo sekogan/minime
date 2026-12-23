@@ -271,9 +271,9 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	return f
 }
 
-func (f launchFixture) waitForRecord(t *testing.T, instance model.InstanceID) standInRecord {
+func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) standInRecord {
 	t.Helper()
-	path := filepath.Join(f.recordDirectory, string(instance)+recordSuffix)
+	path := filepath.Join(f.recordDirectory, string(instanceID)+recordSuffix)
 	errorPath := filepath.Join(f.recordDirectory, standInErrorFile+recordSuffix)
 	deadline := time.Now().Add(recordWaitTimeout)
 	for time.Now().Before(deadline) {
@@ -291,16 +291,16 @@ func (f launchFixture) waitForRecord(t *testing.T, instance model.InstanceID) st
 		}
 		time.Sleep(recordWaitPeriod)
 	}
-	require.FailNow(t, "the stand-in wrote no record", "instance %q", instance)
+	require.FailNow(t, "the stand-in wrote no record", "instance %q", instanceID)
 	return standInRecord{}
 }
 
-func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, instance model.InstanceID, sessionOption string, session model.SessionID) {
+func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, instanceID model.InstanceID, sessionOption string, sessionID model.SessionID) {
 	t.Helper()
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
 	require.Equal(t, map[string][2]string{
-		launch.ContainerBridgeDirectory: {filepath.Join(f.dataDirectory, bridgesDirectory, string(instance)), launch.ReadWriteMode},
+		launch.ContainerBridgeDirectory: {filepath.Join(f.dataDirectory, bridgesDirectory, string(instanceID)), launch.ReadWriteMode},
 		launch.ContainerPluginDirectory: {f.config.PluginDir, launch.ReadOnlyMode},
 		launch.ContainerBinaryPath:      {f.config.BinaryPath, launch.ReadOnlyMode},
 		launch.ContainerJiraTokenPath:   {f.config.JiraTokenPath, launch.ReadOnlyMode},
@@ -317,7 +317,7 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	foundOption, foundSession, err := sessionOf(record.Arguments)
 	require.NoError(t, err)
 	require.Equal(t, sessionOption, foundOption)
-	require.Equal(t, string(session), foundSession)
+	require.Equal(t, string(sessionID), foundSession)
 	otherOption := launch.SessionIDOption
 	if sessionOption == launch.SessionIDOption {
 		otherOption = launch.ResumeOption
@@ -330,9 +330,9 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 }
 
 // requirePaneShows checks that the pane of the instance shows the text.
-func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, instance model.InstanceID, text string) {
+func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, instanceID model.InstanceID, text string) {
 	t.Helper()
-	visible, err := f.server.Capture(ctx, instance)
+	visible, err := f.server.Capture(ctx, instanceID)
 	require.NoError(t, err)
 	require.Contains(t, visible, text)
 }
@@ -354,22 +354,22 @@ func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.S
 	return session
 }
 
-func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instance model.InstanceID) model.Session {
+func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instanceID model.InstanceID) model.Session {
 	t.Helper()
 	loaded := f.loadModel(t, ctx)
-	session, found := loaded.SessionOfInstance(instance)
-	require.True(t, found, "instance %q", instance)
+	session, found := loaded.SessionOfInstance(instanceID)
+	require.True(t, found, "instance %q", instanceID)
 	return session
 }
 
-func (f launchFixture) requireAskingAfterRefresh(t *testing.T, ctx context.Context, instance model.InstanceID, id model.SessionID) {
+func (f launchFixture) requireAskingAfterRefresh(t *testing.T, ctx context.Context, instanceID model.InstanceID, id model.SessionID) {
 	t.Helper()
 	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
 	session := f.loadSession(t, ctx, id)
-	require.Equal(t, instance, session.InstanceID)
+	require.Equal(t, instanceID, session.InstanceID)
 	require.Equal(t, model.StateAsking, session.State)
 	require.Equal(t, typedPrompt, session.PromptHead)
-	pane, found, err := f.server.FindPane(ctx, instance)
+	pane, found, err := f.server.FindPane(ctx, instanceID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.False(t, pane.IsDead)
@@ -381,13 +381,13 @@ func TestStartedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
 	defer cancel()
 
-	instance, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
+	instanceID, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
-	session := f.sessionOfInstance(t, ctx, instance)
-	record := f.waitForRecord(t, instance)
-	f.requireCommandLine(t, record, instance, launch.SessionIDOption, session.ID)
-	f.requirePaneShows(t, ctx, instance, "starting session "+string(session.ID))
-	f.requireAskingAfterRefresh(t, ctx, instance, session.ID)
+	session := f.sessionOfInstance(t, ctx, instanceID)
+	record := f.waitForRecord(t, instanceID)
+	f.requireCommandLine(t, record, instanceID, launch.SessionIDOption, session.ID)
+	f.requirePaneShows(t, ctx, instanceID, "starting session "+string(session.ID))
+	f.requireAskingAfterRefresh(t, ctx, instanceID, session.ID)
 }
 
 func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {

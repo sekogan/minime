@@ -41,12 +41,12 @@ func (s Settings) check() error {
 
 // WriteSettings writes the settings file of the instance. The bridge
 // directory must exist. An existing settings file is an error.
-func (r *Root) WriteSettings(instance model.InstanceID, settings Settings) error {
+func (r *Root) WriteSettings(instanceID model.InstanceID, settings Settings) error {
 	err := settings.check()
 	if err != nil {
 		return err
 	}
-	dir, err := r.bridgePath(instance)
+	dir, err := r.bridgePath(instanceID)
 	if err != nil {
 		return err
 	}

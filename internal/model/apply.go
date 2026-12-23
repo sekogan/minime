@@ -22,8 +22,8 @@ var ErrInvalidEvent = errors.New("invalid event")
 // tail of the session. NewTranscriptTails returns it. A closed dialog
 // gives the session back the state it had before the dialog. It changes
 // nothing if another event changed the state in between.
-func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
-	if instance == "" {
+func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
+	if instanceID == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
 	if event == nil {
@@ -35,9 +35,9 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	}
 	switch typed := event.(type) {
 	case SessionStartedEvent:
-		return m.applySessionStarted(instance, typed)
+		return m.applySessionStarted(instanceID, typed)
 	case WorkStartedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.setNameIfSet(typed.SessionName)
 			if session.PromptHead == "" && !isPromptOfClaudeCode(typed.PromptHead) {
 				session.PromptHead = typed.PromptHead
@@ -45,33 +45,33 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 			session.setState(StateWorking, typed.Time)
 		})
 	case DialogOpenedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.openDialog(typed.Time)
 		})
 	case DialogClosedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.closeDialog(typed.Time)
 		})
 	case TurnEndedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.setState(stateAtEndOfTurn(typed), typed.Time)
 			m.newTails[session.ID] = slices.Clone(typed.TranscriptTail)
 		})
 	case TicketTiedEvent:
-		return m.applyTicketTied(instance, typed)
+		return m.applyTicketTied(instanceID, typed)
 	case TicketUntiedEvent:
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.TicketID = NoTicket
 		})
 	case PrioritySetEvent:
 		if _, err := RecordedPriority(typed.Priority); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
 		}
-		m.changeHolder(instance, header, func(session *Session) {
+		m.changeHolder(instanceID, header, func(session *Session) {
 			session.Priority = typed.Priority
 		})
 	case SessionEndedEvent:
-		holder, found := m.heldSession(instance, header)
+		holder, found := m.heldSession(instanceID, header)
 		if !found {
 			return nil
 		}
@@ -89,8 +89,8 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 	return nil
 }
 
-func (m *Model) changeHolder(instance InstanceID, header EventHeader, change func(*Session)) {
-	holder, found := m.heldSession(instance, header)
+func (m *Model) changeHolder(instanceID InstanceID, header EventHeader, change func(*Session)) {
+	holder, found := m.heldSession(instanceID, header)
 	if !found {
 		return
 	}
@@ -98,8 +98,8 @@ func (m *Model) changeHolder(instance InstanceID, header EventHeader, change fun
 	m.sessions[holder.ID] = holder
 }
 
-func (m *Model) heldSession(instance InstanceID, header EventHeader) (Session, bool) {
-	holder, found := m.SessionOfInstance(instance)
+func (m *Model) heldSession(instanceID InstanceID, header EventHeader) (Session, bool) {
+	holder, found := m.SessionOfInstance(instanceID)
 	return holder, found && holder.ID == header.SessionID
 }
 
@@ -124,11 +124,11 @@ func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
 	return StateReady
 }
 
-func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) error {
+func (m *Model) applyTicketTied(instanceID InstanceID, event TicketTiedEvent) error {
 	if event.Ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	holder, found := m.SessionOfInstance(instance)
+	holder, found := m.SessionOfInstance(instanceID)
 	if !found || holder.ID != event.SessionID {
 		return nil
 	}
@@ -140,8 +140,8 @@ func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) erro
 	return nil
 }
 
-func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEvent) error {
-	holder, found := m.SessionOfInstance(instance)
+func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedEvent) error {
+	holder, found := m.SessionOfInstance(instanceID)
 	if !found {
 		return nil
 	}
@@ -165,7 +165,7 @@ func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEve
 		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
 		return nil
 	}
-	next.attach(instance, holder.LogOffset)
+	next.attach(instanceID, holder.LogOffset)
 	if event.Time.After(next.LastSeenAt) {
 		next.LastSeenAt = event.Time
 	}

@@ -55,8 +55,8 @@ func visibleHelper(args []string) int {
 	if len(args) != 5 {
 		return 2
 	}
-	socket, reportPath, instance := args[0], args[1], model.InstanceID(args[4])
-	if instance == "" {
+	socket, reportPath, instanceID := args[0], args[1], model.InstanceID(args[4])
+	if instanceID == "" {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
@@ -64,13 +64,13 @@ func visibleHelper(args []string) int {
 	server, err := NewOnSocket(socket)
 	isVisibleNow := false
 	if err == nil {
-		isVisibleNow, err = server.IsVisible(ctx, instance)
+		isVisibleNow, err = server.IsVisible(ctx, instanceID)
 	}
 	report, openErr := os.OpenFile(reportPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if openErr != nil {
 		return 1
 	}
-	_, err = fmt.Fprintln(report, instance, isVisibleNow, err)
+	_, err = fmt.Fprintln(report, instanceID, isVisibleNow, err)
 	if report.Close() != nil || err != nil {
 		return 1
 	}
@@ -84,10 +84,10 @@ func showHelper(args []string) int {
 	if len(args) != 3 {
 		return 2
 	}
-	socket, instance, resultPath := args[0], model.InstanceID(args[1]), args[2]
+	socket, instanceID, resultPath := args[0], model.InstanceID(args[1]), args[2]
 	server, err := NewOnSocket(socket)
 	if err == nil {
-		err = server.Show(context.Background(), instance)
+		err = server.Show(context.Background(), instanceID)
 	}
 	result := showResultOK
 	if err != nil {
@@ -138,21 +138,21 @@ func (s testServer) tmux(args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-func (s testServer) open(instance model.InstanceID, ticket model.TicketID, command ...string) {
+func (s testServer) open(instanceID model.InstanceID, ticketID model.TicketID, command ...string) {
 	s.t.Helper()
 	require.NoError(s.t, s.OpenWindow(testContext(s.t), Window{
-		Instance: instance,
-		Ticket:   ticket,
+		Instance: instanceID,
+		Ticket:   ticketID,
 		WorkDir:  s.t.TempDir(),
 		Command:  command,
 	}))
 }
 
-func (s testServer) pane(instance model.InstanceID) Pane {
+func (s testServer) pane(instanceID model.InstanceID) Pane {
 	s.t.Helper()
-	pane, found, err := s.FindPane(testContext(s.t), instance)
+	pane, found, err := s.FindPane(testContext(s.t), instanceID)
 	require.NoError(s.t, err)
-	require.True(s.t, found, "no pane carries the tag %q", instance)
+	require.True(s.t, found, "no pane carries the tag %q", instanceID)
 	return pane
 }
 
@@ -191,29 +191,29 @@ func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	for _, window := range []struct {
-		instance model.InstanceID
-		ticket   model.TicketID
+		instanceID model.InstanceID
+		ticketID   model.TicketID
 	}{
-		{instance: testInstance, ticket: model.NoTicket},
-		{instance: otherInstance, ticket: testTicket},
-		{instance: "p5w2", ticket: testTicket},
+		{instanceID: testInstance, ticketID: model.NoTicket},
+		{instanceID: otherInstance, ticketID: testTicket},
+		{instanceID: "p5w2", ticketID: testTicket},
 	} {
-		instance, ticket := window.instance, window.ticket
+		instanceID, ticketID := window.instanceID, window.ticketID
 		workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S")
 		require.NoError(t, os.Mkdir(workDir, 0o700))
 		require.NoError(t, server.OpenWindow(testContext(t), Window{
-			Instance: instance,
-			Ticket:   ticket,
+			Instance: instanceID,
+			Ticket:   ticketID,
 			WorkDir:  workDir,
 			Command:  longCommand,
 		}))
 
-		pid := server.tmux("display-message", "-p", "-t", server.pane(instance).ID, "#{pane_pid}")
+		pid := server.tmux("display-message", "-p", "-t", server.pane(instanceID).ID, "#{pane_pid}")
 		cwd, err := os.Readlink(filepath.Join("/proc", pid, "cwd"))
 		require.NoError(t, err)
 		wanted, err := filepath.EvalSymlinks(workDir)
 		require.NoError(t, err)
-		require.Equal(t, wanted, cwd, "ticket %q", ticket)
+		require.Equal(t, wanted, cwd, "ticket %q", ticketID)
 	}
 }
 
@@ -287,19 +287,19 @@ func TestWindowNameFollowsThePaneTitle(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	for _, window := range []struct {
-		instance model.InstanceID
-		ticket   model.TicketID
-		title    string
+		instanceID model.InstanceID
+		ticketID   model.TicketID
+		title      string
 	}{
-		{instance: testInstance, ticket: model.NoTicket, title: "free title"},
-		{instance: otherInstance, ticket: testTicket, title: "ticket title"},
+		{instanceID: testInstance, ticketID: model.NoTicket, title: "free title"},
+		{instanceID: otherInstance, ticketID: testTicket, title: "ticket title"},
 	} {
-		server.open(window.instance, window.ticket, "sh", "-c", `printf '\033]2;%s\033\\' "$1"; exec sleep 300`, "sh", window.title)
-		paneID := server.pane(window.instance).ID
+		server.open(window.instanceID, window.ticketID, "sh", "-c", `printf '\033]2;%s\033\\' "$1"; exec sleep 300`, "sh", window.title)
+		paneID := server.pane(window.instanceID).ID
 
 		require.Eventually(t, func() bool {
 			return server.tmux("display-message", "-p", "-t", paneID, "#{window_name}") == window.title
-		}, waitTimeout, waitInterval, "ticket %q", window.ticket)
+		}, waitTimeout, waitInterval, "ticket %q", window.ticketID)
 	}
 }
 
@@ -495,12 +495,12 @@ func TestBadInputIsAnError(t *testing.T) {
 	ctx := testContext(t)
 	window := Window{Instance: testInstance, WorkDir: t.TempDir(), Command: longCommand}
 
-	for _, instance := range []model.InstanceID{"", "a b", "a}", "a:b", "a,b", "a'b"} {
+	for _, instanceID := range []model.InstanceID{"", "a b", "a}", "a:b", "a,b", "a'b"} {
 		bad := window
-		bad.Instance = instance
-		require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadInstance, "%q", instance)
-		_, _, err := server.FindPane(ctx, instance)
-		require.ErrorIs(t, err, errBadInstance, "%q", instance)
+		bad.Instance = instanceID
+		require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadInstance, "%q", instanceID)
+		_, _, err := server.FindPane(ctx, instanceID)
+		require.ErrorIs(t, err, errBadInstance, "%q", instanceID)
 	}
 	bad := window
 	bad.Ticket = "PROJ 1"
@@ -648,10 +648,10 @@ done`
 // steps to it. It waits until the pane printed each step and the title
 // hook ran for it. It returns the pane ID and the title that tmux took at
 // the last title step, or "" if no step is a title.
-func writeTitles(t *testing.T, server testServer, instance model.InstanceID, steps []string) (string, string) {
+func writeTitles(t *testing.T, server testServer, instanceID model.InstanceID, steps []string) (string, string) {
 	t.Helper()
-	server.open(instance, model.NoTicket, "sh", "-c", titleWriterScript)
-	paneID := server.pane(instance).ID
+	server.open(instanceID, model.NoTicket, "sh", "-c", titleWriterScript)
+	paneID := server.pane(instanceID).ID
 	lastTakenTitle := ""
 	for index, step := range steps {
 		server.tmux("send-keys", "-t", paneID, "-l", step)
@@ -857,10 +857,10 @@ func TestShowInsideTmuxSwitchesTheClientToThePane(t *testing.T) {
 	server.open(otherInstance, testTicket, longCommand...)
 	attachClient(t, server, baseSessionName)
 
-	for _, instance := range []model.InstanceID{testInstance, otherInstance} {
-		require.NoError(t, insideTmux(server).Show(testContext(t), instance))
-		require.Equal(t, server.pane(instance).ID, server.tmux("list-clients", "-F", "#{pane_id}"))
-		require.True(t, isVisible(t, server, instance))
+	for _, instanceID := range []model.InstanceID{testInstance, otherInstance} {
+		require.NoError(t, insideTmux(server).Show(testContext(t), instanceID))
+		require.Equal(t, server.pane(instanceID).ID, server.tmux("list-clients", "-F", "#{pane_id}"))
+		require.True(t, isVisible(t, server, instanceID))
 	}
 }
 
@@ -943,9 +943,9 @@ func TestCurrentInstanceIsTheTagOfThePaneThatTheClientShows(t *testing.T) {
 	require.Empty(t, current, "a caller outside tmux has no current pane")
 }
 
-func isVisible(t *testing.T, server testServer, instance model.InstanceID) bool {
+func isVisible(t *testing.T, server testServer, instanceID model.InstanceID) bool {
 	t.Helper()
-	visible, err := server.IsVisible(testContext(t), instance)
+	visible, err := server.IsVisible(testContext(t), instanceID)
 	require.NoError(t, err)
 	return visible
 }

@@ -347,11 +347,11 @@ func eventHeader(id model.SessionID) model.EventHeader {
 	return model.EventHeader{Time: startTime.Add(time.Minute), SessionID: id}
 }
 
-func applyEvents(t *testing.T, store *Store, instance model.InstanceID, events ...model.SessionEvent) {
+func applyEvents(t *testing.T, store *Store, instanceID model.InstanceID, events ...model.SessionEvent) {
 	t.Helper()
 	require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
 		for _, event := range events {
-			err := m.Apply(instance, event)
+			err := m.Apply(instanceID, event)
 			if err != nil {
 				return err
 			}

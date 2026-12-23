@@ -605,8 +605,8 @@ func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
 	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
 }
 
-func recentMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: recentMode}
+func recentMenu(ticketID model.TicketID) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: recentMode}
 }
 
 func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {

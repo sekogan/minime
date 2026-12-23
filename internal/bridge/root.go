@@ -38,8 +38,8 @@ func NewRoot(dir string) *Root {
 // on. It also returns the offset after the last complete line. A line
 // without its newline is not complete yet. A line that is not a valid
 // event is an error that names the line. The error returns no events.
-func (r *Root) Events(instance model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
-	path, err := r.logPath(instance)
+func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
+	path, err := r.logPath(instanceID)
 	if err != nil {
 		return nil, from, err
 	}
@@ -92,8 +92,8 @@ func (r *Root) Instances() ([]model.InstanceID, error) {
 // CreateBridge creates the bridge directory of a new instance with an
 // empty log. It returns the path of the directory. It creates the root if
 // it is missing. An existing bridge directory of the instance is an error.
-func (r *Root) CreateBridge(instance model.InstanceID) (string, error) {
-	dir, err := r.bridgePath(instance)
+func (r *Root) CreateBridge(instanceID model.InstanceID) (string, error) {
+	dir, err := r.bridgePath(instanceID)
 	if err != nil {
 		return "", err
 	}
@@ -114,29 +114,29 @@ func (r *Root) CreateBridge(instance model.InstanceID) (string, error) {
 
 // RemoveBridge removes the bridge directory of the instance with all its
 // content. A missing directory is not an error.
-func (r *Root) RemoveBridge(instance model.InstanceID) error {
-	dir, err := r.bridgePath(instance)
+func (r *Root) RemoveBridge(instanceID model.InstanceID) error {
+	dir, err := r.bridgePath(instanceID)
 	if err != nil {
 		return err
 	}
 	return os.RemoveAll(dir)
 }
 
-func (r *Root) logPath(instance model.InstanceID) (string, error) {
-	dir, err := r.bridgePath(instance)
+func (r *Root) logPath(instanceID model.InstanceID) (string, error) {
+	dir, err := r.bridgePath(instanceID)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, LogFileName), nil
 }
 
-func (r *Root) bridgePath(instance model.InstanceID) (string, error) {
+func (r *Root) bridgePath(instanceID model.InstanceID) (string, error) {
 	if r.dir == "" {
 		return "", fmt.Errorf("%w: bridge root", errMissingPath)
 	}
-	name := string(instance)
+	name := string(instanceID)
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
-		return "", fmt.Errorf("%w %q", errBadInstance, instance)
+		return "", fmt.Errorf("%w %q", errBadInstance, instanceID)
 	}
 	return filepath.Join(r.dir, name), nil
 }

@@ -58,8 +58,8 @@ func runBridgeCheck(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, instance := range pending {
-		_, err = fmt.Println(instance)
+	for _, instanceID := range pending {
+		_, err = fmt.Println(instanceID)
 		if err != nil {
 			return err
 		}

@@ -50,36 +50,36 @@ func (m *Model) RemoveTicket(id TicketID) error {
 
 // StartSession adds a new session in a new instance. The user sees the
 // session from now on. The name can be empty.
-func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, name string, instance InstanceID, now time.Time) error {
+func (m *Model) StartSession(id SessionID, workDir string, ticketID TicketID, name string, instanceID InstanceID, now time.Time) error {
 	switch {
 	case id == "":
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
 	case workDir == "":
 		return fmt.Errorf("%w: work directory", ErrMissingInput)
-	case instance == "":
+	case instanceID == "":
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
 	if _, ok := m.sessions[id]; ok {
 		return fmt.Errorf("%w %q", ErrSessionExists, id)
 	}
-	if ticket != NoTicket {
-		if _, ok := m.tickets[ticket]; !ok {
-			return fmt.Errorf("%w %q", ErrUnknownTicket, ticket)
+	if ticketID != NoTicket {
+		if _, ok := m.tickets[ticketID]; !ok {
+			return fmt.Errorf("%w %q", ErrUnknownTicket, ticketID)
 		}
 	}
-	err := m.checkInstanceIsFree(instance)
+	err := m.checkInstanceIsFree(instanceID)
 	if err != nil {
 		return err
 	}
 	m.sessions[id] = Session{
 		ID:         id,
-		TicketID:   ticket,
+		TicketID:   ticketID,
 		WorkDir:    workDir,
 		Name:       name,
 		State:      initialState(),
 		StateSince: now,
 		LastSeenAt: now,
-		InstanceID: instance,
+		InstanceID: instanceID,
 	}
 	return nil
 }
@@ -88,8 +88,8 @@ func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, name
 // session from now on. It returns ErrUnknownSession for an ID that the
 // model does not hold. It changes nothing for a session that has an
 // instance.
-func (m *Model) ResumeSession(id SessionID, instance InstanceID, now time.Time) error {
-	if instance == "" {
+func (m *Model) ResumeSession(id SessionID, instanceID InstanceID, now time.Time) error {
+	if instanceID == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
 	session, ok := m.sessions[id]
@@ -99,11 +99,11 @@ func (m *Model) ResumeSession(id SessionID, instance InstanceID, now time.Time) 
 	if session.IsLive() {
 		return nil
 	}
-	err := m.checkInstanceIsFree(instance)
+	err := m.checkInstanceIsFree(instanceID)
 	if err != nil {
 		return err
 	}
-	session.attach(instance, 0)
+	session.attach(instanceID, 0)
 	session.LastSeenAt = now
 	session.setState(initialState(), now)
 	m.sessions[id] = session
@@ -125,8 +125,8 @@ func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 
 // AdvanceLog records that the log of this instance is applied up to next.
 // It changes nothing if the instance holds no session.
-func (m *Model) AdvanceLog(instance InstanceID, next LogOffset) {
-	session, found := m.SessionOfInstance(instance)
+func (m *Model) AdvanceLog(instanceID InstanceID, next LogOffset) {
+	session, found := m.SessionOfInstance(instanceID)
 	if !found {
 		return
 	}
@@ -138,8 +138,8 @@ func (m *Model) AdvanceLog(instance InstanceID, next LogOffset) {
 // A session that was working records that it stopped during a turn.
 func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 	isLive := make(map[InstanceID]bool, len(live))
-	for _, instance := range live {
-		isLive[instance] = true
+	for _, instanceID := range live {
+		isLive[instanceID] = true
 	}
 	for id, session := range m.sessions {
 		if session.IsLive() && !isLive[session.InstanceID] {
@@ -151,10 +151,10 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 	}
 }
 
-func (m *Model) checkInstanceIsFree(instance InstanceID) error {
-	holder, found := m.SessionOfInstance(instance)
+func (m *Model) checkInstanceIsFree(instanceID InstanceID) error {
+	holder, found := m.SessionOfInstance(instanceID)
 	if found {
-		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instance, holder.ID)
+		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instanceID, holder.ID)
 	}
 	return nil
 }
@@ -188,8 +188,8 @@ func (s *Session) closeDialog(now time.Time) {
 	s.setState(s.StateBeforeDialog, now)
 }
 
-func (s *Session) attach(instance InstanceID, offset LogOffset) {
-	s.InstanceID = instance
+func (s *Session) attach(instanceID InstanceID, offset LogOffset) {
+	s.InstanceID = instanceID
 	s.LogOffset = offset
 	s.HasStoppedDuringTurn = false
 }

@@ -51,10 +51,10 @@ type Directories interface {
 // in the order of the walk. Each row is written as soon as the walk finds
 // it. The walk stops when a write fails. The ticket is not used. An empty
 // home directory is an error. So is any other mode.
-func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticket model.TicketID) error {
+func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticketID model.TicketID) error {
 	switch mode {
 	case RecentDirectories:
-		return l.recentDirectories(ctx, w, ticket)
+		return l.recentDirectories(ctx, w, ticketID)
 	case AllDirectories:
 		if l.home == "" {
 			return fmt.Errorf("%w: home directory", model.ErrMissingInput)
@@ -70,7 +70,7 @@ func (l *List) Directories(ctx context.Context, w io.Writer, mode Mode, ticket m
 	return fmt.Errorf("%w %q", errBadMode, mode)
 }
 
-func (l *List) recentDirectories(ctx context.Context, w io.Writer, ticket model.TicketID) error {
+func (l *List) recentDirectories(ctx context.Context, w io.Writer, ticketID model.TicketID) error {
 	m, err := l.store.Load(ctx)
 	if err != nil {
 		return err
@@ -80,7 +80,7 @@ func (l *List) recentDirectories(ctx context.Context, w io.Writer, ticket model.
 		return err
 	}
 	written := 0
-	for _, path := range recentDirectories(m, ticket) {
+	for _, path := range recentDirectories(m, ticketID) {
 		if written == maxRecentDirectories {
 			break
 		}
@@ -109,7 +109,7 @@ type workDirectory struct {
 
 // recentDirectories returns the distinct work directories of the
 // sessions in the order of the recent directories.
-func recentDirectories(m *model.Model, ticket model.TicketID) []string {
+func recentDirectories(m *model.Model, ticketID model.TicketID) []string {
 	byPath := map[string]*workDirectory{}
 	var found []*workDirectory
 	for _, session := range m.Sessions() {
@@ -119,7 +119,7 @@ func recentDirectories(m *model.Model, ticket model.TicketID) []string {
 			byPath[session.WorkDir] = directory
 			found = append(found, directory)
 		}
-		if ticket != model.NoTicket && session.TicketID == ticket {
+		if ticketID != model.NoTicket && session.TicketID == ticketID {
 			directory.isOfTicketSession = true
 		}
 		if session.StateSince.After(directory.activity) {

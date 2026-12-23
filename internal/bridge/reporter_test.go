@@ -515,18 +515,18 @@ func TestCurrentSessionIsTheSessionOfTheLastStart(t *testing.T) {
 	log := newReportedLog(t)
 	log.report(t, "session-start-startup", 1)
 	log.report(t, "user-prompt-submit-typed", 2)
-	session, err := log.reporter.CurrentSession()
+	sessionID, err := log.reporter.CurrentSession()
 	require.NoError(t, err)
-	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(session))
+	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(sessionID))
 
 	cleared := readHookInput(t, "session-start-clear")
 	clearedSession := hookField(t, cleared, "session_id")
-	require.NotEqual(t, string(session), clearedSession)
+	require.NotEqual(t, string(sessionID), clearedSession)
 	log.report(t, "session-start-clear", 3)
 	log.report(t, "stop-plain", 4)
-	session, err = log.reporter.CurrentSession()
+	sessionID, err = log.reporter.CurrentSession()
 	require.NoError(t, err)
-	require.Equal(t, clearedSession, string(session))
+	require.Equal(t, clearedSession, string(sessionID))
 }
 
 func TestCurrentSessionIgnoresALineWithoutNewline(t *testing.T) {
@@ -538,9 +538,9 @@ func TestCurrentSessionIgnoresALineWithoutNewline(t *testing.T) {
 	_, err = file.WriteString(`{"time":"2026-12-10T10:31:07Z","session":"other","event":"start","source":"clear"}`)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
-	session, err := log.reporter.CurrentSession()
+	sessionID, err := log.reporter.CurrentSession()
 	require.NoError(t, err)
-	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(session))
+	require.Equal(t, hookField(t, readHookInput(t, "session-start-startup"), "session_id"), string(sessionID))
 }
 
 func TestCurrentSessionFailsWithoutAStart(t *testing.T) {

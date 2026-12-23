@@ -106,9 +106,9 @@ func TestPromptedRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 		kind, value, err := parseRowID(id)
 		require.NoError(t, err, "%q", name)
 		require.Equal(t, promptedRow, kind)
-		ticket, parsed, err := parsePromptedValue(value)
+		ticketID, parsed, err := parsePromptedValue(value)
 		require.NoError(t, err, "%q", name)
-		require.Equal(t, promptTicket.ID, ticket, "%q", name)
+		require.Equal(t, promptTicket.ID, ticketID, "%q", name)
 		require.Equal(t, name, parsed)
 	}
 	for _, value := range []string{"PROJ-1188", "PROJ-1188/", "/develop", "proj/develop", "PROJ-1188x/develop"} {
@@ -174,7 +174,7 @@ func TestPromptRowStartsASessionWithItsTextAfterTheDirectoryMenu(t *testing.T) {
 	for _, run := range runs[2:] {
 		require.Equal(t, "read PROJ-1188", run.FirstMessage)
 	}
-	require.Equal(t, []startCall{{workDir: "/src/project", ticket: promptTicket.ID, prompt: "read PROJ-1188"}}, f.launcher.starts)
+	require.Equal(t, []startCall{{workDir: "/src/project", ticketID: promptTicket.ID, prompt: "read PROJ-1188"}}, f.launcher.starts)
 	require.Len(t, f.screen.shown, 1)
 }
 
@@ -187,7 +187,7 @@ func TestPlainCreateRowStartsWithoutAPrompt(t *testing.T) {
 		accept("", newSessionRowID(promptTicket.ID)),
 		accept("~/src", ""),
 	))
-	require.Equal(t, []startCall{{workDir: testHomeDir + "/src", ticket: promptTicket.ID}}, f.launcher.starts)
+	require.Equal(t, []startCall{{workDir: testHomeDir + "/src", ticketID: promptTicket.ID}}, f.launcher.starts)
 }
 
 func TestUnknownPromptNameIsAnErrorAndStartsNothing(t *testing.T) {

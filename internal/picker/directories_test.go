@@ -17,10 +17,10 @@ var errWrite = errors.New("write failed")
 
 // printDirectories returns the header line and the rows that Directories
 // prints.
-func printDirectories(t *testing.T, f fixture, mode Mode, ticket model.TicketID) (printedRow, []printedRow) {
+func printDirectories(t *testing.T, f fixture, mode Mode, ticketID model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticket))
+	require.NoError(t, f.list.Directories(context.Background(), &output, mode, ticketID))
 	rows := parseRows(t, output.String())
 	require.NotEmpty(t, rows)
 	return rows[0], rows[1:]

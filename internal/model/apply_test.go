@@ -269,10 +269,10 @@ func TestStartedOrResumedSessionIsRead(t *testing.T) {
 
 func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
 	t.Parallel()
-	for _, ticket := range []TicketID{ticketA, NoTicket} {
-		t.Run("ticket "+string(ticket), func(t *testing.T) {
+	for _, ticketID := range []TicketID{ticketA, NoTicket} {
+		t.Run("ticket "+string(ticketID), func(t *testing.T) {
 			t.Parallel()
-			m := newModelWithLiveSession(t, ticket)
+			m := newModelWithLiveSession(t, ticketID)
 			m.AdvanceLog(instanceA, 100)
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceClear})
 
@@ -280,7 +280,7 @@ func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
 			require.Equal(t, StateStopped, previous.State)
 			next := requireSession(t, m, sessionB)
 			require.Equal(t, instanceA, next.InstanceID)
-			require.Equal(t, ticket, next.TicketID)
+			require.Equal(t, ticketID, next.TicketID)
 			require.Equal(t, workDirA, next.WorkDir)
 			require.Equal(t, LogOffset(100), next.LogOffset, "the log of the instance stays applied")
 			require.False(t, next.IsUnread())
@@ -499,22 +499,22 @@ func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {
 func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
-		instance InstanceID
-		event    SessionEvent
-		want     error
+		instanceID InstanceID
+		event      SessionEvent
+		want       error
 	}{
 		"no instance":      {event: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
-		"no event":         {instance: instanceA, want: ErrInvalidEvent},
-		"no session":       {instance: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
-		"tie without ID":   {instance: instanceA, event: TicketTiedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
-		"pointer to event": {instance: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
+		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
+		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
+		"tie without ID":   {instanceID: instanceA, event: TicketTiedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
+		"pointer to event": {instanceID: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
 			before := m.Sessions()
-			require.ErrorIs(t, m.Apply(testCase.instance, testCase.event), testCase.want)
+			require.ErrorIs(t, m.Apply(testCase.instanceID, testCase.event), testCase.want)
 			require.Equal(t, before, m.Sessions())
 		})
 	}

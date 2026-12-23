@@ -91,9 +91,9 @@ func (r *fakeRefresher) Refresh(context.Context, time.Time) error {
 }
 
 type startCall struct {
-	workDir string
-	ticket  model.TicketID
-	prompt  string
+	workDir  string
+	ticketID model.TicketID
+	prompt   string
 }
 
 // fakeLauncher starts and resumes sessions in the fake store. A start
@@ -111,25 +111,25 @@ func (l *fakeLauncher) newInstance() model.InstanceID {
 	return model.InstanceID(fmt.Sprintf("new%d", l.next))
 }
 
-func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
-	l.starts = append(l.starts, startCall{workDir: workDir, ticket: ticket, prompt: prompt})
+func (l *fakeLauncher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
+	l.starts = append(l.starts, startCall{workDir: workDir, ticketID: ticketID, prompt: prompt})
 	if l.err != nil {
 		return "", l.err
 	}
-	instance := l.newInstance()
+	instanceID := l.newInstance()
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		return m.StartSession(model.SessionID("session-"+string(instance)), workDir, ticket, "", instance, now)
+		return m.StartSession(model.SessionID("session-"+string(instanceID)), workDir, ticketID, "", instanceID, now)
 	})
-	return instance, err
+	return instanceID, err
 }
 
 func (l *fakeLauncher) Resume(ctx context.Context, id model.SessionID, now time.Time) (model.InstanceID, error) {
 	l.resumes = append(l.resumes, id)
-	instance := l.newInstance()
+	instanceID := l.newInstance()
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		return m.ResumeSession(id, instance, now)
+		return m.ResumeSession(id, instanceID, now)
 	})
-	return instance, err
+	return instanceID, err
 }
 
 type fakeTickets struct {
@@ -158,14 +158,14 @@ type fakeScreen struct {
 	current model.InstanceID
 }
 
-func (s *fakeScreen) Show(_ context.Context, instance model.InstanceID) error {
+func (s *fakeScreen) Show(_ context.Context, instanceID model.InstanceID) error {
 	require.False(s.t, s.store.isUpdating, "Show runs inside an update of the store")
-	s.shown = append(s.shown, instance)
+	s.shown = append(s.shown, instanceID)
 	return nil
 }
 
-func (s *fakeScreen) Capture(_ context.Context, instance model.InstanceID) (string, error) {
-	text, ok := s.texts[instance]
+func (s *fakeScreen) Capture(_ context.Context, instanceID model.InstanceID) (string, error) {
+	text, ok := s.texts[instanceID]
 	if !ok {
 		return "", errFake
 	}
@@ -277,8 +277,8 @@ func withQuery(menu Menu, query string) Menu {
 	return menu
 }
 
-func ticketList(ticket model.TicketID, view Mode) Menu {
-	return Menu{Kind: TicketList, Ticket: ticket, Mode: view}
+func ticketList(ticketID model.TicketID, view Mode) Menu {
+	return Menu{Kind: TicketList, Ticket: ticketID, Mode: view}
 }
 
 func clock() time.Time {
@@ -349,7 +349,7 @@ func (f fixture) session(t *testing.T, id model.SessionID) model.Session {
 
 // session builds a session whose state began ago before testNow. A
 // session that is unread was last seen before its state began.
-func session(id string, ticket model.TicketID, state model.SessionState, ago time.Duration, isUnread bool) model.Session {
+func session(id string, ticketID model.TicketID, state model.SessionState, ago time.Duration, isUnread bool) model.Session {
 	since := testNow.Add(-ago)
 	seen := since.Add(time.Second)
 	if isUnread {
@@ -357,7 +357,7 @@ func session(id string, ticket model.TicketID, state model.SessionState, ago tim
 	}
 	s := model.Session{
 		ID:         model.SessionID(id),
-		TicketID:   ticket,
+		TicketID:   ticketID,
 		WorkDir:    "/work/" + id,
 		PromptHead: "prompt of " + id,
 		State:      state,
@@ -568,12 +568,12 @@ func TestEnterOnATicketOpensItsTicketList(t *testing.T) {
 	require.Empty(t, f.launcher.starts)
 }
 
-func directoryMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: RecentDirectories}
+func directoryMenu(ticketID model.TicketID) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: RecentDirectories}
 }
 
-func allDirectoriesMenu(ticket model.TicketID) Menu {
-	return Menu{Kind: DirectoryMenu, Ticket: ticket, Mode: AllDirectories}
+func allDirectoriesMenu(ticketID model.TicketID) Menu {
+	return Menu{Kind: DirectoryMenu, Ticket: ticketID, Mode: AllDirectories}
 }
 
 func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
@@ -660,15 +660,15 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	for _, want := range []struct {
-		choices []Choice
-		ticket  model.TicketID
+		choices  []Choice
+		ticketID model.TicketID
 	}{
-		{choices: []Choice{accept("", newFreeRowID()), accept("proj", directoryRowID("/src/project"))}, ticket: model.NoTicket},
-		{choices: []Choice{switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), accept("proj", directoryRowID("/src/project"))}, ticket: ticket.ID},
+		{choices: []Choice{accept("", newFreeRowID()), accept("proj", directoryRowID("/src/project"))}, ticketID: model.NoTicket},
+		{choices: []Choice{switchMode, accept("", ticketRowID(ticket.ID)), accept("", newSessionRowID(ticket.ID)), accept("proj", directoryRowID("/src/project"))}, ticketID: ticket.ID},
 	} {
 		f := newFixture(t, []model.Ticket{ticket}, nil)
 		require.NoError(t, f.open(want.choices...))
-		require.Equal(t, []startCall{{workDir: "/src/project", ticket: want.ticket}}, f.launcher.starts)
+		require.Equal(t, []startCall{{workDir: "/src/project", ticketID: want.ticketID}}, f.launcher.starts)
 		require.Len(t, f.screen.shown, 1)
 		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
 		require.True(t, found)
@@ -691,7 +691,7 @@ func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 		} {
 			f := newFixture(t, nil, nil)
 			require.NoError(t, f.open(append(opening, accept(query, ""))...), "%q", query)
-			require.Equal(t, []startCall{{workDir: wanted, ticket: model.NoTicket}}, f.launcher.starts, "%q", query)
+			require.Equal(t, []startCall{{workDir: wanted, ticketID: model.NoTicket}}, f.launcher.starts, "%q", query)
 		}
 	}
 }
@@ -702,7 +702,7 @@ func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {
 		f := newFixture(t, nil, nil)
 		f.directories.links[testHomeDir+"/link"] = "/srv/target"
 		require.NoError(t, f.open(accept("", newFreeRowID()), choice), "%+v", choice)
-		require.Equal(t, []startCall{{workDir: "/srv/target", ticket: model.NoTicket}}, f.launcher.starts, "%+v", choice)
+		require.Equal(t, []startCall{{workDir: "/srv/target", ticketID: model.NoTicket}}, f.launcher.starts, "%+v", choice)
 		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
 		require.True(t, found)
 		require.Equal(t, "/srv/target", started.WorkDir)

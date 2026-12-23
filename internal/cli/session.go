@@ -54,7 +54,7 @@ func tieSession(ctx context.Context, stdout io.Writer, bridgeDirectory, tokenPat
 		return err
 	}
 	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
-	session, err := reporter.CurrentSession()
+	sessionID, err := reporter.CurrentSession()
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func tieSession(ctx context.Context, stdout io.Writer, bridgeDirectory, tokenPat
 	if err != nil {
 		return err
 	}
-	err = reporter.Tie(session, ticket, now)
+	err = reporter.Tie(sessionID, ticket, now)
 	if err != nil {
 		return err
 	}
@@ -81,11 +81,11 @@ func runSessionUntie(_ context.Context, args []string) error {
 // bridge directory.
 func untieSession(stdout io.Writer, bridgeDirectory string, now time.Time) error {
 	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
-	session, err := reporter.CurrentSession()
+	sessionID, err := reporter.CurrentSession()
 	if err != nil {
 		return err
 	}
-	err = reporter.Untie(session, now)
+	err = reporter.Untie(sessionID, now)
 	if err != nil {
 		return err
 	}
@@ -112,11 +112,11 @@ func setSessionPriority(stdout io.Writer, bridgeDirectory, typed string, now tim
 		return fmt.Errorf("%w: want one of %q", err, model.Priorities)
 	}
 	reporter := bridge.NewReporter(filepath.Join(bridgeDirectory, bridge.LogFileName))
-	session, err := reporter.CurrentSession()
+	sessionID, err := reporter.CurrentSession()
 	if err != nil {
 		return err
 	}
-	err = reporter.SetPriority(session, priority, now)
+	err = reporter.SetPriority(sessionID, priority, now)
 	if err != nil {
 		return err
 	}

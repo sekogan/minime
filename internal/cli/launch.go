@@ -44,12 +44,12 @@ type bridgeRoot struct {
 	root *bridge.Root
 }
 
-func (b bridgeRoot) CreateBridge(instance model.InstanceID, settings launch.ContainerSettings) (string, error) {
-	dir, err := b.root.CreateBridge(instance)
+func (b bridgeRoot) CreateBridge(instanceID model.InstanceID, settings launch.ContainerSettings) (string, error) {
+	dir, err := b.root.CreateBridge(instanceID)
 	if err != nil {
 		return "", err
 	}
-	err = b.root.WriteSettings(instance, bridge.Settings{JiraURL: settings.JiraURL, JiraUser: settings.JiraUser})
+	err = b.root.WriteSettings(instanceID, bridge.Settings{JiraURL: settings.JiraURL, JiraUser: settings.JiraUser})
 	if err != nil {
 		return "", err
 	}

@@ -145,30 +145,30 @@ func runPickerRows(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ticket := model.NoTicket
+	ticketID := model.NoTicket
 	if len(args) == 3 {
-		ticket = model.TicketID(args[2])
+		ticketID = model.TicketID(args[2])
 	}
 	list, err := newList()
 	if err != nil {
 		return err
 	}
-	return list.Rows(ctx, os.Stdout, picker.Mode(args[1]), ticket, width, time.Now())
+	return list.Rows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
 }
 
 func runPickerDirectories(ctx context.Context, args []string) error {
 	if len(args) < 1 || len(args) > 2 {
 		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
 	}
-	ticket := model.NoTicket
+	ticketID := model.NoTicket
 	if len(args) == 2 {
-		ticket = model.TicketID(args[1])
+		ticketID = model.TicketID(args[1])
 	}
 	list, err := newList()
 	if err != nil {
 		return err
 	}
-	return list.Directories(ctx, os.Stdout, picker.Mode(args[0]), ticket)
+	return list.Directories(ctx, os.Stdout, picker.Mode(args[0]), ticketID)
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
@@ -405,14 +405,14 @@ type deadlineLauncher struct {
 	launcher *launch.Launcher
 }
 
-func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticket model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
+func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
-	return l.launcher.Start(ctx, workDir, ticket, prompt, now)
+	return l.launcher.Start(ctx, workDir, ticketID, prompt, now)
 }
 
-func (l deadlineLauncher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {
+func (l deadlineLauncher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
-	return l.launcher.Resume(ctx, session, now)
+	return l.launcher.Resume(ctx, sessionID, now)
 }

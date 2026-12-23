@@ -42,8 +42,8 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one instance ID, got %q", errWrongArgumentCount, args)
 	}
-	instance := model.InstanceID(args[0])
-	if instance == "" {
+	instanceID := model.InstanceID(args[0])
+	if instanceID == "" {
 		return nil
 	}
 	dataDirectory, err := readDataDirectory(os.LookupEnv)
@@ -55,7 +55,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	wasUnread, err := tracker.MarkSeen(ctx, instance, time.Now())
+	wasUnread, err := tracker.MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}

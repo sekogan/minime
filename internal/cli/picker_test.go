@@ -203,8 +203,8 @@ type pickerFixture struct {
 	configHome    string
 	outerSocket   string
 	homePane      string
-	instance      model.InstanceID
-	session       model.SessionID
+	instanceID    model.InstanceID
+	sessionID     model.SessionID
 	commandTarget string
 }
 
@@ -232,10 +232,10 @@ func newPickerServer(t *testing.T) pickerFixture {
 	}
 
 	var err error
-	f.instance, err = f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
+	f.instanceID, err = f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
 	require.NoError(t, err)
-	f.session = f.sessionOfInstance(t, ctx, f.instance).ID
-	f.waitForRecord(t, f.instance)
+	f.sessionID = f.sessionOfInstance(t, ctx, f.instanceID).ID
+	f.waitForRecord(t, f.instanceID)
 	return f
 }
 
@@ -372,9 +372,9 @@ func (f pickerFixture) waitForRows(t *testing.T) {
 
 // waitForClientOn waits until the client shows the pane of the instance.
 // It returns the tmux session of that pane.
-func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instance model.InstanceID) string {
+func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instanceID model.InstanceID) string {
 	t.Helper()
-	pane, found, err := f.server.FindPane(ctx, instance)
+	pane, found, err := f.server.FindPane(ctx, instanceID)
 	require.NoError(t, err)
 	require.True(t, found)
 	f.waitFor(t, "the client shows the instance", func() bool {
@@ -413,12 +413,12 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	})
 	f.sendKeys(t, "Enter")
 
-	sessionName := f.waitForClientOn(t, ctx, f.instance)
+	sessionName := f.waitForClientOn(t, ctx, f.instanceID)
 	runTmux(t, f.socket, "detach-client", "-s", "="+sessionName+":")
 	f.waitFor(t, "the picker ends well after the detach", func() bool {
 		return strings.Contains(f.terminal(t), pickerExitText+"0")
 	})
-	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
+	require.False(t, f.loadSession(t, ctx, f.sessionID).IsUnread())
 }
 
 func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
@@ -427,7 +427,7 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	f.openPopup(t)
-	require.True(t, f.loadSession(t, ctx, f.session).IsUnread())
+	require.True(t, f.loadSession(t, ctx, f.sessionID).IsUnread())
 
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
@@ -437,9 +437,9 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	f.sendKeys(t, "Enter")
 
 	f.waitForClosedPopup(t)
-	f.waitForClientOn(t, ctx, f.instance)
-	session := f.loadSession(t, ctx, f.session)
-	require.Equal(t, f.instance, session.InstanceID)
+	f.waitForClientOn(t, ctx, f.instanceID)
+	session := f.loadSession(t, ctx, f.sessionID)
+	require.Equal(t, f.instanceID, session.InstanceID)
 	require.False(t, session.IsUnread())
 }
 
@@ -448,7 +448,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	recent := f.loadSession(t, ctx, f.session).WorkDir
+	recent := f.loadSession(t, ctx, f.sessionID).WorkDir
 	f.openPopup(t)
 
 	f.sendKeys(t, "-l", "free session")
@@ -467,7 +467,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	loaded := f.loadModel(t, ctx)
 	var started model.Session
 	for _, session := range loaded.LiveSessions() {
-		if session.ID != f.session {
+		if session.ID != f.sessionID {
 			started = session
 		}
 	}
@@ -512,7 +512,7 @@ func TestPickerInAPopupClosesOnEsc(t *testing.T) {
 
 	f.waitForClosedPopup(t)
 	require.Equal(t, f.homePane, f.clientPane(t))
-	require.True(t, f.loadSession(t, ctx, f.session).IsLive())
+	require.True(t, f.loadSession(t, ctx, f.sessionID).IsLive())
 }
 
 func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
@@ -539,18 +539,18 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	f.requireAskingAfterRefresh(t, ctx, f.instance, f.session)
-	require.True(t, f.loadSession(t, ctx, f.session).IsUnread())
-	pane, found, err := f.server.FindPane(ctx, f.instance)
+	f.requireAskingAfterRefresh(t, ctx, f.instanceID, f.sessionID)
+	require.True(t, f.loadSession(t, ctx, f.sessionID).IsUnread())
+	pane, found, err := f.server.FindPane(ctx, f.instanceID)
 	require.NoError(t, err)
 	require.True(t, found)
 
 	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
 
 	f.waitFor(t, "the hook marks the session seen", func() bool {
-		return !f.loadSession(t, ctx, f.session).IsUnread()
+		return !f.loadSession(t, ctx, f.sessionID).IsUnread()
 	})
-	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instance))
+	markSeen := shellQuote(t, f.config.BinaryPath) + " tmux mark-seen " + shellQuote(t, string(f.instanceID))
 	require.Empty(t, runTmux(t, f.socket, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }
 
@@ -580,7 +580,7 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 	defer cancel()
 	check, _, err := f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
-	require.Equal(t, string(f.instance)+"\n", check, "the hooks of the start are not applied yet")
+	require.Equal(t, string(f.instanceID)+"\n", check, "the hooks of the start are not applied yet")
 	_, _, err = f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
 	require.NoError(t, err)
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
@@ -590,7 +590,7 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 	f.reportHook(t, "user-prompt-submit-typed.json")
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
-	require.Equal(t, string(f.instance)+"\n", check)
+	require.Equal(t, string(f.instanceID)+"\n", check)
 	_, _, err = f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
 	require.NoError(t, err)
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
@@ -602,9 +602,9 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 // instance of the fixture.
 func (f pickerFixture) reportHook(t *testing.T, hook string) {
 	t.Helper()
-	bridgeDirectory := filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))
+	bridgeDirectory := filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))
 	hookPath := filepath.Join("..", "bridge", "testdata", "rebuilt", hook)
-	_, err := reportHookInput(f.config.BinaryPath, bridgeDirectory, hookPath, string(f.session))
+	_, err := reportHookInput(f.config.BinaryPath, bridgeDirectory, hookPath, string(f.sessionID))
 	require.NoError(t, err)
 }
 
@@ -630,12 +630,12 @@ func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T)
 	f := newPickerServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))))
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))))
 
 	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
 
 	require.Error(t, err)
-	require.Contains(t, errorText, string(f.instance))
+	require.Contains(t, errorText, string(f.instanceID))
 	require.Contains(t, rows, standInPaneTitle)
 	require.Contains(t, rows, actionRowText)
 }
@@ -687,7 +687,7 @@ func TestTmuxStatusLeavesOutTheSessionOfTheGivenInstance(t *testing.T) {
 	defer cancel()
 	askingCounter := "1 " + string(model.StateAsking)
 
-	status, _, err := f.runMM(t, ctx, "tmux", "status", string(f.instance))
+	status, _, err := f.runMM(t, ctx, "tmux", "status", string(f.instanceID))
 	require.NoError(t, err)
 	require.NotContains(t, status, askingCounter)
 
@@ -705,12 +705,12 @@ func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testin
 	defer cancel()
 	_, _, err := f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instance))))
+	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDirectory, bridgesDirectory, string(f.instanceID))))
 
 	status, errorText, err := f.runMM(t, ctx, "tmux", "status")
 
 	require.Error(t, err)
-	require.Contains(t, errorText, string(f.instance))
+	require.Contains(t, errorText, string(f.instanceID))
 	require.Contains(t, status, "1 "+string(model.StateAsking))
 }
 
@@ -732,7 +732,7 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 			return strings.Contains(terminal.terminal(t), readyCounter)
 		})
 	}
-	pane, found, err := f.server.FindPane(ctx, f.instance)
+	pane, found, err := f.server.FindPane(ctx, f.instanceID)
 	require.NoError(t, err)
 	require.True(t, found)
 
@@ -743,7 +743,7 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 		return !strings.Contains(other.terminal(t), readyCounter)
 	})
 	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line of every client")
-	require.False(t, f.loadSession(t, ctx, f.session).IsUnread())
+	require.False(t, f.loadSession(t, ctx, f.sessionID).IsUnread())
 }
 
 func TestFileDirectoriesReportAMissingDirectoryToThePicker(t *testing.T) {

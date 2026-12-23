@@ -266,9 +266,9 @@ func TestEventsFailsWithoutALog(t *testing.T) {
 func TestEventsRejectsAnInstanceThatIsNotADirectoryName(t *testing.T) {
 	t.Parallel()
 	root, _ := newBridgeDirectory(t)
-	for _, instance := range []model.InstanceID{"", ".", "..", "a/b", "../k3v9"} {
-		_, _, err := root.Events(instance, 0)
-		require.ErrorIs(t, err, errBadInstance, instance)
+	for _, instanceID := range []model.InstanceID{"", ".", "..", "a/b", "../k3v9"} {
+		_, _, err := root.Events(instanceID, 0)
+		require.ErrorIs(t, err, errBadInstance, instanceID)
 	}
 }
 
@@ -321,8 +321,8 @@ func TestRemoveBridgeRejectsAPathOutsideTheRoot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	root := NewRoot(filepath.Join(dir, "bridges"))
-	for _, instance := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
-		require.ErrorIs(t, root.RemoveBridge(instance), errBadInstance, "%q", instance)
+	for _, instanceID := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
+		require.ErrorIs(t, root.RemoveBridge(instanceID), errBadInstance, "%q", instanceID)
 	}
 	_, err := os.Stat(dir)
 	require.NoError(t, err)
@@ -363,9 +363,9 @@ func TestCreateBridgeRejectsAPathOutsideTheRoot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	root := NewRoot(filepath.Join(dir, "bridges"))
-	for _, instance := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
-		_, err := root.CreateBridge(instance)
-		require.ErrorIs(t, err, errBadInstance, "%q", instance)
+	for _, instanceID := range []model.InstanceID{"", ".", "..", "../bridges", "a/b"} {
+		_, err := root.CreateBridge(instanceID)
+		require.ErrorIs(t, err, errBadInstance, "%q", instanceID)
 	}
 	_, err := NewRoot("").CreateBridge(testInstance)
 	require.ErrorIs(t, err, errMissingPath)
