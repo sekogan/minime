@@ -15,8 +15,6 @@ import (
 const (
 	selectTickets = `SELECT id, title, type, kind, coalesce(priority, 0) FROM tickets`
 
-	selectInstances = `SELECT id, log_offset, coalesce(foreground_session_id, '') FROM instances`
-
 	selectSessions = `SELECT id, coalesce(ticket_id, ''), work_dir, name, prompt_head, state, state_since,
   coalesce(state_before_dialog, ''), last_seen_at, coalesce(instance_id, ''),
   has_stopped_during_turn, coalesce(priority, 0)
@@ -41,9 +39,8 @@ ON CONFLICT (id) DO UPDATE SET
   instance_id = excluded.instance_id,
   has_stopped_during_turn = excluded.has_stopped_during_turn, priority = excluded.priority`
 
-	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
-	writeTranscriptTail  = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
-	clearForeground      = `UPDATE instances SET foreground_session_id = NULL WHERE id = ?`
+	writeTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
+	clearForeground     = `UPDATE instances SET foreground_session_id = NULL WHERE id = ?`
 
 	deleteSession  = `DELETE FROM sessions WHERE id = ?`
 	deleteInstance = `DELETE FROM instances WHERE id = ?`
@@ -145,7 +142,7 @@ func readRows(ctx context.Context, source querier) (rows, error) {
 	}
 	err = readEach(ctx, source, selectInstances, func(result *sql.Rows) error {
 		var row instanceRow
-		err := result.Scan(&row.id, &row.logOffset, &row.foregroundSessionID)
+		err := result.Scan(row.columns()...)
 		read.instances[row.id] = row
 		return err
 	})
@@ -184,23 +181,23 @@ func (r rows) toModel() (*model.Model, error) {
 	for _, row := range r.tickets {
 		ticket, err := row.toTicket()
 		if err != nil {
-			return nil, fmt.Errorf("ticket %q: %w", row.id, err)
+			return nil, err
 		}
 		tickets = append(tickets, ticket)
 	}
 	instances := make([]model.Instance, 0, len(r.instances))
 	for _, row := range r.instances {
-		instances = append(instances, model.Instance{
-			ID:                  model.InstanceID(row.id),
-			LogOffset:           model.LogOffset(row.logOffset),
-			ForegroundSessionID: model.SessionID(row.foregroundSessionID),
-		})
+		instance, err := row.toInstance()
+		if err != nil {
+			return nil, err
+		}
+		instances = append(instances, instance)
 	}
 	sessions := make([]model.Session, 0, len(r.sessions))
 	for _, row := range r.sessions {
 		session, err := row.toSession()
 		if err != nil {
-			return nil, fmt.Errorf("session %q: %w", row.id, err)
+			return nil, err
 		}
 		sessions = append(sessions, session)
 	}
@@ -310,15 +307,16 @@ func (r *ticketRow) columns() []any {
 func (r ticketRow) toTicket() (model.Ticket, error) {
 	priority, err := decodePriority(r.priority)
 	if err != nil {
-		return model.Ticket{}, err
+		return model.Ticket{}, fmt.Errorf("ticket %q: %w", r.id, err)
 	}
-	return model.Ticket{
+	ticket := model.Ticket{
 		ID:       model.TicketID(r.id),
 		Title:    r.title,
 		Type:     model.TicketType(r.ticketType),
 		Kind:     model.TicketKind(r.kind),
 		Priority: priority,
-	}, nil
+	}
+	return ticket, ticket.Validate()
 }
 
 func newTicketRow(ticket model.Ticket) (ticketRow, error) {
@@ -348,9 +346,9 @@ func (r *sessionRow) columns() []any {
 func (r sessionRow) toSession() (model.Session, error) {
 	priority, err := decodePriority(r.priority)
 	if err != nil {
-		return model.Session{}, err
+		return model.Session{}, fmt.Errorf("session %q: %w", r.id, err)
 	}
-	return model.Session{
+	session := model.Session{
 		ID:                   model.SessionID(r.id),
 		TicketID:             model.TicketID(r.ticketID),
 		WorkDir:              r.workDir,
@@ -363,7 +361,8 @@ func (r sessionRow) toSession() (model.Session, error) {
 		InstanceID:           model.InstanceID(r.instanceID),
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
 		Priority:             priority,
-	}, nil
+	}
+	return session, session.Validate()
 }
 
 func newSessionRow(session model.Session) (sessionRow, error) {
@@ -385,6 +384,21 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		priority:             priority,
 	}, nil
+}
+
+// columns returns pointers to the fields in the order of the columns in
+// instanceColumns.
+func (r *instanceRow) columns() []any {
+	return []any{&r.id, &r.logOffset, &r.foregroundSessionID}
+}
+
+func (r instanceRow) toInstance() (model.Instance, error) {
+	instance := model.Instance{
+		ID:                  model.InstanceID(r.id),
+		LogOffset:           model.LogOffset(r.logOffset),
+		ForegroundSessionID: model.SessionID(r.foregroundSessionID),
+	}
+	return instance, instance.Validate()
 }
 
 func encodeTranscriptTail(tail []model.TranscriptMessage) (string, error) {

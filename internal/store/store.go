@@ -187,26 +187,6 @@ func (s *Store) rollBack(ctx context.Context) {
 	}
 }
 
-// TranscriptTail returns the transcript tail of the session as the last
-// finished Update left it. The tail is empty if the last end of a turn
-// carried none or if no turn ended yet. An unknown session is an error
-// that wraps model.ErrNotFound. TranscriptTail waits like Load.
-func (s *Store) TranscriptTail(ctx context.Context, id model.SessionID) ([]model.TranscriptMessage, error) {
-	var encoded string
-	err := s.conn.QueryRowContext(ctx, selectTranscriptTail, string(id)).Scan(&encoded)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
-	}
-	if err != nil {
-		return nil, s.withPath(err)
-	}
-	tail, err := decodeTranscriptTail(encoded)
-	if err != nil {
-		return nil, s.withPath(fmt.Errorf("transcript tail of session %q: %w", id, err))
-	}
-	return tail, nil
-}
-
 func createEmpty(ctx context.Context, dir string) error {
 	empty, err := model.New(nil, nil, nil)
 	if err != nil {

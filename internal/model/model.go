@@ -305,6 +305,23 @@ func (s SessionSummary) EffectivePriority() Priority {
 	return s.Session.Priority
 }
 
+// TicketSummary is a ticket with the number of its sessions and the time
+// of the last change of their states. The time is zero without a session.
+type TicketSummary struct {
+	Ticket       Ticket
+	SessionCount int
+	LastActivity time.Time
+}
+
+// WorkDirUse is a work directory of the sessions of one ticket and the
+// time of the last change of their states. TicketID is NoTicket for free
+// sessions.
+type WorkDirUse struct {
+	WorkDir      string
+	TicketID     TicketID
+	LastActivity time.Time
+}
+
 // AttentionCounts holds the numbers of sessions that need the user.
 type AttentionCounts struct {
 	// Asking counts the asking sessions, read or not.
