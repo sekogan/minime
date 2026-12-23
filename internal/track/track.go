@@ -111,7 +111,10 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 			return err
 		}
 		m.StopSessionsNotIn(slices.Collect(maps.Keys(live)), now)
-		t.returnLastSessions(m)
+		err = t.returnLastSessions(m)
+		if err != nil {
+			return err
+		}
 		moveErr = t.moveMisplacedWindows(ctx, m, live)
 		unusedBridges = bridgesWithoutPane(bridges, live)
 		return nil
@@ -201,7 +204,10 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map
 				return nil, fmt.Errorf("log of instance %q: %w", instanceID, err)
 			}
 		}
-		m.AdvanceLog(instanceID, next)
+		err = m.AdvanceLog(instanceID, next)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return skipped, nil
 }
@@ -210,7 +216,7 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map
 // foreground session. It skips a log with lines that are not applied yet,
 // because the next refresh applies them. It also skips a log that cannot
 // be read. The session then comes back with its next event.
-func (t *Tracker) returnLastSessions(m *model.Model) {
+func (t *Tracker) returnLastSessions(m *model.Model) error {
 	for _, instance := range m.Instances() {
 		if instance.ForegroundSessionID != "" {
 			continue
@@ -219,8 +225,12 @@ func (t *Tracker) returnLastSessions(m *model.Model) {
 		if err != nil || next != instance.LogOffset || len(events) == 0 {
 			continue
 		}
-		m.ReturnLastSession(instance.ID, events[len(events)-1])
+		err = m.ReturnLastSession(instance.ID, events[len(events)-1])
+		if err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // readNewEvents returns the events of the log after the offset of the

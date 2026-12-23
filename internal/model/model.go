@@ -23,8 +23,16 @@ type InstanceID string
 // LogOffset is a byte offset in the bridge log of an instance.
 type LogOffset int64
 
-// Instance is one running Claude Code. It stays in the model until its
+// Instance is one running Claude Code. It stays in the store until its
 // window is gone, also without a session.
+//
+// Code outside this package reads the fields and does not set them. These
+// functions create or change an instance:
+//   - NewSession and Session.Resume return a new instance.
+//   - Instance.AdvanceLog moves the log offset.
+//   - ApplyEvent applies one event of its log.
+//   - ReturnLastSession gives the last session of its log back to it.
+//   - StopInstance ends it when its window is gone.
 type Instance struct {
 	ID InstanceID
 	// LogOffset is the offset up to which the bridge log is applied.
@@ -32,6 +40,17 @@ type Instance struct {
 	// ForegroundSessionID names the session that the window of the
 	// instance shows. It is empty if the model does not know it.
 	ForegroundSessionID SessionID
+}
+
+// Validate checks that the instance has an ID and no negative offset.
+func (i Instance) Validate() error {
+	if i.ID == "" {
+		return fmt.Errorf("%w: instance ID", ErrMissingInput)
+	}
+	if i.LogOffset < 0 {
+		return fmt.Errorf("%w %q: log offset %d", ErrInvalidInstance, i.ID, i.LogOffset)
+	}
+	return nil
 }
 
 // NoTicket is the ticket ID of a free session.
@@ -50,11 +69,22 @@ const (
 )
 
 // Session is one Claude Code session.
+//
+// Code outside this package reads the fields and does not set them. These
+// functions create or change a session:
+//   - NewSession starts a new session.
+//   - Session.Resume runs a stopped session in a new instance.
+//   - Session.MarkSeen records that the user sees the session.
+//   - ApplyEvent applies one event of the log of an instance.
+//   - ReturnLastSession gives a stopped session back to its instance.
+//   - StopInstance stops it when the window of its instance is gone.
+//
+// Only the store builds a session from single values. Tests may do so too.
 type Session struct {
 	ID       SessionID
 	TicketID TicketID
 	WorkDir  string
-	// Name is the session name. StartSession sets it. A hook report with
+	// Name is the session name. NewSession sets it. A hook report with
 	// a non-empty name replaces it. It can be empty.
 	Name string
 	// PromptHead is the start of the first prompt of the session.
@@ -197,12 +227,106 @@ var (
 	ErrNotFound          = errors.New("not found")
 	ErrAlreadyExists     = errors.New("already exists")
 	ErrInUse             = errors.New("in use")
-	ErrInvalidInstance   = errors.New("invalid instance")
 	ErrMissingInput      = errors.New("missing input")
+	ErrInvalidInstance   = errors.New("invalid instance")
 	ErrInvalidSession    = errors.New("invalid session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
 )
+
+// Validate checks the ID, the kind and the priority of the ticket.
+func (t Ticket) Validate() error {
+	if t.ID == NoTicket {
+		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
+	}
+	if _, err := NormalizeTicketKind(t.Kind); err != nil {
+		return fmt.Errorf("ticket %q: %w", t.ID, err)
+	}
+	if err := t.Priority.Validate(); err != nil {
+		return fmt.Errorf("ticket %q: %w", t.ID, err)
+	}
+	return nil
+}
+
+// Validate checks that the values of the session fit together.
+func (s Session) Validate() error {
+	if s.ID == "" {
+		return fmt.Errorf("%w: session ID", ErrMissingInput)
+	}
+	if err := s.Priority.Validate(); err != nil {
+		return fmt.Errorf("%w %q: %w", ErrInvalidSession, s.ID, err)
+	}
+	switch s.State {
+	case StateStopped:
+		if s.IsLive() {
+			return fmt.Errorf("%w %q: stopped with instance %q", ErrInvalidSession, s.ID, s.InstanceID)
+		}
+	case StateWorking, StateWaiting, StateReady, StateAsking:
+		if !s.IsLive() {
+			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, s.ID, s.State)
+		}
+	default:
+		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, s.ID, s.State)
+	}
+	switch s.StateBeforeDialog {
+	case "":
+		return nil
+	case StateWorking, StateWaiting, StateReady:
+		if s.State != StateAsking {
+			return fmt.Errorf("%w %q: state before a dialog while %s", ErrInvalidSession, s.ID, s.State)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w %q: unknown state before a dialog %q", ErrInvalidSession, s.ID, s.StateBeforeDialog)
+	}
+}
+
+// SessionSummary is a session with the priority of its ticket. A free
+// session has NoPriority there.
+type SessionSummary struct {
+	Session        Session
+	TicketPriority Priority
+}
+
+// EffectivePriority returns the priority that the picker sorts the
+// session by. A tied session whose ticket has a priority gets the ticket
+// priority. Any other session gets its session priority, or
+// DefaultPriority if it has none.
+func (s SessionSummary) EffectivePriority() Priority {
+	if s.TicketPriority != NoPriority {
+		return s.TicketPriority
+	}
+	if s.Session.Priority == NoPriority {
+		return DefaultPriority
+	}
+	return s.Session.Priority
+}
+
+// AttentionCounts holds the numbers of sessions that need the user.
+type AttentionCounts struct {
+	// Asking counts the asking sessions, read or not.
+	Asking int
+	// UnreadReady counts the ready sessions that are unread.
+	UnreadReady int
+}
+
+// CountAttention counts the sessions that need the user. No other state
+// counts. It leaves out the excluded sessions.
+func CountAttention(sessions []Session, excluded ...SessionID) AttentionCounts {
+	var counts AttentionCounts
+	for _, session := range sessions {
+		if slices.Contains(excluded, session.ID) {
+			continue
+		}
+		switch {
+		case session.State == StateAsking:
+			counts.Asking++
+		case session.State == StateReady && session.IsUnread():
+			counts.UnreadReady++
+		}
+	}
+	return counts
+}
 
 // Model holds the tickets, the instances and the sessions. A lookup
 // returns a copy. Only the change methods change the model.
@@ -213,11 +337,10 @@ type Model struct {
 	changedTails map[SessionID][]TranscriptMessage
 }
 
-// New builds a model. It rejects a missing instance ID and a duplicate ID.
-// It rejects a session with an unknown ticket or an unknown instance. It
-// rejects a session whose state does not fit its instance. It also rejects
-// a foreground session that is not in its instance. An unknown ticket kind
-// and an unknown priority are errors too.
+// New builds a model. It rejects each value that its Validate method
+// rejects and a duplicate ID. It rejects a session with an unknown ticket or
+// an unknown instance. It also rejects a foreground session that is not in
+// its instance.
 func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:      make(map[TicketID]Ticket, len(tickets)),
@@ -226,20 +349,17 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 		changedTails: map[SessionID][]TranscriptMessage{},
 	}
 	for _, ticket := range tickets {
-		if ticket.ID == NoTicket {
-			return nil, fmt.Errorf("%w: ticket ID", ErrMissingInput)
+		if err := ticket.Validate(); err != nil {
+			return nil, err
 		}
 		if _, ok := m.tickets[ticket.ID]; ok {
 			return nil, fmt.Errorf("ticket %q: %w", ticket.ID, ErrAlreadyExists)
 		}
-		if err := checkTicket(ticket); err != nil {
-			return nil, err
-		}
 		m.tickets[ticket.ID] = ticket
 	}
 	for _, instance := range instances {
-		if instance.ID == "" {
-			return nil, fmt.Errorf("%w: instance ID", ErrMissingInput)
+		if err := instance.Validate(); err != nil {
+			return nil, err
 		}
 		if _, ok := m.instances[instance.ID]; ok {
 			return nil, fmt.Errorf("instance %q: %w", instance.ID, ErrAlreadyExists)
@@ -257,85 +377,31 @@ func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, er
 		m.sessions[session.ID] = session
 	}
 	for _, instance := range instances {
-		if instance.ForegroundSessionID == "" {
-			continue
-		}
-		if _, found := m.sessionInInstance(instance.ForegroundSessionID, instance.ID); !found {
-			return nil, fmt.Errorf("%w %q: foreground session %q is not in it", ErrInvalidInstance, instance.ID, instance.ForegroundSessionID)
+		foregroundID := instance.ForegroundSessionID
+		if foregroundID != "" && m.sessions[foregroundID].InstanceID != instance.ID {
+			return nil, fmt.Errorf("%w %q: foreground session %q is not in it", ErrInvalidInstance, instance.ID, foregroundID)
 		}
 	}
 	return m, nil
 }
 
-func checkTicket(ticket Ticket) error {
-	if _, err := NormalizeTicketKind(ticket.Kind); err != nil {
-		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
+func (m *Model) checkSession(session Session) error {
+	if err := session.Validate(); err != nil {
+		return err
 	}
-	if err := ticket.Priority.Validate(); err != nil {
-		return fmt.Errorf("ticket %q: %w", ticket.ID, err)
+	if _, ok := m.tickets[session.TicketID]; !ok && !session.IsFree() {
+		return fmt.Errorf("session %q: ticket %q: %w", session.ID, session.TicketID, ErrNotFound)
+	}
+	if _, ok := m.instances[session.InstanceID]; !ok && session.IsLive() {
+		return fmt.Errorf("session %q: instance %q: %w", session.ID, session.InstanceID, ErrNotFound)
 	}
 	return nil
 }
 
-func (m *Model) checkSession(session Session) error {
-	if session.ID == "" {
-		return fmt.Errorf("%w: session ID", ErrMissingInput)
-	}
-	if !session.IsFree() {
-		if _, ok := m.tickets[session.TicketID]; !ok {
-			return fmt.Errorf("session %q: ticket %q: %w", session.ID, session.TicketID, ErrNotFound)
-		}
-	}
-	if err := session.Priority.Validate(); err != nil {
-		return fmt.Errorf("%w %q: %w", ErrInvalidSession, session.ID, err)
-	}
-	if session.IsLive() {
-		if _, ok := m.instances[session.InstanceID]; !ok {
-			return fmt.Errorf("session %q: instance %q: %w", session.ID, session.InstanceID, ErrNotFound)
-		}
-	}
-	switch session.State {
-	case StateStopped:
-		if session.IsLive() {
-			return fmt.Errorf("%w %q: stopped with instance %q", ErrInvalidSession, session.ID, session.InstanceID)
-		}
-	case StateWorking, StateWaiting, StateReady, StateAsking:
-		if !session.IsLive() {
-			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, session.ID, session.State)
-		}
-	default:
-		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, session.ID, session.State)
-	}
-	return checkStateBeforeDialog(session)
-}
-
-func checkStateBeforeDialog(session Session) error {
-	switch session.StateBeforeDialog {
-	case "":
-		return nil
-	case StateWorking, StateWaiting, StateReady:
-		if session.State != StateAsking {
-			return fmt.Errorf("%w %q: state before a dialog while %s", ErrInvalidSession, session.ID, session.State)
-		}
-		return nil
-	default:
-		return fmt.Errorf("%w %q: unknown state before a dialog %q", ErrInvalidSession, session.ID, session.StateBeforeDialog)
-	}
-}
-
-// EffectivePriority returns the priority that the picker sorts the
-// session by. A tied session whose ticket has a priority gets the ticket
-// priority. Any other session gets its session priority, or
-// DefaultPriority if it has none.
+// EffectivePriority returns the effective priority of the session with the
+// priority of its ticket.
 func (m *Model) EffectivePriority(session Session) Priority {
-	ticket, ok := m.tickets[session.TicketID]
-	if ok && ticket.Priority != NoPriority {
-		return ticket.Priority
-	}
-	if session.Priority == NoPriority {
-		return DefaultPriority
-	}
-	return session.Priority
+	return SessionSummary{Session: session, TicketPriority: m.tickets[session.TicketID].Priority}.EffectivePriority()
 }
 
 // Ticket returns the ticket with this ID.
@@ -395,31 +461,14 @@ func (m *Model) Sessions() []Session {
 	return m.sessionsWhere(func(Session) bool { return true })
 }
 
-// AttentionCounts holds the numbers of sessions that need the user.
-type AttentionCounts struct {
-	// Asking counts the asking sessions, read or not.
-	Asking int
-	// UnreadReady counts the ready sessions that are unread.
-	UnreadReady int
-}
-
-// AttentionCounts counts the sessions that need the user. No other state
-// counts. It leaves out the foreground sessions of the excluded instances.
+// AttentionCounts counts the sessions that need the user. It leaves out
+// the foreground sessions of the excluded instances.
 func (m *Model) AttentionCounts(excluded ...InstanceID) AttentionCounts {
-	var counts AttentionCounts
-	for _, session := range m.sessions {
-		isForeground := m.instances[session.InstanceID].ForegroundSessionID == session.ID
-		if isForeground && slices.Contains(excluded, session.InstanceID) {
-			continue
-		}
-		switch {
-		case session.State == StateAsking:
-			counts.Asking++
-		case session.State == StateReady && session.IsUnread():
-			counts.UnreadReady++
-		}
+	var foregroundIDs []SessionID
+	for _, id := range excluded {
+		foregroundIDs = append(foregroundIDs, m.instances[id].ForegroundSessionID)
 	}
-	return counts
+	return CountAttention(m.Sessions(), foregroundIDs...)
 }
 
 // FreeSessions returns the sessions tied to no ticket, ordered by ID.

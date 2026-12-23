@@ -28,6 +28,16 @@ func header(sessionID SessionID, minutes int) EventHeader {
 	return EventHeader{Time: at(minutes), SessionID: sessionID}
 }
 
+// newSession returns a valid session. It is ready in the instance. Without
+// an instance it is stopped.
+func newSession(id SessionID, instanceID InstanceID) Session {
+	session := Session{ID: id, WorkDir: workDirA, State: StateReady, StateSince: at(0), LastSeenAt: at(0), InstanceID: instanceID}
+	if instanceID == "" {
+		session.State = StateStopped
+	}
+	return session
+}
+
 func newEmptyModel(t *testing.T) *Model {
 	t.Helper()
 	m, err := New(nil, nil, nil)
@@ -281,7 +291,7 @@ func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
 func TestResumeOfAStoppedSessionGivesItANewInstance(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	m.AdvanceLog(instanceA, 100)
+	require.NoError(t, m.AdvanceLog(instanceA, 100))
 	m.StopSessionsNotIn(nil, at(1))
 	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(2)))
 	requireInvariants(t, m)
@@ -301,8 +311,8 @@ func TestMarkSeenRejectsAnUnknownSession(t *testing.T) {
 func TestAdvanceLogMovesTheOffsetOfTheInstance(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	m.AdvanceLog(instanceA, 42)
-	m.AdvanceLog(instanceB, 7)
+	require.NoError(t, m.AdvanceLog(instanceA, 42))
+	require.NoError(t, m.AdvanceLog(instanceB, 7))
 	require.Equal(t, LogOffset(42), requireInstance(t, m, instanceA).LogOffset)
 }
 
@@ -465,4 +475,55 @@ func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
 	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 1}, m.AttentionCounts("instance-ready"))
 	require.Equal(t, AttentionCounts{Asking: 1, UnreadReady: 1}, m.AttentionCounts("instance-asking", "instance-ready"))
 	require.Equal(t, all, m.AttentionCounts("instance-unknown"))
+}
+
+func TestValidateRejectsAnInvalidInstance(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, Instance{ID: instanceA}.Validate())
+	require.ErrorIs(t, Instance{}.Validate(), ErrMissingInput)
+	require.ErrorIs(t, Instance{ID: instanceA, LogOffset: -1}.Validate(), ErrInvalidInstance)
+}
+
+func TestOnlyAStoppedSessionResumes(t *testing.T) {
+	t.Parallel()
+	live := newSession(sessionA, instanceA)
+	_, err := live.Resume(instanceB, at(1))
+	require.ErrorIs(t, err, ErrInUse)
+	require.Equal(t, newSession(sessionA, instanceA), live)
+
+	stopped := newSession(sessionA, "")
+	stopped.HasStoppedDuringTurn = true
+	_, err = stopped.Resume("", at(2))
+	require.ErrorIs(t, err, ErrMissingInput)
+	instance, err := stopped.Resume(instanceB, at(2))
+	require.NoError(t, err)
+	require.NoError(t, stopped.Validate())
+	require.Equal(t, instanceB, stopped.InstanceID)
+	require.Equal(t, at(2), stopped.LastSeenAt)
+	require.Equal(t, Instance{ID: instanceB, ForegroundSessionID: sessionA}, instance)
+}
+
+func TestMarkSeenKeepsALaterTime(t *testing.T) {
+	t.Parallel()
+	session := newSession(sessionA, instanceA)
+	session.MarkSeen(at(2))
+	session.MarkSeen(at(1))
+	require.Equal(t, at(2), session.LastSeenAt)
+}
+
+func TestLogOffsetNeverGoesBack(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		next LogOffset
+		want LogOffset
+		err  error
+	}{
+		"smaller": {next: 41, want: 42, err: ErrInvalidInstance},
+		"equal":   {next: 42, want: 42},
+		"larger":  {next: 43, want: 43},
+	} {
+		instance := Instance{ID: instanceA, LogOffset: 42}
+		require.ErrorIs(t, instance.AdvanceLog(test.next), test.err, name)
+		require.Equal(t, test.want, instance.LogOffset, name)
+	}
 }

@@ -252,8 +252,7 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 			for range updatesPerUser {
 				errs <- store.Update(context.Background(), func(m *model.Model) error {
 					instance, _ := m.Instance(tiedInstance)
-					m.AdvanceLog(tiedInstance, instance.LogOffset+1)
-					return nil
+					return m.AdvanceLog(tiedInstance, instance.LogOffset+1)
 				})
 			}
 		})
@@ -386,8 +385,7 @@ func TestTranscriptTailSurvivesEveryOtherChange(t *testing.T) {
 			return m.MarkSeen(tiedID, startTime.Add(time.Hour))
 		},
 		"log offset": func(m *model.Model) error {
-			m.AdvanceLog(tiedInstance, 7)
-			return nil
+			return m.AdvanceLog(tiedInstance, 7)
 		},
 		"untie": func(m *model.Model) error {
 			return m.Apply(tiedInstance, model.TicketUntiedEvent{EventHeader: eventHeader(tiedID)})

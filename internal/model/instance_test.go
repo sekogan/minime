@@ -26,7 +26,7 @@ func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
-			m.AdvanceLog(instanceA, 42)
+			require.NoError(t, m.AdvanceLog(instanceA, 42))
 			leave(t, m)
 			m.StopSessionsNotIn([]InstanceID{instanceA, instanceB}, at(3))
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 42}, requireInstance(t, m, instanceA))
@@ -314,7 +314,7 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutASession(t)
-			m.ReturnLastSession(instanceA, testCase.last)
+			require.NoError(t, m.ReturnLastSession(instanceA, testCase.last))
 			requireInvariants(t, m)
 			session := requireSession(t, m, sessionA)
 			require.Equal(t, instanceA, session.InstanceID)
@@ -339,9 +339,18 @@ func TestLastSessionDoesNotComeBack(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutASession(t)
 			before := m.Sessions()
-			m.ReturnLastSession(instanceA, last)
+			require.NoError(t, m.ReturnLastSession(instanceA, last))
 			require.Equal(t, before, m.Sessions())
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
 		})
 	}
+}
+
+func TestLastSessionDoesNotComeBackToAnInstanceWithASession(t *testing.T) {
+	t.Parallel()
+	m := newSharedInstance(t)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
+	before := m.Sessions()
+	require.NoError(t, m.ReturnLastSession(instanceA, WorkStartedEvent{EventHeader: header(sessionA, 0)}))
+	require.Equal(t, before, m.Sessions())
 }

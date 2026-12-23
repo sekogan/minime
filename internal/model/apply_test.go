@@ -273,7 +273,7 @@ func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
 		t.Run("ticket "+string(ticketID), func(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, ticketID)
-			m.AdvanceLog(instanceA, 100)
+			require.NoError(t, m.AdvanceLog(instanceA, 100))
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceClear})
 
 			previous := requireSession(t, m, sessionA)
@@ -311,7 +311,7 @@ func TestForkInheritsTheDataOfThePreviousSession(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, ticketID)
 			apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityBlocker})
-			m.AdvanceLog(instanceA, 100)
+			require.NoError(t, m.AdvanceLog(instanceA, 100))
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceFork, SessionName: "work (Branch)"})
 
 			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
