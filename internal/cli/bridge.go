@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 )
 
@@ -40,7 +41,7 @@ func reportHook(bridgeDir string, hook io.Reader, now time.Time) error {
 // model is up to date. It does not wait for a running change of the model.
 // A read of the store that takes longer than lockedTmuxTimeout is an
 // error.
-func runBridgeCheck(ctx context.Context, args []string) error {
+func runBridgeCheck(ctx context.Context, args []string) (err error) {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
@@ -48,13 +49,14 @@ func runBridgeCheck(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	tracker, err := newTracker(dataDir, tmux.New())
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
-	defer cancel()
-	pending, err := tracker.PendingInstances(ctx)
+	defer func() { err = errors.Join(err, modelStore.Close()) }()
+	pending, err := newTracker(modelStore, dataDir, tmux.New()).PendingInstances(ctx)
 	if err != nil {
 		return err
 	}

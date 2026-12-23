@@ -38,7 +38,7 @@ func setupTmux(ctx context.Context, server *tmux.Server, executable func() (stri
 	return server.Setup(ctx, programPath)
 }
 
-func runTmuxMarkSeen(ctx context.Context, args []string) error {
+func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one instance ID, got %q", errWrongArgumentCount, args)
 	}
@@ -50,19 +50,20 @@ func runTmuxMarkSeen(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	server := tmux.New()
-	tracker, err := newTracker(dataDir, server)
+	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
-	wasUnread, err := tracker.MarkSeen(ctx, instanceID, time.Now())
+	defer func() { err = errors.Join(err, modelStore.Close()) }()
+	server := tmux.New()
+	wasUnread, err := newTracker(modelStore, dataDir, server).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
 	return server.RefreshStatus(ctx)
 }
 
-func runTmuxStatus(ctx context.Context, args []string) error {
+func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	if len(args) > 1 {
 		return fmt.Errorf("%w: want at most one instance ID, got %q", errWrongArgumentCount, args)
 	}
@@ -74,15 +75,12 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	modelStore, err := store.New(dataDir)
+	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
-	tracker, err := newTracker(dataDir, tmux.New())
-	if err != nil {
-		return err
-	}
-	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, time.Now())
+	defer func() { err = errors.Join(err, modelStore.Close()) }()
+	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, tmux.New())}.Refresh(ctx, time.Now())
 	m, err := modelStore.Load(ctx)
 	if err != nil {
 		return errors.Join(refreshErr, err)
@@ -91,11 +89,7 @@ func runTmuxStatus(ctx context.Context, args []string) error {
 	return errors.Join(refreshErr, err)
 }
 
-func newTracker(dataDir string, panes *tmux.Server) (*track.Tracker, error) {
-	modelStore, err := store.New(dataDir)
-	if err != nil {
-		return nil, err
-	}
+func newTracker(modelStore *store.Store, dataDir string, panes *tmux.Server) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes), nil
+	return track.New(modelStore, logs, panes)
 }

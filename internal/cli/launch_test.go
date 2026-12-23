@@ -233,6 +233,7 @@ type launchFixture struct {
 	dataHomeDir string
 	dataDir     string
 	recordDir   string
+	store       *store.Store
 	launcher    *launch.Launcher
 	tracker     *track.Tracker
 }
@@ -264,10 +265,12 @@ func newLaunchFixture(t *testing.T) launchFixture {
 		JiraURL:         testJiraURL,
 		JiraUser:        testJiraUser,
 	}
-	f.launcher, err = newLauncher(f.dataDir, f.config, server)
+	f.store, err = store.Open(context.Background(), f.dataDir)
 	require.NoError(t, err)
-	f.tracker, err = newTracker(f.dataDir, server)
+	t.Cleanup(func() { _ = f.store.Close() })
+	f.launcher, err = newLauncher(f.store, f.dataDir, f.config, server)
 	require.NoError(t, err)
+	f.tracker = newTracker(f.store, f.dataDir, server)
 	return f
 }
 
@@ -339,9 +342,7 @@ func (f launchFixture) requirePaneShows(t *testing.T, ctx context.Context, insta
 
 func (f launchFixture) loadModel(t *testing.T, ctx context.Context) *model.Model {
 	t.Helper()
-	modelStore, err := store.New(f.dataDir)
-	require.NoError(t, err)
-	loaded, err := modelStore.Load(ctx)
+	loaded, err := f.store.Load(ctx)
 	require.NoError(t, err)
 	return loaded
 }

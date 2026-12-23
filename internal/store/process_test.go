@@ -41,10 +41,11 @@ func TestMain(m *testing.M) {
 }
 
 func runChild(action, dir, prefix string) error {
-	store, err := New(dir)
+	store, err := Open(context.Background(), dir)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = store.Close() }()
 	if action == childAddsOne {
 		return addTicket(store, prefix)
 	}

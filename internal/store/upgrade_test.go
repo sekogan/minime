@@ -25,17 +25,37 @@ INSERT INTO sessions VALUES
   ('free-session', NULL, '/work/free', '', '', 'stopped', 2000, NULL, 1900, NULL, 0, '[]', 1, NULL);
 `
 
-func newVersion1Store(t *testing.T) *Store {
+func newVersion1Database(t *testing.T) string {
 	t.Helper()
-	store := newStore(t, t.TempDir())
-	require.NoError(t, os.WriteFile(store.path(), nil, databasePerm))
-	executeRaw(t, store, "PRAGMA journal_mode=WAL; BEGIN;"+schema1+rows1+"COMMIT;")
-	return store
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(databasePath(dir), nil, databasePerm))
+	execDatabase(t, dir, "PRAGMA journal_mode=WAL; BEGIN;"+schema1+rows1+"COMMIT;")
+	return dir
 }
 
-func readSchemaTexts(t *testing.T, store *Store) []string {
+func databasePath(dir string) string {
+	return filepath.Join(dir, databaseFileName)
+}
+
+func openPath(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	result, err := openRaw(t, store).QueryContext(context.Background(), "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || coalesce(sql, '') FROM sqlite_schema ORDER BY 1")
+	db, err := openDatabase(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func execDatabase(t *testing.T, dir, query string) {
+	t.Helper()
+	db := openPath(t, databasePath(dir))
+	_, err := db.ExecContext(context.Background(), query)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+}
+
+func readSchemaTexts(t *testing.T, dir string) []string {
+	t.Helper()
+	result, err := openPath(t, databasePath(dir)).QueryContext(context.Background(), "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || coalesce(sql, '') FROM sqlite_schema ORDER BY 1")
 	require.NoError(t, err)
 	defer func() { _ = result.Close() }()
 	var texts []string
@@ -48,26 +68,25 @@ func readSchemaTexts(t *testing.T, store *Store) []string {
 	return texts
 }
 
-func upgradeStore(t *testing.T, store *Store) string {
+func upgradeDatabase(t *testing.T, dir string) string {
 	t.Helper()
-	backupPath, err := Upgrade(context.Background(), store.dir)
+	backupPath, err := Upgrade(context.Background(), dir)
 	require.NoError(t, err)
 	return backupPath
 }
 
 func TestOldDatabaseNamesTheUpgradeCommand(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	_, err := store.Load(context.Background())
+	_, err := Open(context.Background(), newVersion1Database(t))
 	require.ErrorIs(t, err, errSchemaVersion)
 	require.ErrorContains(t, err, "mm store upgrade")
-	require.ErrorIs(t, store.Update(context.Background(), changeNothing), errSchemaVersion)
 }
 
 func TestUpgradeKeepsAllDataAndMovesTheOffset(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	upgradeStore(t, store)
+	dir := newVersion1Database(t)
+	upgradeDatabase(t, dir)
+	store := newStore(t, dir)
 	loaded := loadModel(t, store)
 	require.Equal(t, newModel(t,
 		[]model.Ticket{{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker}},
@@ -91,29 +110,28 @@ func TestUpgradeKeepsAllDataAndMovesTheOffset(t *testing.T) {
 
 func TestUpgradedDatabaseHasTheSchemaOfANewOne(t *testing.T) {
 	t.Parallel()
-	upgraded := newVersion1Store(t)
-	upgradeStore(t, upgraded)
-	fresh := newStore(t, t.TempDir())
-	loadModel(t, fresh)
+	upgraded, fresh := newVersion1Database(t), t.TempDir()
+	upgradeDatabase(t, upgraded)
+	newStore(t, fresh)
 	require.Equal(t, readSchemaTexts(t, fresh), readSchemaTexts(t, upgraded))
 	var problems string
-	require.NoError(t, openRaw(t, upgraded).QueryRowContext(context.Background(), "PRAGMA integrity_check").Scan(&problems))
+	require.NoError(t, openPath(t, databasePath(upgraded)).QueryRowContext(context.Background(), "PRAGMA integrity_check").Scan(&problems))
 	require.Equal(t, "ok", problems)
-	require.ErrorIs(t, openRaw(t, upgraded).QueryRowContext(context.Background(), "PRAGMA foreign_key_check").Scan(&problems), sql.ErrNoRows)
+	require.ErrorIs(t, openPath(t, databasePath(upgraded)).QueryRowContext(context.Background(), "PRAGMA foreign_key_check").Scan(&problems), sql.ErrNoRows)
 }
 
 func TestUpgradeLeavesACopyOfTheOldDatabase(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	path := upgradeStore(t, store)
+	dir := newVersion1Database(t)
+	path := upgradeDatabase(t, dir)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(databasePerm), info.Mode().Perm())
 	require.NoFileExists(t, path+walSuffix)
 
-	restored := newStore(t, t.TempDir())
-	require.NoError(t, os.Rename(path, restored.path()))
-	db := openRaw(t, restored)
+	restored := t.TempDir()
+	require.NoError(t, os.Rename(path, databasePath(restored)))
+	db := openPath(t, databasePath(restored))
 	var version int
 	require.NoError(t, db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, 1, version)
@@ -121,30 +139,30 @@ func TestUpgradeLeavesACopyOfTheOldDatabase(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(context.Background(), "PRAGMA journal_mode").Scan(&mode))
 	require.Equal(t, "wal", mode)
 	require.NoError(t, db.Close())
-	upgradeStore(t, restored)
-	require.Equal(t, loadModel(t, store), loadModel(t, restored))
+	upgradeDatabase(t, restored)
+	require.Equal(t, loadModel(t, newStore(t, dir)), loadModel(t, newStore(t, restored)))
 }
 
 func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	executeRaw(t, store, "CREATE TABLE old_sessions (id TEXT)")
-	before := readSchemaTexts(t, store)
-	_, err := Upgrade(context.Background(), store.dir)
-	require.ErrorContains(t, err, store.path())
-	require.Equal(t, before, readSchemaTexts(t, store))
-	executeRaw(t, store, "DROP TABLE old_sessions")
-	upgradeStore(t, store)
-	require.Len(t, loadModel(t, store).Sessions(), 2)
+	dir := newVersion1Database(t)
+	execDatabase(t, dir, "CREATE TABLE old_sessions (id TEXT)")
+	before := readSchemaTexts(t, dir)
+	_, err := Upgrade(context.Background(), dir)
+	require.ErrorContains(t, err, databasePath(dir))
+	require.Equal(t, before, readSchemaTexts(t, dir))
+	execDatabase(t, dir, "DROP TABLE old_sessions")
+	upgradeDatabase(t, dir)
+	require.Len(t, loadModel(t, newStore(t, dir)).Sessions(), 2)
 }
 
 func TestUpgradeRejectsAnyOtherVersion(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	backupPath := upgradeStore(t, store)
+	dir := newVersion1Database(t)
+	backupPath := upgradeDatabase(t, dir)
 	before, err := os.ReadFile(backupPath)
 	require.NoError(t, err)
-	_, err = Upgrade(context.Background(), store.dir)
+	_, err = Upgrade(context.Background(), dir)
 	require.ErrorIs(t, err, errSchemaVersion)
 	after, err := os.ReadFile(backupPath)
 	require.NoError(t, err)
@@ -153,24 +171,24 @@ func TestUpgradeRejectsAnyOtherVersion(t *testing.T) {
 	missing := t.TempDir()
 	_, err = Upgrade(context.Background(), missing)
 	require.Error(t, err)
-	require.NoFileExists(t, filepath.Join(missing, databaseFileName))
+	require.NoFileExists(t, databasePath(missing))
 }
 
 func TestUpgradeWaitsForARunningChange(t *testing.T) {
 	t.Parallel()
-	store := newVersion1Store(t)
-	db := openRaw(t, store)
+	dir := newVersion1Database(t)
+	db := openPath(t, databasePath(dir))
 	_, err := db.ExecContext(context.Background(), "BEGIN IMMEDIATE")
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	_, err = Upgrade(ctx, store.dir)
+	_, err = Upgrade(ctx, dir)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.NoFileExists(t, filepath.Join(store.dir, backupFileName))
+	require.NoFileExists(t, filepath.Join(dir, backupFileName))
 	_, err = db.ExecContext(context.Background(), "UPDATE tickets SET title = 'changed'; COMMIT")
 	require.NoError(t, err)
-	upgradeStore(t, store)
+	upgradeDatabase(t, dir)
 	var title string
-	require.NoError(t, openRaw(t, store).QueryRowContext(context.Background(), "SELECT title FROM tickets").Scan(&title))
+	require.NoError(t, openPath(t, databasePath(dir)).QueryRowContext(context.Background(), "SELECT title FROM tickets").Scan(&title))
 	require.Equal(t, "changed", title)
 }

@@ -31,10 +31,6 @@ type pausingConnection struct {
 	beforeSessions func()
 }
 
-func (c pausingConnection) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
-	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, options)
-}
-
 func (c pausingConnection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if query == selectSessions {
 		c.beforeSessions()
@@ -49,12 +45,15 @@ func TestLoadReadsBothTablesOfOneCommit(t *testing.T) {
 	var updateErr error
 	db := sql.OpenDB(pausingConnector{
 		driver:         openRaw(t, store).Driver(),
-		path:           store.path(),
+		path:           store.path,
 		beforeSessions: func() { updateErr = store.Update(context.Background(), addTicketAndTwoSessions) },
 	})
-	defer func() { _ = db.Close() }()
+	conn, err := db.Conn(context.Background())
+	require.NoError(t, err)
+	pausing := &Store{path: store.path, db: db, conn: conn}
+	defer func() { _ = pausing.Close() }()
 
-	loaded, err := load(context.Background(), db)
+	loaded, err := pausing.Load(context.Background())
 	require.NoError(t, updateErr)
 	require.NoError(t, err)
 	require.Equal(t, before, loaded)

@@ -37,8 +37,7 @@ func TestInstancesAndSessionsChangeInEveryOrder(t *testing.T) {
 		for to, second := range models {
 			t.Run(from+" to "+to, func(t *testing.T) {
 				t.Parallel()
-				store := newStore(t, t.TempDir())
-				require.NoError(t, Create(context.Background(), store.dir, first))
+				store := newStoreWith(t, first)
 				require.NoError(t, store.Update(context.Background(), func(m *model.Model) error {
 					*m = *second
 					return nil
@@ -62,8 +61,7 @@ func TestDatabaseRejectsAForegroundSessionOutsideTheInstance(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			store := newStore(t, t.TempDir())
-			require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
+			store := newFilledStore(t)
 			db := openRaw(t, store)
 			_, err := db.ExecContext(context.Background(), "BEGIN")
 			require.NoError(t, err)

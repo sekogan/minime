@@ -96,7 +96,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 	}, nil
 }
 
-func runPickerOpen(ctx context.Context, args []string) error {
+func runPickerOpen(ctx context.Context, args []string) (err error) {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
@@ -119,7 +119,12 @@ func runPickerOpen(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	p, err := newPicker(settings, programPath, server)
+	modelStore, err := store.Open(ctx, settings.dataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, modelStore.Close()) }()
+	p, err := newPicker(modelStore, settings, programPath, server)
 	if err != nil {
 		return err
 	}
@@ -149,11 +154,9 @@ func runPickerRows(ctx context.Context, args []string) error {
 	if len(args) == 3 {
 		ticketID = model.TicketID(args[2])
 	}
-	list, err := newList()
-	if err != nil {
-		return err
-	}
-	return list.WriteRows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
+	return withList(ctx, func(list *picker.List) error {
+		return list.WriteRows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
+	})
 }
 
 func runPickerDirectories(ctx context.Context, args []string) error {
@@ -164,11 +167,9 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 	if len(args) == 2 {
 		ticketID = model.TicketID(args[1])
 	}
-	list, err := newList()
-	if err != nil {
-		return err
-	}
-	return list.WriteDirectories(ctx, os.Stdout, picker.Mode(args[0]), ticketID)
+	return withList(ctx, func(list *picker.List) error {
+		return list.WriteDirectories(ctx, os.Stdout, picker.Mode(args[0]), ticketID)
+	})
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
@@ -183,11 +184,9 @@ func runPickerPreview(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	list, err := newList()
-	if err != nil {
-		return err
-	}
-	return list.WritePreview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
+	return withList(ctx, func(list *picker.List) error {
+		return list.WritePreview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
+	})
 }
 
 // parseHeight reads a height in lines. It must be a positive decimal
@@ -222,29 +221,29 @@ func programAndSettings() (string, pickerSettings, error) {
 	return programPath, settings, err
 }
 
-func newList() (*picker.List, error) {
+// withList calls write with a list on the store of the user. It closes
+// the store at the end.
+func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
-		return nil, err
-	}
-	modelStore, err := store.New(dataDir)
-	if err != nil {
-		return nil, err
+		return err
 	}
 	homeDir, err := readHomeDir(os.LookupEnv)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	settings, err := readConfig(os.LookupEnv)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	server := tmux.New()
-	tracker, err := newTracker(dataDir, server)
+	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return picker.NewList(modelStore, deadlineRefresher{tracker: tracker}, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionPrompts), nil
+	defer func() { err = errors.Join(err, modelStore.Close()) }()
+	server := tmux.New()
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}
+	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionPrompts))
 }
 
 // fileDirectories looks at the directories of the file system.
@@ -266,21 +265,14 @@ func (fileDirectories) Walk(ctx context.Context, rootDir string, visit func(dir 
 	return dirs.Walk(ctx, rootDir, visit)
 }
 
-func newPicker(settings pickerSettings, programPath string, server *tmux.Server) (*picker.Picker, error) {
-	modelStore, err := store.New(settings.dataDir)
-	if err != nil {
-		return nil, err
-	}
+func newPicker(modelStore *store.Store, settings pickerSettings, programPath string, server *tmux.Server) (*picker.Picker, error) {
 	launchConfig := settings.launch
-	launchConfig.PluginDir, err = plugin.Install(settings.pluginVersionsDir)
+	pluginDir, err := plugin.Install(settings.pluginVersionsDir)
 	if err != nil {
 		return nil, err
 	}
-	launcher, err := newLauncher(settings.dataDir, launchConfig, server)
-	if err != nil {
-		return nil, err
-	}
-	tracker, err := newTracker(settings.dataDir, server)
+	launchConfig.PluginDir = pluginDir
+	launcher, err := newLauncher(modelStore, settings.dataDir, launchConfig, server)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +300,7 @@ func newPicker(settings pickerSettings, programPath string, server *tmux.Server)
 	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:          modelStore,
-		Refresher:      deadlineRefresher{tracker: tracker},
+		Refresher:      deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
 		Launcher:       deadlineLauncher{launcher: launcher},
 		Tickets:        tickets,
 		Screen:         server,
