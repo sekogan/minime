@@ -102,8 +102,8 @@ func readTranscriptMessages(transcriptPath string) []model.TranscriptMessage {
 	var newestFirst []model.TranscriptMessage
 	textBytes := 0
 	for _, entryText := range slices.Backward(bytes.Split(text, []byte{lineSeparator})) {
-		message, isMessage := messageOfEntry(entryText)
-		if !isMessage {
+		message, ok := messageOfEntry(entryText)
+		if !ok {
 			continue
 		}
 		newestFirst = append(newestFirst, message)

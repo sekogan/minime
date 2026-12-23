@@ -37,8 +37,8 @@ func newRowID(kind rowKind, value string) RowID {
 }
 
 func parseRowID(row RowID) (rowKind, string, error) {
-	kind, escaped, isCut := strings.Cut(string(row), kindSeparator)
-	if !isCut {
+	kind, escaped, found := strings.Cut(string(row), kindSeparator)
+	if !found {
 		return "", "", fmt.Errorf("%w %q", errBadRow, row)
 	}
 	value, err := url.QueryUnescape(escaped)
@@ -99,8 +99,8 @@ func promptedRowID(ticket model.TicketID, prompt string) RowID {
 // of a row of the kind promptedRow. A bad ticket ID and an empty name are
 // errors.
 func parsePromptedValue(value string) (model.TicketID, string, error) {
-	ticket, prompt, isCut := strings.Cut(value, partSeparator)
-	if !isCut || !ticketIDPattern.MatchString(ticket) || prompt == "" {
+	ticket, prompt, found := strings.Cut(value, partSeparator)
+	if !found || !ticketIDPattern.MatchString(ticket) || prompt == "" {
 		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID, %q and a prompt name", errBadRow, value, partSeparator)
 	}
 	return model.TicketID(ticket), prompt, nil

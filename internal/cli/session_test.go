@@ -80,8 +80,8 @@ func (f tieFixture) events(t *testing.T) []model.SessionEvent {
 func newTieJiraServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, token, hasAuth := r.BasicAuth()
-		if !hasAuth || user != tieUser || token != tieToken {
+		user, token, ok := r.BasicAuth()
+		if !ok || user != tieUser || token != tieToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -104,8 +104,8 @@ func TestTieAppendsTheTicketLineForTheCurrentSession(t *testing.T) {
 
 	events := f.events(t)
 	require.Len(t, events, 2)
-	tied, isTie := events[1].(model.TicketTiedEvent)
-	require.True(t, isTie, "%T", events[1])
+	tied, ok := events[1].(model.TicketTiedEvent)
+	require.True(t, ok, "%T", events[1])
 	require.Equal(t, tieSessionID, tied.SessionID)
 	require.Equal(t, model.Ticket{ID: tieKey, Title: tieTitle, Type: "Bug", Kind: model.TicketKindBug}, tied.Ticket)
 }
@@ -174,8 +174,8 @@ func TestUntieAppendsTheUntieLineForTheCurrentSession(t *testing.T) {
 
 	events := f.events(t)
 	require.Len(t, events, 2)
-	untied, isUntie := events[1].(model.TicketUntiedEvent)
-	require.True(t, isUntie, "%T", events[1])
+	untied, ok := events[1].(model.TicketUntiedEvent)
+	require.True(t, ok, "%T", events[1])
 	require.Equal(t, tieSessionID, untied.SessionID)
 }
 
@@ -207,8 +207,8 @@ func TestPriorityAppendsThePriorityLineForTheCurrentSession(t *testing.T) {
 
 	events := f.events(t)
 	require.Len(t, events, 2)
-	set, isPriority := events[1].(model.PrioritySetEvent)
-	require.True(t, isPriority, "%T", events[1])
+	set, ok := events[1].(model.PrioritySetEvent)
+	require.True(t, ok, "%T", events[1])
 	require.Equal(t, tieSessionID, set.SessionID)
 	require.Equal(t, model.PriorityCritical, set.Priority)
 }

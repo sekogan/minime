@@ -60,8 +60,8 @@ func (mask ProjectMask) match(element string) (string, bool) {
 func projectName(workDir string, masks []ProjectMask) string {
 	element := filepath.Base(workDir)
 	for _, mask := range masks {
-		name, isMatch := mask.match(element)
-		if isMatch {
+		name, ok := mask.match(element)
+		if ok {
 			return cleanLine(name)
 		}
 	}

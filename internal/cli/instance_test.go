@@ -48,9 +48,9 @@ func TestMessageAndErrorOfAFailedInstanceCommandStayVisible(t *testing.T) {
 
 	var pane tmux.Pane
 	require.Eventually(t, func() bool {
-		var exists bool
-		pane, exists, err = server.FindPane(ctx, instance)
-		return err == nil && exists && pane.IsDead
+		var found bool
+		pane, found, err = server.FindPane(ctx, instance)
+		return err == nil && found && pane.IsDead
 	}, tmuxTimeout, recordWaitPeriod)
 	require.Equal(t, "3", strings.TrimSpace(runTmux(t, socket, "display-message", "-p", "-t", pane.ID, "#{pane_dead_status}")))
 	visible := runTmux(t, socket, "capture-pane", "-p", "-t", pane.ID)

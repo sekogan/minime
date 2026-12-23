@@ -74,7 +74,7 @@ func TestEveryPackageImportsOnlyWhatItIsAllowedTo(t *testing.T) {
 			return err
 		}
 		packageDirectory = filepath.ToSlash(packageDirectory)
-		if _, isKnownPackage := allowedImports[packageDirectory]; !isKnownPackage {
+		if _, ok := allowedImports[packageDirectory]; !ok {
 			violations = append(violations, packageDirectory+" is not in the table")
 			return nil
 		}
@@ -100,8 +100,8 @@ func isImportAllowed(modulePath, packageDirectory, importPath string, isTest boo
 	if slices.Contains(externalImports[packageDirectory], importPath) {
 		return true
 	}
-	internalPath, isInModule := strings.CutPrefix(importPath, modulePath+"/")
-	if !isInModule {
+	internalPath, ok := strings.CutPrefix(importPath, modulePath+"/")
+	if !ok {
 		return false
 	}
 	return internalPath == packageDirectory || slices.Contains(allowedImports[packageDirectory], internalPath)
@@ -140,8 +140,8 @@ func readModulePath(t *testing.T, root string) string {
 	content, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	require.NoError(t, err)
 	for line := range strings.Lines(string(content)) {
-		modulePath, isModuleLine := strings.CutPrefix(line, "module ")
-		if isModuleLine {
+		modulePath, ok := strings.CutPrefix(line, "module ")
+		if ok {
 			return strings.TrimSpace(modulePath)
 		}
 	}

@@ -71,8 +71,8 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 			session.Priority = typed.Priority
 		})
 	case SessionEndedEvent:
-		holder, isHeld := m.heldSession(instance, header)
-		if !isHeld {
+		holder, found := m.heldSession(instance, header)
+		if !found {
 			return nil
 		}
 		if typed.HasNoTranscript {
@@ -90,8 +90,8 @@ func (m *Model) Apply(instance InstanceID, event SessionEvent) error {
 }
 
 func (m *Model) changeHolder(instance InstanceID, header EventHeader, change func(*Session)) {
-	holder, isHeld := m.heldSession(instance, header)
-	if !isHeld {
+	holder, found := m.heldSession(instance, header)
+	if !found {
 		return
 	}
 	change(&holder)
@@ -99,8 +99,8 @@ func (m *Model) changeHolder(instance InstanceID, header EventHeader, change fun
 }
 
 func (m *Model) heldSession(instance InstanceID, header EventHeader) (Session, bool) {
-	holder, isHeld := m.SessionOfInstance(instance)
-	return holder, isHeld && holder.ID == header.SessionID
+	holder, found := m.SessionOfInstance(instance)
+	return holder, found && holder.ID == header.SessionID
 }
 
 var claudeCodePromptPrefixes = []string{"<task-notification>", "<agent-message from="}
@@ -128,8 +128,8 @@ func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) erro
 	if event.Ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	holder, isHeld := m.SessionOfInstance(instance)
-	if !isHeld || holder.ID != event.SessionID {
+	holder, found := m.SessionOfInstance(instance)
+	if !found || holder.ID != event.SessionID {
 		return nil
 	}
 	if err := m.AddTicket(event.Ticket); err != nil {
@@ -141,8 +141,8 @@ func (m *Model) applyTicketTied(instance InstanceID, event TicketTiedEvent) erro
 }
 
 func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEvent) error {
-	holder, isHeld := m.SessionOfInstance(instance)
-	if !isHeld {
+	holder, found := m.SessionOfInstance(instance)
+	if !found {
 		return nil
 	}
 	if holder.ID == event.SessionID {
@@ -150,15 +150,15 @@ func (m *Model) applySessionStarted(instance InstanceID, event SessionStartedEve
 		m.sessions[holder.ID] = holder
 		return nil
 	}
-	next, exists := m.sessions[event.SessionID]
+	next, ok := m.sessions[event.SessionID]
 	switch event.Source {
 	case StartSourceClear:
-		if exists {
+		if ok {
 			return fmt.Errorf("%w: %q started by \"/clear\" is not new", ErrSessionExists, event.SessionID)
 		}
 		next = Session{ID: event.SessionID, TicketID: holder.TicketID, WorkDir: holder.WorkDir, Priority: holder.Priority}
 	case StartSourceResume:
-		if !exists {
+		if !ok {
 			next = Session{ID: event.SessionID, TicketID: NoTicket, WorkDir: holder.WorkDir}
 		}
 	default:

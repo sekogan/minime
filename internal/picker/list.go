@@ -83,9 +83,9 @@ const otherTicketGlyph = "🎫"
 // The word stands in the word column. It is dim. The rest of the row is
 // not quiet, because the tickets view holds only tickets.
 func ticketStyle(ticket model.Ticket) (stateStyle, string) {
-	glyph, hasGlyph := kindGlyphs[ticket.Kind]
+	glyph, ok := kindGlyphs[ticket.Kind]
 	word := kindWords[ticket.Kind]
-	if !hasGlyph {
+	if !ok {
 		glyph = otherTicketGlyph
 		word = strings.ToLower(cleanLine(string(ticket.Type)))
 	}
@@ -472,7 +472,7 @@ func ticketHeader(ticket model.Ticket) []string {
 // first. The action rows follow. A row for each session prompt comes
 // right before the row that creates a plain session.
 func ticketRows(m *model.Model, middle []column, ticket model.TicketID, prompts []SessionPrompt, names sessionNames, now time.Time) ([]row, error) {
-	if _, exists := m.Ticket(ticket); !exists {
+	if _, found := m.Ticket(ticket); !found {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
 	}
 	rows := ticketSessionRows(m, middle, ticket, names, now)
@@ -530,8 +530,8 @@ func sessionListRow(middle []column, session model.Session, priority model.Prior
 // shows it. The title can be empty. A session without a live pane
 // returns its own display name.
 func sessionDisplayName(session model.Session, paneTitles map[model.InstanceID]string) string {
-	title, hasPane := paneTitles[session.InstanceID]
-	if hasPane {
+	title, ok := paneTitles[session.InstanceID]
+	if ok {
 		return title
 	}
 	return session.DisplayName()

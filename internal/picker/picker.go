@@ -333,8 +333,8 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 	if current != "" {
 		err = p.store.Update(ctx, func(m *model.Model) error {
-			session, isHeld := m.SessionOfInstance(current)
-			if !isHeld {
+			session, found := m.SessionOfInstance(current)
+			if !found {
 				return nil
 			}
 			return m.MarkSeen(session.ID, now())
@@ -360,9 +360,9 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		}
 		switch chosen {
 		case acceptAction:
-			var isDone bool
-			menu, isDone, err = p.accept(ctx, menu, choice.Query, choice.Row, now())
-			if err != nil || isDone {
+			var done bool
+			menu, done, err = p.accept(ctx, menu, choice.Query, choice.Row, now())
+			if err != nil || done {
 				return err
 			}
 		case backAction:
@@ -390,7 +390,7 @@ func otherMode(menu Menu, query string) Menu {
 // header. A main list of an unknown view is an error. So is a ticket
 // that the model does not hold.
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
-	ticket := menu.Ticket
+	ticketID := menu.Ticket
 	switch menu.Kind {
 	case MainList:
 		if !isView(menu.Mode) {
@@ -402,21 +402,21 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	default:
 		prompt = defaultPrompt
 	}
-	if ticket == model.NoTicket {
+	if ticketID == model.NoTicket {
 		return prompt, nil, nil
 	}
 	m, err := p.store.Load(ctx)
 	if err != nil {
 		return "", nil, err
 	}
-	found, exists := m.Ticket(ticket)
-	if !exists {
-		return "", nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticket)
+	ticket, found := m.Ticket(ticketID)
+	if !found {
+		return "", nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, ticketID)
 	}
 	if menu.Kind == DirectoryMenu {
-		return ticketPrompt(ticket, prompt), nil, nil
+		return ticketPrompt(ticketID, prompt), nil, nil
 	}
-	return ticketPrompt(ticket, prompt), ticketHeader(found), nil
+	return ticketPrompt(ticketID, prompt), ticketHeader(ticket), nil
 }
 
 // viewPrompt returns the prompt of the main list in the view. It names
@@ -448,7 +448,7 @@ func ticketPrompt(ticket model.TicketID, prompt string) string {
 // ticket of the menu in that directory and shows it. Unless accept is
 // done, the caller then opens the returned menu. After an error or when
 // accept is done, the returned menu is empty.
-func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, isDone bool, err error) {
+func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, done bool, err error) {
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
 		return Menu{}, false, err
@@ -510,8 +510,8 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	if err != nil {
 		return err
 	}
-	session, exists := m.Session(id)
-	if !exists {
+	session, found := m.Session(id)
+	if !found {
 		return fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
@@ -550,9 +550,9 @@ func (p *Picker) startSessionIn(ctx context.Context, directory string, menu Menu
 // menu. The text is an absolute path or a path that starts with "~/".
 // "~" stands for the home directory. Any other text is an error.
 func (p *Picker) typedDirectory(query string) (string, error) {
-	underHome, isUnderHome := strings.CutPrefix(query, homePrefix)
+	underHome, ok := strings.CutPrefix(query, homePrefix)
 	switch {
-	case isUnderHome:
+	case ok:
 		return filepath.Join(p.home, underHome), nil
 	case filepath.IsAbs(query):
 		return filepath.Clean(query), nil
@@ -581,23 +581,23 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 //
 // TODO(design): what Enter does on typed text that is not a ticket ID. It is an error for now.
 func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, error) {
-	id, isTicketID := parseTicketID(query)
-	if !isTicketID {
+	id, ok := parseTicketID(query)
+	if !ok {
 		return model.NoTicket, fmt.Errorf("%w: %q", errNoAction, query)
 	}
 	m, err := p.store.Load(ctx)
 	if err != nil {
 		return model.NoTicket, err
 	}
-	ticket, exists := m.Ticket(id)
-	if exists {
+	ticket, found := m.Ticket(id)
+	if found {
 		return ticket.ID, nil
 	}
 	ticket, err = p.tickets.Fetch(ctx, id)
 	if err != nil {
 		return model.NoTicket, fmt.Errorf("look up the ticket %s: %w", id, err)
 	}
-	if _, isValid := parseTicketID(string(ticket.ID)); !isValid {
+	if _, ok := parseTicketID(string(ticket.ID)); !ok {
 		return model.NoTicket, fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
 	err = p.store.Update(ctx, func(m *model.Model) error {

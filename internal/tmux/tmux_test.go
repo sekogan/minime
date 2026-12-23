@@ -150,9 +150,9 @@ func (s testServer) open(instance model.InstanceID, ticket model.TicketID, comma
 
 func (s testServer) pane(instance model.InstanceID) Pane {
 	s.t.Helper()
-	pane, isFound, err := s.FindPane(testContext(s.t), instance)
+	pane, found, err := s.FindPane(testContext(s.t), instance)
 	require.NoError(s.t, err)
-	require.True(s.t, isFound, "no pane carries the tag %q", instance)
+	require.True(s.t, found, "no pane carries the tag %q", instance)
 	return pane
 }
 
@@ -178,9 +178,9 @@ func TestOpenWindowTagsThePaneOfTheInstance(t *testing.T) {
 	require.False(t, pane.IsDead)
 	require.Equal(t, string(testInstance), server.tmux("show-options", "-p", "-v", "-t", pane.ID, tagOption))
 
-	_, isFound, err := server.FindPane(testContext(t), otherInstance)
+	_, found, err := server.FindPane(testContext(t), otherInstance)
 	require.NoError(t, err)
-	require.False(t, isFound)
+	require.False(t, found)
 
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
@@ -245,9 +245,9 @@ func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
 		})
 		require.Error(t, err, workDir)
 		require.ErrorContains(t, err, workDir)
-		_, isFound, err := server.FindPane(testContext(t), testInstance)
+		_, found, err := server.FindPane(testContext(t), testInstance)
 		require.NoError(t, err)
-		require.False(t, isFound, workDir)
+		require.False(t, found, workDir)
 		hasSession, err := server.hasSession(testContext(t), freeSessionName)
 		require.NoError(t, err)
 		require.False(t, hasSession, workDir)
@@ -346,9 +346,9 @@ func TestCommandThatEndsWellClosesItsWindow(t *testing.T) {
 	server.open(testInstance, model.NoTicket, "sh", "-c", "exit 0")
 
 	require.Eventually(t, func() bool {
-		_, isFound, err := server.FindPane(testContext(t), testInstance)
+		_, found, err := server.FindPane(testContext(t), testInstance)
 		require.NoError(t, err)
-		return !isFound
+		return !found
 	}, waitTimeout, waitInterval)
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
@@ -479,9 +479,9 @@ func TestServerThatDoesNotRunHasNoInstance(t *testing.T) {
 		live, err := server.LiveInstances(testContext(t))
 		require.NoError(t, err)
 		require.Empty(t, live)
-		_, isFound, err := server.FindPane(testContext(t), testInstance)
+		_, found, err := server.FindPane(testContext(t), testInstance)
 		require.NoError(t, err)
-		require.False(t, isFound)
+		require.False(t, found)
 		isVisible, err := server.IsVisible(testContext(t), testInstance)
 		require.NoError(t, err)
 		require.False(t, isVisible)

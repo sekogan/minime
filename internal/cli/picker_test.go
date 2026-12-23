@@ -374,9 +374,9 @@ func (f pickerFixture) waitForRows(t *testing.T) {
 // It returns the tmux session of that pane.
 func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instance model.InstanceID) string {
 	t.Helper()
-	pane, isFound, err := f.server.FindPane(ctx, instance)
+	pane, found, err := f.server.FindPane(ctx, instance)
 	require.NoError(t, err)
-	require.True(t, isFound)
+	require.True(t, found)
 	f.waitFor(t, "the client shows the instance", func() bool {
 		return f.clientPane(t) == pane.ID
 	})
@@ -541,9 +541,9 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	defer cancel()
 	f.requireAskingAfterRefresh(t, ctx, f.instance, f.session)
 	require.True(t, f.loadSession(t, ctx, f.session).IsUnread())
-	pane, isFound, err := f.server.FindPane(ctx, f.instance)
+	pane, found, err := f.server.FindPane(ctx, f.instance)
 	require.NoError(t, err)
-	require.True(t, isFound)
+	require.True(t, found)
 
 	runTmux(t, f.socket, "switch-client", "-t", pane.ID)
 
@@ -732,9 +732,9 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 			return strings.Contains(terminal.terminal(t), readyCounter)
 		})
 	}
-	pane, isFound, err := f.server.FindPane(ctx, f.instance)
+	pane, found, err := f.server.FindPane(ctx, f.instance)
 	require.NoError(t, err)
-	require.True(t, isFound)
+	require.True(t, found)
 
 	runTmux(t, f.socket, "switch-client", "-c", userClient, "-t", pane.ID)
 	switched := time.Now()

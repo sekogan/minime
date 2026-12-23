@@ -113,8 +113,8 @@ func recentDirectories(m *model.Model, ticket model.TicketID) []string {
 	byPath := map[string]*workDirectory{}
 	var found []*workDirectory
 	for _, session := range m.Sessions() {
-		directory, exists := byPath[session.WorkDir]
-		if !exists {
+		directory, ok := byPath[session.WorkDir]
+		if !ok {
 			directory = &workDirectory{path: session.WorkDir}
 			byPath[session.WorkDir] = directory
 			found = append(found, directory)

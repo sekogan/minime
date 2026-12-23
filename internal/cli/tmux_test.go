@@ -156,7 +156,7 @@ func TestUnsetRequiredVariableIsAnError(t *testing.T) {
 // lookupIn returns a lookup of the variables in the environment.
 func lookupIn(environment map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
-		value, isSet := environment[name]
-		return value, isSet
+		value, ok := environment[name]
+		return value, ok
 	}
 }

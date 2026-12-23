@@ -486,8 +486,8 @@ func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
 	}
 	colors := map[string]bool{}
 	for _, state := range allStates {
-		style, exists := stateStyles[state]
-		require.True(t, exists, "%q", state)
+		style, ok := stateStyles[state]
+		require.True(t, ok, "%q", state)
 		require.Equal(t, 1, utf8.RuneCountInString(style.glyph), "%q", state)
 		require.False(t, glyphs[style.glyph], "%q shares its glyph", state)
 		glyphs[style.glyph] = true
@@ -552,8 +552,8 @@ func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
 		text := findRow(t, rows, sessionRowID(id)).text
 		require.NotEmpty(t, strings.TrimSpace(withoutColors(textOutside(text, quietColor))), "%q", text)
 		live, _ := f.store.model.Session(id)
-		quietPart, _, isClosed := strings.Cut(text[strings.Index(text, quietColor):], colorReset)
-		require.True(t, isClosed, "%q: the age is quiet", text)
+		quietPart, _, found := strings.Cut(text[strings.Index(text, quietColor):], colorReset)
+		require.True(t, found, "%q: the age is quiet", text)
 		require.Equal(t, age(live.StateSince, testNow), strings.TrimSpace(withoutColors(quietPart)), "%q: the age is quiet", text)
 	}
 }
@@ -562,9 +562,9 @@ func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
 func textOutside(text, color string) string {
 	var outside strings.Builder
 	for {
-		before, painted, isFound := strings.Cut(text, color)
+		before, painted, found := strings.Cut(text, color)
 		outside.WriteString(before)
-		if !isFound {
+		if !found {
 			return outside.String()
 		}
 		_, text, _ = strings.Cut(painted, colorReset)
@@ -1026,7 +1026,7 @@ func TestEveryPriorityHasItsOwnCellText(t *testing.T) {
 	texts := map[string]model.Priority{}
 	for _, priority := range allPriorities {
 		text := priorityCellText(priority)
-		if other, isShared := texts[text]; isShared {
+		if other, ok := texts[text]; ok {
 			require.ElementsMatch(t, []model.Priority{model.NoPriority, model.PriorityMajor}, []model.Priority{other, priority})
 			require.Empty(t, strings.TrimSpace(text))
 			continue
@@ -1034,8 +1034,8 @@ func TestEveryPriorityHasItsOwnCellText(t *testing.T) {
 		texts[text] = priority
 	}
 	for _, priority := range model.Priorities {
-		_, exists := priorityStyles[priority]
-		require.True(t, exists, "%q", priority)
+		_, ok := priorityStyles[priority]
+		require.True(t, ok, "%q", priority)
 	}
 }
 

@@ -55,8 +55,8 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 	if err != nil {
 		return nil, err
 	}
-	session, exists := m.Session(id)
-	if !exists {
+	session, found := m.Session(id)
+	if !found {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownSession, id)
 	}
 	if !session.IsLive() {
@@ -128,7 +128,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 	if err != nil {
 		return nil, err
 	}
-	if _, exists := m.Ticket(id); !exists {
+	if _, found := m.Ticket(id); !found {
 		return nil, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
 	}
 	paneTitles, err := l.screen.PaneTitles(ctx)

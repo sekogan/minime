@@ -19,8 +19,8 @@ func parsePrompts(t *testing.T, values ...string) []SessionPrompt {
 	t.Helper()
 	entries := make([]SessionPromptEntry, 0, len(values))
 	for _, value := range values {
-		name, text, isCut := strings.Cut(value, "=")
-		require.True(t, isCut, "%q", value)
+		name, text, found := strings.Cut(value, "=")
+		require.True(t, found, "%q", value)
 		entries = append(entries, SessionPromptEntry{Name: name, Text: text})
 	}
 	prompts, err := NewSessionPrompts(entries)

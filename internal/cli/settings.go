@@ -85,8 +85,8 @@ type sessionPromptConfig struct {
 }
 
 func requiredVariable(lookup func(string) (string, bool), name string) (string, error) {
-	value, isSet := lookup(name)
-	if !isSet || value == "" {
+	value, ok := lookup(name)
+	if !ok || value == "" {
 		return "", fmt.Errorf("%w: %s", errUnsetVariable, name)
 	}
 	return value, nil
@@ -96,9 +96,9 @@ func requiredVariable(lookup func(string) (string, bool), name string) (string, 
 // empty. Otherwise it returns the fallback under HOME. The result must
 // be absolute.
 func readBaseHome(lookup func(string) (string, bool), variable, fallback string) (string, error) {
-	baseHome, isSet := lookup(variable)
+	baseHome, ok := lookup(variable)
 	name := variable
-	if !isSet || baseHome == "" {
+	if !ok || baseHome == "" {
 		home, err := requiredVariable(lookup, homeVariable)
 		if err != nil {
 			return "", fmt.Errorf("%w. %s is unset too", err, variable)

@@ -283,7 +283,7 @@ func (s *Server) valuesOfLivePanes(ctx context.Context, format string) (map[mode
 			continue
 		}
 		instance := model.InstanceID(fields[1])
-		if _, isShared := values[instance]; isShared {
+		if _, ok := values[instance]; ok {
 			return nil, fmt.Errorf("%w %q", errSharedTag, instance)
 		}
 		values[instance] = fields[2]
@@ -294,11 +294,11 @@ func (s *Server) valuesOfLivePanes(ctx context.Context, format string) (map[mode
 // IsVisible reports whether an attached client shows the window of the
 // instance now.
 func (s *Server) IsVisible(ctx context.Context, instance model.InstanceID) (bool, error) {
-	pane, isFound, err := s.FindPane(ctx, instance)
+	pane, found, err := s.FindPane(ctx, instance)
 	if err != nil {
 		return false, err
 	}
-	return isFound && pane.IsVisible, nil
+	return found && pane.IsVisible, nil
 }
 
 // MoveToTicket moves the window of the instance into the tmux session of
@@ -310,8 +310,8 @@ func (s *Server) MoveToTicket(ctx context.Context, instance model.InstanceID, ti
 	if err != nil {
 		return err
 	}
-	pane, isFound, err := s.FindPane(ctx, instance)
-	if err != nil || !isFound || pane.SessionName == sessionName {
+	pane, found, err := s.FindPane(ctx, instance)
+	if err != nil || !found || pane.SessionName == sessionName {
 		return err
 	}
 	hasSession, err := s.hasSession(ctx, sessionName)
@@ -403,11 +403,11 @@ func (s *Server) CurrentInstance(ctx context.Context) (model.InstanceID, error) 
 }
 
 func (s *Server) requirePane(ctx context.Context, instance model.InstanceID) (Pane, error) {
-	pane, isFound, err := s.FindPane(ctx, instance)
+	pane, found, err := s.FindPane(ctx, instance)
 	if err != nil {
 		return Pane{}, err
 	}
-	if !isFound {
+	if !found {
 		return Pane{}, fmt.Errorf("%w %q", errNoPane, instance)
 	}
 	return pane, nil

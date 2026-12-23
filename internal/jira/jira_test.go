@@ -34,8 +34,8 @@ func writeToken(t *testing.T, content string) string {
 func newJiraServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, token, hasAuth := r.BasicAuth()
-		if !hasAuth || user != testUser || token != testToken {
+		user, token, ok := r.BasicAuth()
+		if !ok || user != testUser || token != testToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

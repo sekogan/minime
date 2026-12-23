@@ -220,7 +220,7 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 		if ticket.ID == NoTicket {
 			return nil, fmt.Errorf("%w: ticket ID", ErrMissingInput)
 		}
-		if _, exists := m.tickets[ticket.ID]; exists {
+		if _, ok := m.tickets[ticket.ID]; ok {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateTicket, ticket.ID)
 		}
 		if err := checkTicket(ticket); err != nil {
@@ -234,12 +234,12 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, exists := m.sessions[session.ID]; exists {
+		if _, ok := m.sessions[session.ID]; ok {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
 		}
 		if session.IsLive() {
-			other, isHeld := instances[session.InstanceID]
-			if isHeld {
+			other, ok := instances[session.InstanceID]
+			if ok {
 				return nil, fmt.Errorf("%w: %q and %q are both in instance %q",
 					ErrInstanceInUse, other, session.ID, session.InstanceID)
 			}
@@ -265,7 +265,7 @@ func (m *Model) checkSession(session Session) error {
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
 	}
 	if !session.IsFree() {
-		if _, exists := m.tickets[session.TicketID]; !exists {
+		if _, ok := m.tickets[session.TicketID]; !ok {
 			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownTicket, session.TicketID)
 		}
 	}
@@ -306,8 +306,8 @@ func checkStateBeforeDialog(session Session) error {
 // priority. Any other session gets its session priority, or
 // DefaultPriority if it has none.
 func (m *Model) EffectivePriority(session Session) Priority {
-	ticket, isTied := m.tickets[session.TicketID]
-	if isTied && ticket.Priority != NoPriority {
+	ticket, ok := m.tickets[session.TicketID]
+	if ok && ticket.Priority != NoPriority {
 		return ticket.Priority
 	}
 	if session.Priority == NoPriority {
@@ -318,14 +318,14 @@ func (m *Model) EffectivePriority(session Session) Priority {
 
 // Ticket returns the ticket with this ID.
 func (m *Model) Ticket(id TicketID) (Ticket, bool) {
-	ticket, exists := m.tickets[id]
-	return ticket, exists
+	ticket, ok := m.tickets[id]
+	return ticket, ok
 }
 
 // Session returns the session with this ID.
 func (m *Model) Session(id SessionID) (Session, bool) {
-	session, exists := m.sessions[id]
-	return session, exists
+	session, ok := m.sessions[id]
+	return session, ok
 }
 
 // SessionOfInstance returns the session that the instance holds.

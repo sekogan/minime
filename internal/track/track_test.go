@@ -100,8 +100,8 @@ func (l *fakeLogs) Instances() ([]model.InstanceID, error) {
 
 func (l *fakeLogs) Events(instance model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
 	l.reads[instance] = append(l.reads[instance], from)
-	events, hasBridge := l.bridges[instance]
-	if !hasBridge || l.logless[instance] {
+	events, ok := l.bridges[instance]
+	if !ok || l.logless[instance] {
 		return nil, from, fmt.Errorf("log of %q: %w", instance, fs.ErrNotExist)
 	}
 	if l.badLog[instance] {

@@ -196,8 +196,8 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticket model.Ticke
 func (l *Launcher) Resume(ctx context.Context, session model.SessionID, now time.Time) (model.InstanceID, error) {
 	var instance model.InstanceID
 	err := l.store.Update(ctx, func(m *model.Model) error {
-		stored, exists := m.Session(session)
-		if !exists {
+		stored, found := m.Session(session)
+		if !found {
 			return fmt.Errorf("%w %q", model.ErrUnknownSession, session)
 		}
 		if stored.IsLive() {
@@ -266,8 +266,8 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 
 // newSessionName returns the name for a new session of the ticket.
 func newSessionName(m *model.Model, ticket model.TicketID) string {
-	stored, exists := m.Ticket(ticket)
-	if !exists {
+	stored, found := m.Ticket(ticket)
+	if !found {
 		return ""
 	}
 	title := cleanTitle(stored.Title)

@@ -25,7 +25,7 @@ func (m *Model) UpdateTicket(ticket Ticket) error {
 	if ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	if _, exists := m.tickets[ticket.ID]; !exists {
+	if _, ok := m.tickets[ticket.ID]; !ok {
 		return fmt.Errorf("%w %q", ErrUnknownTicket, ticket.ID)
 	}
 	return m.AddTicket(ticket)
@@ -38,7 +38,7 @@ func (m *Model) RemoveTicket(id TicketID) error {
 	if id == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	if _, exists := m.tickets[id]; !exists {
+	if _, ok := m.tickets[id]; !ok {
 		return fmt.Errorf("%w %q", ErrUnknownTicket, id)
 	}
 	if !m.CanRemoveTicket(id) {
@@ -59,11 +59,11 @@ func (m *Model) StartSession(id SessionID, workDir string, ticket TicketID, name
 	case instance == "":
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
-	if _, exists := m.sessions[id]; exists {
+	if _, ok := m.sessions[id]; ok {
 		return fmt.Errorf("%w %q", ErrSessionExists, id)
 	}
 	if ticket != NoTicket {
-		if _, exists := m.tickets[ticket]; !exists {
+		if _, ok := m.tickets[ticket]; !ok {
 			return fmt.Errorf("%w %q", ErrUnknownTicket, ticket)
 		}
 	}
@@ -92,8 +92,8 @@ func (m *Model) ResumeSession(id SessionID, instance InstanceID, now time.Time) 
 	if instance == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
-	session, exists := m.sessions[id]
-	if !exists {
+	session, ok := m.sessions[id]
+	if !ok {
 		return fmt.Errorf("%w %q", ErrUnknownSession, id)
 	}
 	if session.IsLive() {
@@ -112,8 +112,8 @@ func (m *Model) ResumeSession(id SessionID, instance InstanceID, now time.Time) 
 
 // MarkSeen records that the user sees the session now.
 func (m *Model) MarkSeen(id SessionID, now time.Time) error {
-	session, exists := m.sessions[id]
-	if !exists {
+	session, ok := m.sessions[id]
+	if !ok {
 		return fmt.Errorf("%w %q", ErrUnknownSession, id)
 	}
 	if now.After(session.LastSeenAt) {
@@ -126,8 +126,8 @@ func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 // AdvanceLog records that the log of this instance is applied up to next.
 // It changes nothing if the instance holds no session.
 func (m *Model) AdvanceLog(instance InstanceID, next LogOffset) {
-	session, isHeld := m.SessionOfInstance(instance)
-	if !isHeld {
+	session, found := m.SessionOfInstance(instance)
+	if !found {
 		return
 	}
 	session.LogOffset = next
@@ -152,8 +152,8 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 }
 
 func (m *Model) checkInstanceIsFree(instance InstanceID) error {
-	holder, isHeld := m.SessionOfInstance(instance)
-	if isHeld {
+	holder, found := m.SessionOfInstance(instance)
+	if found {
 		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instance, holder.ID)
 	}
 	return nil

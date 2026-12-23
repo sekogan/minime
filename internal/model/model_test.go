@@ -48,8 +48,8 @@ func newModelWithLiveSession(t *testing.T, ticket TicketID) *Model {
 
 func requireSession(t *testing.T, m *Model, id SessionID) Session {
 	t.Helper()
-	session, exists := m.Session(id)
-	require.True(t, exists, "session %q", id)
+	session, found := m.Session(id)
+	require.True(t, found, "session %q", id)
 	return session
 }
 
@@ -66,15 +66,15 @@ func requireInvariants(t *testing.T, m *Model) {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
 			"session %q is %s with instance %q", session.ID, session.State, session.InstanceID)
 		if session.IsLive() {
-			other, isHeld := holders[session.InstanceID]
-			require.False(t, isHeld, "instance %q holds %q and %q", session.InstanceID, other, session.ID)
+			other, ok := holders[session.InstanceID]
+			require.False(t, ok, "instance %q holds %q and %q", session.InstanceID, other, session.ID)
 			holders[session.InstanceID] = session.ID
 		} else {
 			require.Zero(t, session.LogOffset, "stopped session %q", session.ID)
 		}
 		if !session.IsFree() {
-			_, exists := m.Ticket(session.TicketID)
-			require.True(t, exists, "session %q has unknown ticket %q", session.ID, session.TicketID)
+			_, found := m.Ticket(session.TicketID)
+			require.True(t, found, "session %q has unknown ticket %q", session.ID, session.TicketID)
 		}
 	}
 	_, err := New(m.Tickets(), m.Sessions())
@@ -146,11 +146,11 @@ func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
 	require.Equal(t, []SessionID{sessionB}, sessionIDs(m.FreeSessions()))
 	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.LiveSessions()))
 	require.Empty(t, m.SessionsOfTicket(NoTicket))
-	holder, isHeld := m.SessionOfInstance(instanceA)
-	require.True(t, isHeld)
+	holder, found := m.SessionOfInstance(instanceA)
+	require.True(t, found)
 	require.Equal(t, sessionA, holder.ID)
-	_, isHeld = m.SessionOfInstance(instanceB)
-	require.False(t, isHeld)
+	_, found = m.SessionOfInstance(instanceB)
+	require.False(t, found)
 	require.True(t, requireSession(t, m, sessionB).IsFree())
 	require.False(t, requireSession(t, m, sessionA).IsFree())
 }
@@ -193,8 +193,8 @@ func TestAddTicketReplacesTheStoredTicket(t *testing.T) {
 	require.NoError(t, m.AddTicket(Ticket{ID: ticketA, Title: "first", Type: "Bug"}))
 	second := Ticket{ID: ticketA, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityMinor}
 	require.NoError(t, m.AddTicket(second))
-	ticket, exists := m.Ticket(ticketA)
-	require.True(t, exists)
+	ticket, found := m.Ticket(ticketA)
+	require.True(t, found)
 	require.Equal(t, second, ticket)
 	require.ErrorIs(t, m.AddTicket(Ticket{Title: "no ID"}), ErrMissingInput)
 }
@@ -204,8 +204,8 @@ func TestUpdateTicketReplacesTheJiraData(t *testing.T) {
 	m := newModelWithLiveSession(t, ticketA)
 	fresh := Ticket{ID: ticketA, Title: "fresh", Type: "Task", Kind: TicketKindTask, Priority: PriorityBlocker}
 	require.NoError(t, m.UpdateTicket(fresh))
-	ticket, exists := m.Ticket(ticketA)
-	require.True(t, exists)
+	ticket, found := m.Ticket(ticketA)
+	require.True(t, found)
 	require.Equal(t, fresh, ticket)
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
 	requireInvariants(t, m)
@@ -215,8 +215,8 @@ func TestUpdateTicketRejectsAnUnknownTicket(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	require.ErrorIs(t, m.UpdateTicket(Ticket{ID: ticketB, Title: "fresh"}), ErrUnknownTicket)
-	_, exists := m.Ticket(ticketB)
-	require.False(t, exists)
+	_, found := m.Ticket(ticketB)
+	require.False(t, found)
 	require.ErrorIs(t, m.UpdateTicket(Ticket{Title: "no ID"}), ErrMissingInput)
 }
 
@@ -238,10 +238,10 @@ func TestRemoveTicketRemovesOnlyATicketWithoutSessions(t *testing.T) {
 	require.ErrorIs(t, m.RemoveTicket(ticketA), ErrTicketInUse, "a stopped session still holds its ticket")
 	require.NoError(t, m.RemoveTicket(ticketB))
 	requireInvariants(t, m)
-	_, exists := m.Ticket(ticketB)
-	require.False(t, exists)
-	_, exists = m.Ticket(ticketA)
-	require.True(t, exists)
+	_, found := m.Ticket(ticketB)
+	require.False(t, found)
+	_, found = m.Ticket(ticketA)
+	require.True(t, found)
 
 	require.ErrorIs(t, m.RemoveTicket(ticketB), ErrUnknownTicket)
 	require.ErrorIs(t, m.RemoveTicket(NoTicket), ErrMissingInput)
@@ -265,8 +265,8 @@ func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(1)))
 	require.Equal(t, instanceA, requireSession(t, m, sessionA).InstanceID)
-	_, isHeld := m.SessionOfInstance(instanceB)
-	require.False(t, isHeld)
+	_, found := m.SessionOfInstance(instanceB)
+	require.False(t, found)
 	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrUnknownSession)
 }
 
@@ -396,8 +396,8 @@ func TestAddTicketRejectsAnUnknownPriority(t *testing.T) {
 	t.Parallel()
 	m := newEmptyModel(t)
 	require.ErrorIs(t, m.AddTicket(Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}), ErrUnknownPriority)
-	_, exists := m.Ticket(ticketA)
-	require.False(t, exists)
+	_, found := m.Ticket(ticketA)
+	require.False(t, found)
 }
 
 func TestAttentionCountsAskingAlwaysAndReadyOnlyWhenUnread(t *testing.T) {

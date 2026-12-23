@@ -40,11 +40,11 @@ func configKeys(t *testing.T, of reflect.Type) []string {
 func uncommentBlock(t *testing.T, text, key string) string {
 	t.Helper()
 	var lines []string
-	isInBlock, isFound := false, false
+	isInBlock, found := false, false
 	for line := range strings.Lines(text) {
 		switch {
 		case line == "#"+key+":\n":
-			isInBlock, isFound = true, true
+			isInBlock, found = true, true
 			line = strings.TrimPrefix(line, "#")
 		case isInBlock && strings.HasPrefix(line, "#  "):
 			line = strings.TrimPrefix(line, "#")
@@ -53,7 +53,7 @@ func uncommentBlock(t *testing.T, text, key string) string {
 		}
 		lines = append(lines, line)
 	}
-	require.True(t, isFound, "the example has no commented key %q", key)
+	require.True(t, found, "the example has no commented key %q", key)
 	return strings.Join(lines, "")
 }
 

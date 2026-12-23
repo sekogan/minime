@@ -121,8 +121,8 @@ func TestKilledProcessLosesNoCommit(t *testing.T) {
 
 			loaded := loadModel(t, newStore(t, root))
 			for _, id := range committed {
-				_, exists := loaded.Ticket(id)
-				require.True(t, exists, "%q is committed", id)
+				_, found := loaded.Ticket(id)
+				require.True(t, found, "%q is committed", id)
 			}
 			require.NoError(t, addTicket(newStore(t, root), "PROJ-after"))
 		})

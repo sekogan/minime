@@ -221,9 +221,9 @@ func difference(stored, wanted rows) []statement {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.sessions)) {
-		row, isWanted := wanted.sessions[id]
+		row, ok := wanted.sessions[id]
 		switch {
-		case !isWanted:
+		case !ok:
 			statements = append(statements, statement{query: deleteSession, args: []any{id}})
 		case row.instanceID != stored.sessions[id].instanceID:
 			statements = append(statements, statement{query: clearInstance, args: []any{id}})
@@ -239,7 +239,7 @@ func difference(stored, wanted rows) []statement {
 		statements = append(statements, statement{query: writeTranscriptTail, args: []any{wanted.newTails[id], id}})
 	}
 	for _, id := range slices.Sorted(maps.Keys(stored.tickets)) {
-		if _, isWanted := wanted.tickets[id]; !isWanted {
+		if _, ok := wanted.tickets[id]; !ok {
 			statements = append(statements, statement{query: deleteTicket, args: []any{id}})
 		}
 	}
@@ -361,8 +361,8 @@ func timeOfMilliseconds(milliseconds int64) time.Time {
 }
 
 func numberOfPriority(priority model.Priority) (int64, error) {
-	number, isKnown := priorityNumbers[priority]
-	if !isKnown {
+	number, ok := priorityNumbers[priority]
+	if !ok {
 		return 0, fmt.Errorf("%w %q", model.ErrUnknownPriority, priority)
 	}
 	return number, nil

@@ -161,8 +161,8 @@ func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now t
 	}
 	wasUnread := false
 	err = t.store.Update(ctx, func(m *model.Model) error {
-		session, isHeld := m.SessionOfInstance(instance)
-		if !isHeld {
+		session, found := m.SessionOfInstance(instance)
+		if !found {
 			return nil
 		}
 		wasUnread = session.IsUnread()
@@ -181,13 +181,13 @@ func (t *Tracker) MarkSeen(ctx context.Context, instance model.InstanceID, now t
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
 	for _, listed := range m.LiveSessions() {
 		instance := listed.InstanceID
-		session, isHeld := m.SessionOfInstance(instance)
-		if !isHeld {
+		session, found := m.SessionOfInstance(instance)
+		if !found {
 			continue
 		}
 		events, next, err := t.readNewEvents(session, bridges)
 		if err != nil {
-			if _, isLive := live[instance]; isLive {
+			if _, ok := live[instance]; ok {
 				return nil, err
 			}
 			if !errors.Is(err, errMissingBridge) {
@@ -252,7 +252,7 @@ func (t *Tracker) removeBridges(instances []model.InstanceID) error {
 func bridgesWithoutPane(bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) []model.InstanceID {
 	var found []model.InstanceID
 	for _, instance := range bridges {
-		if _, isLive := live[instance]; !isLive {
+		if _, ok := live[instance]; !ok {
 			found = append(found, instance)
 		}
 	}

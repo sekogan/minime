@@ -155,8 +155,8 @@ func TestTimesAreKeptInMillisecondsAndUTC(t *testing.T) {
 		StateSince: time.Date(2026, 12, 11, 11, 0, 0, 123999999, zone),
 	}})
 	require.NoError(t, Create(context.Background(), store.root, written))
-	session, exists := loadModel(t, store).Session(freeID)
-	require.True(t, exists)
+	session, found := loadModel(t, store).Session(freeID)
+	require.True(t, found)
 	require.Equal(t, time.Date(2026, 12, 11, 9, 0, 0, 123000000, time.UTC), session.StateSince)
 	require.True(t, session.LastSeenAt.IsZero())
 }
@@ -261,8 +261,8 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	session, exists := loadModel(t, newStore(t, root)).Session(tiedID)
-	require.True(t, exists)
+	session, found := loadModel(t, newStore(t, root)).Session(tiedID)
+	require.True(t, found)
 	require.Equal(t, model.LogOffset(users*updatesPerUser), session.LogOffset)
 }
 
@@ -329,8 +329,8 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 					Source:      model.StartSourceResume,
 				})
 			}))
-			holder, isHeld := loadModel(t, store).SessionOfInstance(tiedInstance)
-			require.True(t, isHeld)
+			holder, found := loadModel(t, store).SessionOfInstance(tiedInstance)
+			require.True(t, found)
 			require.Equal(t, to, holder.ID)
 		})
 	}
@@ -494,8 +494,8 @@ BEGIN SELECT RAISE(ABORT, 'injected failure'); END`)
 
 	executeRaw(t, store, "DROP TRIGGER fail")
 	require.NoError(t, store.Update(context.Background(), endTurn))
-	session, exists := loadModel(t, store).Session(tiedID)
-	require.True(t, exists)
+	session, found := loadModel(t, store).Session(tiedID)
+	require.True(t, found)
 	require.Equal(t, model.StateAsking, session.State)
 	requireTail(t, store, tiedID, secondTail)
 }

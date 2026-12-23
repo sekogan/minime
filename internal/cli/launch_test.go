@@ -167,7 +167,7 @@ func parseMounts(instanceArgs []string) (map[string][2]string, error) {
 		if len(fields) != mountFieldCount {
 			return nil, fmt.Errorf("%w %q", errBadMount, instanceArgs[i])
 		}
-		if _, exists := mounts[fields[1]]; exists {
+		if _, ok := mounts[fields[1]]; ok {
 			return nil, fmt.Errorf("%w: two mounts at %q", errBadMount, fields[1])
 		}
 		mounts[fields[1]] = [2]string{fields[0], fields[2]}
@@ -176,8 +176,8 @@ func parseMounts(instanceArgs []string) (map[string][2]string, error) {
 }
 
 func hostPathOf(mounts map[string][2]string, containerPath string) (string, error) {
-	mount, exists := mounts[containerPath]
-	if !exists {
+	mount, ok := mounts[containerPath]
+	if !ok {
 		return "", fmt.Errorf("%w %q", errNoMount, containerPath)
 	}
 	return mount[0], nil
@@ -349,16 +349,16 @@ func (f launchFixture) loadModel(t *testing.T, ctx context.Context) *model.Model
 func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.SessionID) model.Session {
 	t.Helper()
 	loaded := f.loadModel(t, ctx)
-	session, exists := loaded.Session(id)
-	require.True(t, exists, "session %q", id)
+	session, found := loaded.Session(id)
+	require.True(t, found, "session %q", id)
 	return session
 }
 
 func (f launchFixture) sessionOfInstance(t *testing.T, ctx context.Context, instance model.InstanceID) model.Session {
 	t.Helper()
 	loaded := f.loadModel(t, ctx)
-	session, isHeld := loaded.SessionOfInstance(instance)
-	require.True(t, isHeld, "instance %q", instance)
+	session, found := loaded.SessionOfInstance(instance)
+	require.True(t, found, "instance %q", instance)
 	return session
 }
 
@@ -369,9 +369,9 @@ func (f launchFixture) requireAskingAfterRefresh(t *testing.T, ctx context.Conte
 	require.Equal(t, instance, session.InstanceID)
 	require.Equal(t, model.StateAsking, session.State)
 	require.Equal(t, typedPrompt, session.PromptHead)
-	pane, isFound, err := f.server.FindPane(ctx, instance)
+	pane, found, err := f.server.FindPane(ctx, instance)
 	require.NoError(t, err)
-	require.True(t, isFound)
+	require.True(t, found)
 	require.False(t, pane.IsDead)
 }
 
@@ -400,9 +400,9 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	require.NoError(t, err)
 	session := f.sessionOfInstance(t, ctx, first)
 	f.waitForRecord(t, first)
-	pane, isFound, err := f.server.FindPane(ctx, first)
+	pane, found, err := f.server.FindPane(ctx, first)
 	require.NoError(t, err)
-	require.True(t, isFound)
+	require.True(t, found)
 	output, err := exec.CommandContext(ctx, "tmux", "-S", f.socket, "kill-pane", "-t", pane.ID).CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))

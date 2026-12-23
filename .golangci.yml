@@ -3,11 +3,25 @@ version: "2"
 linters:
   default: standard
   enable:
+    - errname
     - errorlint
+    - forbidigo
     - misspell
     - paralleltest
+    - predeclared
+    - revive
     - testifylint
     - unconvert
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ^(exists|isFound|isHeld|isKnown)$
+          msg: Name the second result "ok" for a map read, a type assertion or a parse. Name it "found" for a search.
+    revive:
+      rules:
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-naming
 
 formatters:
   enable:

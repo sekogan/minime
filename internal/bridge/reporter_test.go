@@ -94,8 +94,8 @@ func TestStartLineForEverySource(t *testing.T) {
 		require.Equal(t, hookField(t, input, "source"), line["source"], name)
 		require.Equal(t, hookField(t, input, "session_id"), line["session"], name)
 		require.NotContains(t, line, "name", name)
-		started, isStart := event.(model.SessionStartedEvent)
-		require.True(t, isStart, name)
+		started, ok := event.(model.SessionStartedEvent)
+		require.True(t, ok, name)
 		require.Equal(t, at(1), started.Time, name)
 	}
 }
@@ -120,8 +120,8 @@ func TestWorkingLineForEveryPrompt(t *testing.T) {
 		log.report(t, name, 1)
 		prompt := hookField(t, readHookInput(t, name), "prompt").(string)
 		line, _ := log.onlyLine(t, eventWorking)
-		head, hasPrompt := line["prompt"].(string)
-		require.True(t, hasPrompt, name)
+		head, ok := line["prompt"].(string)
+		require.True(t, ok, name)
 		require.NotEmpty(t, head, name)
 		require.True(t, strings.HasPrefix(prompt, head), "%s: %q is not the start of the prompt", name, head)
 		require.NotContains(t, line, "name", name)
@@ -223,8 +223,8 @@ func TestDialogLineOfTheMainAgentNamesNoAgent(t *testing.T) {
 
 func TestToolHookAfterTheDialogOfAnotherAgentWritesNoLine(t *testing.T) {
 	t.Parallel()
-	subagent, isText := hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id").(string)
-	require.True(t, isText)
+	subagent, ok := hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id").(string)
+	require.True(t, ok)
 	for _, testCase := range []struct{ hook, dialogAgent string }{
 		{hook: "post-tool-use", dialogAgent: subagent},
 		{hook: "post-tool-batch", dialogAgent: subagent},
@@ -233,8 +233,8 @@ func TestToolHookAfterTheDialogOfAnotherAgentWritesNoLine(t *testing.T) {
 		{hook: "post-tool-use-subagent", dialogAgent: "another-agent"},
 		{hook: "post-tool-batch-subagent", dialogAgent: "another-agent"},
 	} {
-		session, isText := hookField(t, readHookInput(t, testCase.hook), "session_id").(string)
-		require.True(t, isText, testCase.hook)
+		session, ok := hookField(t, readHookInput(t, testCase.hook), "session_id").(string)
+		require.True(t, ok, testCase.hook)
 		log := newReportedLog(t)
 		appendEvents(t, log.path, model.DialogOpenedEvent{
 			EventHeader: model.EventHeader{Time: at(1), SessionID: model.SessionID(session)}, Tool: "Bash", AgentID: testCase.dialogAgent,
@@ -376,8 +376,8 @@ func TestEndLineCarriesTheLastRenameOfTheTranscript(t *testing.T) {
 		"",
 	}, "\n"))
 	require.Equal(t, "last name", line["name"])
-	ended, isEnd := event.(model.SessionEndedEvent)
-	require.True(t, isEnd)
+	ended, ok := event.(model.SessionEndedEvent)
+	require.True(t, ok)
 	require.Equal(t, "last name", ended.SessionName)
 }
 

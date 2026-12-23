@@ -142,8 +142,8 @@ type fakeTickets struct {
 func (f *fakeTickets) Fetch(_ context.Context, id model.TicketID) (model.Ticket, error) {
 	require.False(f.t, f.store.isUpdating, "Fetch runs inside an update of the store")
 	f.fetched = append(f.fetched, id)
-	ticket, exists := f.known[id]
-	if !exists {
+	ticket, ok := f.known[id]
+	if !ok {
 		return model.Ticket{}, fmt.Errorf("%w %q", model.ErrUnknownTicket, id)
 	}
 	return ticket, nil
@@ -165,8 +165,8 @@ func (s *fakeScreen) Show(_ context.Context, instance model.InstanceID) error {
 }
 
 func (s *fakeScreen) Capture(_ context.Context, instance model.InstanceID) (string, error) {
-	text, exists := s.texts[instance]
-	if !exists {
+	text, ok := s.texts[instance]
+	if !ok {
 		return "", errFake
 	}
 	return text, nil
@@ -200,8 +200,8 @@ func (d *fakeDirectories) Resolve(path string) (string, error) {
 	if d.missing[path] {
 		return "", fmt.Errorf("%w: %q", ErrNotDirectory, path)
 	}
-	target, isLink := d.links[path]
-	if isLink {
+	target, ok := d.links[path]
+	if ok {
 		return target, nil
 	}
 	return path, nil
@@ -342,8 +342,8 @@ func (f fixture) laterRuns() []chooserRun {
 
 func (f fixture) session(t *testing.T, id model.SessionID) model.Session {
 	t.Helper()
-	session, exists := f.store.model.Session(id)
-	require.True(t, exists, "session %q", id)
+	session, found := f.store.model.Session(id)
+	require.True(t, found, "session %q", id)
 	return session
 }
 
@@ -498,8 +498,8 @@ func hintWords(t *testing.T, keys []KeyHint) map[Key]string {
 	t.Helper()
 	words := map[Key]string{}
 	for _, hint := range keys {
-		_, isSeen := words[hint.Key]
-		require.False(t, isSeen, "key %d comes twice in %v", hint.Key, keys)
+		_, ok := words[hint.Key]
+		require.False(t, ok, "key %d comes twice in %v", hint.Key, keys)
 		words[hint.Key] = hint.Words
 	}
 	return words
@@ -670,8 +670,8 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 		require.NoError(t, f.open(want.choices...))
 		require.Equal(t, []startCall{{workDir: "/src/project", ticket: want.ticket}}, f.launcher.starts)
 		require.Len(t, f.screen.shown, 1)
-		started, isHeld := f.store.model.SessionOfInstance(f.screen.shown[0])
-		require.True(t, isHeld)
+		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
+		require.True(t, found)
 		require.Equal(t, "/src/project", started.WorkDir)
 		require.Len(t, f.chooser.runs, len(want.choices), "the picker ends after the start")
 	}
@@ -703,8 +703,8 @@ func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {
 		f.directories.links[testHomeDir+"/link"] = "/srv/target"
 		require.NoError(t, f.open(accept("", newFreeRowID()), choice), "%+v", choice)
 		require.Equal(t, []startCall{{workDir: "/srv/target", ticket: model.NoTicket}}, f.launcher.starts, "%+v", choice)
-		started, isHeld := f.store.model.SessionOfInstance(f.screen.shown[0])
-		require.True(t, isHeld)
+		started, found := f.store.model.SessionOfInstance(f.screen.shown[0])
+		require.True(t, found)
 		require.Equal(t, "/srv/target", started.WorkDir)
 	}
 }
@@ -759,8 +759,8 @@ func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T)
 	for _, opening := range [][]Choice{{switchMode, accept("", ticketRowID(ticket.ID))}, {accept(string(ticket.ID), "")}} {
 		f := newFixture(t, []model.Ticket{ticket}, nil)
 		require.NoError(t, f.open(append(opening, accept("forget", forgetTicketRowID(ticket.ID)), quit)...))
-		_, exists := f.store.model.Ticket(ticket.ID)
-		require.False(t, exists)
+		_, found := f.store.model.Ticket(ticket.ID)
+		require.False(t, found)
 		runs := f.chooser.runs
 		require.Len(t, runs, len(opening)+2)
 		require.Equal(t, MainList, runs[len(runs)-1].menu.Kind)
@@ -776,8 +776,8 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 
 	err := f.open(accept("", forgetTicketRowID(ticket.ID)))
 	require.ErrorIs(t, err, model.ErrTicketInUse)
-	_, exists := f.store.model.Ticket(ticket.ID)
-	require.True(t, exists)
+	_, found := f.store.model.Ticket(ticket.ID)
+	require.True(t, found)
 	require.Empty(t, f.laterRuns())
 }
 
@@ -791,8 +791,8 @@ func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
 
 	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)), quit))
 	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-	stored, exists := f.store.model.Ticket(ticket.ID)
-	require.True(t, exists)
+	stored, found := f.store.model.Ticket(ticket.ID)
+	require.True(t, found)
 	require.Equal(t, fresh, stored)
 	require.Equal(t, ticket.ID, f.session(t, tied.ID).TicketID)
 	require.Len(t, f.laterRuns(), 3)
@@ -837,8 +837,8 @@ func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsListInBothViews(t *testing
 
 			require.NoError(t, f.open(append(opening, accept(query, ""), quit)...))
 			require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-			stored, exists := f.store.model.Ticket(ticket.ID)
-			require.True(t, exists)
+			stored, found := f.store.model.Ticket(ticket.ID)
+			require.True(t, found)
 			require.Equal(t, ticket, stored)
 			runs := f.chooser.runs
 			require.Len(t, runs, len(opening)+2)

@@ -124,8 +124,8 @@ var issueTypeKinds = map[string]model.TicketKind{
 }
 
 func kindOfIssueType(name string) model.TicketKind {
-	kind, isKnown := issueTypeKinds[strings.ToLower(strings.TrimSpace(name))]
-	if !isKnown {
+	kind, ok := issueTypeKinds[strings.ToLower(strings.TrimSpace(name))]
+	if !ok {
 		return model.TicketKindOther
 	}
 	return kind

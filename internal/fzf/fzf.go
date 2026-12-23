@@ -363,8 +363,8 @@ func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 	names = make([]string, 0, len(keys))
 	var hints []string
 	for _, hint := range keys {
-		name, isKnown := keyNames[hint.Key]
-		if !isKnown {
+		name, ok := keyNames[hint.Key]
+		if !ok {
 			return nil, "", fmt.Errorf("%w: %d", errUnknownKey, hint.Key)
 		}
 		names = append(names, name.option)

@@ -95,8 +95,8 @@ func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if input.SessionID == "" {
 		return fmt.Errorf("%w: no session_id in %s", errBadHookInput, input.HookEventName)
 	}
-	event, hasEvent, hookErr := r.eventOfHook(input, model.EventHeader{Time: now, SessionID: input.SessionID})
-	if hasEvent {
+	event, ok, hookErr := r.eventOfHook(input, model.EventHeader{Time: now, SessionID: input.SessionID})
+	if ok {
 		err = r.appendEvent(event)
 		if err != nil {
 			return err
@@ -129,7 +129,7 @@ func (r *Reporter) CurrentSession() (model.SessionID, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: line %q: %w", r.logPath, text[:end], err)
 		}
-		if started, isStart := event.(model.SessionStartedEvent); isStart {
+		if started, ok := event.(model.SessionStartedEvent); ok {
 			current = started.SessionID
 		}
 		text = text[end+1:]
@@ -208,8 +208,8 @@ func (r *Reporter) eventOfHook(input hookInput, header model.EventHeader) (model
 		if input.Reason == endReasonClear || input.Reason == endReasonResume {
 			return nil, false, nil
 		}
-		name, isMissing := readTranscript(input.TranscriptPath)
-		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: isMissing}, true, nil
+		name, missing := readTranscript(input.TranscriptPath)
+		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: missing}, true, nil
 	default:
 		return nil, false, nil
 	}
@@ -234,11 +234,11 @@ type transcriptEntry struct {
 // The format of the transcript is internal to Claude Code, so a
 // transcript that the bridge cannot read costs only the name.
 //
-// isMissing is true when no file exists at a given path. Claude Code
+// missing is true when no file exists at a given path. Claude Code
 // writes no transcript for a session without content. An empty path or
 // another read error reports a transcript, so the session stays in the
 // model.
-func readTranscript(transcriptPath string) (name string, isMissing bool) {
+func readTranscript(transcriptPath string) (name string, missing bool) {
 	if transcriptPath == "" {
 		return "", false
 	}
@@ -305,8 +305,8 @@ func (r *Reporter) isAfterDialog(session model.SessionID, agent string) (bool, e
 	if err != nil {
 		return false, fmt.Errorf("%s: last line %q: %w", r.logPath, last, err)
 	}
-	dialog, isDialog := event.(model.DialogOpenedEvent)
-	return isDialog && dialog.SessionID == session && dialog.AgentID == agent, nil
+	dialog, ok := event.(model.DialogOpenedEvent)
+	return ok && dialog.SessionID == session && dialog.AgentID == agent, nil
 }
 
 func (r *Reporter) appendEvent(event model.SessionEvent) error {

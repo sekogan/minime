@@ -446,8 +446,8 @@ func shownNumber(screen, text string) (int, bool) {
 // after the text. It fails if the screen does not show the text.
 func (m menu) requireShownNumber(screen, text string) int {
 	m.t.Helper()
-	number, isShown := shownNumber(screen, text)
-	require.True(m.t, isShown, "%q in\n%s", text, screen)
+	number, ok := shownNumber(screen, text)
+	require.True(m.t, ok, "%q in\n%s", text, screen)
 	return number
 }
 
@@ -467,8 +467,8 @@ func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
 
 	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
 	m.waitFor("narrower rows after a resize", func(screen string) bool {
-		width, isShown := shownNumber(screen, "alpha row "+widthMark)
-		return isShown && width < listWidth
+		width, ok := shownNumber(screen, "alpha row "+widthMark)
+		return ok && width < listWidth
 	})
 	m.pressKey("Escape")
 	require.Equal(t, Esc, m.waitForChoice().Key)

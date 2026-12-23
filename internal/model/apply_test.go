@@ -350,8 +350,8 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 	require.Equal(t, instanceB, moved.InstanceID)
 	require.Equal(t, ticketA, moved.TicketID)
 	require.Equal(t, StateStopped, requireSession(t, m, sessionB).State)
-	_, isHeld := m.SessionOfInstance(instanceA)
-	require.False(t, isHeld, "the model holds no session for the other instance")
+	_, found := m.SessionOfInstance(instanceA)
+	require.False(t, found, "the model holds no session for the other instance")
 
 	before := m.Sessions()
 	for _, event := range []SessionEvent{
@@ -368,8 +368,8 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		apply(t, m, instanceA, event)
 	}
 	require.Equal(t, before, m.Sessions(), "events from the other instance change nothing")
-	_, exists := m.Ticket(ticketB)
-	require.False(t, exists)
+	_, ticketFound := m.Ticket(ticketB)
+	require.False(t, ticketFound)
 }
 
 func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
@@ -415,14 +415,14 @@ func TestEndWithoutTranscriptRemovesOnlyTheHeldSession(t *testing.T) {
 	requireSession(t, m, sessionB)
 
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
-	_, exists := m.Session(sessionA)
-	require.False(t, exists)
+	_, found := m.Session(sessionA)
+	require.False(t, found)
 	require.True(t, requireSession(t, m, sessionB).IsLive())
 	requireInvariants(t, m)
 
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionA, 3), PromptHead: "late"})
-	_, exists = m.Session(sessionA)
-	require.False(t, exists)
+	_, found = m.Session(sessionA)
+	require.False(t, found)
 }
 
 func TestStartOfTheHeldSessionChangesOnlyTheNameForAnySource(t *testing.T) {
@@ -443,8 +443,8 @@ func TestTieAddsAnUnknownTicket(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	tied := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
 	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: tied})
-	ticket, exists := m.Ticket(ticketA)
-	require.True(t, exists)
+	ticket, found := m.Ticket(ticketA)
+	require.True(t, found)
 	require.Equal(t, tied, ticket)
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
 	require.Empty(t, m.FreeSessions())
@@ -487,8 +487,8 @@ func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {
 	m := newModelWithLiveSession(t, ticketA)
 	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 1)})
 	require.True(t, requireSession(t, m, sessionA).IsFree())
-	_, exists := m.Ticket(ticketA)
-	require.True(t, exists)
+	_, found := m.Ticket(ticketA)
+	require.True(t, found)
 	require.Empty(t, m.SessionsOfTicket(ticketA))
 	requireInvariants(t, m)
 

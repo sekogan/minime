@@ -64,7 +64,7 @@ func NewSessionPrompts(entries []SessionPromptEntry) ([]SessionPrompt, error) {
 		if err != nil {
 			return nil, &BadSessionPromptError{Index: index, Err: err}
 		}
-		if other, isTaken := indexOfName[entry.Name]; isTaken {
+		if other, ok := indexOfName[entry.Name]; ok {
 			return nil, &BadSessionPromptError{Index: index, Err: fmt.Errorf("%w %q: entry %d has it too", errRepeatedPromptName, entry.Name, other)}
 		}
 		indexOfName[entry.Name] = index
