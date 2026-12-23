@@ -12,10 +12,10 @@ import (
 var ErrInvalidEvent = errors.New("invalid event")
 
 // Apply changes the model by one event from the log of this instance. An
-// event changes only the current session of the instance. A start by
-// "/clear" or "/resume" makes another session the current one. An event
-// from an instance without a session changes nothing. An event about
-// another session changes nothing too. Both happen after "/resume" in
+// event changes only the foreground session of the instance. A start by
+// "/clear" or "/resume" makes another session the foreground session. An
+// event from an unknown instance changes nothing. An event about another
+// session changes nothing too. Both happen after "/resume" in
 // another instance took the session away. A tie replaces the stored data
 // of its ticket. An end without a transcript removes the session, because
 // Claude Code cannot resume it. An end of a turn replaces the transcript
@@ -78,11 +78,12 @@ func (m *Model) Apply(instanceID InstanceID, event SessionEvent) error {
 		if typed.HasNoTranscript {
 			delete(m.sessions, current.ID)
 			m.changedTails[current.ID] = nil
-			return nil
+		} else {
+			current.setNameIfSet(typed.SessionName)
+			current.stop(typed.Time)
+			m.sessions[current.ID] = current
 		}
-		current.setNameIfSet(typed.SessionName)
-		current.stop(typed.Time)
-		m.sessions[current.ID] = current
+		m.syncInstances()
 	default:
 		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
 	}
@@ -99,7 +100,7 @@ func (m *Model) changeCurrentSession(instanceID InstanceID, header EventHeader, 
 }
 
 func (m *Model) currentSession(instanceID InstanceID, header EventHeader) (Session, bool) {
-	current, found := m.SessionByInstance(instanceID)
+	current, found := m.ForegroundSession(instanceID)
 	return current, found && current.ID == header.SessionID
 }
 
@@ -128,7 +129,7 @@ func (m *Model) applyTicketTied(instanceID InstanceID, event TicketTiedEvent) er
 	if event.Ticket.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
 	}
-	current, found := m.SessionByInstance(instanceID)
+	current, found := m.ForegroundSession(instanceID)
 	if !found || current.ID != event.SessionID {
 		return nil
 	}
@@ -141,7 +142,7 @@ func (m *Model) applyTicketTied(instanceID InstanceID, event TicketTiedEvent) er
 }
 
 func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedEvent) error {
-	current, found := m.SessionByInstance(instanceID)
+	current, found := m.ForegroundSession(instanceID)
 	if !found {
 		return nil
 	}
@@ -165,7 +166,7 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 		// TODO(design): a start with a source other than "clear" or "resume" that names another session. It changes nothing for now.
 		return nil
 	}
-	next.attach(instanceID, current.LogOffset)
+	next.attach(instanceID)
 	if event.Time.After(next.LastSeenAt) {
 		next.LastSeenAt = event.Time
 	}
@@ -174,6 +175,10 @@ func (m *Model) applySessionStarted(instanceID InstanceID, event SessionStartedE
 	current.stop(event.Time)
 	m.sessions[current.ID] = current
 	m.sessions[next.ID] = next
+	instance := m.instances[instanceID]
+	instance.ForegroundSessionID = next.ID
+	m.instances[instanceID] = instance
+	m.syncInstances()
 	return nil
 }
 

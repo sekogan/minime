@@ -183,7 +183,7 @@ func (s *Store) open(ctx context.Context) (*sql.DB, error) {
 }
 
 func (s *Store) createEmpty(ctx context.Context) error {
-	empty, err := model.New(nil, nil)
+	empty, err := model.New(nil, nil, nil)
 	if err != nil {
 		return err
 	}

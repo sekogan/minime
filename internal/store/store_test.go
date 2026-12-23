@@ -40,9 +40,9 @@ func loadModel(t *testing.T, store *Store) *model.Model {
 	return loaded
 }
 
-func newModel(t *testing.T, tickets []model.Ticket, sessions []model.Session) *model.Model {
+func newModel(t *testing.T, tickets []model.Ticket, instances []model.Instance, sessions []model.Session) *model.Model {
 	t.Helper()
-	m, err := model.New(tickets, sessions)
+	m, err := model.New(tickets, instances, sessions)
 	require.NoError(t, err)
 	return m
 }
@@ -122,11 +122,12 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 			{ID: "PROJ-2", Title: "", Type: "", Kind: model.TicketKindOther},
 			{ID: "PROJ-3", Title: "a ticket without a kind"},
 		},
+		[]model.Instance{{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}},
 		[]model.Session{
 			{
 				ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a\x00name", PromptHead: "a prompt",
 				State: model.StateAsking, StateSince: since, StateBeforeDialog: model.StateWaiting, LastSeenAt: seen,
-				InstanceID: tiedInstance, LogOffset: 1 << 40, Priority: model.PriorityMinor,
+				InstanceID: tiedInstance, Priority: model.PriorityMinor,
 			},
 			{ID: freeID, State: model.StateStopped, StateSince: since, LastSeenAt: seen, HasStoppedDuringTurn: true},
 		})
@@ -134,6 +135,7 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 	require.NoError(t, Create(context.Background(), store.dir, written))
 	loaded := loadModel(t, store)
 	require.Equal(t, written.Tickets(), loaded.Tickets())
+	require.Equal(t, written.Instances(), loaded.Instances())
 	require.Equal(t, written.Sessions(), loaded.Sessions())
 
 	updated := newStore(t, t.TempDir())
@@ -143,6 +145,7 @@ func TestStoreReadsBackAllFields(t *testing.T) {
 	}))
 	loaded = loadModel(t, updated)
 	require.Equal(t, written.Tickets(), loaded.Tickets())
+	require.Equal(t, written.Instances(), loaded.Instances())
 	require.Equal(t, written.Sessions(), loaded.Sessions())
 }
 
@@ -150,7 +153,7 @@ func TestTimesAreKeptInMillisecondsAndUTC(t *testing.T) {
 	t.Parallel()
 	zone := time.FixedZone("", 2*60*60)
 	store := newStore(t, t.TempDir())
-	written := newModel(t, nil, []model.Session{{
+	written := newModel(t, nil, nil, []model.Session{{
 		ID: freeID, State: model.StateStopped,
 		StateSince: time.Date(2026, 12, 11, 11, 0, 0, 123999999, zone),
 	}})
@@ -192,7 +195,7 @@ func TestCreateKeepsAnExistingDatabase(t *testing.T) {
 	t.Parallel()
 	store := newStore(t, t.TempDir())
 	require.NoError(t, store.Update(context.Background(), addTicketAndTwoSessions))
-	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), fs.ErrExist)
+	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil, nil)), fs.ErrExist)
 	require.Len(t, loadModel(t, store).Sessions(), 2)
 	requireNoPrivateDirectory(t, store.dir)
 }
@@ -248,8 +251,8 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		group.Go(func() {
 			for range updatesPerUser {
 				errs <- store.Update(context.Background(), func(m *model.Model) error {
-					session, _ := m.SessionByInstance(tiedInstance)
-					m.AdvanceLog(tiedInstance, session.LogOffset+1)
+					instance, _ := m.Instance(tiedInstance)
+					m.AdvanceLog(tiedInstance, instance.LogOffset+1)
 					return nil
 				})
 			}
@@ -261,9 +264,9 @@ func TestTwoStoreUsersAtOnceDoNotLoseAChange(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	session, found := loadModel(t, newStore(t, dir)).Session(tiedID)
+	instance, found := loadModel(t, newStore(t, dir)).Instance(tiedInstance)
 	require.True(t, found)
-	require.Equal(t, model.LogOffset(users*updatesPerUser), session.LogOffset)
+	require.Equal(t, model.LogOffset(users*updatesPerUser), instance.LogOffset)
 }
 
 func TestRunningUpdateBlocksAnUpdateAndNoLoad(t *testing.T) {
@@ -319,7 +322,7 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 			t.Parallel()
 			from, to := order[0], order[1]
 			store := newStore(t, t.TempDir())
-			require.NoError(t, Create(context.Background(), store.dir, newModel(t, nil, []model.Session{
+			require.NoError(t, Create(context.Background(), store.dir, newModel(t, nil, []model.Instance{{ID: tiedInstance, ForegroundSessionID: from}}, []model.Session{
 				{ID: from, State: model.StateReady, InstanceID: tiedInstance},
 				{ID: to, State: model.StateStopped},
 			})))
@@ -329,7 +332,7 @@ func TestInstanceMovesBetweenSessionsInBothOrders(t *testing.T) {
 					Source:      model.StartSourceResume,
 				})
 			}))
-			current, found := loadModel(t, store).SessionByInstance(tiedInstance)
+			current, found := loadModel(t, store).ForegroundSession(tiedInstance)
 			require.True(t, found)
 			require.Equal(t, to, current.ID)
 		})
@@ -520,7 +523,7 @@ func TestRemovedSessionLeavesNoTail(t *testing.T) {
 
 func TestCreateWritesTheChangedTailsOfTheModel(t *testing.T) {
 	t.Parallel()
-	m := newModel(t, nil, nil)
+	m := newModel(t, nil, nil, nil)
 	require.NoError(t, addTicketAndTwoSessions(m))
 	require.NoError(t, m.Apply(tiedInstance, model.TurnEndedEvent{EventHeader: eventHeader(tiedID), TranscriptTail: firstTail}))
 	store := newStore(t, t.TempDir())
@@ -644,7 +647,7 @@ func TestFilesOfAMissingDatabaseAreAnError(t *testing.T) {
 			require.ErrorIs(t, err, errStaleFile)
 			require.ErrorContains(t, err, stalePath)
 			require.ErrorIs(t, store.Update(context.Background(), changeNothing), errStaleFile)
-			require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), errStaleFile)
+			require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil, nil)), errStaleFile)
 			require.NoFileExists(t, store.path())
 			requireNoPrivateDirectory(t, store.dir)
 		})
@@ -661,7 +664,7 @@ func TestCreateAcceptsTheFilesOfAnOpenDatabase(t *testing.T) {
 	}))
 	require.FileExists(t, store.path()+"-wal")
 
-	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil)), fs.ErrExist)
+	require.ErrorIs(t, Create(context.Background(), store.dir, newModel(t, nil, nil, nil)), fs.ErrExist)
 	require.NoError(t, store.createEmpty(context.Background()))
 	require.Len(t, loadModel(t, store).Sessions(), 2)
 }

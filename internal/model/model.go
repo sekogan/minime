@@ -23,6 +23,17 @@ type InstanceID string
 // LogOffset is a byte offset in the bridge log of an instance.
 type LogOffset int64
 
+// Instance is one running Claude Code. It is in the model as long as it
+// has a session.
+type Instance struct {
+	ID InstanceID
+	// LogOffset is the offset up to which the bridge log is applied.
+	LogOffset LogOffset
+	// ForegroundSessionID names the session that the window of the
+	// instance shows. It is empty if the model does not know it.
+	ForegroundSessionID SessionID
+}
+
 // NoTicket is the ticket ID of a free session.
 const NoTicket TicketID = ""
 
@@ -58,8 +69,6 @@ type Session struct {
 	LastSeenAt        time.Time
 	// InstanceID is empty for a stopped session.
 	InstanceID InstanceID
-	// LogOffset is the offset up to which the bridge log of the instance is applied.
-	LogOffset LogOffset
 	// HasStoppedDuringTurn is true when the session stopped while it
 	// was working. Its transcript tail can then miss the end of the turn.
 	HasStoppedDuringTurn bool
@@ -189,6 +198,9 @@ var (
 	ErrUnknownSession    = errors.New("unknown session")
 	ErrSessionExists     = errors.New("session exists")
 	ErrInstanceInUse     = errors.New("instance holds another session")
+	ErrUnknownInstance   = errors.New("unknown instance")
+	ErrDuplicateInstance = errors.New("duplicate instance")
+	ErrInvalidInstance   = errors.New("invalid instance")
 	ErrMissingInput      = errors.New("missing input")
 	ErrInvalidSession    = errors.New("invalid session")
 	ErrDuplicateTicket   = errors.New("duplicate ticket")
@@ -197,21 +209,24 @@ var (
 	ErrUnknownPriority   = errors.New("unknown priority")
 )
 
-// Model holds the tickets and the sessions. A lookup returns a copy. Only
-// the change methods change the model.
+// Model holds the tickets, the instances and the sessions. A lookup
+// returns a copy. Only the change methods change the model.
 type Model struct {
 	tickets      map[TicketID]Ticket
+	instances    map[InstanceID]Instance
 	sessions     map[SessionID]Session
 	changedTails map[SessionID][]TranscriptMessage
 }
 
-// New builds a model. It rejects a duplicate ID, a session with an unknown
-// ticket and a session whose state does not fit its instance. It also
-// rejects two sessions in one instance, an unknown ticket kind and an
-// unknown priority.
-func New(tickets []Ticket, sessions []Session) (*Model, error) {
+// New builds a model. It rejects a missing instance ID and a duplicate ID.
+// It rejects a session with an unknown ticket or an unknown instance. It
+// rejects a session whose state does not fit its instance. It also rejects
+// two sessions in one instance and a foreground session that is not in its
+// instance. An unknown ticket kind and an unknown priority are errors too.
+func New(tickets []Ticket, instances []Instance, sessions []Session) (*Model, error) {
 	m := &Model{
 		tickets:      make(map[TicketID]Ticket, len(tickets)),
+		instances:    make(map[InstanceID]Instance, len(instances)),
 		sessions:     make(map[SessionID]Session, len(sessions)),
 		changedTails: map[SessionID][]TranscriptMessage{},
 	}
@@ -227,7 +242,16 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 		}
 		m.tickets[ticket.ID] = ticket
 	}
-	instances := make(map[InstanceID]SessionID)
+	for _, instance := range instances {
+		if instance.ID == "" {
+			return nil, fmt.Errorf("%w: instance ID", ErrMissingInput)
+		}
+		if _, ok := m.instances[instance.ID]; ok {
+			return nil, fmt.Errorf("%w %q", ErrDuplicateInstance, instance.ID)
+		}
+		m.instances[instance.ID] = instance
+	}
+	holders := make(map[InstanceID]SessionID)
 	for _, session := range sessions {
 		err := m.checkSession(session)
 		if err != nil {
@@ -237,14 +261,22 @@ func New(tickets []Ticket, sessions []Session) (*Model, error) {
 			return nil, fmt.Errorf("%w %q", ErrDuplicateSession, session.ID)
 		}
 		if session.IsLive() {
-			otherID, ok := instances[session.InstanceID]
+			otherID, ok := holders[session.InstanceID]
 			if ok {
 				return nil, fmt.Errorf("%w: %q and %q are both in instance %q",
 					ErrInstanceInUse, otherID, session.ID, session.InstanceID)
 			}
-			instances[session.InstanceID] = session.ID
+			holders[session.InstanceID] = session.ID
 		}
 		m.sessions[session.ID] = session
+	}
+	for _, instance := range instances {
+		if instance.ForegroundSessionID == "" {
+			continue
+		}
+		if m.sessions[instance.ForegroundSessionID].InstanceID != instance.ID {
+			return nil, fmt.Errorf("%w %q: foreground session %q is not in it", ErrInvalidInstance, instance.ID, instance.ForegroundSessionID)
+		}
 	}
 	return m, nil
 }
@@ -270,6 +302,11 @@ func (m *Model) checkSession(session Session) error {
 	}
 	if err := session.Priority.Validate(); err != nil {
 		return fmt.Errorf("%w %q: %w", ErrInvalidSession, session.ID, err)
+	}
+	if session.IsLive() {
+		if _, ok := m.instances[session.InstanceID]; !ok {
+			return fmt.Errorf("session %q: %w %q", session.ID, ErrUnknownInstance, session.InstanceID)
+		}
 	}
 	switch session.State {
 	case StateStopped:
@@ -327,17 +364,24 @@ func (m *Model) Session(id SessionID) (Session, bool) {
 	return session, ok
 }
 
-// SessionByInstance returns the current session of the instance.
-func (m *Model) SessionByInstance(id InstanceID) (Session, bool) {
-	if id == "" {
-		return Session{}, false
-	}
-	for _, session := range m.sessions {
-		if session.InstanceID == id {
-			return session, true
-		}
-	}
-	return Session{}, false
+// Instance returns the instance with this ID.
+func (m *Model) Instance(id InstanceID) (Instance, bool) {
+	instance, ok := m.instances[id]
+	return instance, ok
+}
+
+// Instances returns all instances ordered by ID.
+func (m *Model) Instances() []Instance {
+	return slices.SortedFunc(maps.Values(m.instances), func(a, b Instance) int {
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+}
+
+// ForegroundSession returns the session that the window of the instance
+// shows. It returns false for an instance without a foreground session.
+func (m *Model) ForegroundSession(id InstanceID) (Session, bool) {
+	session, ok := m.sessions[m.instances[id].ForegroundSessionID]
+	return session, ok
 }
 
 // ChangedTranscriptTails returns the transcript tails that changed since New.

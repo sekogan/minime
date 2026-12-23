@@ -15,7 +15,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-var errMissingBridge = errors.New("live session without a bridge directory")
+var errMissingBridge = errors.New("live instance without a bridge directory")
 
 // Store keeps the model.
 type Store interface {
@@ -119,9 +119,9 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 }
 
 // PendingInstances returns the instances that the next Refresh has work
-// for. The bridge log of such an instance holds new events. Or a live
-// session names the instance, but it has no bridge directory. The next
-// Refresh then stops the session or returns an error. A log that cannot
+// for. The bridge log of such an instance holds new events. Or the model
+// holds the instance, but it has no bridge directory. The next Refresh
+// then stops its sessions or returns an error. A log that cannot
 // be read is an error. PendingInstances changes nothing and does not look
 // at tmux.
 func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
@@ -134,23 +134,24 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 		return nil, err
 	}
 	var pending []model.InstanceID
-	for _, session := range m.LiveSessions() {
-		events, _, err := t.readNewEvents(session, bridges)
+	for _, instance := range m.Instances() {
+		events, _, err := t.readNewEvents(instance, bridges)
 		isBridgeMissing := errors.Is(err, errMissingBridge)
 		if err != nil && !isBridgeMissing {
 			return nil, err
 		}
 		if isBridgeMissing || len(events) > 0 {
-			pending = append(pending, session.InstanceID)
+			pending = append(pending, instance.ID)
 		}
 	}
 	return pending, nil
 }
 
-// MarkSeen records that the user sees the session of this instance now.
+// MarkSeen records that the user sees the foreground session of this
+// instance now.
 // It reports whether the session was unread before. It does nothing for
 // an empty ID, for an instance that no attached client shows and for an
-// instance without a session.
+// instance without a foreground session.
 func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now time.Time) (bool, error) {
 	if instanceID == "" {
 		return false, nil
@@ -161,7 +162,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 	}
 	wasUnread := false
 	err = t.store.Update(ctx, func(m *model.Model) error {
-		session, found := m.SessionByInstance(instanceID)
+		session, found := m.ForegroundSession(instanceID)
 		if !found {
 			return nil
 		}
@@ -179,13 +180,13 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 // the log. skipped holds the errors of the skipped logs, without those
 // of missing bridge directories. err must undo the whole change.
 func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
-	for _, listed := range m.LiveSessions() {
-		instanceID := listed.InstanceID
-		session, found := m.SessionByInstance(instanceID)
+	for _, listed := range m.Instances() {
+		instanceID := listed.ID
+		instance, found := m.Instance(instanceID)
 		if !found {
 			continue
 		}
-		events, next, err := t.readNewEvents(session, bridges)
+		events, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
 			if _, ok := live[instanceID]; ok {
 				return nil, err
@@ -206,33 +207,33 @@ func (t *Tracker) applyLogs(m *model.Model, bridges []model.InstanceID, live map
 	return skipped, nil
 }
 
-// readNewEvents returns the events of the log after the offset of the live
-// session, and the offset after them. A missing log has no events. A
+// readNewEvents returns the events of the log after the offset of the
+// instance, and the offset after them. A missing log has no events. A
 // missing bridge directory is an error that wraps errMissingBridge.
-func (t *Tracker) readNewEvents(session model.Session, bridges []model.InstanceID) ([]model.SessionEvent, model.LogOffset, error) {
-	instanceID := session.InstanceID
-	if !slices.Contains(bridges, instanceID) {
-		return nil, 0, fmt.Errorf("%w: instance %q of session %q", errMissingBridge, instanceID, session.ID)
+func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.InstanceID) ([]model.SessionEvent, model.LogOffset, error) {
+	if !slices.Contains(bridges, instance.ID) {
+		return nil, 0, fmt.Errorf("%w: %q", errMissingBridge, instance.ID)
 	}
-	events, next, err := t.logs.Events(instanceID, session.LogOffset)
+	events, next, err := t.logs.Events(instance.ID, instance.LogOffset)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, session.LogOffset, nil
+		return nil, instance.LogOffset, nil
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("log of instance %q: %w", instanceID, err)
+		return nil, 0, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 	}
 	return events, next, nil
 }
 
 func (t *Tracker) moveMisplacedWindows(ctx context.Context, m *model.Model, live map[model.InstanceID]model.TicketID) error {
 	var errs []error
-	for _, session := range m.LiveSessions() {
-		if live[session.InstanceID] == session.TicketID {
+	for _, instance := range m.Instances() {
+		session, found := m.ForegroundSession(instance.ID)
+		if !found || live[instance.ID] == session.TicketID {
 			continue
 		}
-		err := t.panes.MoveToTicket(ctx, session.InstanceID, session.TicketID)
+		err := t.panes.MoveToTicket(ctx, instance.ID, session.TicketID)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("move the window of instance %q: %w", session.InstanceID, err))
+			errs = append(errs, fmt.Errorf("move the window of instance %q: %w", instance.ID, err))
 		}
 	}
 	return errors.Join(errs...)

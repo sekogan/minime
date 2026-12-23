@@ -81,6 +81,7 @@ func (m *Model) StartSession(id SessionID, workDir string, ticketID TicketID, na
 		LastSeenAt: now,
 		InstanceID: instanceID,
 	}
+	m.instances[instanceID] = Instance{ID: instanceID, ForegroundSessionID: id}
 	return nil
 }
 
@@ -103,7 +104,8 @@ func (m *Model) ResumeSession(id SessionID, instanceID InstanceID, now time.Time
 	if err != nil {
 		return err
 	}
-	session.attach(instanceID, 0)
+	m.instances[instanceID] = Instance{ID: instanceID, ForegroundSessionID: id}
+	session.attach(instanceID)
 	session.LastSeenAt = now
 	session.setState(initialState(), now)
 	m.sessions[id] = session
@@ -124,14 +126,14 @@ func (m *Model) MarkSeen(id SessionID, now time.Time) error {
 }
 
 // AdvanceLog records that the log of this instance is applied up to next.
-// It changes nothing if the instance has no session.
+// It changes nothing for an instance that the model does not hold.
 func (m *Model) AdvanceLog(instanceID InstanceID, next LogOffset) {
-	session, found := m.SessionByInstance(instanceID)
-	if !found {
+	instance, ok := m.instances[instanceID]
+	if !ok {
 		return
 	}
-	session.LogOffset = next
-	m.sessions[session.ID] = session
+	instance.LogOffset = next
+	m.instances[instanceID] = instance
 }
 
 // StopSessionsNotIn stops each session whose instance is not in the list.
@@ -149,12 +151,31 @@ func (m *Model) StopSessionsNotIn(live []InstanceID, now time.Time) {
 			m.sessions[id] = session
 		}
 	}
+	m.syncInstances()
+}
+
+// syncInstances removes each instance without a session. It also clears
+// each foreground session that left its instance.
+func (m *Model) syncInstances() {
+	used := make(map[InstanceID]bool, len(m.instances))
+	for _, session := range m.sessions {
+		used[session.InstanceID] = true
+	}
+	for id, instance := range m.instances {
+		if !used[id] {
+			delete(m.instances, id)
+			continue
+		}
+		if m.sessions[instance.ForegroundSessionID].InstanceID != id {
+			instance.ForegroundSessionID = ""
+			m.instances[id] = instance
+		}
+	}
 }
 
 func (m *Model) checkInstanceIsFree(instanceID InstanceID) error {
-	current, found := m.SessionByInstance(instanceID)
-	if found {
-		return fmt.Errorf("%w: %q holds %q", ErrInstanceInUse, instanceID, current.ID)
+	if _, ok := m.instances[instanceID]; ok {
+		return fmt.Errorf("%w: %q", ErrInstanceInUse, instanceID)
 	}
 	return nil
 }
@@ -188,15 +209,13 @@ func (s *Session) closeDialog(now time.Time) {
 	s.setState(s.StateBeforeDialog, now)
 }
 
-func (s *Session) attach(instanceID InstanceID, offset LogOffset) {
+func (s *Session) attach(instanceID InstanceID) {
 	s.InstanceID = instanceID
-	s.LogOffset = offset
 	s.HasStoppedDuringTurn = false
 }
 
 func (s *Session) stop(now time.Time) {
 	s.InstanceID = ""
-	s.LogOffset = 0
 	s.HasStoppedDuringTurn = false
 	s.setState(StateStopped, now)
 }

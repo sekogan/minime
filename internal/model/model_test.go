@@ -30,7 +30,7 @@ func header(sessionID SessionID, minutes int) EventHeader {
 
 func newEmptyModel(t *testing.T) *Model {
 	t.Helper()
-	m, err := New(nil, nil)
+	m, err := New(nil, nil, nil)
 	require.NoError(t, err)
 	return m
 }
@@ -53,6 +53,23 @@ func requireSession(t *testing.T, m *Model, id SessionID) Session {
 	return session
 }
 
+func requireInstance(t *testing.T, m *Model, id InstanceID) Instance {
+	t.Helper()
+	instance, found := m.Instance(id)
+	require.True(t, found, "no instance %q", id)
+	return instance
+}
+
+func instancesOf(sessions ...Session) []Instance {
+	var instances []Instance
+	for _, session := range sessions {
+		if session.IsLive() {
+			instances = append(instances, Instance{ID: session.InstanceID, ForegroundSessionID: session.ID})
+		}
+	}
+	return instances
+}
+
 func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
 	t.Helper()
 	require.NoError(t, m.Apply(instanceID, event))
@@ -61,23 +78,22 @@ func apply(t *testing.T, m *Model, instanceID InstanceID, event SessionEvent) {
 
 func requireInvariants(t *testing.T, m *Model) {
 	t.Helper()
-	instances := make(map[InstanceID]SessionID)
+	used := make(map[InstanceID]bool)
 	for _, session := range m.Sessions() {
 		require.Equal(t, session.State == StateStopped, !session.IsLive(),
 			"session %q is %s with instance %q", session.ID, session.State, session.InstanceID)
 		if session.IsLive() {
-			otherID, ok := instances[session.InstanceID]
-			require.False(t, ok, "instance %q holds %q and %q", session.InstanceID, otherID, session.ID)
-			instances[session.InstanceID] = session.ID
-		} else {
-			require.Zero(t, session.LogOffset, "stopped session %q", session.ID)
+			used[session.InstanceID] = true
 		}
 		if !session.IsFree() {
 			_, found := m.Ticket(session.TicketID)
 			require.True(t, found, "session %q has unknown ticket %q", session.ID, session.TicketID)
 		}
 	}
-	_, err := New(m.Tickets(), m.Sessions())
+	for _, instance := range m.Instances() {
+		require.True(t, used[instance.ID], "instance %q has no session", instance.ID)
+	}
+	_, err := New(m.Tickets(), m.Instances(), m.Sessions())
 	require.NoError(t, err)
 }
 
@@ -110,7 +126,7 @@ func TestNewRejectsAnInconsistentModel(t *testing.T) {
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := New(testCase.tickets, testCase.sessions)
+			_, err := New(testCase.tickets, []Instance{{ID: instanceA}}, testCase.sessions)
 			require.ErrorIs(t, err, testCase.want)
 		})
 	}
@@ -146,10 +162,10 @@ func TestLookupsSplitSessionsByTicketAndInstance(t *testing.T) {
 	require.Equal(t, []SessionID{sessionB}, sessionIDs(m.FreeSessions()))
 	require.Equal(t, []SessionID{sessionA}, sessionIDs(m.LiveSessions()))
 	require.Empty(t, m.SessionsByTicket(NoTicket))
-	session, found := m.SessionByInstance(instanceA)
+	session, found := m.ForegroundSession(instanceA)
 	require.True(t, found)
 	require.Equal(t, sessionA, session.ID)
-	_, found = m.SessionByInstance(instanceB)
+	_, found = m.ForegroundSession(instanceB)
 	require.False(t, found)
 	require.True(t, requireSession(t, m, sessionB).IsFree())
 	require.False(t, requireSession(t, m, sessionA).IsFree())
@@ -265,7 +281,7 @@ func TestResumeNeverGivesASessionASecondInstance(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.NoError(t, m.ResumeSession(sessionA, instanceB, at(1)))
 	require.Equal(t, instanceA, requireSession(t, m, sessionA).InstanceID)
-	_, found := m.SessionByInstance(instanceB)
+	_, found := m.ForegroundSession(instanceB)
 	require.False(t, found)
 	require.ErrorIs(t, m.ResumeSession(sessionB, instanceB, at(1)), ErrUnknownSession)
 }
@@ -280,7 +296,7 @@ func TestResumeOfAStoppedSessionGivesItANewInstance(t *testing.T) {
 	session := requireSession(t, m, sessionA)
 	require.Equal(t, instanceB, session.InstanceID)
 	require.Equal(t, ticketA, session.TicketID)
-	require.Zero(t, session.LogOffset)
+	require.Zero(t, requireInstance(t, m, instanceB).LogOffset)
 	require.NotEqual(t, StateStopped, session.State)
 }
 
@@ -290,12 +306,12 @@ func TestMarkSeenRejectsAnUnknownSession(t *testing.T) {
 	require.ErrorIs(t, m.MarkSeen(sessionA, at(0)), ErrUnknownSession)
 }
 
-func TestAdvanceLogMovesTheOffsetOfTheCurrentSession(t *testing.T) {
+func TestAdvanceLogMovesTheOffsetOfTheInstance(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	m.AdvanceLog(instanceA, 42)
 	m.AdvanceLog(instanceB, 7)
-	require.Equal(t, LogOffset(42), requireSession(t, m, sessionA).LogOffset)
+	require.Equal(t, LogOffset(42), requireInstance(t, m, instanceA).LogOffset)
 }
 
 func TestPrioritiesRiseFromMinorToBlocker(t *testing.T) {
@@ -319,7 +335,7 @@ func TestFreeSessionUsesItsOwnPriority(t *testing.T) {
 	t.Parallel()
 	for _, priority := range Priorities {
 		session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
-		m, err := New(nil, []Session{session})
+		m, err := New(nil, instancesOf(session), []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
 	}
@@ -336,7 +352,7 @@ func TestPriorityValidateRejectsAnUnknownValue(t *testing.T) {
 func TestNewRejectsASessionWithAnUnknownPriority(t *testing.T) {
 	t.Parallel()
 	session := Session{ID: sessionA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: "urgent"}
-	_, err := New(nil, []Session{session})
+	_, err := New(nil, instancesOf(session), []Session{session})
 	require.ErrorIs(t, err, ErrInvalidSession)
 }
 
@@ -344,7 +360,7 @@ func TestTicketPriorityBeatsTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Priority: PriorityBlocker}
 	session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: PriorityMinor}
-	m, err := New([]Ticket{ticket}, []Session{session})
+	m, err := New([]Ticket{ticket}, instancesOf(session), []Session{session})
 	require.NoError(t, err)
 	require.Equal(t, PriorityBlocker, m.EffectivePriority(requireSession(t, m, sessionA)))
 }
@@ -354,7 +370,7 @@ func TestTicketWithoutPriorityLeavesTheSessionPriority(t *testing.T) {
 	ticket := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
 	for _, priority := range Priorities {
 		session := Session{ID: sessionA, TicketID: ticketA, WorkDir: workDirA, State: StateReady, InstanceID: instanceA, Priority: priority}
-		m, err := New([]Ticket{ticket}, []Session{session})
+		m, err := New([]Ticket{ticket}, instancesOf(session), []Session{session})
 		require.NoError(t, err)
 		require.Equal(t, priority, m.EffectivePriority(requireSession(t, m, sessionA)))
 	}
@@ -366,14 +382,14 @@ func TestUnknownTicketKindIsRejectedAndAnEmptyOneIsNot(t *testing.T) {
 	t.Parallel()
 	for _, kind := range append([]TicketKind{""}, TicketKinds...) {
 		ticket := Ticket{ID: ticketA, Kind: kind}
-		m, err := New([]Ticket{ticket}, nil)
+		m, err := New([]Ticket{ticket}, nil, nil)
 		require.NoError(t, err)
 		require.NoError(t, m.AddTicket(ticket))
 		require.NoError(t, m.UpdateTicket(ticket))
 	}
 
 	unknown := Ticket{ID: ticketA, Title: "fresh", Kind: "chore"}
-	_, err := New([]Ticket{unknown}, nil)
+	_, err := New([]Ticket{unknown}, nil, nil)
 	require.ErrorIs(t, err, ErrUnknownTicketKind)
 	m := newModelWithLiveSession(t, ticketA)
 	before := m.Tickets()
@@ -385,7 +401,7 @@ func TestUnknownTicketKindIsRejectedAndAnEmptyOneIsNot(t *testing.T) {
 
 func TestNewRejectsATicketWithAnUnknownPriority(t *testing.T) {
 	t.Parallel()
-	_, err := New([]Ticket{{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}}, nil)
+	_, err := New([]Ticket{{ID: ticketA, Title: "fix it", Type: "Bug", Priority: "urgent"}}, nil, nil)
 	require.ErrorIs(t, err, ErrUnknownPriority)
 }
 
@@ -420,7 +436,7 @@ func TestAttentionCountsAskingAlwaysAndReadyOnlyWhenUnread(t *testing.T) {
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			m, err := New(nil, []Session{testCase.session})
+			m, err := New(nil, instancesOf(testCase.session), []Session{testCase.session})
 			require.NoError(t, err)
 			require.Equal(t, testCase.want, m.AttentionCounts())
 		})
@@ -434,7 +450,7 @@ func TestAttentionCountsAddUpOverSessions(t *testing.T) {
 		id := SessionID(string(rune('a' + i)))
 		sessions = append(sessions, Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID(id)})
 	}
-	m, err := New(nil, sessions)
+	m, err := New(nil, instancesOf(sessions...), sessions)
 	require.NoError(t, err)
 	require.Equal(t, AttentionCounts{Asking: 2, UnreadReady: 3}, m.AttentionCounts())
 }
@@ -444,12 +460,13 @@ func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
 	unread := func(id SessionID, state SessionState) Session {
 		return Session{ID: id, State: state, StateSince: at(2), LastSeenAt: at(1), InstanceID: InstanceID("instance-" + id)}
 	}
-	m, err := New(nil, []Session{
+	sessions := []Session{
 		unread("asking", StateAsking),
 		unread("other-asking", StateAsking),
 		unread("ready", StateReady),
 		unread("other-ready", StateReady),
-	})
+	}
+	m, err := New(nil, instancesOf(sessions...), sessions)
 	require.NoError(t, err)
 	all := m.AttentionCounts()
 	require.Equal(t, AttentionCounts{Asking: 1, UnreadReady: 2}, m.AttentionCounts("instance-asking"))

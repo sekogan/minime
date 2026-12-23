@@ -165,6 +165,7 @@ func (r rows) toModel() (*model.Model, error) {
 		}
 		tickets = append(tickets, ticket)
 	}
+	var instances []model.Instance
 	sessions := make([]model.Session, 0, len(r.sessions))
 	for _, row := range r.sessions {
 		session, err := row.toSession()
@@ -172,8 +173,15 @@ func (r rows) toModel() (*model.Model, error) {
 			return nil, fmt.Errorf("session %q: %w", row.id, err)
 		}
 		sessions = append(sessions, session)
+		if session.IsLive() {
+			instances = append(instances, model.Instance{
+				ID:                  session.InstanceID,
+				LogOffset:           model.LogOffset(row.logOffset),
+				ForegroundSessionID: session.ID,
+			})
+		}
 	}
-	return model.New(tickets, sessions)
+	return model.New(tickets, instances, sessions)
 }
 
 func rowsFromModel(m *model.Model) (rows, error) {
@@ -189,6 +197,10 @@ func rowsFromModel(m *model.Model) (rows, error) {
 		row, err := newSessionRow(session)
 		if err != nil {
 			return rows{}, fmt.Errorf("session %q: %w", session.ID, err)
+		}
+		if session.IsLive() {
+			instance, _ := m.Instance(session.InstanceID)
+			row.logOffset = int64(instance.LogOffset)
 		}
 		converted.sessions[row.id] = row
 	}
@@ -306,7 +318,6 @@ func (r sessionRow) toSession() (model.Session, error) {
 		StateBeforeDialog:    model.SessionState(r.stateBeforeDialog),
 		LastSeenAt:           timeFromMillis(r.lastSeenAt),
 		InstanceID:           model.InstanceID(r.instanceID),
-		LogOffset:            model.LogOffset(r.logOffset),
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
 		Priority:             priority,
 	}, nil
@@ -328,7 +339,6 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		stateBeforeDialog:    string(session.StateBeforeDialog),
 		lastSeenAt:           session.LastSeenAt.UnixMilli(),
 		instanceID:           string(session.InstanceID),
-		logOffset:            int64(session.LogOffset),
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		priority:             priority,
 	}, nil

@@ -33,19 +33,20 @@ func at(minute int) time.Time {
 }
 
 type fakeStore struct {
-	tickets  []model.Ticket
-	sessions []model.Session
-	updates  int
-	writeErr error
+	tickets   []model.Ticket
+	instances []model.Instance
+	sessions  []model.Session
+	updates   int
+	writeErr  error
 }
 
 func (s *fakeStore) Load(context.Context) (*model.Model, error) {
-	return model.New(s.tickets, s.sessions)
+	return model.New(s.tickets, s.instances, s.sessions)
 }
 
 func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
 	s.updates++
-	loaded, err := model.New(s.tickets, s.sessions)
+	loaded, err := model.New(s.tickets, s.instances, s.sessions)
 	if err != nil {
 		return err
 	}
@@ -57,6 +58,7 @@ func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) e
 		return s.writeErr
 	}
 	s.tickets = loaded.Tickets()
+	s.instances = loaded.Instances()
 	s.sessions = loaded.Sessions()
 	return nil
 }
@@ -70,6 +72,17 @@ func (s *fakeStore) session(t *testing.T, id model.SessionID) model.Session {
 	}
 	require.Failf(t, "no session", "%q", id)
 	return model.Session{}
+}
+
+func (s *fakeStore) instance(t *testing.T, id model.InstanceID) model.Instance {
+	t.Helper()
+	for _, instance := range s.instances {
+		if instance.ID == id {
+			return instance
+		}
+	}
+	require.Failf(t, "no instance", "%q", id)
+	return model.Instance{}
 }
 
 type fakeLogs struct {
@@ -201,7 +214,7 @@ func TestRefreshAppliesEachNewLineOnce(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
 	cleared := f.store.session(t, clearedSession)
 	require.Equal(t, model.StateWorking, cleared.State)
-	require.Equal(t, model.LogOffset(3), cleared.LogOffset)
+	require.Equal(t, model.LogOffset(3), f.store.instance(t, firstInstance).LogOffset)
 	require.Equal(t, []model.LogOffset{0, 2, 2}, f.logs.reads[firstInstance])
 }
 
@@ -381,7 +394,7 @@ func TestLiveInstanceWithoutLogStaysLive(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
 	session := f.store.session(t, firstSession)
 	require.True(t, session.IsLive())
-	require.Equal(t, model.LogOffset(0), session.LogOffset)
+	require.Equal(t, model.LogOffset(0), f.store.instance(t, firstInstance).LogOffset)
 	require.Empty(t, f.logs.removed)
 }
 

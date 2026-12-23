@@ -10,7 +10,7 @@ in every container.
 | Path | Content |
 |---|---|
 | "cmd/mm" | the program entry. It calls "cli" and nothing else. |
-| "internal/model" | sessions, tickets, states and their rules |
+| "internal/model" | sessions, tickets, instances, states and their rules |
 | "internal/store" | the SQLite database of the model |
 | "internal/bridge" | the log between a container and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |

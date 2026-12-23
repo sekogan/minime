@@ -334,7 +334,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 	if currentID != "" {
 		err = p.store.Update(ctx, func(m *model.Model) error {
-			session, found := m.SessionByInstance(currentID)
+			session, found := m.ForegroundSession(currentID)
 			if !found {
 				return nil
 			}

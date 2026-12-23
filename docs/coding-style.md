@@ -17,7 +17,7 @@ a file or a directory.
 | "session, ok := sessions[id]" | "session, exists := sessions[id]" |
 | "pane, found, err := s.FindPane(ctx, instanceID)" | "pane, isFound, err := ..." |
 | "instanceID model.InstanceID" | "instance model.InstanceID" |
-| "SessionByInstance" | "SessionOfInstance" |
+| "SessionsByTicket" | "SessionsOfTicket" |
 | "eventFromLine" | "eventOfLine" |
 | "current" | "holder" |
 | "priority.Validate()" | "RecordedPriority(priority)" |

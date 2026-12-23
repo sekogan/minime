@@ -282,7 +282,7 @@ func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
 			require.Equal(t, instanceA, next.InstanceID)
 			require.Equal(t, ticketID, next.TicketID)
 			require.Equal(t, workDirA, next.WorkDir)
-			require.Equal(t, LogOffset(100), next.LogOffset, "the log of the instance stays applied")
+			require.Equal(t, LogOffset(100), requireInstance(t, m, instanceA).LogOffset, "the log of the instance stays applied")
 			require.False(t, next.IsUnread())
 		})
 	}
@@ -350,7 +350,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 	require.Equal(t, instanceB, moved.InstanceID)
 	require.Equal(t, ticketA, moved.TicketID)
 	require.Equal(t, StateStopped, requireSession(t, m, sessionB).State)
-	_, found := m.SessionByInstance(instanceA)
+	_, found := m.ForegroundSession(instanceA)
 	require.False(t, found, "the model holds no session for the other instance")
 
 	before := m.Sessions()

@@ -58,13 +58,15 @@ a build with cgo. So would a plugin that the user installs apart from
 
 ## The model holds the rules
 
-"internal/model" holds the sessions and the tickets. It also holds
-the rules about their states and the "unread" flag. Every change of
-the model is a method of it. The model does no I/O and no formatting.
+"internal/model" holds the sessions, the tickets and the instances. It
+also holds the rules about their states and the "unread" flag. Every
+change of the model is a method of it. The model does no I/O and no
+formatting.
 
 The model holds no object whose life cycle the user must manage by
-hand. It holds sessions and tickets. An instance is not an object of
-the model. It is the place where a session runs.
+hand. It holds sessions, tickets and instances. An instance enters the
+model with its first session. It leaves the model with its last one.
+"mm" does both.
 
 Reason: three parts of the code change sessions. They are the refresh,
 the start of an instance and the picker. If each held its own

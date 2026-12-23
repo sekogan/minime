@@ -357,7 +357,7 @@ func (f launchFixture) loadSession(t *testing.T, ctx context.Context, id model.S
 func (f launchFixture) sessionByInstance(t *testing.T, ctx context.Context, instanceID model.InstanceID) model.Session {
 	t.Helper()
 	loaded := f.loadModel(t, ctx)
-	session, found := loaded.SessionByInstance(instanceID)
+	session, found := loaded.ForegroundSession(instanceID)
 	require.True(t, found, "instance %q", instanceID)
 	return session
 }

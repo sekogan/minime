@@ -39,13 +39,23 @@ type fakeStore struct {
 
 func newFakeStore(t *testing.T, tickets []model.Ticket, sessions []model.Session) *fakeStore {
 	t.Helper()
-	m, err := model.New(tickets, sessions)
+	m, err := model.New(tickets, instancesOf(sessions), sessions)
 	require.NoError(t, err)
 	return &fakeStore{t: t, model: m, tails: map[model.SessionID][]model.TranscriptMessage{}}
 }
 
+func instancesOf(sessions []model.Session) []model.Instance {
+	var instances []model.Instance
+	for _, session := range sessions {
+		if session.IsLive() {
+			instances = append(instances, model.Instance{ID: session.InstanceID, ForegroundSessionID: session.ID})
+		}
+	}
+	return instances
+}
+
 func (s *fakeStore) copyModel() *model.Model {
-	m, err := model.New(s.model.Tickets(), s.model.Sessions())
+	m, err := model.New(s.model.Tickets(), s.model.Instances(), s.model.Sessions())
 	require.NoError(s.t, err)
 	return m
 }
@@ -670,7 +680,7 @@ func TestEnterOnADirectoryStartsASessionThereForTheTicketOfTheMenu(t *testing.T)
 		require.NoError(t, f.open(want.choices...))
 		require.Equal(t, []startCall{{workDir: "/src/project", ticketID: want.ticketID}}, f.launcher.starts)
 		require.Len(t, f.screen.shown, 1)
-		started, found := f.store.model.SessionByInstance(f.screen.shown[0])
+		started, found := f.store.model.ForegroundSession(f.screen.shown[0])
 		require.True(t, found)
 		require.Equal(t, "/src/project", started.WorkDir)
 		require.Len(t, f.chooser.runs, len(want.choices), "the picker ends after the start")
@@ -703,7 +713,7 @@ func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {
 		f.directories.links[testHomeDir+"/link"] = "/srv/target"
 		require.NoError(t, f.open(accept("", startFreeSessionRowID()), choice), "%+v", choice)
 		require.Equal(t, []startCall{{workDir: "/srv/target", ticketID: model.NoTicket}}, f.launcher.starts, "%+v", choice)
-		started, found := f.store.model.SessionByInstance(f.screen.shown[0])
+		started, found := f.store.model.ForegroundSession(f.screen.shown[0])
 		require.True(t, found)
 		require.Equal(t, "/srv/target", started.WorkDir)
 	}

@@ -49,13 +49,14 @@ func testConfig() Config {
 
 type fakeStore struct {
 	tickets    []model.Ticket
+	instances  []model.Instance
 	sessions   []model.Session
 	isUpdating bool
 	writeErr   error
 }
 
 func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) error {
-	loaded, err := model.New(s.tickets, s.sessions)
+	loaded, err := model.New(s.tickets, s.instances, s.sessions)
 	if err != nil {
 		return err
 	}
@@ -69,6 +70,7 @@ func (s *fakeStore) Update(_ context.Context, change func(*model.Model) error) e
 		return s.writeErr
 	}
 	s.tickets = loaded.Tickets()
+	s.instances = loaded.Instances()
 	s.sessions = loaded.Sessions()
 	return nil
 }
@@ -132,10 +134,11 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	store := &fakeStore{
-		tickets: []model.Ticket{{ID: testTicketID, Title: "Fix timeout", Type: "Bug"}},
+		tickets:   []model.Ticket{{ID: testTicketID, Title: "Fix timeout", Type: "Bug"}},
+		instances: []model.Instance{{ID: liveInstance, ForegroundSessionID: liveSession}},
 		sessions: []model.Session{
 			{ID: stoppedSession, TicketID: testTicketID, WorkDir: "/work/stopped", State: model.StateStopped, StateSince: at(0)},
-			{ID: liveSession, WorkDir: testWorkDir, State: model.StateWorking, StateSince: at(0), InstanceID: liveInstance, LogOffset: 7},
+			{ID: liveSession, WorkDir: testWorkDir, State: model.StateWorking, StateSince: at(0), InstanceID: liveInstance},
 		},
 	}
 	f := fixture{store: store, bridges: &fakeBridges{store: store}, windows: &fakeWindows{store: store}}
@@ -469,6 +472,7 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 		"without a name":       {[]string{""}, "Fix timeout"},
 	} {
 		f := newFixture(t)
+		f.store.instances = nil
 		f.store.sessions = nil
 		for i, sessionName := range test.names {
 			f.store.sessions = append(f.store.sessions, model.Session{
@@ -488,6 +492,7 @@ func TestSessionsOfOtherTicketsDoNotTakeNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.store.tickets = append(f.store.tickets, model.Ticket{ID: "PROJ-5678", Title: "Fix timeout", Type: "Bug"})
+	f.store.instances = nil
 	f.store.sessions = []model.Session{{
 		ID: stoppedSession, TicketID: "PROJ-5678", WorkDir: testWorkDir, Name: "Fix timeout",
 		State: model.StateStopped, StateSince: at(0),
