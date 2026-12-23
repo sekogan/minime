@@ -91,6 +91,7 @@ have these roles:
 - the domain model "model"
 - the application layer "track", "launch" and "picker"
 - the adapter "store" for the database of the model
+- "writeback", a cache of the objects that one transaction changes
 - the adapter "bridge" for the bridge directories
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
 - the adapter "dirs" for the directories of the user
@@ -99,8 +100,9 @@ have these roles:
 - "cmd/mm" that only calls "cli"
 
 An application package declares the interfaces it needs. These
-interfaces are its ports. It imports only the model. An adapter
-implements ports and imports at most the model.
+interfaces are its ports. It imports only the model. Only "track" also
+imports "writeback". An adapter implements ports and imports at most the
+model. "writeback" imports only the model.
 
 The application layer runs no program, opens no file and reads no
 environment variable. It does not read the system clock. Neither does

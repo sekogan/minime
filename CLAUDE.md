@@ -12,6 +12,7 @@ in every container.
 | "cmd/mm" | the program entry. It calls "cli" and nothing else. |
 | "internal/model" | sessions, tickets, instances, states and their rules |
 | "internal/store" | the SQLite database of the model |
+| "internal/writeback" | a cache that collects the changes of one transaction and writes them at its end |
 | "internal/bridge" | the log between a container and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
@@ -31,7 +32,8 @@ in every container.
 | Package | May import, besides the standard library |
 |---|---|
 | "model" | nothing |
-| "bridge", "track", "launch", "picker" | "model" |
+| "bridge", "launch", "picker", "writeback" | "model" |
+| "track" | "model", "writeback" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf", "jira" | "model" |
 | "dirs" | nothing |
