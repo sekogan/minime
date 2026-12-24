@@ -164,8 +164,9 @@ func orderFixture(t *testing.T) fixture {
 		session("tied-unread", unreadTicket, model.StateReady, 3*time.Minute, true),
 		session("asking-read", unreadTicket, model.StateAsking, 30*time.Minute, false),
 		session("asking-old", model.NoTicket, model.StateAsking, time.Hour, true),
-		session("working", model.NoTicket, model.StateWorking, 30*time.Second, false),
 		session("read-ready", model.NoTicket, model.StateReady, 5*time.Minute, false),
+		session("read-ready-old", model.NoTicket, model.StateReady, 20*time.Minute, false),
+		session("working", model.NoTicket, model.StateWorking, 30*time.Second, false),
 		session("waiting", model.NoTicket, model.StateWaiting, 10*time.Minute, false),
 		session("tied-stopped", stoppedTicket, model.StateStopped, 7*time.Minute, false),
 		session("stopped-old", model.NoTicket, model.StateStopped, 72*time.Hour, false),
@@ -182,9 +183,12 @@ var (
 		sessionRowID("asking-read"),
 		sessionRowID("asking-old"),
 	}
-	activeRows = []RowID{
-		sessionRowID("working"),
+	readyRows = []RowID{
 		sessionRowID("read-ready"),
+		sessionRowID("read-ready-old"),
+	}
+	busyRows = []RowID{
+		sessionRowID("working"),
 		sessionRowID("waiting"),
 	}
 	pastRows = []RowID{
@@ -255,13 +259,13 @@ func TestRowsRejectAModeThatIsNotAView(t *testing.T) {
 func TestAskingSessionNeedsActionWhetherReadOrNot(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	requireAllBefore(t, rows, []RowID{sessionRowID("asking-read"), sessionRowID("asking-old")}, activeRows)
+	requireAllBefore(t, rows, []RowID{sessionRowID("asking-read"), sessionRowID("asking-old")}, slices.Concat(readyRows, busyRows))
 }
 
 func TestUnreadReadySessionNeedsAction(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	requireAllBefore(t, rows, []RowID{sessionRowID("unread-ready"), sessionRowID("tied-unread")}, activeRows)
+	requireAllBefore(t, rows, []RowID{sessionRowID("unread-ready"), sessionRowID("tied-unread")}, slices.Concat(readyRows, busyRows))
 }
 
 func TestAskingIsNotRankedAboveReadyInsideNeedsAction(t *testing.T) {
@@ -270,23 +274,35 @@ func TestAskingIsNotRankedAboveReadyInsideNeedsAction(t *testing.T) {
 	requireOrder(t, rows, sessionRowID("unread-ready"), sessionRowID("asking-read"))
 }
 
-func TestReadReadyWorkingAndWaitingSessionsAreActive(t *testing.T) {
+func TestReadReadySessionsStandBetweenNeedsActionAndBusyOnes(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	requireAllBefore(t, rows, needsActionRows, activeRows)
-	requireAllBefore(t, rows, activeRows, pastRows)
+	requireAllBefore(t, rows, needsActionRows, readyRows)
+	requireAllBefore(t, rows, readyRows, busyRows)
+}
+
+func TestWorkingAndWaitingSessionsShareOneGroup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		session("waiting-old", model.NoTicket, model.StateWaiting, 4*time.Minute, false),
+		session("working-old", model.NoTicket, model.StateWorking, 3*time.Minute, false),
+		session("waiting-new", model.NoTicket, model.StateWaiting, 2*time.Minute, false),
+		session("working-new", model.NoTicket, model.StateWorking, time.Minute, false),
+	})
+	rows := printRows(t, f.list, sessionsMenu)
+	requireOrder(t, rows, sessionRowID("working-new"), sessionRowID("waiting-new"), sessionRowID("working-old"), sessionRowID("waiting-old"))
 }
 
 func TestStoppedSessionsArePast(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	requireAllBefore(t, rows, activeRows, pastRows)
+	requireAllBefore(t, rows, slices.Concat(readyRows, busyRows), pastRows)
 }
 
 func TestEveryGroupPutsTheLatestActivityFirst(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	for _, group := range [][]RowID{needsActionRows, activeRows, pastRows} {
+	for _, group := range [][]RowID{needsActionRows, readyRows, busyRows, pastRows} {
 		requireOrder(t, rows, group...)
 	}
 }
@@ -355,8 +371,8 @@ func TestTicketListUsesTheSameGroups(t *testing.T) {
 	requireOrder(t, rows,
 		sessionRowID("unread-ready"),
 		sessionRowID("asking-read"),
-		sessionRowID("working"),
 		sessionRowID("read-ready"),
+		sessionRowID("working"),
 		sessionRowID("stopped"),
 		startTicketSessionRowID(ticket.ID),
 	)
@@ -378,7 +394,17 @@ func TestHigherPriorityComesFirstInsideNeedsAction(t *testing.T) {
 	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-major"))
 }
 
-func TestHigherPriorityComesFirstAmongActiveSessions(t *testing.T) {
+func TestHigherPriorityComesFirstAmongReadySessions(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, []model.Session{
+		withPriority(session("old-blocker", model.NoTicket, model.StateReady, time.Hour, false), model.PriorityBlocker),
+		withPriority(session("new-major", model.NoTicket, model.StateReady, time.Minute, false), model.PriorityMajor),
+	})
+	rows := printRows(t, f.list, sessionsMenu)
+	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-major"))
+}
+
+func TestHigherPriorityComesFirstAmongBusySessions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{
 		withPriority(session("old-blocker", model.NoTicket, model.StateWaiting, time.Hour, false), model.PriorityBlocker),
@@ -393,22 +419,37 @@ func TestLatestActivityBreaksATieOfPriority(t *testing.T) {
 	f := newFixture(t, nil, []model.Session{
 		withPriority(session("old-asking", model.NoTicket, model.StateAsking, time.Hour, true), model.PriorityCritical),
 		withPriority(session("new-asking", model.NoTicket, model.StateAsking, time.Minute, true), model.PriorityCritical),
+		withPriority(session("old-ready", model.NoTicket, model.StateReady, time.Hour, false), model.PriorityCritical),
+		withPriority(session("new-ready", model.NoTicket, model.StateReady, time.Minute, false), model.PriorityCritical),
 		withPriority(session("old-working", model.NoTicket, model.StateWorking, time.Hour, false), model.PriorityCritical),
 		withPriority(session("new-working", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityCritical),
 	})
 	rows := printRows(t, f.list, sessionsMenu)
 	requireOrder(t, rows, sessionRowID("new-asking"), sessionRowID("old-asking"))
+	requireOrder(t, rows, sessionRowID("new-ready"), sessionRowID("old-ready"))
 	requireOrder(t, rows, sessionRowID("new-working"), sessionRowID("old-working"))
 }
 
 func TestGroupWinsOverPriority(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{
-		withPriority(session("active-blocker", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityBlocker),
+		withPriority(session("working-blocker", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityBlocker),
 		withPriority(session("asking-minor", model.NoTicket, model.StateAsking, time.Hour, false), model.PriorityMinor),
 	})
 	rows := printRows(t, f.list, sessionsMenu)
-	requireOrder(t, rows, sessionRowID("asking-minor"), sessionRowID("active-blocker"))
+	requireOrder(t, rows, sessionRowID("asking-minor"), sessionRowID("working-blocker"))
+}
+
+func TestReadReadySessionStandsAboveABusyOneWithAHigherPriorityAndLaterActivity(t *testing.T) {
+	t.Parallel()
+	for _, busy := range []model.SessionState{model.StateWorking, model.StateWaiting} {
+		f := newFixture(t, nil, []model.Session{
+			withPriority(session("busy-blocker", model.NoTicket, busy, time.Minute, false), model.PriorityBlocker),
+			withPriority(session("ready-minor", model.NoTicket, model.StateReady, time.Hour, false), model.PriorityMinor),
+		})
+		rows := printRows(t, f.list, sessionsMenu)
+		requireOrder(t, rows, sessionRowID("ready-minor"), sessionRowID("busy-blocker"))
+	}
 }
 
 func TestPriorityDoesNotOrderThePastGroup(t *testing.T) {

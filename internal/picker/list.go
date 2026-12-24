@@ -129,10 +129,12 @@ const (
 	// the block, so a read asking session stays here. An asking session
 	// is not ranked above a ready one.
 	needsActionGroup = iota
-	// activeGroup holds the other live sessions. An unread session moves
-	// here after the user looks at it, because unread is only a
-	// notification.
-	activeGroup
+	// readyGroup holds the ready sessions that the user has seen. An
+	// unread ready session moves here after the user looks at it, because
+	// unread is only a notification.
+	readyGroup
+	// busyGroup holds the other live sessions. They are working or waiting.
+	busyGroup
 	// pendingGroup holds the pending sessions in the order of their start.
 	pendingGroup
 	// pastGroup holds the stopped sessions. It is a log of past activity.
@@ -571,8 +573,10 @@ func sessionGroup(session model.Session) int {
 	switch {
 	case session.State == model.StateAsking || session.IsUnread():
 		return needsActionGroup
+	case session.IsLive() && session.State == model.StateReady:
+		return readyGroup
 	case session.IsLive():
-		return activeGroup
+		return busyGroup
 	case session.State == model.StatePending:
 		return pendingGroup
 	default:
@@ -580,10 +584,10 @@ func sessionGroup(session model.Session) int {
 	}
 }
 
-// sortRows orders the rows by their group. Inside the needs-action and
-// the active group a higher priority comes first. Then the row with the
-// latest activity comes first. Rows with equal keys keep their order. The
-// rows of the pending group keep their order too.
+// sortRows orders the rows by their group. Inside the needs-action,
+// the ready and the busy group a higher priority comes first. Then the row
+// with the latest activity comes first. Rows with equal keys keep their
+// order. The rows of the pending group keep their order too.
 func sortRows(rows []row) {
 	slices.SortStableFunc(rows, func(a, b row) int {
 		if a.group == pendingGroup && b.group == pendingGroup {
@@ -601,7 +605,7 @@ func sortRows(rows []row) {
 // priority. The past group is a log of past activity. It has no
 // priority key.
 func isSortedByPriority(group int) bool {
-	return group == needsActionGroup || group == activeGroup
+	return group == needsActionGroup || group == readyGroup || group == busyGroup
 }
 
 func actionRow(id RowID, name string) row {
