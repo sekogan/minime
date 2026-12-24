@@ -75,8 +75,8 @@ The model holds no object whose life cycle the user must manage by
 hand. An instance can hold several sessions. At most one of them is the
 foreground session.
 
-Reason: three parts of the code change sessions. They are the refresh,
-the start of an instance and the picker. If each held its own
+Reason: several parts of the code change sessions. Examples are the
+refresh, the ticket watcher and the picker. If each held its own
 copy of a rule, the copies would start to differ. The model keeps each
 rule in one place. The model is kept apart from its presentation. So
 the look of the picker can change without a change of a rule. A model
