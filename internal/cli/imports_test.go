@@ -36,6 +36,7 @@ var allowedImports = map[string][]string{
 	"internal/jira":      {"internal/model"},
 	"internal/dirs":      {},
 	"internal/match":     {},
+	"internal/systemd":   {},
 	"plugin":             {},
 	"internal/cli": {
 		"internal/model",
@@ -49,6 +50,7 @@ var allowedImports = map[string][]string{
 		"internal/jira",
 		"internal/dirs",
 		"internal/match",
+		"internal/systemd",
 		"plugin",
 	},
 	"cmd/mm": {"internal/cli"},
