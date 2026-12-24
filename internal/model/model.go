@@ -243,6 +243,7 @@ var (
 	ErrInvalidSession    = errors.New("invalid session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
+	ErrSessionLimit      = errors.New("session limit reached")
 )
 
 // Validate checks the ID, the kind and the priority of the ticket.

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ const (
 
 const instanceIDBytes = 4
 
+const NoLimit = math.MaxInt
+
 // maxNameRunes is the most runes in a session name, the number included.
 // nameEllipsis ends a title that is cut to fit.
 const (
@@ -53,7 +56,10 @@ const (
 	nameEllipsis = "…"
 )
 
-var errBadHostPath = errors.New("bad host path")
+var (
+	errBadHostPath = errors.New("bad host path")
+	errBadPrompt   = errors.New("bad prompt")
+)
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
 // is an error that wraps model.ErrNotFound.
@@ -64,6 +70,8 @@ type Store interface {
 
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
+	// LiveSessions returns the sessions that have an instance.
+	LiveSessions(ctx context.Context) ([]model.Session, error)
 
 	AddInstance(ctx context.Context, instance model.Instance) error
 	AddSession(ctx context.Context, session model.Session) error
@@ -92,7 +100,8 @@ type ContainerSettings struct {
 // Windows opens the tmux windows of instances.
 type Windows interface {
 	// OpenWindow opens a tagged window that runs the command of the
-	// window. The window stays open if the command fails.
+	// window. The window stays open if the command fails. An open window
+	// of the same instance is an error.
 	OpenWindow(ctx context.Context, window Window) error
 }
 
@@ -184,7 +193,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 	sessionID := newSessionID()
 	instanceID := newInstanceID()
 	err := l.store.Update(ctx, func() error {
-		name, err := l.newSessionName(ctx, ticketID)
+		name, err := l.newSessionNameByID(ctx, ticketID)
 		if err != nil {
 			return err
 		}
@@ -244,6 +253,65 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 	return instanceID, nil
 }
 
+// NewPendingSession returns a pending session for a new ticket. It gets
+// an ID and the name that Start gives to the first session of the ticket.
+// A ticket without an ID gives a free session. The prompt can be empty. A
+// prompt that ends in ";" is an error.
+func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
+	if strings.HasSuffix(prompt, ";") {
+		return model.Session{}, fmt.Errorf("%w: %q ends in %q", errBadPrompt, prompt, ";")
+	}
+	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, now)
+}
+
+// StartPending starts a pending session in a new instance and returns the
+// instance. The session keeps its ID, its name and its initial prompt.
+// For a session that has an instance, StartPending opens no window and
+// returns that instance. If maxLive or more sessions are live, it returns
+// an error that wraps model.ErrSessionLimit. NoLimit allows every start.
+//
+// After any error the session is still pending. A window can then stay
+// open without a session in the model. A later StartPending fails while
+// that window is open.
+func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, maxLive int, now time.Time) (model.InstanceID, error) {
+	var instanceID model.InstanceID
+	err := l.store.Update(ctx, func() error {
+		session, err := l.store.SessionByID(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if session.IsLive() {
+			instanceID = session.InstanceID
+			return nil
+		}
+		live, err := l.store.LiveSessions(ctx)
+		if err != nil {
+			return err
+		}
+		if len(live) >= maxLive {
+			return fmt.Errorf("%w: %d live sessions, at most %d allowed", model.ErrSessionLimit, len(live), maxLive)
+		}
+		instanceID = firstInstanceID(sessionID)
+		instance, err := session.StartPending(instanceID, now)
+		if err != nil {
+			return err
+		}
+		err = l.store.AddInstance(ctx, instance)
+		if err != nil {
+			return err
+		}
+		err = l.store.UpdateSession(ctx, session)
+		if err != nil {
+			return err
+		}
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID}, claudeStart{name: session.Name, prompt: session.InitialPrompt})
+	})
+	if err != nil {
+		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
+	}
+	return instanceID, nil
+}
+
 // claudeStart holds the session name and the first message that a new
 // session passes to Claude Code. A resume passes neither.
 type claudeStart struct {
@@ -291,9 +359,9 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 	return command
 }
 
-// newSessionName returns the name for a new session of the ticket. A free
-// session has none.
-func (l *Launcher) newSessionName(ctx context.Context, ticketID model.TicketID) (string, error) {
+// newSessionNameByID returns the name for a new session of the stored
+// ticket.
+func (l *Launcher) newSessionNameByID(ctx context.Context, ticketID model.TicketID) (string, error) {
 	if ticketID == model.NoTicket {
 		return "", nil
 	}
@@ -301,9 +369,15 @@ func (l *Launcher) newSessionName(ctx context.Context, ticketID model.TicketID) 
 	if err != nil {
 		return "", err
 	}
+	return newSessionName(ticket, sessions), nil
+}
+
+// newSessionName returns the name for a new session of the ticket.
+// sessions are the other sessions of the ticket.
+func newSessionName(ticket model.Ticket, sessions []model.Session) string {
 	title := cleanTitle(ticket.Title)
 	if title == "" {
-		return "", nil
+		return ""
 	}
 	taken := map[string]bool{}
 	for _, session := range sessions {
@@ -313,7 +387,7 @@ func (l *Launcher) newSessionName(ctx context.Context, ticketID model.TicketID) 
 	for number := 2; taken[name]; number++ {
 		name = numberedName(title, fmt.Sprintf(" (%d)", number))
 	}
-	return name, nil
+	return name
 }
 
 // numberedName returns the title with the ASCII suffix. It cuts the title
@@ -366,6 +440,13 @@ func newSessionID() model.SessionID {
 	uuid[8] = uuid[8]&0x3f | 0x80
 	text := hex.EncodeToString(uuid[:])
 	return model.SessionID(text[0:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:32])
+}
+
+// firstInstanceID returns the ID of the first instance of a pending
+// session. It is the same for each try to start the session.
+func firstInstanceID(sessionID model.SessionID) model.InstanceID {
+	length := min(len(sessionID), hex.EncodedLen(instanceIDBytes))
+	return model.InstanceID(sessionID[:length])
 }
 
 func newInstanceID() model.InstanceID {

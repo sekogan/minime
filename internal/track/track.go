@@ -85,7 +85,7 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
 // A live instance without a session gets the last session of its log back
-// if that session is stopped. Then Refresh moves each live window that is
+// if that session is not live. Then Refresh moves each live window that is
 // not in the tmux session that fits its foreground session. It removes
 // each instance without a live pane from the model and removes its bridge
 // directory. It reads only the logs of instances that the model holds. An
@@ -108,7 +108,8 @@ func New(store Store, logs Logs, panes Panes) *Tracker {
 // A failed move or removal does not undo the changes of the model. The
 // next call tries it again. Refresh then returns the error of the move
 // or the removal. Refresh removes a bridge directory only after the
-// store wrote the model.
+// store wrote the model. It keeps the directory of an instance that
+// started in between.
 func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	var skipped []error
 	var moveErr error
@@ -150,7 +151,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(errors.Join(skipped...), moveErr, t.removeBridges(unusedBridges))
+	return errors.Join(errors.Join(skipped...), moveErr, t.removeBridges(ctx, unusedBridges))
 }
 
 // PendingInstances returns the instances that the next Refresh has work
@@ -336,15 +337,26 @@ func (t *Tracker) moveWindows(ctx context.Context, tickets map[model.InstanceID]
 	return errors.Join(errs...)
 }
 
-func (t *Tracker) removeBridges(instances []model.InstanceID) error {
-	var errs []error
-	for _, instanceID := range instances {
-		err := t.logs.RemoveBridge(instanceID)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("remove the bridge of instance %q: %w", instanceID, err))
-		}
+// removeBridges keeps the directory of an instance that has a live pane
+// by now.
+func (t *Tracker) removeBridges(ctx context.Context, instances []model.InstanceID) error {
+	if len(instances) == 0 {
+		return nil
 	}
-	return errors.Join(errs...)
+	return t.store.Update(ctx, func() error {
+		live, err := t.panes.LiveInstances(ctx)
+		if err != nil {
+			return err
+		}
+		var errs []error
+		for _, instanceID := range bridgesWithoutPane(instances, live) {
+			err = t.logs.RemoveBridge(instanceID)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("remove the bridge of instance %q: %w", instanceID, err))
+			}
+		}
+		return errors.Join(errs...)
+	})
 }
 
 func bridgesWithoutPane(bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) []model.InstanceID {

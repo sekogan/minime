@@ -28,9 +28,10 @@ type fakeStore struct {
 	// writes names the object of each write.
 	writes []string
 	// writeErr fails each write. commitErr fails the end of an Update.
-	writeErr   error
-	commitErr  error
-	isUpdating bool
+	writeErr    error
+	commitErr   error
+	isUpdating  bool
+	afterUpdate func()
 }
 
 func newFakeStore() *fakeStore {
@@ -76,6 +77,11 @@ func (s *fakeStore) Update(_ context.Context, change func() error) error {
 	}
 	if err != nil {
 		*s = before
+	}
+	if s.afterUpdate != nil {
+		afterUpdate := s.afterUpdate
+		s.afterUpdate = nil
+		afterUpdate()
 	}
 	return err
 }

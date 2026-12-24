@@ -339,6 +339,27 @@ func TestCommandThatFailsAtOnceLeavesADeadPane(t *testing.T) {
 	require.Empty(t, live)
 }
 
+func TestOpenWindowRejectsATagThatAPaneCarries(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, "sh", "-c", "exit 3")
+	server.open(otherInstance, model.NoTicket, longCommand...)
+	require.Eventually(t, func() bool {
+		return server.pane(testInstance).IsDead
+	}, waitTimeout, waitInterval)
+
+	for _, instanceID := range []model.InstanceID{testInstance, otherInstance} {
+		err := server.OpenWindow(testContext(t), Window{
+			InstanceID: instanceID,
+			TicketID:   testTicket,
+			WorkDir:    t.TempDir(),
+			Command:    longCommand,
+		})
+		require.ErrorIs(t, err, errTagInUse, instanceID)
+		require.Equal(t, freeSessionName, server.pane(instanceID).SessionName, "no second window")
+	}
+}
+
 func TestCommandThatEndsWellClosesItsWindow(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)

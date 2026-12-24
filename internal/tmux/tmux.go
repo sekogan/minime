@@ -80,6 +80,7 @@ var (
 	errBadCommand   = errors.New("bad window command")
 	errNoServer     = errors.New("no tmux server")
 	errSharedTag    = errors.New("several panes carry the tag")
+	errTagInUse     = errors.New("a pane carries the tag already")
 	errBadOutput    = errors.New("unexpected output of tmux")
 	errNotDirectory = errors.New("work directory is not a directory")
 	errNoPane       = errors.New("no pane carries the tag")
@@ -147,7 +148,8 @@ type Pane struct {
 // dead pane if its command fails. tmux then scrolls the top row of the
 // pane out of view. The name of the window follows the
 // title of its pane. A tmux session that it creates switches its client
-// to another tmux session when its last window closes.
+// to another tmux session when its last window closes. A pane that carries
+// the tag already is an error, also when it is dead.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	err := checkName(window.InstanceID, errBadInstance)
 	if err != nil {
@@ -174,6 +176,13 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("%w: %s", errNotDirectory, window.WorkDir)
+	}
+	_, found, err := s.FindPane(ctx, window.InstanceID)
+	if err != nil {
+		return err
+	}
+	if found {
+		return fmt.Errorf("%w %q", errTagInUse, window.InstanceID)
 	}
 	workDir := strings.ReplaceAll(window.WorkDir, formatMarker, formatMarker+formatMarker)
 	hasSession, err := s.hasSession(ctx, sessionName)

@@ -25,6 +25,7 @@ const (
 	testTicketID   = model.TicketID("PROJ-1234")
 	stoppedSession = model.SessionID("2ab00538-0000-4000-8000-000000000001")
 	liveSession    = model.SessionID("2ab00538-0000-4000-8000-000000000002")
+	pendingSession = model.SessionID("7cd11649-0000-4000-8000-000000000003")
 	liveInstance   = model.InstanceID("k3f9")
 )
 
@@ -83,6 +84,16 @@ func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Se
 		return model.Session{}, fmt.Errorf("session %q: %w", id, model.ErrNotFound)
 	}
 	return session, nil
+}
+
+func (s *fakeStore) LiveSessions(context.Context) ([]model.Session, error) {
+	var live []model.Session
+	for _, session := range s.sessions {
+		if session.IsLive() {
+			live = append(live, session)
+		}
+	}
+	return live, nil
 }
 
 func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
@@ -241,7 +252,9 @@ func newFixture(t *testing.T) fixture {
 	}
 	stopped := newSession(stoppedSession, "")
 	stopped.TicketID, stopped.WorkDir = testTicketID, "/work/stopped"
-	store.put(t, newSession(liveSession, liveInstance), stopped)
+	pending, err := model.NewPendingSession(pendingSession, "/work/pending", model.NoTicket, "given", "do it", at(1))
+	require.NoError(t, err)
+	store.put(t, newSession(liveSession, liveInstance), stopped, pending)
 	f := fixture{store: store, bridges: &fakeBridges{store: store}, windows: &fakeWindows{store: store}}
 	launcher, err := New(testConfig(), f.store, f.bridges, f.windows)
 	require.NoError(t, err)
@@ -401,6 +414,9 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 		"resume": func(l *Launcher) (model.InstanceID, error) {
 			return l.Resume(context.Background(), stoppedSession, at(5))
 		},
+		"start pending": func(l *Launcher) (model.InstanceID, error) {
+			return l.StartPending(context.Background(), pendingSession, NoLimit, at(5))
+		},
 	} {
 		f := newFixture(t)
 		f.windows.err = errInjected
@@ -421,6 +437,9 @@ func TestFailedWriteOpensNoWindowAndFailedCommitWritesNothing(t *testing.T) {
 		},
 		"resume": func(l *Launcher) (model.InstanceID, error) {
 			return l.Resume(context.Background(), stoppedSession, at(5))
+		},
+		"start pending": func(l *Launcher) (model.InstanceID, error) {
+			return l.StartPending(context.Background(), pendingSession, NoLimit, at(5))
 		},
 	} {
 		failedWrite, failedCommit := newFixture(t), newFixture(t)
@@ -691,4 +710,102 @@ func TestNoPromptAddsNoSeparator(t *testing.T) {
 	for _, window := range f.windows.opened {
 		require.NotContains(t, claudeArguments(t, window.Command), ArgumentSeparator)
 	}
+}
+
+func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	want := f.store.sessions[pendingSession]
+	instanceID, err := f.launcher.StartPending(context.Background(), pendingSession, NoLimit, at(5))
+	require.NoError(t, err)
+	f.requireBridgeAndWindowInsideTheUpdate(t)
+	require.Equal(t, model.InstanceID("7cd11649"), instanceID)
+	want.State, want.StateSince, want.LastSeenAt, want.InstanceID = model.StateReady, at(5), at(5), instanceID
+	require.Equal(t, want, f.store.sessions[pendingSession])
+	require.Equal(t, model.Instance{ID: instanceID, ForegroundSessionID: pendingSession}, f.store.instances[instanceID])
+	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
+	requireJiraSettings(t, f.bridges.settings)
+
+	require.Len(t, f.windows.opened, 1)
+	window := f.windows.opened[0]
+	require.Equal(t, instanceID, window.InstanceID)
+	require.Equal(t, model.NoTicket, window.TicketID)
+	require.Equal(t, "/work/pending", window.WorkDir)
+	require.Equal(t, pendingSession, window.SessionID)
+	require.False(t, window.IsResume)
+	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
+	require.Equal(t, []string{
+		PluginDirFlag, ContainerPluginDir, SessionIDFlag, string(pendingSession), NameFlag + "=given", ArgumentSeparator, "do it",
+	}, claudeArguments(t, window.Command))
+}
+
+func TestStartPendingOfALiveSessionReturnsItsInstanceAlsoAtTheLimit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	instanceID, err := f.launcher.StartPending(context.Background(), liveSession, 1, at(5))
+	require.NoError(t, err)
+	require.Equal(t, liveInstance, instanceID)
+	require.Empty(t, f.windows.opened)
+}
+
+func TestStartPendingRejectsAStoppedOrUnknownSession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, err := f.launcher.StartPending(context.Background(), stoppedSession, NoLimit, at(5))
+	require.ErrorIs(t, err, model.ErrInvalidSession)
+	_, err = f.launcher.StartPending(context.Background(), "2ab00538-0000-4000-8000-000000000009", NoLimit, at(5))
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.Empty(t, f.bridges.created)
+	require.Empty(t, f.windows.opened)
+}
+
+func TestLimitStopsOnlyAPendingStartThatPassesIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	before := maps.Clone(f.store.sessions)
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, 1, at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Equal(t, before, f.store.sessions)
+	require.Empty(t, f.bridges.created)
+	require.Empty(t, f.windows.opened)
+	_, err = f.launcher.StartPending(context.Background(), pendingSession, 2, at(5))
+	require.NoError(t, err)
+	_, err = f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
+	require.NoError(t, err)
+}
+
+func TestManualStartKeepsThePendingSessionOfTheTicket(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	pending := f.store.sessions[pendingSession]
+	pending.TicketID = testTicketID
+	f.store.put(t, pending)
+	_, err := f.launcher.Start(context.Background(), testWorkDir, testTicketID, "", at(5))
+	require.NoError(t, err)
+	require.Equal(t, pending, f.store.sessions[pendingSession])
+}
+
+func TestNewPendingSessionGetsTheNameOfAStartByHand(t *testing.T) {
+	t.Parallel()
+	for _, title := range []string{"Fix timeout", " Fix\ta;", ";", strings.Repeat("a", maxNameRunes+10)} {
+		f := withTitle(newFixture(t), title)
+		clear(f.store.instances)
+		clear(f.store.sessions)
+		session, err := NewPendingSession(f.store.tickets[testTicketID], testWorkDir, "do it", at(5))
+		require.NoError(t, err)
+		require.Regexp(t, uuidPattern, string(session.ID))
+		require.Equal(t, model.Session{
+			ID: session.ID, TicketID: testTicketID, WorkDir: testWorkDir, Name: startedName(t, f),
+			State: model.StatePending, StateSince: at(5), InitialPrompt: "do it",
+		}, session)
+	}
+}
+
+func TestNewPendingSessionRejectsWhatNoWindowTakes(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: testTicketID}
+	_, err := NewPendingSession(ticket, testWorkDir, "do it;", at(5))
+	require.ErrorIs(t, err, errBadPrompt)
+	_, err = NewPendingSession(ticket, "", "do it", at(5))
+	require.ErrorIs(t, err, model.ErrMissingInput)
 }

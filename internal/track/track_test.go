@@ -269,6 +269,22 @@ func TestBridgeWithoutLiveInstanceIsRemoved(t *testing.T) {
 	require.NotContains(t, f.logs.reads, orphanInstance)
 }
 
+func TestBridgeOfAnInstanceThatStartedInBetweenStays(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.logs.append(firstInstance)
+	f.logs.append(orphanInstance)
+	f.store.afterUpdate = func() {
+		f.startSession(t, firstSession, firstInstance)
+		f.panes.ticketOf[firstInstance] = model.NoTicket
+	}
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
+	require.Equal(t, []model.InstanceID{orphanInstance}, f.logs.removed)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.True(t, f.store.session(t, firstSession).IsLive())
+}
+
 func TestFailedWriteMovesNoWindowAndFailedCommitWritesNothing(t *testing.T) {
 	t.Parallel()
 	for _, isCommit := range []bool{false, true} {
