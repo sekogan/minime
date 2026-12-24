@@ -220,15 +220,13 @@ Leave out steps 1 and 2 if you checked out a tag.
    server "minime" and would mark them as stopped while they still run.
    You can resume them after the update.
 5. Close every open picker.
-6. Run "mm --version". If it prints a version before 0.10.0, follow
+6. Run "mm --version". If it prints a version before 0.11.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install". Running sessions keep the old binary until they
    end. If you did step 4, restart the default tmux server now. Until
    then it keeps the popup key and the counter of "mm".
-8. Run "mm store upgrade" if "mm" reports the wrong schema version 2. It
-   keeps the old database as "model-v2.db" in the data directory.
-9. Run "mm watcher install" if you use the timer.
+8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -240,11 +238,12 @@ help with such a change. So do not skip the versions of this list:
 - v0.9.1: the sessions and the tickets move from JSON files into the
   database.
 - v0.10.2: the database gets schema version 2.
+- v0.11.0: the database gets schema version 3.
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.10.2" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.11.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -255,6 +254,8 @@ Did you already install a version that is too new? "mm --version" does not
 help then, because it prints the new version. Look for these signs:
 
 - "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
+  list.
+- "mm" reports the wrong schema version 2. Go on with v0.11.0 of the
   list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
