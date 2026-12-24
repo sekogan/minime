@@ -21,22 +21,29 @@ Terms:
 - curb: the program that starts Claude Code in a container
 - tie: the link of a session to one Jira ticket
 - free session: a session tied to no ticket
+- pending session: a session that waits for its first start
+- watcher: a part that watches one data source and brings the model up
+  to date
+- starter: the part that starts pending sessions without the user
 - bridge directory: a directory on the host, mounted read-write into
   the container of one instance
 - store: the SQLite database on the host that keeps the model
 - refresh: the step that applies new log lines and tmux to the model
 - plumbing command: an "mm" command that only other programs call
 
-"mm" has no daemon. Each command starts, does its work and ends.
+"mm" has no daemon. Each command starts, does its work and ends. A
+systemd user timer regularly starts one such command. This command runs
+the watchers and then the starter.
 
 Reason: a daemon would be one more process to start and to watch. It
 would also have to match tmux. The model needs to be current only when
 a command reads it. So a command brings it up to date when it needs
-to.
+to. New work can arrive while the user runs no command. The timer
+covers this case, and systemd already watches the timer.
 
 This breaks the shape:
 
-- a background process
+- a process that stays in the background
 - derived state kept outside the store between commands
 - an own window list, menu or terminal handling in place of tmux or fzf
 
@@ -89,20 +96,23 @@ The code follows the ports and adapters architecture. The packages
 have these roles:
 
 - the domain model "model"
-- the application layer "track", "launch" and "picker"
+- the application layer "track", "launch", "picker" and "watch"
+- "match", a generic matcher that picks an action by ordered rules
 - the adapter "store" for the database of the model
 - "writeback", a cache of the objects that one transaction changes
 - the adapter "bridge" for the bridge directories
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
 - the adapter "dirs" for the directories of the user
+- the adapter "systemd" for the timer
 - "plugin" with the Claude Code plugin
 - the composition root "cli" that builds every part and connects them
 - "cmd/mm" that only calls "cli"
 
 An application package declares the interfaces it needs. These
 interfaces are its ports. It imports only the model. Only "track" also
-imports "writeback". An adapter implements ports and imports at most the
-model. "writeback" imports only the model.
+imports "writeback". Only "watch" also imports "match". An adapter
+implements ports and imports at most the model. "writeback" imports only
+the model. "match" imports nothing of minime.
 
 The application layer runs no program, opens no file and reads no
 environment variable. It does not read the system clock. Neither does
@@ -118,6 +128,9 @@ The picker calls the refresh only through an interface that it
 declares. Reason: the refresh must work without the picker. A tmux
 hook uses "track" without the picker.
 
+"match" knows no watcher, no ticket and no session. Reason: each watcher
+has its own fields and actions. A new watcher must not change the matcher.
+
 This breaks the shape:
 
 - an application package that imports an adapter
@@ -126,6 +139,7 @@ This breaks the shape:
 - a call of the clock or of the environment inside the model or the
   application layer
 - a concern of the picker inside "track"
+- a field or an action of one watcher inside "match"
 
 ## What mm tracks
 
@@ -144,6 +158,10 @@ There is one exception. A session that is new to the model is not tracked
 if its instance has no session in the model. Reason: the model then knows
 no directory for it.
 
+A session can also enter the model as pending, before it has an
+instance. Reason: a watcher can find work before there is room for one
+more instance. The store keeps the work until then.
+
 Background agents of Claude Code must be off in the container. Reason:
 the bridge log does not say whether a session runs in the window or in
 the background. "mm" could then take a background session for the
@@ -155,6 +173,25 @@ This breaks the shape:
 - the tracking of an instance that "mm" did not start
 - a session that enters the model in another way
 - a container with background agents turned on
+
+## Watchers
+
+A watcher starts no session. It can add a pending one. The logic of a
+watcher lives in the application layer. An adapter only gives access to
+the data source. The refresh is a watcher too.
+
+Only the starter and the user start a pending session. The starter keeps
+to a limit of live sessions. The limit never blocks the user. The picker
+never runs the starter.
+
+Reason: one place then decides how many sessions start without the user.
+A user who opens a menu does not expect new windows.
+
+This breaks the shape:
+
+- a watcher that starts a session
+- the logic of a watcher inside an adapter
+- a limit that blocks a start by the user
 
 ## The bridge
 
@@ -198,8 +235,8 @@ This breaks the shape:
 ## tmux knows what runs
 
 tmux is the source of truth for which instances run. The model follows
-tmux and the bridge logs at each refresh. There is no background
-watcher.
+tmux and the bridge logs at each refresh. No process watches tmux
+between the refreshes.
 
 Reason: a hook can be missing. A killed instance fires no hook at all.
 tmux always knows which panes exist.
@@ -212,9 +249,9 @@ it could differ from tmux. An ID that tmux assigns is not stable across
 a restart of the tmux server.
 
 A command that starts, resumes or shows an instance refreshes the
-model first. Reason: the stored model can be old. "mm" never starts a
-second instance for a session. It must also not show a window that is
-gone.
+model first. The timer does not replace this refresh. Reason: the stored
+model can be old. "mm" never starts a second instance for a session. It
+must also not show a window that is gone.
 
 This breaks the shape:
 
@@ -231,9 +268,9 @@ sees the result of the change before it. A read does not wait for a
 running change. It sees the last commit.
 
 Reason: many short "mm" processes run at the same time. They are the
-picker, the commands that fzf calls back and the tmux hooks. A crash
-inside a change must not leave half of it. SQLite needs no server. A
-server would be the daemon that "mm" avoids.
+picker, the commands that fzf calls back, the tmux hooks and the command
+of the timer. A crash inside a change must not leave half of it. SQLite
+needs no server. A server would be the daemon that "mm" avoids.
 
 Some changes may change the same object more than once. Such a change
 collects its writes in "writeback". Every other change calls the store
@@ -247,6 +284,10 @@ bridge directory. The next refresh must work whether the commit or the
 action is lost. Reason: a commit that waits for the disk makes every
 change slower. A lost change costs the user little.
 
+The store also keeps the time of the last successful sync of a watcher.
+This time is not a part of the model. Reason: no rule about sessions or
+tickets needs it.
+
 This breaks the shape:
 
 - a second database or a second lock for a part of the model
@@ -255,7 +296,7 @@ This breaks the shape:
 
 ## Locked changes
 
-A start adds the session, creates the bridge directory and opens the
+A start writes the session, creates the bridge directory and opens the
 window. All three happen inside one locked change. Reason: a refresh
 can run at any time. It removes a bridge directory whose instance has
 no live pane. It stops a session whose instance has no live pane. One
@@ -273,7 +314,7 @@ another "mm" may change the model between the load and the change.
 
 This breaks the shape:
 
-- a window opened outside the change that adds its session
+- a window opened outside the change that writes its session
 - a locked change that trusts an earlier load without a check
 - a Jira call or a show of a window inside a locked change
 
@@ -331,10 +372,10 @@ that prints outside text without the cleaning breaks this.
 
 ## Tests
 
-No test needs a container, the network or the tmux server of the user.
-A test that needs tmux starts a private tmux server. The application
-layer gets the command that starts an instance as a value. So a test
-can replace it with a stand-in program. Reason: the development
+No test needs a container, systemd, the network or the tmux server of
+the user. A test that needs tmux starts a private tmux server. The
+application layer gets the command that starts an instance as a value.
+So a test can replace it with a stand-in program. Reason: the development
 container has no container runtime. A test must never disturb the real
-sessions of the user. A test that needs podman, curb or a real Claude
-Code breaks this.
+sessions of the user. A test that needs podman, curb, systemd or a real
+Claude Code breaks this.

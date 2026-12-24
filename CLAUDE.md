@@ -17,10 +17,13 @@ in every container.
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
+| "internal/watch" | the watchers, their run loop and the starter of pending sessions |
+| "internal/match" | a generic matcher that picks an action by ordered rules |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
 | "internal/jira" | Jira client |
 | "internal/dirs" | finds directories in the file system |
+| "internal/systemd" | installs and removes the timer that runs the watchers |
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
 | "docs" | the architecture and the coding style |
@@ -34,9 +37,10 @@ in every container.
 | "model" | nothing |
 | "bridge", "launch", "picker", "writeback" | "model" |
 | "track" | "model", "writeback" |
+| "watch" | "model", "match" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf", "jira" | "model" |
-| "dirs" | nothing |
+| "dirs", "match", "systemd" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
@@ -54,8 +58,8 @@ Tests may also import testify.
   does so only from a row. Tests may build them and set their fields.
 - The store calls "Validate" on each value that it reads or saves. A new
   rule about the fields of one value belongs there.
-- "track", "launch" and "picker" are the application layer. They run
-  no program, open no file and read no environment variable.
+- "track", "launch", "picker" and "watch" are the application layer.
+  They run no program, open no file and read no environment variable.
 - An application package declares the interfaces it needs. The
   adapters return concrete types. Only "cli" connects them.
 - The code that applies bridge logs stays in "track". It does not
@@ -93,7 +97,7 @@ Tests may also import testify.
 - A test that needs tmux or fzf starts a private tmux server on a
   socket in its own temporary directory. It fails if the program is
   missing. It does not skip.
-- No test needs podman, curb or a container.
+- No test needs podman, curb, systemd or a container.
 
 ## Docs
 
