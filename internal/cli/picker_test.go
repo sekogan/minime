@@ -145,7 +145,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.Key]bool{}
-	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab} {
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX} {
 		converted, err := fzfKey(key)
 		require.NoError(t, err, "%d", key)
 		require.False(t, seen[converted], "%d", key)
@@ -484,6 +484,75 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPluginDir))
 	require.FileExists(t, filepath.Join(mountedPluginDir, plugin.HooksPath))
 	f.waitForClientOn(t, ctx, started.InstanceID)
+}
+
+func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	workDir := t.TempDir()
+	for _, id := range []model.SessionID{"11111111-forgotten", "22222222-started"} {
+		pending, err := model.NewPendingSession(id, workDir, model.NoTicket, string(id), "do it", time.Now())
+		require.NoError(t, err)
+		require.NoError(t, f.store.AddSession(ctx, pending))
+	}
+	f.openPopup(t)
+
+	f.sendKeys(t, "-l", "forgotten")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		return strings.Contains(f.terminal(t), "1/4")
+	})
+	f.sendKeys(t, "C-x")
+	f.waitFor(t, "the same list opens again without the session", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "sessions > forgotten") && strings.Contains(screen, "0/3")
+	})
+	_, err := f.store.SessionByID(ctx, "11111111-forgotten")
+	require.ErrorIs(t, err, model.ErrNotFound)
+
+	f.sendKeys(t, "C-u")
+	f.sendKeys(t, "-l", "started")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		return strings.Contains(f.terminal(t), "1/3")
+	})
+	f.sendKeys(t, "Enter")
+	f.waitForClosedPopup(t)
+	started := f.loadSession(t, ctx, "22222222-started")
+	require.True(t, started.IsLive())
+	f.waitForClientOn(t, ctx, started.InstanceID)
+}
+
+func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	workDir := t.TempDir()
+	start := time.Now().Add(-time.Hour)
+	for i, id := range []model.SessionID{"11111111-first", "22222222-second", "33333333-third"} {
+		pending, err := model.NewPendingSession(id, workDir, model.NoTicket, string(id), "prompt of "+string(id), start.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, err)
+		require.NoError(t, f.store.AddSession(ctx, pending))
+	}
+	waitForPreview := func(id string) {
+		f.waitFor(t, "the preview of "+id, func() bool { return strings.Contains(f.terminal(t), "prompt of "+id) })
+	}
+	f.openPopup(t)
+
+	f.sendKeys(t, "Down", "Down")
+	waitForPreview("22222222-second")
+	f.sendKeys(t, "C-x")
+	waitForPreview("33333333-third")
+	f.sendKeys(t, "C-x")
+	f.waitFor(t, "the list without both sessions", func() bool {
+		return strings.Contains(f.terminal(t), "3/3")
+	})
+	summaries, err := f.store.SessionSummaries(ctx)
+	require.NoError(t, err)
+	pending := model.PendingSessions(summaries)
+	require.Len(t, pending, 1)
+	require.Equal(t, model.SessionID("11111111-first"), pending[0].Session.ID)
 }
 
 func TestPickerInAPopupShowsOnlyTheTicketsAfterTab(t *testing.T) {

@@ -63,6 +63,7 @@ type Store interface {
 	TranscriptTail(ctx context.Context, sessionID model.SessionID) ([]model.TranscriptMessage, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
+	RemoveSession(ctx context.Context, sessionID model.SessionID) error
 	// AddTicket returns an error that wraps model.ErrAlreadyExists for a
 	// stored ID.
 	AddTicket(ctx context.Context, ticket model.Ticket) error
@@ -87,6 +88,10 @@ type Launcher interface {
 	// Resume gives a stopped session a new instance and returns it. For a
 	// session that has an instance it returns that instance.
 	Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
+	// StartPending starts a pending session in a new instance and returns
+	// it. No limit of live sessions stops the start. For a session that
+	// has an instance it returns that instance.
+	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 
 // Tickets looks up tickets in Jira.
@@ -104,6 +109,7 @@ const (
 	KeyEsc
 	KeyCtrlC
 	KeyTab
+	KeyCtrlX
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -128,6 +134,9 @@ const (
 	// switchModeAction shows the same menu in the other mode. It keeps the
 	// typed text.
 	switchModeAction
+	// forgetAction removes the chosen session from the model and shows the
+	// same menu again.
+	forgetAction
 )
 
 // Mode selects the rows of the main list and of the directory menu. The
@@ -175,20 +184,28 @@ type binding struct {
 	words  string
 }
 
+var forgetBinding = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+
 // menuBindings returns the keys of the menu in the order of their hints.
 // A menu of an unknown kind has no keys.
 func menuBindings(menu Menu) []binding {
 	switch menu.Kind {
 	case MainList:
-		return []binding{
+		bindings := []binding{
 			{key: KeyEnter, action: acceptAction, words: "choose"},
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
-			{key: KeyEsc, action: quitAction, words: "close"},
-			{key: KeyCtrlC, action: quitAction},
 		}
+		if menu.Mode == SessionsView {
+			bindings = append(bindings, forgetBinding)
+		}
+		return append(bindings,
+			binding{key: KeyEsc, action: quitAction, words: "close"},
+			binding{key: KeyCtrlC, action: quitAction},
+		)
 	case TicketList:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "choose"},
+			forgetBinding,
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
 		}
@@ -228,9 +245,13 @@ type Choice struct {
 	Key Key
 	// Query is the typed text.
 	Query string
-	// Row is the chosen row of Enter. It is empty when no row matches the
+	// Row is the row under the cursor. It is empty when no row matches the
 	// typed text.
 	Row RowID
+	// Position is the position of the cursor in the menu after Ctrl-X. The
+	// first row has the position 1. It is 0 after every other key and when
+	// no row matches the typed text.
+	Position int
 }
 
 // MenuKind is the kind of a menu of the picker.
@@ -257,6 +278,9 @@ type Menu struct {
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
+	// Position is the position of the cursor when a list opens. A position
+	// after the last row means the last row. 0 means the first row.
+	Position int
 	// FirstMessage is the first message of the new session in a directory
 	// menu. It is empty for a session without one.
 	FirstMessage string
@@ -342,10 +366,13 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 // its ticket list. Esc in a ticket list goes back to the view that opened
 // it. An action row that creates a session opens the directory menu with
 // the recent directories. Tab switches the menu between the recent and
-// all directories. Tab keeps the typed text in both menus. Esc in the
-// main list and in the directory menu closes the picker. Open returns
-// when it showed a window, when the user closes the picker or after an
-// error. now returns the current time. Open calls it for each step.
+// all directories. Tab keeps the typed text in both menus. Ctrl-X in the
+// sessions view and in a ticket list forgets the chosen session. It shows
+// the same menu again with the typed text and the cursor at the same
+// position. Esc in the main list and in the directory menu closes the
+// picker. Open returns when it showed a window, when the user closes the
+// picker or after an error. now returns the current time. Open calls it
+// for each step.
 func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	err := p.refresher.Refresh(ctx, now())
 	if err != nil {
@@ -399,14 +426,47 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			return nil
 		case switchModeAction:
 			menu = otherMode(menu, choice.Query)
+		case forgetAction:
+			err = p.forgetSession(ctx, choice.Row, now())
+			if err != nil {
+				return err
+			}
+			menu.Query, menu.Position = choice.Query, choice.Position
 		}
 	}
+}
+
+// forgetSession removes the pending or stopped session of the row from
+// the model. It changes nothing for a live session or a session that is
+// already gone. It also changes nothing for any other row and for no row.
+func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) error {
+	if row == "" {
+		return nil
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil || kind != sessionRow {
+		return err
+	}
+	err = p.refresher.Refresh(ctx, now)
+	if err != nil {
+		return err
+	}
+	return p.store.Update(ctx, func() error {
+		session, err := p.store.SessionByID(ctx, model.SessionID(value))
+		if errors.Is(err, model.ErrNotFound) {
+			return nil
+		}
+		if err != nil || session.IsLive() {
+			return err
+		}
+		return p.store.RemoveSession(ctx, session.ID)
+	})
 }
 
 // otherMode returns the same menu in the other mode with the typed text.
 func otherMode(menu Menu, query string) Menu {
 	menu.Mode = otherModes[menu.Mode]
-	menu.Query = query
+	menu.Query, menu.Position = query, 0
 	return menu
 }
 
@@ -459,7 +519,8 @@ func ticketPrompt(ticketID model.TicketID, prompt string) string {
 // means that no row matched the typed text. Then accept acts on the text.
 //
 // A session with an instance is shown. A stopped session is resumed and
-// shown. accept reports that it is done after it shows a window. A
+// shown. A pending session is started and shown. accept reports that it is
+// done after it shows a window. A
 // ticket row returns its ticket list. Typed text in the form of a ticket
 // ID adds the ticket and returns its ticket list. A ticket list keeps
 // the view of the menu. The forget row removes its ticket and returns
@@ -533,7 +594,11 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 		return err
 	}
 	if !session.IsLive() {
-		instanceID, err := p.launcher.Resume(ctx, id, now)
+		start := p.launcher.Resume
+		if session.State == model.StatePending {
+			start = p.launcher.StartPending
+		}
+		instanceID, err := start(ctx, id, now)
 		if err != nil {
 			return err
 		}

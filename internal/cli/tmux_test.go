@@ -62,6 +62,7 @@ func TestStatusLeavesOutOnlyTheForegroundSessionOfTheInstance(t *testing.T) {
 		{ID: "foreground", InstanceID: viewedID, State: model.StateAsking},
 		{ID: "background", InstanceID: viewedID, State: model.StateAsking},
 		{ID: "other", InstanceID: otherID, State: model.StateReady, StateSince: time.Now()},
+		{ID: "pending", WorkDir: "/work", State: model.StatePending, StateSince: time.Now()},
 	} {
 		require.NoError(t, modelStore.AddSession(ctx, session))
 	}

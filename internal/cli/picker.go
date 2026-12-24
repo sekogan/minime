@@ -297,7 +297,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:          modelStore,
 		Refresher:      deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
-		Launcher:       deadlineLauncher{launcher: launcher},
+		Launcher:       deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
 		Tickets:        tickets,
 		Screen:         server,
 		Directories:    fileDirectories{},
@@ -324,7 +324,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query})
+	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position})
 	if err != nil {
 		return picker.Choice{}, err
 	}
@@ -332,7 +332,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 	if err != nil {
 		return picker.Choice{}, err
 	}
-	return picker.Choice{Key: key, Query: choice.Query, Row: picker.RowID(choice.RowID)}, nil
+	return picker.Choice{Key: key, Query: choice.Query, Row: picker.RowID(choice.RowID), Position: choice.Position}, nil
 }
 
 // keyPairs pairs each key of the picker with its key of fzf.
@@ -344,6 +344,7 @@ var keyPairs = []struct {
 	{picker: picker.KeyEsc, fzf: fzf.Esc},
 	{picker: picker.KeyCtrlC, fzf: fzf.Interrupt},
 	{picker: picker.KeyTab, fzf: fzf.Tab},
+	{picker: picker.KeyCtrlX, fzf: fzf.CtrlX},
 }
 
 func fzfKey(key picker.Key) (fzf.Key, error) {
@@ -391,6 +392,8 @@ func (r deadlineRefresher) Refresh(ctx context.Context, now time.Time) error {
 // lockedTmuxTimeout.
 type deadlineLauncher struct {
 	launcher *launch.Launcher
+	// maxLive limits only the starts of pending sessions.
+	maxLive int
 }
 
 func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
@@ -403,4 +406,10 @@ func (l deadlineLauncher) Resume(ctx context.Context, sessionID model.SessionID,
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
 	return l.launcher.Resume(ctx, sessionID, now)
+}
+
+func (l deadlineLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	return l.launcher.StartPending(ctx, sessionID, l.maxLive, now)
 }

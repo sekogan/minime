@@ -15,13 +15,14 @@ import (
 // fakeStore keeps everything in memory. It checks the first values of a
 // test and the values after each write.
 type fakeStore struct {
-	tickets    map[model.TicketID]model.Ticket
-	instances  map[model.InstanceID]model.Instance
-	sessions   map[model.SessionID]model.Session
-	tails      map[model.SessionID][]model.TranscriptMessage
-	writes     int
-	isUpdating bool
-	tailErr    error
+	tickets      map[model.TicketID]model.Ticket
+	instances    map[model.InstanceID]model.Instance
+	sessions     map[model.SessionID]model.Session
+	tails        map[model.SessionID][]model.TranscriptMessage
+	writes       int
+	isUpdating   bool
+	tailErr      error
+	beforeUpdate func()
 }
 
 // newFakeStore returns a store with an instance for each live session. The
@@ -106,6 +107,9 @@ func (s *fakeStore) foreground(id model.InstanceID) (model.Session, bool) {
 }
 
 func (s *fakeStore) Update(_ context.Context, change func() error) error {
+	if s.beforeUpdate != nil {
+		s.beforeUpdate()
+	}
 	before := *s
 	s.tickets, s.sessions = maps.Clone(s.tickets), maps.Clone(s.sessions)
 	s.isUpdating = true
@@ -120,7 +124,7 @@ func (s *fakeStore) Update(_ context.Context, change func() error) error {
 func (s *fakeStore) SessionSummaries(context.Context) ([]model.SessionSummary, error) {
 	var summaries []model.SessionSummary
 	for _, session := range s.allSessions() {
-		summaries = append(summaries, model.SessionSummary{Session: session, TicketPriority: s.tickets[session.TicketID].Priority})
+		summaries = append(summaries, model.SessionSummary{Session: session, TicketPriority: s.tickets[session.TicketID].Priority, TicketCreatedAt: s.tickets[session.TicketID].CreatedAt})
 	}
 	return summaries, nil
 }
@@ -181,6 +185,16 @@ func (s *fakeStore) UpdateSession(_ context.Context, session model.Session) erro
 	s.writes++
 	s.sessions[session.ID] = session
 	return s.check()
+}
+
+func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
+	_, err := lookUp(s.sessions, id)
+	if err != nil {
+		return err
+	}
+	s.writes++
+	delete(s.sessions, id)
+	return nil
 }
 
 func (s *fakeStore) AddTicket(_ context.Context, ticket model.Ticket) error {

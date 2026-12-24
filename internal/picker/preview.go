@@ -12,15 +12,16 @@ import (
 )
 
 // WritePreview prints the preview of the row. It shows only what Enter
-// opens. For a live session it is the last lines of the visible text of its
-// window. They fill at most the height. For a stopped session it is its
-// transcript tail, a note if it stopped during a turn and one sentence
-// that says what Enter does. Long lines of the tail wrap at the width.
-// The last lines fill at most the height. For a ticket it is the table of
-// its sessions with the column names. The table fills the width in
-// terminal cells. For a row with a session prompt it is one sentence and
-// the text of the prompt. For any other row one sentence says what Enter
-// does.
+// opens. For a live session it is the last lines of the visible text of
+// its window. They fill at most the height. For a stopped session it is
+// its transcript tail, a note if it stopped during a turn and one
+// sentence that says what Enter does. Long lines of the tail wrap at the
+// width. The last lines fill at most the height. For a pending session it
+// is what Enter does, the directory and the initial prompt. For a ticket
+// it is the table of its sessions with the column names. The table fills
+// the width in terminal cells. For a row with a session prompt it is one
+// sentence and the text of the prompt. For any other row it says what
+// Enter does.
 func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -39,7 +40,11 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	case startPromptedSessionRow:
 		lines, err = l.promptedPreview(value)
 	case forgetTicketRow:
-		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value))}
+		lines = []string{
+			fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value)),
+			"The Jira watcher can add it again too, with a new session.",
+			"Keep the ticket to prevent this.",
+		}
 	case updateTicketRow:
 		lines = []string{fmt.Sprintf("Fetch the ticket %s from Jira again. Replace its title, type and priority in mm.", cleanLine(value))}
 	}
@@ -55,6 +60,9 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 	if err != nil {
 		return nil, err
 	}
+	if session.State == model.StatePending {
+		return pendingSessionLines(session, width), nil
+	}
 	if !session.IsLive() {
 		tail, err := l.store.TranscriptTail(ctx, id)
 		if err != nil {
@@ -67,6 +75,16 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 		return []string{"The window cannot be shown: " + cleanLine(err.Error())}, nil
 	}
 	return lastLines(strings.Split(cleanText(strings.TrimRight(text, "\n")), "\n"), height), nil
+}
+
+func pendingSessionLines(session model.Session, width int) []string {
+	lines := []string{paint(quietColor, "Enter starts this session.")}
+	lines = append(lines, wrap("Directory: "+cleanLine(session.WorkDir), max(width, 1))...)
+	if session.InitialPrompt == "" {
+		return lines
+	}
+	lines = append(lines, "")
+	return append(lines, messageLines(model.TranscriptMessage{Role: model.MessageRoleUser, Text: session.InitialPrompt}, width)...)
 }
 
 func stoppedSessionLines(session model.Session, tail []model.TranscriptMessage, width int) []string {

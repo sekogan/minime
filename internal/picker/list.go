@@ -38,6 +38,7 @@ const (
 	workingColor   = "\x1b[36m"
 	waitingColor   = "\x1b[34m"
 	readyColor     = "\x1b[32m"
+	pendingColor   = "\x1b[35m"
 	unreadColor    = "\x1b[33m"
 	quietColor     = "\x1b[2m"
 	blockerColor   = "\x1b[1;31m"
@@ -115,12 +116,13 @@ var stateStyles = map[model.SessionState]stateStyle{
 	model.StateWorking: {glyph: "🤖", color: workingColor},
 	model.StateWaiting: {glyph: "⏳", color: waitingColor},
 	model.StateReady:   {glyph: "✅", color: readyColor},
+	model.StatePending: {glyph: "📥", color: pendingColor},
 	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
 }
 
 // The sort groups of the rows, from the top of the list. Inside each
-// group the newest row comes first. This keeps the user on the task that
-// changed last.
+// group except pendingGroup the newest row comes first. This keeps the
+// user on the task that changed last.
 const (
 	// needsActionGroup holds the asking sessions and the unread sessions.
 	// An asking session blocks its agent. A look at it does not clear
@@ -131,6 +133,8 @@ const (
 	// here after the user looks at it, because unread is only a
 	// notification.
 	activeGroup
+	// pendingGroup holds the pending sessions in the order of their start.
+	pendingGroup
 	// pastGroup holds the stopped sessions. It is a log of past activity.
 	pastGroup
 	actionGroup
@@ -388,11 +392,7 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 		return table{}, nil, err
 	}
 	shape := sessionsTable(names.projects, width)
-	var rows []row
-	for _, summary := range summaries {
-		rows = append(rows, sessionListRow(shape.columns, summary, names, now))
-	}
-	sortRows(rows)
+	rows := sessionRows(shape.columns, summaries, names, now)
 	return shape, append(rows, actionRow(startFreeSessionRowID(), "create a new free session...")), nil
 }
 
@@ -475,9 +475,23 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
-	var rows []row
+	summaries := make([]model.SessionSummary, 0, len(sessions))
 	for _, session := range sessions {
-		rows = append(rows, sessionListRow(columns, model.SessionSummary{Session: session, TicketPriority: ticket.Priority}, names, now))
+		summaries = append(summaries, model.SessionSummary{Session: session, TicketPriority: ticket.Priority, TicketCreatedAt: ticket.CreatedAt})
+	}
+	return sessionRows(columns, summaries, names, now)
+}
+
+func sessionRows(columns []column, summaries []model.SessionSummary, names sessionNames, now time.Time) []row {
+	ordered := model.PendingSessions(summaries)
+	for _, summary := range summaries {
+		if summary.Session.State != model.StatePending {
+			ordered = append(ordered, summary)
+		}
+	}
+	rows := make([]row, 0, len(ordered))
+	for _, summary := range ordered {
+		rows = append(rows, sessionListRow(columns, summary, names, now))
 	}
 	sortRows(rows)
 	return rows
@@ -559,6 +573,8 @@ func sessionGroup(session model.Session) int {
 		return needsActionGroup
 	case session.IsLive():
 		return activeGroup
+	case session.State == model.StatePending:
+		return pendingGroup
 	default:
 		return pastGroup
 	}
@@ -566,9 +582,13 @@ func sessionGroup(session model.Session) int {
 
 // sortRows orders the rows by their group. Inside the needs-action and
 // the active group a higher priority comes first. Then the row with the
-// latest activity comes first. Rows with equal keys keep their order.
+// latest activity comes first. Rows with equal keys keep their order. The
+// rows of the pending group keep their order too.
 func sortRows(rows []row) {
 	slices.SortStableFunc(rows, func(a, b row) int {
+		if a.group == pendingGroup && b.group == pendingGroup {
+			return 0
+		}
 		byPriority := 0
 		if isSortedByPriority(a.group) {
 			byPriority = model.ComparePriorities(b.priority, a.priority)

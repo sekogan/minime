@@ -87,7 +87,7 @@ func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 }
 
 var ownColors = strings.NewReplacer(
-	actionColor, "", askingColor, "", workingColor, "", waitingColor, "",
+	actionColor, "", askingColor, "", workingColor, "", waitingColor, "", pendingColor, "",
 	readyColor, "", unreadColor, "", quietColor, "", promptColor, "", blockerColor, "",
 	criticalColor, "", colorReset, "",
 )
@@ -466,7 +466,7 @@ func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
 }
 
 var allStates = []model.SessionState{
-	model.StateAsking, model.StateWorking, model.StateWaiting, model.StateReady, model.StateStopped,
+	model.StateAsking, model.StateWorking, model.StateWaiting, model.StateReady, model.StatePending, model.StateStopped,
 }
 
 func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {

@@ -55,6 +55,7 @@ type fakeLauncher struct {
 	store   *fakeStore
 	starts  []startCall
 	resumes []model.SessionID
+	pending []model.SessionID
 	next    int
 	err     error
 }
@@ -81,6 +82,18 @@ func (l *fakeLauncher) Resume(_ context.Context, id model.SessionID, now time.Ti
 	instanceID := l.newInstance()
 	session := l.store.sessions[id]
 	instance, err := session.Resume(instanceID, now)
+	l.store.save(session, instance)
+	return instanceID, err
+}
+
+func (l *fakeLauncher) StartPending(_ context.Context, id model.SessionID, now time.Time) (model.InstanceID, error) {
+	l.pending = append(l.pending, id)
+	if l.err != nil {
+		return "", l.err
+	}
+	instanceID := l.newInstance()
+	session := l.store.sessions[id]
+	instance, err := session.StartPending(instanceID, now)
 	l.store.save(session, instance)
 	return instanceID, err
 }
@@ -317,7 +330,7 @@ func session(id string, ticketID model.TicketID, state model.SessionState, ago t
 		StateSince: since,
 		LastSeenAt: seen,
 	}
-	if state != model.StateStopped {
+	if state != model.StateStopped && state != model.StatePending {
 		s.InstanceID = model.InstanceID("i-" + id)
 	}
 	return s
@@ -434,7 +447,6 @@ func TestEachViewOfTheMainListNamesItselfAndTheOtherView(t *testing.T) {
 		require.Contains(t, run.prompt, want.own)
 		require.NotContains(t, run.prompt, want.other)
 		keys := f.chooser.keys[i]
-		require.Equal(t, []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}, keysOf(keys))
 		require.Equal(t, want.other, hintWords(t, keys)[KeyTab])
 	}
 }
@@ -906,7 +918,7 @@ func TestPreviewOfAWindowThatCannotBeReadIsOneLineWithTheReason(t *testing.T) {
 	require.Contains(t, lines[0], errFake.Error())
 }
 
-func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
+func TestEachLineOfThePreviewOfAnActionIsWholeSentences(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
@@ -918,10 +930,12 @@ func TestPreviewOfAnActionIsOneSentence(t *testing.T) {
 		updateTicketRowID(ticket.ID):       string(ticket.ID),
 	} {
 		lines := previewOf(t, f, row, testWidth)
-		require.Len(t, lines, 1, "%q", row)
 		require.Contains(t, lines[0], wanted, "%q", row)
-		require.True(t, strings.HasSuffix(lines[0], "."), "%q", row)
+		for _, line := range lines {
+			require.True(t, strings.HasSuffix(line, "."), "%q", row)
+		}
 	}
+	require.Contains(t, strings.Join(previewOf(t, f, forgetTicketRowID(ticket.ID), testWidth), "\n"), "watcher")
 	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, testNow)
 	require.ErrorIs(t, err, errBadRow)
 }

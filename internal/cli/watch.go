@@ -211,7 +211,7 @@ func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSe
 	if err != nil {
 		return err
 	}
-	starter := watch.NewStarter(modelStore, limitedLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions}, server)
+	starter := watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions}, server)
 	var others []watch.Watcher
 	if watchers.ticketMatcher != nil {
 		client, err := jira.New(jira.Config{
@@ -244,17 +244,6 @@ func (w deadlineWatcher) Watch(ctx context.Context, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, w.timeout)
 	defer cancel()
 	return w.Watcher.Watch(ctx, now)
-}
-
-type limitedLauncher struct {
-	launcher *launch.Launcher
-	maxLive  int
-}
-
-func (l limitedLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
-	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
-	defer cancel()
-	return l.launcher.StartPending(ctx, sessionID, l.maxLive, now)
 }
 
 type ticketFetcher struct {

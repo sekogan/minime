@@ -59,6 +59,9 @@ const (
 	// headerEnd ends the header text. fzf drops one newline at the end of
 	// the header. So an empty last line needs one more.
 	headerEnd = "\n"
+	// reportPositionBind makes Ctrl-X end fzf like an expected key. It also
+	// prints the position of the cursor. "--expect" cannot print it.
+	reportPositionBind = `--bind=ctrl-x:transform:echo "print($FZF_POS)+accept"`
 )
 
 var (
@@ -95,6 +98,7 @@ var keyNames = map[Key]struct{ option, shown string }{
 	Esc:       {option: "esc", shown: "Esc"},
 	Interrupt: {option: "ctrl-c", shown: "Ctrl-C"},
 	Tab:       {option: "tab", shown: "Tab"},
+	CtrlX:     {option: "ctrl-x", shown: "Ctrl-X"},
 }
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -148,6 +152,8 @@ const (
 	Interrupt
 	// Tab ends the menu with the typed text.
 	Tab
+	// CtrlX ends the menu with the typed text and the chosen row.
+	CtrlX
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -166,6 +172,10 @@ type Choice struct {
 	// RowID is the ID of the chosen row. It is empty when no row matches
 	// the typed text.
 	RowID string
+	// Position is the position of the chosen row among the matching rows.
+	// The first one has the position 1. Only CtrlX sets it. It is 0 when no
+	// row matches the typed text.
+	Position int
 }
 
 // MenuKind is the kind of a menu.
@@ -198,6 +208,11 @@ type Menu struct {
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
+	// Position is the position of the cursor among the matching rows when a
+	// list opens. A position after the last row means the last row. 0 means
+	// the first row. After a start on a later row the cursor follows that
+	// row. A directory menu ignores the position.
+	Position int
 }
 
 // Runner shows menus in fzf.
@@ -287,17 +302,18 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	var menuArgs []string
 	switch menu.Kind {
 	case MainList:
-		menuArgs = r.listArguments(menuArguments)
+		menuArgs = r.listArguments(menuArguments, menu.Position)
 	case TicketList:
 		if len(ticketArgument) == 0 {
 			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
 		}
-		menuArgs = r.listArguments(menuArguments)
+		menuArgs = r.listArguments(menuArguments, menu.Position)
 	case DirectoryMenu:
 		menuArgs = r.directoryArguments(menuArguments)
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
+	expectedNames := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == keyNames[CtrlX].option })
 	args = []string{
 		"--ansi",
 		"--layout=reverse",
@@ -311,9 +327,12 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 		"--prompt=" + prompt,
 		"--query=" + menu.Query,
 		"--print-query",
-		"--expect=" + strings.Join(names, ","),
+		"--expect=" + strings.Join(expectedNames, ","),
 		"--footer=" + footer,
 		"--footer-border=none",
+	}
+	if slices.Contains(names, keyNames[CtrlX].option) {
+		args = append(args, reportPositionBind)
 	}
 	args = append(args, menuArgs...)
 	if len(header) > 0 {
@@ -327,8 +346,9 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 // rows keep their order. They follow the width of the terminal
 // and refresh when the check reports a change and each full reload
 // interval. Each row has a preview. A move of the cursor makes the cursor
-// follow its row.
-func (r *Runner) listArguments(menuArguments []string) []string {
+// follow its row. A position above 1 moves the cursor there after the first
+// rows are shown.
+func (r *Runner) listArguments(menuArguments []string, position int) []string {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument + " " + shellLine(menuArguments)
 	reload := "reload-sync:" + rows
@@ -342,7 +362,16 @@ func (r *Runner) listArguments(menuArguments []string) []string {
 		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
+	if position > 1 {
+		args = append(args, startPositionBind(position))
+	}
 	return append(args, cursorMoveBinds...)
+}
+
+// startPositionBind moves the cursor to the position once. fzf starts with
+// an empty list, so the bind waits for the first rows.
+func startPositionBind(position int) string {
+	return fmt.Sprintf(`--bind=result-final:transform:[ "$FZF_TOTAL_COUNT" -eq 0 ] || echo "unbind(result-final)+pos(%d)+track-current"`, position)
 }
 
 // seconds returns the duration in seconds as fzf reads it.
@@ -378,20 +407,35 @@ func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 // parseOutput reads the output of fzf with "--print-query" and
 // "--expect". The first line is the typed text. The second line is the
 // expected key that closed fzf. The third line is the chosen row. It is
-// missing when no row matches. names are the fzf names of the keys in
-// the same order. A key that is not one of the keys is an error.
+// missing when no row matches. After Ctrl-X the second line is empty and
+// the position of the cursor stands before the chosen row. names are the
+// fzf names of the keys in the same order. A key that is not one of the
+// keys is an error.
 func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Choice, error) {
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	if len(lines) < 2 || len(lines) > 3 {
+	if len(lines) < 2 {
 		return Choice{}, fmt.Errorf("%w: %q", errBadOutput, output)
 	}
-	index := slices.Index(names, lines[1])
-	if index < 0 {
-		return Choice{}, fmt.Errorf("%w: key %q", errBadOutput, lines[1])
+	query, name, rest := lines[0], lines[1], lines[2:]
+	position := 0
+	if name == "" && len(rest) > 0 {
+		var err error
+		position, err = strconv.Atoi(rest[0])
+		if err != nil {
+			return Choice{}, fmt.Errorf("%w: position: %w", errBadOutput, err)
+		}
+		name, rest = keyNames[CtrlX].option, rest[1:]
 	}
-	choice := Choice{Query: lines[0], Key: keys[index].Key}
-	if len(lines) == 3 {
-		choice.RowID, _, _ = strings.Cut(lines[2], r.config.FieldSeparator)
+	if len(rest) > 1 {
+		return Choice{}, fmt.Errorf("%w: %q", errBadOutput, output)
+	}
+	index := slices.Index(names, name)
+	if index < 0 {
+		return Choice{}, fmt.Errorf("%w: key %q", errBadOutput, name)
+	}
+	choice := Choice{Query: query, Key: keys[index].Key, Position: position}
+	if len(rest) == 1 {
+		choice.RowID, _, _ = strings.Cut(rest[0], r.config.FieldSeparator)
 	}
 	return choice, nil
 }

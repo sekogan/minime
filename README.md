@@ -112,6 +112,18 @@ A session can be tied to a Jira ticket.
   opens it too.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
+- A pending session waits for its first start. The pending sessions stand
+  between the live and the stopped ones. The top one starts next. Enter
+  starts the chosen one at once.
+- Ctrl-X forgets a pending or a stopped session. It works in the sessions
+  view and in the list of a ticket. It does nothing on a live session.
+  The transcript of Claude Code stays. The ticket stays too, and the Jira
+  watcher adds no new session for it.
+- "forget this ticket" in the list of a ticket removes the ticket. The Jira
+  watcher can add it again with a new session after its next update in Jira.
+  It can also do so without a new update if the last one is less than about
+  36 minutes old. To drop the work, forget only the session and keep the
+  ticket.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.

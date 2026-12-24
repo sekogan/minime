@@ -53,6 +53,7 @@ const (
 	enterWords     = "TEST-ENTER-WORDS"
 	escWords       = "TEST-ESC-WORDS"
 	tabWords       = "TEST-TAB-WORDS"
+	ctrlXWords     = "TEST-CTRL-X-WORDS"
 	// rowsFileVariable names the file of the rows that the rows helper
 	// prints in place of its own rows.
 	rowsFileVariable = "TEST_ROWS_FILE"
@@ -76,7 +77,8 @@ var (
 	ticketList = Menu{Kind: TicketList, TicketID: testTicket, Mode: listMode}
 )
 
-// testKeys are the keys of every test menu. Ctrl-C has no hint.
+// testKeys are the keys of the main list. Every other test menu has more.
+// Ctrl-C has no hint.
 var testKeys = []KeyHint{{Key: Enter, Words: enterWords}, {Key: Esc, Words: escWords}, {Key: Interrupt}}
 
 // TestMain runs the test binary as a helper when its first argument is
@@ -122,20 +124,26 @@ type runResult struct {
 // directoryKeys are the keys of every test directory menu.
 var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}}, testKeys...)
 
+var ticketListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}}, testKeys...)
+
 // runHelper takes the record directory, the kind of the menu, the mode of
-// the directories, the ticket ID, the initial query and the full reload
-// interval as a Go duration. It writes the result of Run into the result
-// file. The rename makes the file appear whole.
+// the directories, the ticket ID, the initial query, the full reload
+// interval as a Go duration and the initial position. It writes the result
+// of Run into the result file. The rename makes the file appear whole.
 func runHelper(args []string) int {
-	if len(args) != 6 {
+	if len(args) != 7 {
 		return 2
 	}
 	kind, err := strconv.Atoi(args[1])
 	if err != nil {
 		return 2
 	}
+	position, err := strconv.Atoi(args[6])
+	if err != nil {
+		return 2
+	}
 	recordDir := args[0]
-	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4]}
+	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4], Position: position}
 	programPath, err := os.Executable()
 	if err != nil {
 		return 1
@@ -149,10 +157,11 @@ func runHelper(args []string) int {
 	runner, err := New(config)
 	if err == nil {
 		var header []string
+		keys := testKeys
 		if menu.Kind == TicketList {
 			header = []string{ticketHeader, headerTail, ""}
+			keys = ticketListKeys
 		}
-		keys := testKeys
 		if menu.Kind == DirectoryMenu {
 			keys = directoryKeys
 		}
@@ -326,7 +335,7 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		rowsFileVariable+"="+filepath.Join(m.recordDir, rowsFileName),
 		programPath, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
-		interval.String())
+		interval.String(), strconv.Itoa(shown.Position))
 	m.waitForScreen(shownText)
 	return m
 }
@@ -681,6 +690,90 @@ func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
 }
 
+func TestCtrlXEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, ticketList, "gamma row")
+	require.Contains(t, footerLine(m.screen()), "Ctrl-X "+ctrlXWords)
+	m.typeText("gam")
+	m.waitForScreen("1/1")
+	m.pressKey("C-x")
+
+	require.Equal(t, Choice{Key: CtrlX, Query: "gam", RowID: "id-gamma", Position: 1}, m.waitForChoice())
+}
+
+func TestCtrlXReturnsThePositionAmongTheMatchingRows(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, ticketList, "gamma row")
+	m.setRows(testRow("alpha"), testRow("beta"), testRow("zeta"))
+	m.waitForScreen("zeta row")
+	m.typeText("eta")
+	m.waitForScreen("2/3")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-zeta")
+	m.pressKey("C-x")
+
+	require.Equal(t, Choice{Key: CtrlX, Query: "eta", RowID: "id-zeta", Position: 2}, m.waitForChoice())
+}
+
+func TestCtrlXWithoutAMatchingRowReturnsNoRowAndNoPosition(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, ticketList, "gamma row")
+	m.typeText("nothing")
+	m.waitForScreen("0/1")
+	m.pressKey("C-x")
+
+	require.Equal(t, Choice{Key: CtrlX, Query: "nothing"}, m.waitForChoice())
+}
+
+func TestListOpensWithTheCursorAtThePosition(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		query    string
+		position int
+		rowID    string
+	}{
+		{position: 0, rowID: "id-alpha"},
+		{position: 1, rowID: "id-alpha"},
+		{position: 2, rowID: "id-beta"},
+		{position: 9, rowID: "id-beta"},
+		{query: "row", position: 2, rowID: "id-beta"},
+		{query: "alpha", position: 2, rowID: "id-alpha"},
+	} {
+		shown := mainList
+		shown.Query, shown.Position = test.query, test.position
+		m := openMenu(t, shown, previewPrefix+test.rowID)
+		m.pressKey("Enter")
+		require.Equal(t, Choice{Key: Enter, Query: test.query, RowID: test.rowID}, m.waitForChoice(), "%+v", test)
+	}
+}
+
+func TestCursorAtAStartPositionFollowsItsRowAndCanMove(t *testing.T) {
+	t.Parallel()
+	shown := mainList
+	shown.Position = 2
+	m := openMenu(t, shown, previewPrefix+"id-beta")
+	m.setRows(testRow("beta"), testRow("alpha"), testRow("gamma"))
+	m.waitForOrder("beta", "alpha", "gamma")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-alpha")
+	m.setRows(testRow("gamma"), testRow("beta"), testRow("alpha"))
+	m.waitForOrder("gamma", "beta", "alpha")
+	m.pressKey("Enter")
+
+	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
+}
+
+func TestCtrlXDoesNotEndAMenuWithoutIt(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, mainList, "beta row")
+	m.pressKey("C-x")
+	m.typeText("beta")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
+}
+
 func TestDirectoryMenuEndsOnEscAndCtrlC(t *testing.T) {
 	t.Parallel()
 	for key, wanted := range map[string]Key{"Escape": Esc, "C-c": Interrupt} {
@@ -696,7 +789,7 @@ func TestUnexpectedOutputIsAnError(t *testing.T) {
 	require.NoError(t, err)
 	names, _, err := keyArguments(testKeys)
 	require.NoError(t, err)
-	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\n", "query\nenter\nrow\nmore\n"} {
+	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\n", "query\n\n1\nrow\n", "query\nenter\nrow\nmore\n"} {
 		_, err := runner.parseOutput(output, testKeys, names)
 		require.ErrorIs(t, err, errBadOutput, "%q", output)
 	}
