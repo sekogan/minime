@@ -15,6 +15,8 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
+const watcherName = "refresh"
+
 var errMissingBridge = errors.New("live instance without a bridge directory")
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
@@ -57,6 +59,8 @@ type Logs interface {
 
 // Panes reads and moves the tmux panes of the instances.
 type Panes interface {
+	// IsRunning reports whether the tmux server answers.
+	IsRunning(ctx context.Context) (bool, error)
 	// LiveInstances returns each instance that has a pane that is not
 	// dead. The value is the ticket whose tmux session holds the window.
 	// It is NoTicket for the tmux session of the free sessions. A window
@@ -80,6 +84,19 @@ type Tracker struct {
 // New returns a tracker that works on these parts.
 func New(store Store, logs Logs, panes Panes) *Tracker {
 	return &Tracker{store: store, logs: logs, panes: panes}
+}
+
+func (t *Tracker) Name() string {
+	return watcherName
+}
+
+// Watch calls Refresh if a tmux server runs. Without one it does nothing.
+func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
+	isRunning, err := t.panes.IsRunning(ctx)
+	if err != nil || !isRunning {
+		return err
+	}
+	return t.Refresh(ctx, now)
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to

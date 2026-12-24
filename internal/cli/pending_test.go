@@ -47,6 +47,10 @@ func (w *fakeWindows) OpenWindow(_ context.Context, window launch.Window) error 
 	return nil
 }
 
+func (w *fakeWindows) IsRunning(context.Context) (bool, error) {
+	return true, nil
+}
+
 func (w *fakeWindows) LiveInstances(context.Context) (map[model.InstanceID]model.TicketID, error) {
 	return w.live, nil
 }

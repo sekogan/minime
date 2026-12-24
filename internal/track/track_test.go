@@ -90,6 +90,7 @@ type fakePanes struct {
 	calls    []string
 	moveErr  error
 	scanErr  error
+	noServer bool
 }
 
 func newFakePanes(live ...model.InstanceID) *fakePanes {
@@ -98,6 +99,10 @@ func newFakePanes(live ...model.InstanceID) *fakePanes {
 		panes.ticketOf[instanceID] = model.NoTicket
 	}
 	return panes
+}
+
+func (p *fakePanes) IsRunning(context.Context) (bool, error) {
+	return !p.noServer, nil
 }
 
 func (p *fakePanes) LiveInstances(context.Context) (map[model.InstanceID]model.TicketID, error) {
@@ -547,4 +552,25 @@ func TestPendingInstancesNameAnInstanceWithoutBridge(t *testing.T) {
 	pending, err = f.tracker.PendingInstances(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, pending)
+}
+
+func TestWatchRefreshes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.startSession(t, firstSession, firstInstance)
+	require.NoError(t, f.tracker.Watch(context.Background(), at(1)))
+	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
+	require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
+}
+
+func TestWatchWithoutATmuxServerChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.panes.noServer = true
+	f.startSession(t, firstSession, firstInstance)
+	before := f.store.session(t, firstSession)
+	require.NoError(t, f.tracker.Watch(context.Background(), at(1)))
+	require.Equal(t, before, f.store.session(t, firstSession))
+	require.Empty(t, f.logs.removed)
+	require.Empty(t, f.panes.calls)
 }
