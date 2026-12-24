@@ -1,9 +1,9 @@
-// Package jira looks up tickets in Jira Cloud.
+// Package jira looks up and searches tickets in Jira Cloud.
 //
-// The client calls "GET <base address>/rest/api/3/issue/<ID>" with the
-// fields "summary", "issuetype" and "priority". It signs in with HTTP Basic auth.
-// The user name is the account email and the password is the API token.
-// A scoped token needs the base address
+// A lookup calls "GET <base address>/rest/api/3/issue/<ID>". A search
+// calls "GET <base address>/rest/api/3/search/jql". The client signs in
+// with HTTP Basic auth. The user name is the account email and the
+// password is the API token. A scoped token needs the base address
 // "https://api.atlassian.com/ex/jira/<cloud ID>" and the scope
 // "read:jira-work". Jira answers 404 for an ID that does not exist and
 // for a ticket that the account may not see.
@@ -25,7 +25,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// RequestTimeout is the longest time that one lookup may take.
+// RequestTimeout is the longest time that one request may take.
 const RequestTimeout = 10 * time.Second
 
 const (
@@ -60,7 +60,7 @@ type Config struct {
 	Transport http.RoundTripper
 }
 
-// Client looks up tickets in Jira.
+// Client looks up and searches tickets in Jira.
 type Client struct {
 	baseURL   *url.URL
 	user      string
@@ -152,19 +152,38 @@ func priorityFromName(name string) model.Priority {
 	return priorityNames[strings.ToLower(strings.TrimSpace(name))]
 }
 
-// issue holds the fields of the Jira response that the client uses.
+// issue holds the fields of the Jira response that the client uses. A
+// field that Jira sends as null or leaves out is empty.
 type issue struct {
 	Key    string `json:"key"`
 	Fields struct {
-		Summary   string `json:"summary"`
-		IssueType struct {
-			Name string `json:"name"`
-		} `json:"issuetype"`
-		// Priority is nil if Jira sends null or no priority.
-		Priority *struct {
-			Name string `json:"name"`
-		} `json:"priority"`
+		Summary    string   `json:"summary"`
+		IssueType  named    `json:"issuetype"`
+		Priority   named    `json:"priority"`
+		Created    string   `json:"created"`
+		Creator    account  `json:"creator"`
+		Assignee   account  `json:"assignee"`
+		Project    keyed    `json:"project"`
+		Components []named  `json:"components"`
+		Labels     []string `json:"labels"`
+		Parent     keyed    `json:"parent"`
+		Status     struct {
+			Name     string `json:"name"`
+			Category keyed  `json:"statusCategory"`
+		} `json:"status"`
 	} `json:"fields"`
+}
+
+type named struct {
+	Name string `json:"name"`
+}
+
+type keyed struct {
+	Key string `json:"key"`
+}
+
+type account struct {
+	ID string `json:"accountId"`
 }
 
 // Fetch returns the ID, the title, the issue type and the priority of
@@ -179,34 +198,57 @@ func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, er
 	if err != nil {
 		return model.Ticket{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.issueURL(id), nil)
-	if err != nil {
-		return model.Ticket{}, err
-	}
-	request.SetBasicAuth(c.user, token)
-	request.Header.Set("Accept", "application/json")
-	response, err := c.http.Do(request)
+	response, err := c.get(ctx, token, issuePath+string(id), url.Values{"fields": {issueFields}})
 	if err != nil {
 		return model.Ticket{}, fmt.Errorf("look up %s in Jira: %w", id, err)
 	}
 	defer func() { _ = response.Body.Close() }()
-	switch response.StatusCode {
-	case http.StatusOK:
-		return decodeIssue(response.Body, id)
-	case http.StatusNotFound:
+	if response.StatusCode == http.StatusNotFound {
 		return model.Ticket{}, fmt.Errorf("ticket %q: %w. It does not exist in Jira, or the account may not see it", id, model.ErrNotFound)
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return model.Ticket{}, fmt.Errorf("look up %s: %w. Jira answered %q", id, errRejected, response.Status)
-	default:
-		return model.Ticket{}, fmt.Errorf("look up %s: %w %q", id, errBadResponse, response.Status)
 	}
+	var decoded issue
+	err = decodeResponse(response, &decoded)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("look up %s: %w", id, err)
+	}
+	ticket, err := ticketFromIssue(decoded)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("look up %s: %w", id, err)
+	}
+	return ticket, nil
 }
 
-func (c *Client) issueURL(id model.TicketID) string {
+func (c *Client) get(ctx context.Context, token, path string, query url.Values) (*http.Response, error) {
 	address := *c.baseURL
-	address.Path = c.baseURL.Path + issuePath + string(id)
-	address.RawQuery = url.Values{"fields": {issueFields}}.Encode()
-	return address.String()
+	address.Path = c.baseURL.Path + path
+	address.RawQuery = query.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.SetBasicAuth(c.user, token)
+	request.Header.Set("Accept", "application/json")
+	return c.http.Do(request)
+}
+
+func decodeResponse(response *http.Response, target any) error {
+	if response.StatusCode != http.StatusOK {
+		return statusError(response)
+	}
+	err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(target)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errBadResponse, err)
+	}
+	return nil
+}
+
+func statusError(response *http.Response) error {
+	switch response.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Errorf("%w. Jira answered %q", errRejected, response.Status)
+	default:
+		return fmt.Errorf("%w %q", errBadResponse, response.Status)
+	}
 }
 
 // readToken reads the token from its file. The error never holds the
@@ -223,28 +265,21 @@ func (c *Client) readToken() (string, error) {
 	return token, nil
 }
 
-func decodeIssue(body io.Reader, id model.TicketID) (model.Ticket, error) {
-	var decoded issue
-	err := json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&decoded)
-	if err != nil {
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: %w", id, errBadResponse, err)
-	}
+func ticketFromIssue(decoded issue) (model.Ticket, error) {
 	ticket := model.Ticket{
-		ID:    model.TicketID(decoded.Key),
-		Title: decoded.Fields.Summary,
-		Type:  model.TicketType(decoded.Fields.IssueType.Name),
-		Kind:  kindFromIssueType(decoded.Fields.IssueType.Name),
-	}
-	if decoded.Fields.Priority != nil {
-		ticket.Priority = priorityFromName(decoded.Fields.Priority.Name)
+		ID:       model.TicketID(decoded.Key),
+		Title:    decoded.Fields.Summary,
+		Type:     model.TicketType(decoded.Fields.IssueType.Name),
+		Kind:     kindFromIssueType(decoded.Fields.IssueType.Name),
+		Priority: priorityFromName(decoded.Fields.Priority.Name),
 	}
 	switch {
 	case !ticketIDPattern.MatchString(string(ticket.ID)):
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: the key %q", id, errBadResponse, decoded.Key)
+		return model.Ticket{}, fmt.Errorf("%w: the key %q", errBadResponse, decoded.Key)
 	case ticket.Title == "":
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: no summary", id, errBadResponse)
+		return model.Ticket{}, fmt.Errorf("%w: %s has no summary", errBadResponse, ticket.ID)
 	case ticket.Type == "":
-		return model.Ticket{}, fmt.Errorf("look up %s: %w: no issue type", id, errBadResponse)
+		return model.Ticket{}, fmt.Errorf("%w: %s has no issue type", errBadResponse, ticket.ID)
 	}
 	return ticket, nil
 }
