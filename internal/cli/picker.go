@@ -18,7 +18,6 @@ import (
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
-	"github.com/sekogan/minime/plugin"
 )
 
 // lockedTmuxTimeout is the deadline of a refresh and of a start or a
@@ -51,15 +50,17 @@ var (
 	errBadHeight    = errors.New("bad height")
 )
 
-// pickerSettings are the settings of the picker and of the start of an
-// instance. The plugin directory of the launch config is empty.
-// pluginVersionsDir holds one plugin directory per version.
+// pickerSettings are the settings of the picker, of the start of an
+// instance and of the watchers. The plugin directory of the launch config
+// is empty. pluginVersionsDir holds one plugin directory per version.
 type pickerSettings struct {
 	dataDir           string
 	homeDir           string
 	pluginVersionsDir string
 	launch            launch.Config
 	prompts           []picker.SessionPrompt
+	// watchers is nil if the config file has no section "watchers".
+	watchers *watcherSettings
 }
 
 // readPickerSettings reads the settings. The config file must exist and
@@ -92,7 +93,8 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 			JiraURL:         settings.jira.URL,
 			JiraUser:        settings.jira.User,
 		},
-		prompts: settings.sessionPrompts,
+		prompts:  settings.sessionPrompts,
+		watchers: settings.watchers,
 	}, nil
 }
 
@@ -266,13 +268,7 @@ func (fileDirectories) Walk(ctx context.Context, rootDir string, visit func(dir 
 }
 
 func newPicker(modelStore *store.Store, settings pickerSettings, programPath string, server *tmux.Server) (*picker.Picker, error) {
-	launchConfig := settings.launch
-	pluginDir, err := plugin.Install(settings.pluginVersionsDir)
-	if err != nil {
-		return nil, err
-	}
-	launchConfig.PluginDir = pluginDir
-	launcher, err := newLauncher(modelStore, settings.dataDir, launchConfig, server)
+	launcher, err := newLauncher(modelStore, settings, server)
 	if err != nil {
 		return nil, err
 	}

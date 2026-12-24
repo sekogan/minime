@@ -268,7 +268,7 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	f.store, err = store.Open(context.Background(), f.dataDir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.store.Close() })
-	f.launcher, err = newLauncher(f.store, f.dataDir, f.config, server)
+	f.launcher, err = newLauncher(f.store, pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(pluginDir), launch: f.config}, server)
 	require.NoError(t, err)
 	f.tracker = newTracker(f.store, f.dataDir, server)
 	return f

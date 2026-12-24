@@ -140,6 +140,13 @@ var commandTable = []command{
 		isPlumbing: true,
 		run:        runBridgeCheck,
 	},
+	{
+		topic:      "watcher",
+		word:       "run",
+		summary:    "Refresh the sessions, run the watchers and start the pending sessions. The timer calls it.",
+		isPlumbing: true,
+		run:        runWatcherRun,
+	},
 }
 
 type commandKey struct {

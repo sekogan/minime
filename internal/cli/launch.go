@@ -10,6 +10,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/plugin"
 )
 
 // tmuxWindows opens the windows of instances on a tmux server. Each
@@ -56,7 +57,14 @@ func (b bridgeRoot) CreateBridge(instanceID model.InstanceID, settings launch.Co
 	return dir, nil
 }
 
-func newLauncher(modelStore *store.Store, dataDir string, config launch.Config, windows *tmux.Server) (*launch.Launcher, error) {
-	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))}
+// newLauncher installs the plugin and returns a launcher that uses it.
+func newLauncher(modelStore *store.Store, settings pickerSettings, windows *tmux.Server) (*launch.Launcher, error) {
+	pluginDir, err := plugin.Install(settings.pluginVersionsDir)
+	if err != nil {
+		return nil, err
+	}
+	config := settings.launch
+	config.PluginDir = pluginDir
+	bridges := bridgeRoot{root: bridge.NewRoot(filepath.Join(settings.dataDir, bridgesDirName))}
 	return launch.New(config, modelStore, bridges, tmuxWindows{server: windows, programPath: config.BinaryPath})
 }
