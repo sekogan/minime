@@ -306,6 +306,13 @@ func (f pickerFixture) clientPane(t *testing.T) string {
 	return strings.TrimSpace(runTmux(t, f.socketPath, "list-clients", "-F", "#{pane_id}"))
 }
 
+// clientName returns the name of the tmux client in the terminal of the
+// user.
+func (f pickerFixture) clientName(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSpace(runTmux(t, f.outerSocketPath, "display-message", "-p", "-t", f.commandTarget, "#{pane_tty}"))
+}
+
 // openPopup presses the popup key in the terminal of the user.
 func (f pickerFixture) openPopup(t *testing.T) {
 	t.Helper()
@@ -339,6 +346,18 @@ func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	runTmux(t, f.outerSocketPath, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
 }
 
+// chooseBuildSession filters the rows to the session of the fixture and
+// presses Enter.
+func (f pickerFixture) chooseBuildSession(t *testing.T) {
+	t.Helper()
+	f.sendKeys(t, "-l", "build")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
+	})
+	f.sendKeys(t, "Enter")
+}
+
 // waitForClosedPopup waits until the terminal shows no popup border. The
 // popup closes only when "mm" ends well. The border stays while "mm"
 // acts on the choice after fzf ends and the screen is empty.
@@ -357,12 +376,7 @@ func TestPickerOutsideTmuxAttachesTheTerminalToTheSessionChosenWithEnter(t *test
 	f.startTerminal(t, f.pickerOutsideTmux(t))
 	f.waitForRows(t)
 
-	f.sendKeys(t, "-l", "build")
-	f.waitFor(t, "the typed text filters the rows", func() bool {
-		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
-	})
-	f.sendKeys(t, "Enter")
+	f.chooseBuildSession(t)
 
 	sessionName := f.waitForClientOn(t, ctx, f.instanceID)
 	runTmux(t, f.socketPath, "detach-client", "-s", "="+sessionName+":")
@@ -380,18 +394,39 @@ func TestPickerInAPopupShowsTheSessionChosenWithEnter(t *testing.T) {
 	f.openPopup(t)
 	require.True(t, f.loadSession(t, ctx, f.sessionID).IsUnread())
 
-	f.sendKeys(t, "-l", "build")
-	f.waitFor(t, "the typed text filters the rows", func() bool {
-		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
-	})
-	f.sendKeys(t, "Enter")
+	f.chooseBuildSession(t)
 
 	f.waitForClosedPopup(t)
 	f.waitForClientOn(t, ctx, f.instanceID)
 	session := f.loadSession(t, ctx, f.sessionID)
 	require.Equal(t, f.instanceID, session.InstanceID)
 	require.False(t, session.IsUnread())
+}
+
+func TestPickerInAPopupShowsTheSessionInItsOwnTerminal(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	pane, found, err := f.server.FindPane(ctx, f.instanceID)
+	require.NoError(t, err)
+	require.True(t, found)
+	other := f
+	runTmux(t, f.socketPath, "switch-client", "-c", other.clientName(t), "-t", pane.ID)
+	f.attachTerminal(t)
+	f.openPopup(t)
+	other.sendKeys(t, "x")
+	f.waitFor(t, "the other terminal is the last used one", func() bool {
+		return strings.TrimSpace(runTmux(t, f.socketPath, "display-message", "-p", "#{client_name}")) == other.clientName(t)
+	})
+
+	f.chooseBuildSession(t)
+
+	f.waitForClosedPopup(t)
+	for _, terminal := range []pickerFixture{f, other} {
+		shown := runTmux(t, f.socketPath, "list-clients", "-f", "#{==:#{client_name},"+terminal.clientName(t)+"}", "-F", "#{pane_id}")
+		require.Equal(t, pane.ID, strings.TrimSpace(shown))
+	}
 }
 
 func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testing.T) {

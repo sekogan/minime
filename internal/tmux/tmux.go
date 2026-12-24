@@ -39,6 +39,7 @@ const (
 	fieldSeparator        = " "
 	flagTrue              = "1"
 	insideTmuxVariable    = "TMUX"
+	paneVariable          = "TMUX_PANE"
 	// formatMarker starts a tmux format in the directory of "-c". tmux
 	// reads "##" as one "#".
 	formatMarker = "#"
@@ -545,7 +546,8 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 }
 
 // Setup binds the popup key and sets the hooks. The popup key opens the
-// picker in a popup over the whole terminal. The popup and its border
+// picker in a popup over the whole terminal. The picker acts on that
+// terminal, not on the one that the user used last. The popup and its border
 // have the background of the terminal. The popup closes when the picker
 // ends well. After an error it stays open and shows the error until the
 // user closes it. programPath is the path of "mm". The hooks run "mm
@@ -576,7 +578,8 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 	statusRight := strings.TrimSuffix(output, "\n")
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
 	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
-	commands := [][]string{{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", programPath + " picker open"}}
+	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, programPath)
+	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)
 	for _, hook := range hookNames {
 		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen})
