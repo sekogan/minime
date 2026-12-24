@@ -51,6 +51,9 @@ func TestSessionPromptKeepsItsNameAndText(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "a=b", prompts[0].Name())
 	require.Equal(t, "/start PROJ-1 a=b\n", prompts[0].textFor("PROJ-1"))
+
+	prompts = parsePrompts(t, "develop=read {ticket};")
+	require.Equal(t, "read PROJ-1;", prompts[0].textFor("PROJ-1"))
 }
 
 func TestSessionPromptsKeepTheOrderOfTheEntries(t *testing.T) {
@@ -77,7 +80,6 @@ func TestBadSessionPromptIsAnErrorWithItsIndex(t *testing.T) {
 		{Name: "", Text: "text"},
 		{Name: "develop", Text: "a {title}"},
 		{Name: "develop", Text: "a {}"},
-		{Name: "develop", Text: "a {ticket};"},
 	} {
 		_, err := NewSessionPrompts([]SessionPromptEntry{good, entry})
 		require.ErrorIs(t, err, errBadSessionPrompt, "%+v", entry)

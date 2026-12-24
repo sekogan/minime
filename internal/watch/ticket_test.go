@@ -45,8 +45,10 @@ func (fakeDirectories) Resolve(path string) (string, error) {
 	return "/resolved" + path, nil
 }
 
+const rejectedPrompt = "rejected"
+
 func newFakeSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
-	if strings.HasSuffix(prompt, ";") {
+	if prompt == rejectedPrompt {
 		return model.Session{}, errInjected
 	}
 	return model.NewPendingSession(model.SessionID("session of "+ticket.ID), workDir, ticket.ID, "", prompt, now)
@@ -144,6 +146,14 @@ func TestPendingSessionHoldsTheRenderedDirectoryAndPrompt(t *testing.T) {
 	require.Equal(t, at(1), session.StateSince)
 }
 
+func TestPromptOfARuleMayEndInASemicolon(t *testing.T) {
+	t.Parallel()
+	f := newTicketFixture(t, "start", map[string]string{"directory": "/src", "prompt": "do {ticket};"})
+	f.fetcher.candidates = []Candidate{candidate(firstTicket)}
+	require.NoError(t, f.watcher.Watch(context.Background(), at(1)))
+	require.Equal(t, "do PROJ-1234;", f.store.sessions["session of PROJ-1234"].InitialPrompt)
+}
+
 func TestTicketThatAnotherProcessAddsInBetweenGetsNoSession(t *testing.T) {
 	t.Parallel()
 	f := newStartFixture(t)
@@ -223,7 +233,7 @@ func TestFailureOfTheRulesAddsOnlyTheTicketAndIsReportedOnce(t *testing.T) {
 		"absent field":        {"directory": "/src", "prompt": "{parent}"},
 		"relative directory":  {"directory": "src"},
 		"missing directory":   {"directory": "/missing"},
-		"bad prompt":          {"directory": "/src", "prompt": "go;"},
+		"rejected session":    {"directory": "/src", "prompt": rejectedPrompt},
 	} {
 		f := newTicketFixture(t, "start", params)
 		f.fetcher.candidates = []Candidate{candidate(firstTicket), candidate(secondTicket)}

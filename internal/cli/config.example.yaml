@@ -39,9 +39,8 @@ project-masks:
 # "create a new session: <name>..." to the screen of a ticket. The new
 # session gets the prompt as its first message. Two prompts must not
 # have the same name. "{ticket}" stands for the ticket ID. No other
-# "{...}" is allowed. A prompt must not end in ";". Without this key
-# there are no prompts. Remove the "#" at the start of each line below
-# to use the samples.
+# "{...}" is allowed. Without this key there are no prompts. Remove the
+# "#" at the start of each line below to use the samples.
 #ticket-session-prompts:
 #  - name: develop
 #    prompt: /start-ticket-dev {ticket}
@@ -95,7 +94,7 @@ project-masks:
 # - "start" adds the ticket and starts a session for it when the limit
 #   allows. "directory" is required. It must start with "/", "~/" or a
 #   "{...}". "~/" stands for your home directory. "prompt" is optional. It
-#   is the first message. It must not end in ";".
+#   is the first message.
 # - "add" adds only the ticket.
 # - "skip" adds nothing.
 #

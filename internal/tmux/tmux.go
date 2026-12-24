@@ -78,7 +78,6 @@ var (
 	errBadInstance  = errors.New("bad instance ID")
 	errBadTicket    = errors.New("bad ticket ID")
 	errBadProgram   = errors.New("bad program path")
-	errBadCommand   = errors.New("bad window command")
 	errNoServer     = errors.New("no tmux server")
 	errSharedTag    = errors.New("several panes carry the tag")
 	errTagInUse     = errors.New("a pane carries the tag already")
@@ -187,11 +186,6 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	case len(window.Command) == 0:
 		return fmt.Errorf("%w: window command", model.ErrMissingInput)
 	}
-	for _, argument := range window.Command {
-		if strings.HasSuffix(argument, commandSeparator) {
-			return fmt.Errorf("%w: tmux takes the argument %q for the end of a command", errBadCommand, argument)
-		}
-	}
 	info, err := os.Stat(window.WorkDir)
 	if err != nil {
 		return fmt.Errorf("work directory: %w", err)
@@ -213,23 +207,24 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	}
 	windowName := string(window.InstanceID)
 	windowTarget := sessionTarget(sessionName) + "=" + windowName
-	var args []string
+	var commands [][]string
 	if hasSession {
-		args = []string{"new-window", "-d", "-n", windowName, "-t", sessionTarget(sessionName), "-c", workDir, "--"}
-		args = append(args, window.Command...)
+		newWindow := []string{"new-window", "-d", "-n", windowName, "-t", sessionTarget(sessionName), "-c", workDir, "--"}
+		commands = [][]string{append(newWindow, window.Command...)}
 	} else {
-		args = []string{"new-session", "-d", "-s", sessionName, "-n", windowName, "-c", workDir, "--"}
-		args = append(args, window.Command...)
-		args = append(args, commandSeparator, "set-option", "-t", sessionTarget(sessionName), "detach-on-destroy", "off")
+		newSession := []string{"new-session", "-d", "-s", sessionName, "-n", windowName, "-c", workDir, "--"}
+		commands = [][]string{
+			append(newSession, window.Command...),
+			{"set-option", "-t", sessionTarget(sessionName), "detach-on-destroy", "off"},
+		}
 	}
-	args = append(args,
-		commandSeparator, "set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed",
-		commandSeparator, "set-option", "-p", "-t", windowTarget, tagOption, string(window.InstanceID),
-		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat,
-		commandSeparator, "set-option", "-w", "-t", windowTarget, "automatic-rename", "on",
+	commands = append(commands,
+		[]string{"set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed"},
+		[]string{"set-option", "-p", "-t", windowTarget, tagOption, string(window.InstanceID)},
+		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat},
+		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename", "on"},
 	)
-	_, err = s.run(ctx, args...)
-	return err
+	return s.runSequence(ctx, commands)
 }
 
 // FindPane returns the pane that carries the tag of the instance. It
@@ -355,15 +350,12 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 		_, err = s.run(ctx, moveArgs...)
 		return err
 	}
-	args := []string{
-		"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand,
-		commandSeparator, "set-option", "-t", target, "detach-on-destroy", "off",
-		commandSeparator,
-	}
-	args = append(args, moveArgs...)
-	args = append(args, commandSeparator, "kill-window", "-t", target+"="+placeholderWindowName)
-	_, err = s.run(ctx, args...)
-	return err
+	return s.runSequence(ctx, [][]string{
+		{"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand},
+		{"set-option", "-t", target, "detach-on-destroy", "off"},
+		moveArgs,
+		{"kill-window", "-t", target + "=" + placeholderWindowName},
+	})
 }
 
 // CheckTerminal returns an error that wraps ErrOtherServer if the caller
@@ -495,18 +487,14 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var args []string
+	var commands [][]string
 	for _, client := range outputLines(output) {
-		if len(args) > 0 {
-			args = append(args, commandSeparator)
-		}
-		args = append(args, "refresh-client", "-S", "-t", client)
+		commands = append(commands, []string{"refresh-client", "-S", "-t", client})
 	}
-	if len(args) == 0 {
+	if len(commands) == 0 {
 		return nil
 	}
-	_, err = s.run(ctx, args...)
-	return err
+	return s.runSequence(ctx, commands)
 }
 
 // Setup binds the popup key and sets the hooks. The popup key opens the
@@ -541,24 +529,23 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 	statusRight := strings.TrimSuffix(output, "\n")
 	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
 	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
-	args := []string{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", programPath + " picker open"}
+	commands := [][]string{{"bind-key", "j", "display-popup", "-EE", "-w", "100%", "-h", "100%", "-s", "bg=terminal", "-S", "bg=terminal", programPath + " picker open"}}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)
 	for _, hook := range hookNames {
-		args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen)
+		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen})
 	}
-	args = append(args, commandSeparator, "set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle)
+	commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle})
 	for key, flags := range chooserKeys {
-		args = append(args, commandSeparator, "bind-key", key, "choose-tree", flags, "-F", chooserFormat)
+		commands = append(commands, []string{"bind-key", key, "choose-tree", flags, "-F", chooserFormat})
 	}
-	args = append(args,
-		commandSeparator, "set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", programPath, tagArgument),
-		commandSeparator, "set-option", "-g", "status-interval", statusInterval,
+	commands = append(commands,
+		[]string{"set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", programPath, tagArgument)},
+		[]string{"set-option", "-g", "status-interval", statusInterval},
 	)
 	if !strings.Contains(statusRight, statusCounter) {
-		args = append(args, commandSeparator, "set-option", "-g", "status-right", statusCounter+statusRight)
+		commands = append(commands, []string{"set-option", "-g", "status-right", statusCounter + statusRight})
 	}
-	_, err = s.run(ctx, args...)
-	return err
+	return s.runSequence(ctx, commands)
 }
 
 func (s *Server) hasSession(ctx context.Context, name string) (bool, error) {
@@ -576,7 +563,39 @@ func (s *Server) arguments(args ...string) []string {
 	return slices.Concat(s.serverArguments, args)
 }
 
+// runSequence runs the commands in one call of tmux. The commands after a
+// failed one do not run.
+func (s *Server) runSequence(ctx context.Context, commands [][]string) error {
+	var args []string
+	for index, command := range commands {
+		if index > 0 {
+			args = append(args, commandSeparator)
+		}
+		args = append(args, escapeSeparators(command)...)
+	}
+	_, err := s.runEscaped(ctx, args)
+	return err
+}
+
+// run runs one command and returns its output.
 func (s *Server) run(ctx context.Context, args ...string) (string, error) {
+	return s.runEscaped(ctx, escapeSeparators(args))
+}
+
+// escapeSeparators returns the arguments in the form that tmux reads as
+// the given text. tmux takes a ";" at the end of an argument for the end
+// of the command. It reads a final "\;" as a plain ";".
+func escapeSeparators(args []string) []string {
+	escaped := slices.Clone(args)
+	for index, arg := range escaped {
+		if text, ok := strings.CutSuffix(arg, commandSeparator); ok {
+			escaped[index] = text + `\` + commandSeparator
+		}
+	}
+	return escaped
+}
+
+func (s *Server) runEscaped(ctx context.Context, args []string) (string, error) {
 	command := exec.CommandContext(ctx, tmuxProgram, s.arguments(args...)...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout

@@ -577,7 +577,7 @@ func TestNoNameForAResumeOrAFreeSession(t *testing.T) {
 
 func TestTitleThatCleansToNothingGivesNoNameAndTheStartSucceeds(t *testing.T) {
 	t.Parallel()
-	for _, title := range []string{"", " \t\n", "\x1b\x07", ";", " ; ;"} {
+	for _, title := range []string{"", " \t\n", "\x1b\x07"} {
 		f := withTitle(newFixture(t), title)
 		require.Empty(t, startedName(t, f), "%q", title)
 	}
@@ -588,8 +588,7 @@ func TestNameIsOneLineOfVisibleText(t *testing.T) {
 	for title, want := range map[string]string{
 		"  Fix\tthe \n\n login\x1b[31m ": "Fix the login[31m",
 		"Drop\u200b hidden\u0000 marks":  "Drop hidden marks",
-		"Fix a; b;":                      "Fix a; b",
-		"Fix a ; ; ":                     "Fix a",
+		"Fix a; b; ":                     "Fix a; b;",
 	} {
 		f := withTitle(newFixture(t), title)
 		require.Equal(t, want, startedName(t, f), "%q", title)
@@ -801,11 +800,14 @@ func TestNewPendingSessionGetsTheNameOfAStartByHand(t *testing.T) {
 	}
 }
 
-func TestNewPendingSessionRejectsWhatNoWindowTakes(t *testing.T) {
+func TestNewPendingSessionTakesAnyPromptAndNeedsADirectory(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: testTicketID}
-	_, err := NewPendingSession(ticket, testWorkDir, "do it;", at(5))
-	require.ErrorIs(t, err, errBadPrompt)
-	_, err = NewPendingSession(ticket, "", "do it", at(5))
+	for _, prompt := range []string{"", "do it;", ";"} {
+		session, err := NewPendingSession(ticket, testWorkDir, prompt, at(5))
+		require.NoError(t, err, "%q", prompt)
+		require.Equal(t, prompt, session.InitialPrompt)
+	}
+	_, err := NewPendingSession(ticket, "", "do it", at(5))
 	require.ErrorIs(t, err, model.ErrMissingInput)
 }

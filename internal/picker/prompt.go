@@ -54,8 +54,7 @@ func (e *BadSessionPromptError) Unwrap() error {
 // NewSessionPrompts returns the session prompts of the entries in their
 // order. A bad entry is a *BadSessionPromptError with its index. An
 // empty name and an empty text are bad. The only placeholder in a text
-// is "{ticket}". A text must not end in ";". The window of an instance
-// takes no such argument. A name that an earlier entry has is bad too.
+// is "{ticket}". A name that an earlier entry has is bad too.
 func NewSessionPrompts(entries []SessionPromptEntry) ([]SessionPrompt, error) {
 	prompts := make([]SessionPrompt, 0, len(entries))
 	indexByName := map[string]int{}
@@ -79,8 +78,6 @@ func newSessionPrompt(name, text string) (SessionPrompt, error) {
 		return SessionPrompt{}, fmt.Errorf("%w: empty name", errBadSessionPrompt)
 	case text == "":
 		return SessionPrompt{}, fmt.Errorf("%w: empty text of %q", errBadSessionPrompt, name)
-	case strings.HasSuffix(text, ";"):
-		return SessionPrompt{}, fmt.Errorf("%w: the text of %q ends in %q", errBadSessionPrompt, name, ";")
 	}
 	for _, placeholder := range placeholderPattern.FindAllString(text, -1) {
 		if placeholder != ticketPlaceholder {

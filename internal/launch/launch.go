@@ -58,7 +58,6 @@ const (
 
 var (
 	errBadHostPath = errors.New("bad host path")
-	errBadPrompt   = errors.New("bad prompt")
 )
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
@@ -255,12 +254,8 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 
 // NewPendingSession returns a pending session for a new ticket. It gets
 // an ID and the name that Start gives to the first session of the ticket.
-// A ticket without an ID gives a free session. The prompt can be empty. A
-// prompt that ends in ";" is an error.
+// A ticket without an ID gives a free session. The prompt can be empty.
 func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
-	if strings.HasSuffix(prompt, ";") {
-		return model.Session{}, fmt.Errorf("%w: %q ends in %q", errBadPrompt, prompt, ";")
-	}
 	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, now)
 }
 
@@ -403,8 +398,7 @@ func numberedName(title, suffix string) string {
 
 // cleanTitle turns a ticket title into one line of visible text. It drops
 // characters that are not visible and joins runs of white space into one
-// space. The result does not end in ";" because tmux reads such an
-// argument as the end of a command.
+// space.
 func cleanTitle(title string) string {
 	visible := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsGraphic(r) {
@@ -412,7 +406,7 @@ func cleanTitle(title string) string {
 		}
 		return -1
 	}, title)
-	return strings.TrimRight(strings.Join(strings.Fields(visible), " "), "; ")
+	return strings.Join(strings.Fields(visible), " ")
 }
 
 func mount(hostPath, containerPath, mode string) string {

@@ -144,7 +144,7 @@ ticket-session-prompts:
     prompt: |
       Review {ticket}.
   - name: develop
-    prompt: /start-ticket-dev {ticket}
+    prompt: /start-ticket-dev {ticket};
 `)
 	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, parsed.jira)
 	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
@@ -152,7 +152,7 @@ ticket-session-prompts:
 	require.Equal(t, masks, parsed.projectMasks)
 	prompts, err := picker.NewSessionPrompts([]picker.SessionPromptEntry{
 		{Name: "review", Text: "Review {ticket}.\n"},
-		{Name: "develop", Text: "/start-ticket-dev {ticket}"},
+		{Name: "develop", Text: "/start-ticket-dev {ticket};"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, prompts, parsed.sessionPrompts, "the list order is the order of the prompts")
@@ -263,7 +263,6 @@ func TestBadSessionPromptNamesItsItem(t *testing.T) {
 		"  - prompt: go\n",
 		"  - name: develop\n    prompt: \"\"\n",
 		"  - name: develop\n    prompt: go {title}\n",
-		"  - name: develop\n    prompt: go;\n",
 		"  - name: a\n    prompt: c\n",
 	} {
 		_, err := parseConfigText(jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n" + item)

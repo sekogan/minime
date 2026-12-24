@@ -187,7 +187,7 @@ func TestOpenWindowTagsThePaneOfTheInstance(t *testing.T) {
 	require.Equal(t, map[model.InstanceID]model.TicketID{testInstance: model.NoTicket}, live)
 }
 
-func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
+func TestPaneStartsInAWorkDirectoryWithSpecialCharacters(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	for _, window := range []struct {
@@ -199,7 +199,7 @@ func TestPaneStartsInAWorkDirectoryThatHoldsFormats(t *testing.T) {
 		{instanceID: "p5w2", ticketID: testTicket},
 	} {
 		instanceID, ticketID := window.instanceID, window.ticketID
-		workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S")
+		workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S;")
 		require.NoError(t, os.Mkdir(workDir, 0o700))
 		require.NoError(t, server.OpenWindow(testContext(t), Window{
 			InstanceID: instanceID,
@@ -221,14 +221,35 @@ func TestCommandArgumentsReachTheProgramUnchanged(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	arguments := []string{"read {ticket}", "#{session_name}", "a#b ##c #S", "--", "-x", "$HOME ~", "a;b", "{}"}
-	command := append([]string{"sh", "-c", "sleep 300; :", "sh"}, arguments...)
-	server.open(testInstance, model.NoTicket, command...)
+	server.requireArgumentsArrive(testInstance, model.NoTicket, arguments)
+}
 
-	pid := server.tmux("display-message", "-p", "-t", server.pane(testInstance).ID, "#{pane_pid}")
-	require.Eventually(t, func() bool {
+func TestCommandArgumentThatEndsInASeparatorReachesTheProgramUnchanged(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	for index, argument := range []string{";", `\;`, "a;", `a\;`, `a\\;`, ";;"} {
+		ticketID := model.TicketID(fmt.Sprintf("PROJ-%d", index+1))
+		for _, window := range []string{"first", "second"} {
+			instanceID := model.InstanceID(fmt.Sprintf("%s-%d", window, index))
+			server.requireArgumentsArrive(instanceID, ticketID, []string{argument, "between", argument})
+			require.Equal(t, string(ticketID), server.pane(instanceID).SessionName, "%q", argument)
+		}
+		require.Equal(t, 2, server.windowCount(string(ticketID)), "%q", argument)
+	}
+}
+
+// requireArgumentsArrive opens a window whose program gets the arguments
+// and waits until the program runs with exactly these arguments.
+func (s testServer) requireArgumentsArrive(instanceID model.InstanceID, ticketID model.TicketID, arguments []string) {
+	s.t.Helper()
+	command := append([]string{"sh", "-c", "sleep 300; :", "sh"}, arguments...)
+	s.open(instanceID, ticketID, command...)
+
+	pid := s.tmux("display-message", "-p", "-t", s.pane(instanceID).ID, "#{pane_pid}")
+	require.Eventually(s.t, func() bool {
 		cmdline, err := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
 		return err == nil && slices.Equal(command, strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00"))
-	}, commandTimeout, 10*time.Millisecond, "the program did not get the arguments")
+	}, commandTimeout, 10*time.Millisecond, "the program did not get the arguments %q", arguments)
 }
 
 func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
@@ -533,9 +554,6 @@ func TestBadInputIsAnError(t *testing.T) {
 	bad = window
 	bad.Command = nil
 	require.ErrorIs(t, server.OpenWindow(ctx, bad), model.ErrMissingInput)
-	bad = window
-	bad.Command = []string{"sh", "-c", "true;"}
-	require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadCommand)
 	for _, programPath := range []string{"", "my mm", `mm"`, "mm;", "$HOME/mm"} {
 		require.ErrorIs(t, server.Setup(ctx, programPath), errBadProgram, "%q", programPath)
 	}
@@ -1087,8 +1105,8 @@ func TestStatusTextHoldsNoTmuxStyle(t *testing.T) {
 func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	userRight := "#{pane_title} user-right"
-	server.tmux("set-option", "-g", "status-right", userRight)
+	userRight := "#{pane_title} user-right;"
+	server.tmux("set-option", "-g", "status-right", `#{pane_title} user-right\;`)
 
 	for _, programPath := range []string{"/old/mm", "/new/mm"} {
 		for range 2 {
