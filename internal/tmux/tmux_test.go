@@ -586,6 +586,125 @@ func TestMoveToTicketOfAnInstanceWithoutPaneDoesNothing(t *testing.T) {
 	require.NotContains(t, server.tmux("list-sessions", "-F", "#{session_name}"), testSessionName)
 }
 
+// shownPane returns the ID of the pane that the client in the terminal
+// shows. It is empty if the client is gone. terminal is a result of
+// attachClient.
+func (s testServer) shownPane(terminal testServer) string {
+	s.t.Helper()
+	client := terminal.tmux("display-message", "-p", "#{pane_tty}")
+	return s.tmux("list-clients", "-f", "#{==:#{client_name},"+client+"}", "-F", "#{pane_id}")
+}
+
+func TestClientsFollowTheMovedWindowAndClientsOfOtherTmuxSessionsStay(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.open(otherInstance, otherTicket, longCommand...)
+	paneID := server.pane(testInstance).ID
+	followers := []testServer{attachClient(t, server, freeSessionName), attachClient(t, server, freeSessionName)}
+	bystander := attachClient(t, server, baseSessionName)
+	basePaneID := server.shownPane(bystander)
+
+	for _, ticketID := range []model.TicketID{otherTicket, testTicket, model.NoTicket} {
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, ticketID))
+		for _, follower := range followers {
+			require.Equal(t, paneID, server.shownPane(follower), "ticket %q", ticketID)
+		}
+		require.Equal(t, basePaneID, server.shownPane(bystander), "ticket %q", ticketID)
+	}
+}
+
+func TestClientOfTheTargetTmuxSessionShowsTheMovedWindowToo(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
+	follower := attachClient(t, server, freeSessionName)
+	other := attachClient(t, server, testSessionName)
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+	paneID := server.pane(testInstance).ID
+	require.Equal(t, paneID, server.shownPane(follower))
+	require.Equal(t, paneID, server.shownPane(other))
+}
+
+func TestMoveKeepsTheActivePaneAndTheZoomOfTheWindow(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.open(otherInstance, otherTicket, longCommand...)
+	shellPaneID := server.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", server.pane(testInstance).ID, placeholderCommand)
+	server.tmux("resize-pane", "-Z", "-t", shellPaneID)
+	client := attachClient(t, server, freeSessionName)
+
+	for _, ticketID := range []model.TicketID{testTicket, otherTicket, model.NoTicket} {
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, ticketID))
+		require.Equal(t, shellPaneID, server.shownPane(client), "ticket %q", ticketID)
+		require.Equal(t, "1", server.tmux("display-message", "-p", "-t", shellPaneID, "#{window_zoomed_flag}"), "ticket %q", ticketID)
+	}
+}
+
+func TestClientThatShowsAnotherWindowOfTheTmuxSessionStays(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
+	otherPaneID := server.pane(otherInstance).ID
+	server.tmux("select-window", "-t", otherPaneID)
+	client := attachClient(t, server, testSessionName)
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, otherTicket))
+	require.Equal(t, otherPaneID, server.shownPane(client))
+}
+
+func TestClientFollowsOutOfATmuxSessionOfTheUserThatTheMoveEnds(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "elsewhere"
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	paneID := server.pane(testInstance).ID
+	placeholder := server.tmux("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", elsewhere, placeholderCommand)
+	server.tmux("move-window", "-d", "-s", paneID, "-t", sessionTarget(elsewhere))
+	server.tmux("kill-pane", "-t", placeholder)
+	client := attachClient(t, server, elsewhere)
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+	require.Equal(t, paneID, server.shownPane(client))
+	require.NotContains(t, server.tmux("list-sessions", "-F", "#{session_name}"), elsewhere)
+}
+
+func TestClientThatIsGoneStopsNeitherTheMoveNorTheOtherClients(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	client := attachClient(t, server, freeSessionName)
+	server.tmux("set-option", "-s", "command-alias[100]", "list-clients=display-message -p /dev/gone ; list-clients")
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+	server.tmux("set-option", "-s", "-u", "command-alias[100]")
+	pane := server.pane(testInstance)
+	require.Equal(t, testTicket, pane.TicketID)
+	require.Equal(t, testSessionName, pane.SessionName)
+	require.Equal(t, pane.ID, server.shownPane(client))
+}
+
+func TestMoveShowsNoOtherWindowToTheHooks(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
+	attachClient(t, server, testSessionName)
+	reportPath := setupVisibleProgram(t, server)
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, model.NoTicket))
+	require.Eventually(t, func() bool {
+		text, err := os.ReadFile(reportPath)
+		return err == nil && strings.Contains(string(text), string(testInstance)+" true <nil>") &&
+			strings.Contains(string(text), string(otherInstance)+" ")
+	}, waitTimeout, waitInterval, "both hooks ran")
+	require.NotContains(t, strings.Join(waitForReportLines(t, reportPath, 2), "\n"), string(otherInstance)+" true")
+}
+
 func TestMoveToTicketDoesNotWaitForAHookJob(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
@@ -936,7 +1055,8 @@ func attachClient(t *testing.T, server testServer, sessionName string) testServe
 	attach := "env -u TMUX " + tmuxProgram + " -S " + server.testSocketPath + " attach-session -t " + sessionTarget(sessionName)
 	outer.tmux("-f", os.DevNull, "new-session", "-d", "-x", "100", "-y", "30", attach)
 	require.Eventually(t, func() bool {
-		return slices.Contains(outputLines(server.tmux("list-clients", "-F", "#{client_session}")), sessionName)
+		client := outer.tmux("display-message", "-p", "#{pane_tty}") + " " + sessionName
+		return slices.Contains(outputLines(server.tmux("list-clients", "-F", "#{client_name} #{client_session}")), client)
 	}, waitTimeout, waitInterval)
 	return outer
 }

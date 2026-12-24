@@ -336,10 +336,12 @@ func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bo
 // MoveToTicket moves the window of the instance into the tmux session of
 // the ticket and records the ticket. The window can come from any tmux
 // session. NoTicket means a new tmux session of its own. MoveToTicket
-// creates the tmux session if it does not exist. A failed move records
-// nothing. MoveToTicket does nothing if the ticket is recorded already,
-// wherever the window is. It also does nothing if no pane carries the
-// tag.
+// creates the tmux session if it does not exist. Each client that shows
+// the window follows it. The other clients of the target tmux session
+// then show the window too. The active pane and the zoom of the window
+// stay. A failed move records nothing. MoveToTicket does nothing if the
+// ticket is recorded already, wherever the window is. It also does
+// nothing if no pane carries the tag.
 func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
 	sessionName, hasSession, err := s.targetSession(ctx, ticketID)
 	if err != nil {
@@ -355,17 +357,52 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 		return err
 	}
 	target := sessionTarget(sessionName)
-	moveArgs := []string{"move-window", "-d", "-s", pane.ID, "-t", target}
-	if hasSession {
-		return s.runSequence(ctx, [][]string{moveArgs, recordArgs})
+	keepClients, followWindow, err := s.followCommands(ctx, pane, target)
+	if err != nil {
+		return err
 	}
-	return s.runSequence(ctx, [][]string{
-		{"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand},
-		{"set-option", "-t", target, "detach-on-destroy", "off"},
-		moveArgs,
-		recordArgs,
-		{"kill-window", "-t", target + "=" + placeholderWindowName},
-	})
+	var createSession, removePlaceholder [][]string
+	if !hasSession {
+		createSession = [][]string{
+			{"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand},
+			{"set-option", "-t", target, "detach-on-destroy", "off"},
+		}
+		removePlaceholder = [][]string{{"kill-window", "-t", target + "=" + placeholderWindowName}}
+	}
+	moveArgs := []string{"move-window", "-s", pane.ID, "-t", target}
+	if !pane.IsVisible {
+		moveArgs = append(moveArgs, "-d")
+	}
+	return s.runSequence(ctx, slices.Concat(createSession, keepClients, [][]string{moveArgs, recordArgs}, removePlaceholder, followWindow))
+}
+
+// followCommands returns the commands that let the clients follow the
+// window of the pane to the tmux session of target. They must run in one
+// sequence with the move. Otherwise the hooks can see another window as
+// visible. before keeps tmux from detaching the clients when the move ends
+// their tmux session. The move must make the window the current one of
+// target. after switches each client that shows the window now to target.
+// The active pane and the zoom of the window stay. after skips a client
+// that is gone by then.
+func (s *Server) followCommands(ctx context.Context, pane Pane, target string) (before, after [][]string, err error) {
+	if !pane.IsVisible {
+		return nil, nil, nil
+	}
+	output, err := s.run(ctx, "list-clients", "-t", pane.ID, "-F", "#{client_name}")
+	if err != nil {
+		return nil, nil, err
+	}
+	before = [][]string{{
+		"if-shell", "-F", "-t", pane.ID, "#{==:#{session_windows},1}",
+		"set-option -t " + pane.ID + " detach-on-destroy off",
+	}}
+	for _, client := range outputLines(output) {
+		after = append(after, []string{
+			"if-shell", "-F", "#{L:#{?#{==:#{client_name}," + client + "},1,}}",
+			fmt.Sprintf("switch-client -c '%s' -t '%s'", client, target),
+		})
+	}
+	return before, after, nil
 }
 
 // CheckTerminal returns an error that wraps ErrOtherServer if the caller
