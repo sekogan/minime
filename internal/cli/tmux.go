@@ -27,10 +27,31 @@ func runTmuxSetup(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
-	return setupTmux(ctx, tmux.New(), os.Executable)
+	server, err := readTmuxServer(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	return setupTmux(ctx, server, os.Executable)
 }
 
+func readTmuxServer(lookupEnv func(string) (string, bool)) (*tmux.Server, error) {
+	settings, err := readConfig(lookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	return tmux.New(settings.tmuxServer), nil
+}
+
+// setupTmux sets up the server. It does nothing in a terminal or a
+// "run-shell" of another tmux server.
 func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error)) error {
+	err := server.CheckTerminal(ctx)
+	if errors.Is(err, tmux.ErrOtherServer) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	programPath, err := executable()
 	if err != nil {
 		return fmt.Errorf("path of %q: %w", programName, err)
@@ -50,12 +71,15 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	server, err := readTmuxServer(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	server := tmux.New()
 	wasUnread, err := newTracker(modelStore, dataDir, server).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
@@ -75,12 +99,16 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	server, err := readTmuxServer(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, tmux.New())}.Refresh(ctx, time.Now())
+	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}.Refresh(ctx, time.Now())
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)

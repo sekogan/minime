@@ -43,11 +43,10 @@ const (
 )
 
 var (
-	errNoTmuxServer = errors.New("the tmux server of this terminal does not answer")
-	errUnknownKey   = errors.New("unknown key")
-	errUnknownMenu  = errors.New("unknown kind of menu")
-	errBadWidth     = errors.New("bad width")
-	errBadHeight    = errors.New("bad height")
+	errUnknownKey  = errors.New("unknown key")
+	errUnknownMenu = errors.New("unknown kind of menu")
+	errBadWidth    = errors.New("bad width")
+	errBadHeight   = errors.New("bad height")
 )
 
 // pickerSettings are the settings of the picker, of the start of an
@@ -58,6 +57,7 @@ type pickerSettings struct {
 	homeDir           string
 	pluginVersionsDir string
 	launch            launch.Config
+	tmuxServer        tmux.ServerName
 	prompts           []picker.SessionPrompt
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
@@ -93,8 +93,9 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 			JiraURL:         settings.jira.URL,
 			JiraUser:        settings.jira.User,
 		},
-		prompts:  settings.sessionPrompts,
-		watchers: settings.watchers,
+		tmuxServer: settings.tmuxServer,
+		prompts:    settings.sessionPrompts,
+		watchers:   settings.watchers,
 	}, nil
 }
 
@@ -106,16 +107,16 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	server := tmux.New()
+	server := tmux.New(settings.tmuxServer)
+	err = server.CheckTerminal(ctx)
+	if err != nil {
+		return err
+	}
 	isRunning, err := server.IsRunning(ctx)
 	if err != nil {
 		return err
 	}
-	shouldSetup, err := shouldSetupTmux(server.IsInsideTmux(), isRunning)
-	if err != nil {
-		return err
-	}
-	if shouldSetup {
+	if isRunning {
 		err = server.Setup(ctx, programPath)
 		if err != nil {
 			return err
@@ -131,17 +132,6 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	return p.Open(ctx, time.Now)
-}
-
-// shouldSetupTmux decides whether the picker sets up tmux before it
-// opens. Inside tmux the server of the terminal must answer. Outside
-// tmux the default server may be missing. Then no instance lives, and
-// the first start of an instance creates the server.
-func shouldSetupTmux(isInsideTmux, isRunning bool) (bool, error) {
-	if isInsideTmux && !isRunning {
-		return false, errNoTmuxServer
-	}
-	return isRunning, nil
 }
 
 func runPickerRows(ctx context.Context, args []string) error {
@@ -243,7 +233,7 @@ func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	server := tmux.New()
+	server := tmux.New(settings.tmuxServer)
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}
 	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionPrompts))
 }

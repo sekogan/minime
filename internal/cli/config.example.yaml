@@ -16,6 +16,14 @@
 #  # directory.
 #  token-path: ~/.config/minime/jira-token
 
+# Optional. The tmux server. "server" is the name for "tmux -L". The name
+# "default" is the server of a plain "tmux". Another name keeps the sessions
+# of "mm" apart from your other tmux sessions. A name holds only letters,
+# digits, "_" and "-". Without this key the name is "minime". End all
+# sessions before you change it. "mm" does not find them on the new server.
+tmux:
+  server: minime
+
 # Optional. The project masks, in order. The picker shows the project of
 # each session. The project comes from the last part of the session
 # directory. A mask holds exactly one "*". All other characters are

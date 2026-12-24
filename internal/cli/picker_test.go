@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,41 +159,6 @@ func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	require.ErrorIs(t, err, errUnknownKey)
 }
 
-func TestPickerNeedsTheTmuxServerOnlyInsideTmux(t *testing.T) {
-	t.Parallel()
-	for _, decision := range []struct {
-		isInsideTmux, isRunning, shouldSetup bool
-		err                                  error
-	}{
-		{isInsideTmux: true, isRunning: true, shouldSetup: true},
-		{isInsideTmux: true, isRunning: false, err: errNoTmuxServer},
-		{isInsideTmux: false, isRunning: true, shouldSetup: true},
-		{isInsideTmux: false, isRunning: false, shouldSetup: false},
-	} {
-		shouldSetup, err := shouldSetupTmux(decision.isInsideTmux, decision.isRunning)
-		require.ErrorIs(t, err, decision.err, "%+v", decision)
-		require.Equal(t, decision.shouldSetup, shouldSetup, "%+v", decision)
-	}
-}
-
-func TestPickerInsideTmuxFailsWhenItsServerDoesNotAnswer(t *testing.T) {
-	t.Parallel()
-	programPath := buildProgram(t)
-	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
-	defer cancel()
-	command := exec.CommandContext(ctx, programPath, "picker", "open")
-	command.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"TMUX=" + filepath.Join(t.TempDir(), "missing-socket") + ",1,0",
-		homeVariable + "=" + t.TempDir(),
-		dataHomeVariable + "=" + t.TempDir(),
-		configHomeVariable + "=" + writeConfig(t, jiraConfigText),
-	}
-	output, err := command.CombinedOutput()
-	require.Error(t, err)
-	require.Contains(t, string(output), errNoTmuxServer.Error())
-}
-
 // pickerFixture is a tmux server with an attached client and one live
 // instance. The client runs in a pane of a second tmux server. That
 // pane is the terminal of the user.
@@ -253,24 +217,11 @@ func newPickerFixture(t *testing.T) pickerFixture {
 }
 
 // pickerOutsideTmux returns a shell command that runs "mm picker open"
-// outside tmux and then prints its exit status. The tmux server of the
-// fixture is the default server of that "mm".
+// outside tmux and then prints its exit status.
 func (f pickerFixture) pickerOutsideTmux(t *testing.T) string {
 	t.Helper()
-	return "env -u TMUX -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE TMUX_TMPDIR=" + shellQuote(t, f.defaultSocketDirectory(t)) + " " +
+	return "env -u TMUX -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE " +
 		shellQuote(t, f.config.BinaryPath) + " picker open; echo " + pickerExitText + "$?; exec cat"
-}
-
-// defaultSocketDirectory returns a directory for "TMUX_TMPDIR". tmux
-// looks for its default server at "tmux-<uid>/default" in it. That path
-// links to the socket of the fixture.
-func (f pickerFixture) defaultSocketDirectory(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	socketDir := filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()))
-	require.NoError(t, os.Mkdir(socketDir, 0o700))
-	require.NoError(t, os.Symlink(f.socketPath, filepath.Join(socketDir, "default")))
-	return dir
 }
 
 // startTerminal starts the terminal of the user. It runs the shell
@@ -624,15 +575,20 @@ func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {
 	require.Empty(t, runTmux(t, f.socketPath, "run-shell", markSeen), "tmux shows the output of a hook over the pane")
 }
 
-// runMM runs "mm" with the arguments outside tmux. The tmux server of
-// the fixture is its default server. It returns the standard output, the
-// standard error and the error of the run.
+// runMM runs "mm" with the arguments outside tmux. It returns the standard
+// output, the standard error and the error of the run.
 func (f pickerFixture) runMM(t *testing.T, ctx context.Context, args ...string) (string, string, error) {
+	t.Helper()
+	return f.runMMInTerminal(t, ctx, "", args...)
+}
+
+// runMMInTerminal is runMM with this value of the "TMUX" variable.
+func (f pickerFixture) runMMInTerminal(t *testing.T, ctx context.Context, callerTerminal string, args ...string) (string, string, error) {
 	t.Helper()
 	command := exec.CommandContext(ctx, f.config.BinaryPath, args...)
 	command.Env = append(os.Environ(),
-		"TMUX=",
-		"TMUX_TMPDIR="+f.defaultSocketDirectory(t),
+		"TMUX="+callerTerminal,
+		tmuxTmpDirVariable+"="+tmuxTmpDirOf(f.socketPath),
 		dataHomeVariable+"="+f.dataHomeDir,
 		configHomeVariable+"="+f.configHomeDir,
 		homeVariable+"="+t.TempDir())

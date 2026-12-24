@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sekogan/minime/internal/picker"
+	"github.com/sekogan/minime/internal/tmux"
 )
 
 // The variables that place the data directory and the config file. The
@@ -41,11 +42,16 @@ var relativeConfigPath = filepath.Join("minime", "config.yaml")
 // key "project-masks".
 var defaultProjectMasks = []string{"*.git"}
 
+// defaultTmuxServer is the name of the tmux server when the config file
+// has no key "tmux.server".
+const defaultTmuxServer = "minime"
+
 // The keys of the config file that the errors name.
 const (
 	jiraURLKey             = "jira.url"
 	jiraUserKey            = "jira.user"
 	jiraTokenPathKey       = "jira.token-path"
+	tmuxServerKey          = "tmux.server"
 	projectMasksKey        = "project-masks"
 	ticketSessionPromptKey = "ticket-session-prompts"
 	maxLiveSessionsKey     = "watchers.max-live-sessions"
@@ -64,6 +70,7 @@ var (
 // config holds the checked settings of the config file.
 type config struct {
 	jira           jiraConfig
+	tmuxServer     tmux.ServerName
 	projectMasks   []picker.ProjectMask
 	sessionPrompts []picker.SessionPrompt
 	// watchers is nil if the config file has no section "watchers".
@@ -74,6 +81,7 @@ type config struct {
 // Every key is listed here. An unknown key is an error.
 type configDocument struct {
 	Jira jiraConfig `yaml:"jira"`
+	Tmux tmuxConfig `yaml:"tmux"`
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks         *[]string             `yaml:"project-masks"`
 	TicketSessionPrompts []sessionPromptConfig `yaml:"ticket-session-prompts"`
@@ -86,6 +94,12 @@ type jiraConfig struct {
 	URL       string `yaml:"url"`
 	User      string `yaml:"user"`
 	TokenPath string `yaml:"token-path"`
+}
+
+type tmuxConfig struct {
+	// Server points to defaultTmuxServer before the decoding. So it is nil
+	// only if the key has no value.
+	Server *string `yaml:"server"`
 }
 
 // sessionPromptConfig is one session prompt of the config file.
@@ -192,14 +206,15 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 
 // parseConfig decodes and checks the content of a config file. The
 // content must hold exactly one YAML document. An unknown key is an
-// error. So is a missing required key. Without the key "project-masks"
-// the masks are defaultProjectMasks. An empty list gives no masks. A bad
-// mask and a bad session prompt are errors. So is a bad rule of a watcher.
-// A path that starts with "~/" needs HOME.
+// error. So is a missing required key. Without the key "tmux.server" the
+// tmux server is defaultTmuxServer. Without the key "project-masks" the
+// masks are defaultProjectMasks. An empty list gives no masks. A bad
+// mask and a bad session prompt are errors. So are a bad server name and a
+// bad rule of a watcher. A path that starts with "~/" needs HOME.
 func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
-	var document configDocument
+	document := configDocument{Tmux: tmuxConfig{Server: new(defaultTmuxServer)}}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
 		return config{}, errEmptyConfig
@@ -228,6 +243,13 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, fmt.Errorf("%s: %w", jiraTokenPathKey, err)
 	}
+	if document.Tmux.Server == nil {
+		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, tmuxServerKey)
+	}
+	tmuxServer, err := tmux.ParseServerName(*document.Tmux.Server)
+	if err != nil {
+		return config{}, fmt.Errorf("%s: %w", tmuxServerKey, err)
+	}
 	masks, err := parseProjectMasks(document.ProjectMasks)
 	if err != nil {
 		return config{}, err
@@ -240,7 +262,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	return config{jira: jira, projectMasks: masks, sessionPrompts: prompts, watchers: watchers}, nil
+	return config{jira: jira, tmuxServer: tmuxServer, projectMasks: masks, sessionPrompts: prompts, watchers: watchers}, nil
 }
 
 func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {

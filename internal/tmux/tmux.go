@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/sekogan/minime/internal/model"
@@ -85,27 +86,48 @@ var (
 	errNotDirectory = errors.New("work directory is not a directory")
 	errNoPane       = errors.New("no pane carries the tag")
 	errDeadPane     = errors.New("the command of the pane ended")
+	errBadName      = errors.New("bad name of a tmux server")
 )
+
+var ErrOtherServer = errors.New("this terminal belongs to another tmux server")
 
 var (
 	namePattern    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	programPattern = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 )
 
-// Server is one tmux server.
-type Server struct {
-	socketPath string
-	// isInsideTmux is true when the caller runs in a terminal of this
-	// server. Then the caller has a tmux client.
-	isInsideTmux bool
+// ServerName is the name of a tmux server. It is the value of "tmux -L".
+// ParseServerName makes one.
+type ServerName string
+
+// ParseServerName checks the name. It must not be empty. It holds only
+// letters, digits, "_" and "-".
+func ParseServerName(text string) (ServerName, error) {
+	name := ServerName(text)
+	return name, checkName(name, errBadName)
 }
 
-// New returns the tmux server that the "tmux" program finds on its own.
-// Inside tmux this is the server of the "TMUX" variable. Outside tmux it
-// is the default server of the user. The "TMUX" variable also tells Show
-// and CurrentInstance whether the caller runs inside tmux.
-func New() *Server {
-	return &Server{isInsideTmux: os.Getenv(insideTmuxVariable) != ""}
+// Server is one tmux server.
+type Server struct {
+	// name is the socket path for a server of NewOnSocket.
+	name string
+	// serverArguments select the server in each call of tmux. Without them
+	// tmux takes the server of the "TMUX" variable.
+	serverArguments []string
+	// callerTerminal is the "TMUX" variable of the caller. It is empty
+	// outside tmux. Its format is "<socket path>,<server PID>,<session>". One
+	// socket can have several paths. So only the PID identifies the server.
+	callerTerminal string
+}
+
+// New returns the tmux server with the name. It reads the "TMUX" variable
+// of the caller.
+func New(name ServerName) *Server {
+	return &Server{
+		name:            string(name),
+		serverArguments: []string{"-L", string(name)},
+		callerTerminal:  os.Getenv(insideTmuxVariable),
+	}
 }
 
 // NewOnSocket returns the tmux server on the socket at socketPath. The
@@ -114,7 +136,7 @@ func NewOnSocket(socketPath string) (*Server, error) {
 	if socketPath == "" {
 		return nil, fmt.Errorf("%w: socket path", model.ErrMissingInput)
 	}
-	return &Server{socketPath: socketPath}, nil
+	return &Server{name: socketPath, serverArguments: []string{"-S", socketPath}}, nil
 }
 
 // Window describes a window to open for an instance.
@@ -344,10 +366,21 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 	return err
 }
 
-// IsInsideTmux reports whether the caller runs in a terminal of this
-// server.
-func (s *Server) IsInsideTmux() bool {
-	return s.isInsideTmux
+// CheckTerminal returns an error that wraps ErrOtherServer if the caller
+// runs in a terminal of another tmux server.
+func (s *Server) CheckTerminal(ctx context.Context) error {
+	if s.callerTerminal == "" {
+		return nil
+	}
+	output, err := s.run(ctx, "display-message", "-p", "#{pid}")
+	if err != nil && !errors.Is(err, errNoServer) {
+		return err
+	}
+	fields := strings.Split(s.callerTerminal, ",")
+	if err != nil || len(fields) < 3 || fields[len(fields)-2] != strings.TrimSpace(output) {
+		return fmt.Errorf("%w, not to %q. Run \"mm\" in a terminal outside tmux", ErrOtherServer, s.name)
+	}
+	return nil
 }
 
 // IsRunning reports whether the tmux server answers.
@@ -362,13 +395,18 @@ func (s *Server) IsRunning(ctx context.Context) (bool, error) {
 // Show shows the window of the instance to the user and makes its pane
 // the active one. Inside tmux it switches the client of the caller.
 // Outside tmux it attaches the terminal of the caller and returns when
-// the terminal detaches. A pane that is dead is shown too.
+// the terminal detaches. A pane that is dead is shown too. Inside another
+// tmux server the error wraps ErrOtherServer.
 func (s *Server) Show(ctx context.Context, instanceID model.InstanceID) error {
 	pane, err := s.requirePane(ctx, instanceID)
 	if err != nil {
 		return err
 	}
-	if s.isInsideTmux {
+	err = s.CheckTerminal(ctx)
+	if err != nil {
+		return err
+	}
+	if s.callerTerminal != "" {
 		_, err = s.run(ctx, "switch-client", "-t", pane.ID)
 		return err
 	}
@@ -399,10 +437,15 @@ func (s *Server) Capture(ctx context.Context, instanceID model.InstanceID) (stri
 
 // CurrentInstance returns the tag of the pane that the client of the
 // caller shows. The ID is empty for a pane without a tag and for a
-// caller outside tmux.
+// caller outside tmux. Inside another tmux server the error wraps
+// ErrOtherServer.
 func (s *Server) CurrentInstance(ctx context.Context) (model.InstanceID, error) {
-	if !s.isInsideTmux {
+	if s.callerTerminal == "" {
 		return "", nil
+	}
+	err := s.CheckTerminal(ctx)
+	if err != nil {
+		return "", err
 	}
 	output, err := s.run(ctx, "display-message", "-p", "#{"+tagOption+"}")
 	if err != nil {
@@ -530,10 +573,7 @@ func (s *Server) hasSession(ctx context.Context, name string) (bool, error) {
 }
 
 func (s *Server) arguments(args ...string) []string {
-	if s.socketPath == "" {
-		return args
-	}
-	return append([]string{"-S", s.socketPath}, args...)
+	return slices.Concat(s.serverArguments, args)
 }
 
 func (s *Server) run(ctx context.Context, args ...string) (string, error) {

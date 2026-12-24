@@ -47,7 +47,8 @@ install: check-prefix build
 	@echo '2. Add this line to ~/.tmux.conf:'
 	@echo '   run-shell "$(PREFIX)/bin/mm tmux setup"'
 	@echo
-	@echo '3. Restart the tmux server. The prefix key and then "j" open the picker.'
+	@echo '3. Run "$(PREFIX)/bin/mm" in a terminal outside tmux. It opens the picker.'
+	@echo '   The sessions run in the tmux server "minime". The key tmux.server in the config file changes the name.'
 	@echo
 	@echo '4. Optional. Fill in the watchers keys in the config file. Then run "$(PREFIX)/bin/mm watcher install".'
 	@echo '   It installs a systemd user timer that adds new Jira tickets and starts sessions for them.'

@@ -195,7 +195,7 @@ func runWatcherRun(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	return runWatchers(ctx, modelStore, settings, tmux.New(), http.DefaultTransport)
+	return runWatchers(ctx, modelStore, settings, tmux.New(settings.tmuxServer), http.DefaultTransport)
 }
 
 // runWatchers runs the watchers and the starter once. Without watcher

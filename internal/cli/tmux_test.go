@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,19 +91,37 @@ func runTmux(t *testing.T, socketPath string, args ...string) string {
 	return string(output)
 }
 
-// startTmuxServer starts a private tmux server. It returns the server,
-// its socket and the data home of the server. Every process that the
-// server starts has the data home in XDG_DATA_HOME. So no "mm" that it
-// runs can write into the data directory of the user.
+// newSocketPath returns the path where tmux looks for the server
+// defaultTmuxServer in a new "TMUX_TMPDIR".
+func newSocketPath(t *testing.T) string {
+	t.Helper()
+	socketDir := filepath.Join(t.TempDir(), fmt.Sprintf("tmux-%d", os.Getuid()))
+	require.NoError(t, os.Mkdir(socketDir, 0o700))
+	return filepath.Join(socketDir, defaultTmuxServer)
+}
+
+func tmuxTmpDirOf(socketPath string) string {
+	return filepath.Dir(filepath.Dir(socketPath))
+}
+
+// startTmuxServer starts a private tmux server with the name
+// defaultTmuxServer. It returns the server, its socket and the data home
+// of the server. Every process that the server starts has the data home in
+// XDG_DATA_HOME, a config file and the "TMUX_TMPDIR" of the server. So no
+// "mm" that it runs can reach the data, the config or a tmux server of the
+// user.
 func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	t.Helper()
-	socketPath := filepath.Join(t.TempDir(), "tmux")
+	socketPath := newSocketPath(t)
 	dataHomeDir := t.TempDir()
 	t.Cleanup(func() { stopTmuxServer(t, socketPath, dataHomeDir) })
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, "tmux", "-S", socketPath, "-f", os.DevNull, "new-session", "-d", "cat")
-	command.Env = append(os.Environ(), dataHomeVariable+"="+dataHomeDir)
+	command.Env = append(os.Environ(),
+		dataHomeVariable+"="+dataHomeDir,
+		configHomeVariable+"="+writeConfig(t, jiraConfigText),
+		tmuxTmpDirVariable+"="+tmuxTmpDirOf(socketPath))
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	server, err := tmux.NewOnSocket(socketPath)

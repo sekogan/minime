@@ -850,7 +850,14 @@ func TestHookSeesTheWindowThatBecomesCurrentAsVisible(t *testing.T) {
 }
 
 func insideTmux(server testServer) *Server {
-	return &Server{socketPath: server.testSocketPath, isInsideTmux: true}
+	return calledFrom(server.Server, server.tmux("display-message", "-p", "#{socket_path},#{pid},0"))
+}
+
+// calledFrom returns the server for a caller with this "TMUX" variable.
+func calledFrom(server *Server, callerTerminal string) *Server {
+	called := *server
+	called.callerTerminal = callerTerminal
+	return &called
 }
 
 func TestIsRunningTellsWhetherTheServerAnswers(t *testing.T) {
@@ -865,10 +872,68 @@ func TestIsRunningTellsWhetherTheServerAnswers(t *testing.T) {
 	require.False(t, isRunning)
 }
 
-func TestServerOnASocketIsNotTheServerOfTheCaller(t *testing.T) {
+func TestCallerIsInsideTheServerOfItsTerminalOnAnySocketPath(t *testing.T) {
 	t.Parallel()
-	require.False(t, newStoppedServer(t).IsInsideTmux())
-	require.True(t, insideTmux(newStoppedServer(t)).IsInsideTmux())
+	server := startServer(t)
+	linkPath := filepath.Join(t.TempDir(), "link,1,0")
+	require.NoError(t, os.Symlink(filepath.Dir(server.testSocketPath), linkPath))
+	linked, err := NewOnSocket(filepath.Join(linkPath, filepath.Base(server.testSocketPath)))
+	require.NoError(t, err)
+	callerTerminal := server.tmux("run-shell", "echo $TMUX")
+	_, pidAndSession, _ := strings.Cut(callerTerminal, ",")
+
+	for _, inside := range []*Server{
+		insideTmux(server),
+		calledFrom(server.Server, callerTerminal),
+		calledFrom(linked, callerTerminal),
+		calledFrom(server.Server, linked.name+","+pidAndSession),
+	} {
+		require.NoError(t, inside.CheckTerminal(testContext(t)), "%+v", inside)
+	}
+}
+
+func TestCallerOutsideTmuxPassesTheCheckOfTheTerminal(t *testing.T) {
+	t.Parallel()
+	for _, server := range []testServer{startServer(t), newStoppedServer(t)} {
+		require.NoError(t, server.CheckTerminal(testContext(t)))
+	}
+}
+
+func TestCallerInsideAnotherServerIsAnError(t *testing.T) {
+	t.Parallel()
+	server, other, stopped := startServer(t), startServer(t), newStoppedServer(t)
+	otherTerminal := insideTmux(other).callerTerminal
+	server.open(testInstance, model.NoTicket, longCommand...)
+	for _, inside := range []*Server{
+		calledFrom(server.Server, otherTerminal),
+		calledFrom(server.Server, "no-commas"),
+		calledFrom(stopped.Server, otherTerminal),
+	} {
+		err := inside.CheckTerminal(testContext(t))
+		require.ErrorIs(t, err, ErrOtherServer)
+		require.ErrorContains(t, err, inside.name)
+	}
+	inside := calledFrom(server.Server, otherTerminal)
+	require.ErrorIs(t, inside.Show(testContext(t), testInstance), ErrOtherServer)
+	_, err := inside.CurrentInstance(testContext(t))
+	require.ErrorIs(t, err, ErrOtherServer)
+}
+
+func TestEveryNamePassesTheServerToTmux(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"default", "minime", "my_server-2"} {
+		name, err := ParseServerName(text)
+		require.NoError(t, err)
+		require.Equal(t, []string{"-L", text, "list-panes"}, New(name).arguments("list-panes"))
+	}
+}
+
+func TestBadServerNameIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"", ".", "..", "a/b", "/tmp/socket", "a b", "a\n"} {
+		_, err := ParseServerName(text)
+		require.ErrorIs(t, err, errBadName, "%q", text)
+	}
 }
 
 func TestShowInsideTmuxSwitchesTheClientToThePane(t *testing.T) {
@@ -914,7 +979,7 @@ func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
 func TestShowAndCaptureFailForAnInstanceWithoutPane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	require.ErrorIs(t, insideTmux(server).Show(testContext(t), testInstance), errNoPane)
+	require.ErrorIs(t, server.Show(testContext(t), testInstance), errNoPane)
 	_, err := server.Capture(testContext(t), testInstance)
 	require.ErrorIs(t, err, errNoPane)
 }

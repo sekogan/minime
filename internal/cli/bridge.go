@@ -11,7 +11,6 @@ import (
 
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/store"
-	"github.com/sekogan/minime/internal/tmux"
 )
 
 var (
@@ -49,6 +48,10 @@ func runBridgeCheck(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	server, err := readTmuxServer(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
 	modelStore, err := store.Open(ctx, dataDir)
@@ -56,7 +59,7 @@ func runBridgeCheck(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	pending, err := newTracker(modelStore, dataDir, tmux.New()).PendingInstances(ctx)
+	pending, err := newTracker(modelStore, dataDir, server).PendingInstances(ctx)
 	if err != nil {
 		return err
 	}

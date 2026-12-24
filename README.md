@@ -12,6 +12,7 @@ goals of minime are:
 
 Its command is "mm".
 Each session runs in its own tmux window and in its own curb container.
+The windows are in a tmux server of their own.
 A session can be tied to a Jira ticket.
 
 ## Requirements
@@ -63,6 +64,7 @@ A session can be tied to a Jira ticket.
    | "jira.url" | required. "https://api.atlassian.com/ex/jira/<cloud ID>" |
    | "jira.user" | required. The email of your Atlassian account |
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
+   | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "ticket-session-prompts" | optional. The first messages of new sessions of a ticket |
    | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
@@ -71,6 +73,10 @@ A session can be tied to a Jira ticket.
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
    missing required key and an unknown key.
+
+   End all sessions before you change "tmux.server". "mm" looks for them
+   only on the new server. It would mark them as stopped while they still
+   run.
 
    minime keeps its data in "$XDG_DATA_HOME/minime". If "XDG_DATA_HOME"
    is unset, the data goes to "~/.local/share/minime". The sessions and
@@ -90,6 +96,9 @@ A session can be tied to a Jira ticket.
    set -g status-left-length 40
    ```
 
+   Every tmux server reads this file. "mm tmux setup" does nothing in a
+   server other than the one in the config file.
+
    The second line is optional. By default the tmux status bar cuts a
    session name after 9 characters. A ticket ID with a few key words is
    longer.
@@ -97,7 +106,9 @@ A session can be tied to a Jira ticket.
    "mm tmux setup" puts a counter in front of "status-right". Keep the
    line after any line that sets "status-right".
 
-6. Restart the tmux server.
+6. Run "mm" in a terminal outside tmux. The start of the first session
+   creates the tmux server. If the server of "tmux.server" runs already,
+   restart it first.
 
 7. Optional. Install the timer of the watchers. The section "Watchers"
    explains it.
@@ -108,8 +119,16 @@ A session can be tied to a Jira ticket.
 
 ## Use
 
-- The prefix key and then "j" open the picker. "mm" in a terminal
-  opens it too.
+- "mm" in a terminal outside tmux opens the picker. The chosen session
+  then opens in the same terminal.
+- In the tmux server of "mm" the prefix key and then "j" open the picker
+  too.
+- "tmux -L minime attach" also brings you to the sessions. Use your name in
+  place of "minime" if you set "tmux.server".
+- Inside another tmux server "mm" stops with an error. Run it in a terminal
+  outside tmux.
+- "mm" finds its tmux server through "TMUX_TMPDIR". Use the same value in
+  every terminal, or set it in none.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
 - A pending session waits for its first start. The pending sessions stand
@@ -163,8 +182,9 @@ its prompt or its directory. So use only "{ticket}" in a prompt. Use a
 strict pattern for a part of a directory, such as "[a-z0-9-]+". "mm" does
 not check the text.
 
-While no tmux server runs, the timer does not refresh or start sessions.
-It still reads Jira. So it still adds and removes pending sessions.
+While the tmux server of "mm" does not run, the timer does not refresh or
+start sessions. It still reads Jira. So it still adds and removes pending
+sessions.
 
 systemd does not know the environment of your shell. So the installation
 copies "XDG_CONFIG_HOME", "XDG_DATA_HOME", "TMUX_TMPDIR", "PATH" and
@@ -195,15 +215,20 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Run "mm watcher uninstall" if the timer is installed.
-4. Close every open picker.
-5. Run "mm --version". If it prints a version before 0.10.0, follow
+4. End all sessions if they run in the default tmux server. Older
+   versions started them there. The new version looks for them in the
+   server "minime" and would mark them as stopped while they still run.
+   You can resume them after the update.
+5. Close every open picker.
+6. Run "mm --version". If it prints a version before 0.10.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
-6. Run "make install". Running sessions keep the old binary until they
-   end.
-7. Run "mm store upgrade" if "mm" reports the wrong schema version 2. It
+7. Run "make install". Running sessions keep the old binary until they
+   end. If you did step 4, restart the default tmux server now. Until
+   then it keeps the popup key and the counter of "mm".
+8. Run "mm store upgrade" if "mm" reports the wrong schema version 2. It
    keeps the old database as "model-v2.db" in the data directory.
-8. Run "mm watcher install" if you use the timer.
+9. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -238,8 +263,9 @@ help then, because it prints the new version. Look for these signs:
 
 1. Run "mm watcher uninstall" if the timer is installed. Close every
    open picker and end all sessions.
-2. Run "tmux kill-server". Otherwise the status line of tmux makes a new
-   empty database.
+2. Run "tmux kill-server" and "tmux -L minime kill-server". Use your name
+   in place of "minime" if you set "tmux.server". Otherwise the status
+   line of tmux makes a new empty database.
 3. Move the files of the database away together:
 
    ```

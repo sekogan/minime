@@ -241,6 +241,11 @@ between the refreshes.
 Reason: a hook can be missing. A killed instance fires no hook at all.
 tmux always knows which panes exist.
 
+All instances run in one tmux server. The config file names it. Every
+command passes this name to tmux. The terminal of the caller never
+selects the server. Reason: a refresh on another server sees no panes. It
+would stop the live sessions and remove their bridge directories.
+
 The tmux layout follows the model. "mm" creates the tmux sessions. It
 moves windows to fit the tie of their foreground sessions. The model
 stores nothing about tmux sessions and no ID that tmux assigns. Reason:
@@ -256,6 +261,7 @@ must also not show a window that is gone.
 This breaks the shape:
 
 - a start or a show of an instance without a refresh first
+- a command that uses the tmux server of its terminal
 - a tmux session name stored in the model
 - a pane ID stored in the model
 
