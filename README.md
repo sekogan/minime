@@ -62,7 +62,7 @@ A session can be tied to a Jira ticket.
    |---|---|
    | "jira.url" | required. "https://api.atlassian.com/ex/jira/<cloud ID>" |
    | "jira.user" | required. The email of your Atlassian account |
-   | "jira.token-path" | required. The path of the token file |
+   | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "ticket-session-prompts" | optional. The first messages of new sessions of a ticket |
 

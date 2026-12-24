@@ -49,10 +49,15 @@ func settingsLookup(t *testing.T, content string) func(string) (string, bool) {
 	})
 }
 
+// parseConfigText parses the text with the home directory "/home/user".
+func parseConfigText(text string) (config, error) {
+	return parseConfig(lookupIn(map[string]string{homeVariable: "/home/user"}), []byte(text))
+}
+
 // mustParseConfig returns the config of the text. The text must be valid.
 func mustParseConfig(t *testing.T, text string) config {
 	t.Helper()
-	parsed, err := parseConfig([]byte(text))
+	parsed, err := parseConfigText(text)
 	require.NoError(t, err, "%q", text)
 	return parsed
 }
@@ -153,6 +158,32 @@ ticket-session-prompts:
 	require.Equal(t, prompts, parsed.sessionPrompts, "the list order is the order of the prompts")
 }
 
+func TestTokenPathExpandsOnlyTheHomePrefix(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{
+		"~/secrets/token":     "/home/user/secrets/token",
+		"/secrets/token":      "/secrets/token",
+		"/secrets/~/token":    "/secrets/~/token",
+		"~":                   "~",
+		"~other/token":        "~other/token",
+		"$HOME/secrets/token": "$HOME/secrets/token",
+	} {
+		require.Equal(t, want, mustParseConfig(t, jiraConfigFor(testJiraURL, testJiraUser, path)).jira.TokenPath, path)
+	}
+}
+
+func TestOnlyAPathUnderHomeNeedsTheHomeDirectory(t *testing.T) {
+	t.Parallel()
+	_, err := parseConfig(lookupIn(nil), []byte(jiraConfigText))
+	require.NoError(t, err)
+	content := []byte(jiraConfigFor(testJiraURL, testJiraUser, "~/token"))
+	_, err = parseConfig(lookupIn(nil), content)
+	require.ErrorIs(t, err, errUnsetVariable)
+	require.ErrorContains(t, err, jiraTokenPathKey)
+	_, err = parseConfig(lookupIn(map[string]string{homeVariable: "home/user"}), content)
+	require.ErrorIs(t, err, errRelativeHome)
+}
+
 func TestMissingRequiredKeyIsAnErrorThatNamesIt(t *testing.T) {
 	t.Parallel()
 	for content, key := range map[string]string{
@@ -163,7 +194,7 @@ func TestMissingRequiredKeyIsAnErrorThatNamesIt(t *testing.T) {
 		"jira:\n  url: https://example.com\n  user: \"\"\n  token-path: /home/user/token\n": jiraUserKey,
 		"jira:\n  url: https://example.com\n  user: user@example.com\n  token-path: \"\"\n": jiraTokenPathKey,
 	} {
-		_, err := parseConfig([]byte(content))
+		_, err := parseConfigText(content)
 		require.ErrorIs(t, err, errMissingConfigKey, "%q", content)
 		require.ErrorContains(t, err, key, "%q", content)
 	}
@@ -176,7 +207,7 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 		jiraConfigText + "  unknown: 1\n",
 		jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n    unknown: c\n",
 	} {
-		_, err := parseConfig([]byte(content))
+		_, err := parseConfigText(content)
 		require.ErrorContains(t, err, "unknown", "%q", content)
 	}
 }
@@ -184,7 +215,7 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 func TestEmptyConfigIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{"", "\n", "# only a comment\n"} {
-		_, err := parseConfig([]byte(content))
+		_, err := parseConfigText(content)
 		require.ErrorIs(t, err, errEmptyConfig, "%q", content)
 	}
 }
@@ -192,7 +223,7 @@ func TestEmptyConfigIsAnError(t *testing.T) {
 func TestSecondYAMLDocumentIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, second := range []string{"---\n" + jiraConfigText, "---\nunknown: 1\n", "---\n"} {
-		_, err := parseConfig([]byte(jiraConfigText + second))
+		_, err := parseConfigText(jiraConfigText + second)
 		require.ErrorIs(t, err, errMultipleDocuments, "%q", second)
 	}
 }
@@ -216,11 +247,11 @@ func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
 		"project-masks: [\"*.git\", \"\"]\n",
 		"project-masks: [\"a*b*\"]\n",
 	} {
-		_, err := parseConfig([]byte(jiraConfigText + content))
+		_, err := parseConfigText(jiraConfigText + content)
 		require.ErrorContains(t, err, projectMasksKey, "%q", content)
 	}
 	for _, content := range []string{"project-masks: \"*.git\"\n", "project-masks: {a: b}\n"} {
-		_, err := parseConfig([]byte(jiraConfigText + content))
+		_, err := parseConfigText(jiraConfigText + content)
 		require.ErrorContains(t, err, "cannot unmarshal", "the decoder rejects a value that is not a list: %q", content)
 	}
 }
@@ -235,7 +266,7 @@ func TestBadSessionPromptNamesItsItem(t *testing.T) {
 		"  - name: develop\n    prompt: go;\n",
 		"  - name: a\n    prompt: c\n",
 	} {
-		_, err := parseConfig([]byte(jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n" + item))
+		_, err := parseConfigText(jiraConfigText + "ticket-session-prompts:\n  - name: a\n    prompt: b\n" + item)
 		require.ErrorContains(t, err, ticketSessionPromptKey+"[1]:", "%q", item)
 	}
 }

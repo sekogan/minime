@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -29,6 +30,9 @@ var (
 	defaultDataHomeDir   = filepath.Join(".local", "share")
 	defaultConfigHomeDir = ".config"
 )
+
+// homePrefix starts a path under the home directory.
+const homePrefix = "~/"
 
 // relativeConfigPath is the path of the config file under the config home.
 var relativeConfigPath = filepath.Join("minime", "config.yaml")
@@ -148,6 +152,20 @@ func readHomeDir(lookupEnv func(string) (string, bool)) (string, error) {
 	return homeDir, nil
 }
 
+// expandHome replaces "~" at the start of a path with HOME if the path
+// starts with "~/". The rest of the path stays as it is. Any other path is
+// returned unchanged and does not need HOME.
+func expandHome(lookupEnv func(string) (string, bool), path string) (string, error) {
+	if !strings.HasPrefix(path, homePrefix) {
+		return path, nil
+	}
+	homeDir, err := readHomeDir(lookupEnv)
+	if err != nil {
+		return "", err
+	}
+	return homeDir + strings.TrimPrefix(path, "~"), nil
+}
+
 // readConfig reads and checks the config file. A missing file is an
 // error. Every error names the path of the file.
 func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
@@ -159,7 +177,7 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("read the config file: %w", err)
 	}
-	parsed, err := parseConfig(content)
+	parsed, err := parseConfig(lookupEnv, content)
 	if err != nil {
 		return config{}, fmt.Errorf("config file %s: %w", path, err)
 	}
@@ -170,8 +188,9 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 // content must hold exactly one YAML document. An unknown key is an
 // error. So is a missing required key. Without the key "project-masks"
 // the masks are defaultProjectMasks. An empty list gives no masks. A bad
-// mask and a bad session prompt are errors.
-func parseConfig(content []byte) (config, error) {
+// mask and a bad session prompt are errors. A path that starts with "~/"
+// needs HOME.
+func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
 	var document configDocument
@@ -198,6 +217,11 @@ func parseConfig(content []byte) (config, error) {
 			return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, required.key)
 		}
 	}
+	jira := document.Jira
+	jira.TokenPath, err = expandHome(lookupEnv, jira.TokenPath)
+	if err != nil {
+		return config{}, fmt.Errorf("%s: %w", jiraTokenPathKey, err)
+	}
 	masks, err := parseProjectMasks(document.ProjectMasks)
 	if err != nil {
 		return config{}, err
@@ -206,7 +230,7 @@ func parseConfig(content []byte) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	return config{jira: document.Jira, projectMasks: masks, sessionPrompts: prompts}, nil
+	return config{jira: jira, projectMasks: masks, sessionPrompts: prompts}, nil
 }
 
 func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {

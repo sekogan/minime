@@ -12,8 +12,9 @@
 #  user: user@example.com
 #  # The path of a file with a Jira API token. Create a token with
 #  # scopes. The scope "read:jira-work" is enough. Only you should be
-#  # able to read the file.
-#  token-path: /home/user/.config/minime/jira-token
+#  # able to read the file. "~/" at the start stands for your home
+#  # directory.
+#  token-path: ~/.config/minime/jira-token
 
 # Optional. The project masks, in order. The picker shows the project of
 # each session. The project comes from the last part of the session

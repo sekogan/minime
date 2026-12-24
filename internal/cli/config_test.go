@@ -100,7 +100,7 @@ func TestConfigInitTakesNoArguments(t *testing.T) {
 
 func TestExampleConfigNeedsTheJiraKeys(t *testing.T) {
 	t.Parallel()
-	_, err := parseConfig(exampleConfig)
+	_, err := parseConfigText(string(exampleConfig))
 	require.ErrorIs(t, err, errMissingConfigKey)
 	require.ErrorContains(t, err, jiraURLKey)
 }
