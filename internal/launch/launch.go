@@ -107,7 +107,7 @@ type Windows interface {
 // Window describes the window of a new instance.
 type Window struct {
 	InstanceID model.InstanceID
-	// TicketID names the tmux session of the window. NoTicket means a free
+	// TicketID selects the tmux session of the window. NoTicket means a free
 	// session.
 	TicketID model.TicketID
 	WorkDir  string

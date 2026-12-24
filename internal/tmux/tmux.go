@@ -1,9 +1,11 @@
 // Package tmux drives a tmux server. It runs the "tmux" program.
 //
 // Each window of an instance has a tag. The tag is the pane option
-// "@minime-instance". It holds the instance ID. The windows of a ticket
-// are in the tmux session that the ticket ID names. The windows of free
-// sessions are in the tmux session "free".
+// "@minime-instance". It holds the instance ID. The pane option
+// "@minime-ticket" records the ticket for which this package placed the
+// window. It is empty for a free session. The windows of the ticket
+// PROJ-1234 go to the tmux session "mm-PROJ-1234". The windows of free
+// sessions go to the tmux session "mm-free".
 package tmux
 
 import (
@@ -24,7 +26,10 @@ const (
 	tmuxProgram           = "tmux"
 	tagOption             = "@minime-instance"
 	tagArgument           = "'#{" + tagOption + "}'"
-	freeSessionName       = "free"
+	ticketOption          = "@minime-ticket"
+	ticketFormat          = "#{" + ticketOption + "}"
+	sessionNamePrefix     = "mm-"
+	freeSessionName       = sessionNamePrefix + "free"
 	placeholderWindowName = "minime-placeholder"
 	placeholderCommand    = "cat"
 	windowNameFormat      = "#{pane_title}"
@@ -141,8 +146,8 @@ func NewOnSocket(socketPath string) (*Server, error) {
 // Window describes a window to open for an instance.
 type Window struct {
 	InstanceID model.InstanceID
-	// TicketID names the tmux session of the window. NoTicket means the
-	// tmux session "free".
+	// TicketID selects the tmux session of the window. NoTicket means the
+	// tmux session of the free sessions.
 	TicketID model.TicketID
 	WorkDir  string
 	// Command is the program and its arguments. The window has no shell
@@ -156,6 +161,8 @@ type Pane struct {
 	// tmux server ends.
 	ID          string
 	SessionName string
+	// TicketID is the recorded ticket of the window.
+	TicketID model.TicketID
 	// IsDead is true when the command of the pane ended with an error.
 	IsDead bool
 	// IsVisible is true when an attached client shows the window of the pane.
@@ -164,13 +171,13 @@ type Pane struct {
 
 // OpenWindow opens a window for the instance in the tmux session of its
 // ticket. It creates the tmux session if it does not exist. It tags the
-// pane. The pane starts in the work directory. A work directory that is
-// missing or not a directory is an error. The window stays open as a
-// dead pane if its command fails. tmux then scrolls the top row of the
-// pane out of view. The name of the window follows the
-// title of its pane. A tmux session that it creates switches its client
-// to another tmux session when its last window closes. A pane that carries
-// the tag already is an error, also when it is dead.
+// pane and records the ticket. The pane starts in the work directory. A
+// work directory that is missing or not a directory is an error. The
+// window stays open as a dead pane if its command fails. tmux then
+// scrolls the top row of the pane out of view. The name of the window
+// follows the title of its pane. A tmux session that it creates switches
+// its client to another tmux session when its last window closes. A pane
+// that carries the tag already is an error, also when it is dead.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	err := checkName(window.InstanceID, errBadInstance)
 	if err != nil {
@@ -220,6 +227,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	}
 	commands = append(commands,
 		[]string{"set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed"},
+		[]string{"set-option", "-p", "-t", windowTarget, ticketOption, string(window.TicketID)},
 		[]string{"set-option", "-p", "-t", windowTarget, tagOption, string(window.InstanceID)},
 		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat},
 		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename", "on"},
@@ -236,7 +244,7 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 	}
 	output, err := s.run(ctx, "list-panes", "-a",
 		"-f", "#{==:#{"+tagOption+"},"+string(instanceID)+"}",
-		"-F", "#{pane_id} #{pane_dead} #{window_active} #{session_attached} #{session_name}")
+		"-F", "#{pane_id} #{pane_dead} #{window_active} #{session_attached} "+ticketFormat+" #{session_name}")
 	if errors.Is(err, errNoServer) {
 		return Pane{}, false, nil
 	}
@@ -251,30 +259,31 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 	default:
 		return Pane{}, false, fmt.Errorf("%w %q: %q", errSharedTag, instanceID, lines)
 	}
-	fields := strings.SplitN(lines[0], fieldSeparator, 5)
-	if len(fields) != 5 {
+	fields := strings.SplitN(lines[0], fieldSeparator, 6)
+	if len(fields) != 6 {
 		return Pane{}, false, fmt.Errorf("%w: %q", errBadOutput, lines[0])
 	}
 	return Pane{
 		ID:          fields[0],
 		IsDead:      fields[1] == flagTrue,
 		IsVisible:   fields[2] == flagTrue && fields[3] != "0",
-		SessionName: fields[4],
+		TicketID:    model.TicketID(fields[4]),
+		SessionName: fields[5],
 	}, true, nil
 }
 
 // LiveInstances returns each instance whose tagged pane is not dead. The
-// value is the ticket whose tmux session holds the window. It is NoTicket
-// for the tmux session "free". The name of any other tmux session counts
-// as a ticket ID. LiveInstances returns none if no tmux server runs.
+// value is the recorded ticket of the window. It does not depend on the
+// tmux session that holds the window. It is NoTicket for a window without a
+// recorded ticket. LiveInstances returns none if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
-	sessionNames, err := s.livePaneValues(ctx, "#{session_name}")
+	recordedTickets, err := s.livePaneValues(ctx, ticketFormat)
 	if err != nil {
 		return nil, err
 	}
-	tickets := make(map[model.InstanceID]model.TicketID, len(sessionNames))
-	for instanceID, name := range sessionNames {
-		tickets[instanceID] = ticketIDFromSessionName(name)
+	tickets := make(map[model.InstanceID]model.TicketID, len(recordedTickets))
+	for instanceID, ticketID := range recordedTickets {
+		tickets[instanceID] = model.TicketID(ticketID)
 	}
 	return tickets, nil
 }
@@ -328,16 +337,24 @@ func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bo
 }
 
 // MoveToTicket moves the window of the instance into the tmux session of
-// the ticket. NoTicket means the tmux session "free". It creates the tmux
-// session if it does not exist. It does nothing if the window is there
-// already or if no pane carries the tag.
+// the ticket and records the ticket. The window can come from any tmux
+// session. NoTicket means the tmux session of the free sessions.
+// MoveToTicket creates the tmux session if it does not exist. A failed move
+// records nothing. MoveToTicket does nothing if the ticket is recorded
+// already, wherever the window is. It also does nothing if no pane carries
+// the tag.
 func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
 	sessionName, err := sessionNameFromTicketID(ticketID)
 	if err != nil {
 		return err
 	}
 	pane, found, err := s.FindPane(ctx, instanceID)
-	if err != nil || !found || pane.SessionName == sessionName {
+	if err != nil || !found || pane.TicketID == ticketID {
+		return err
+	}
+	recordArgs := []string{"set-option", "-p", "-t", pane.ID, ticketOption, string(ticketID)}
+	if pane.SessionName == sessionName {
+		_, err = s.run(ctx, recordArgs...)
 		return err
 	}
 	hasSession, err := s.hasSession(ctx, sessionName)
@@ -347,13 +364,13 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 	target := sessionTarget(sessionName)
 	moveArgs := []string{"move-window", "-d", "-s", pane.ID, "-t", target}
 	if hasSession {
-		_, err = s.run(ctx, moveArgs...)
-		return err
+		return s.runSequence(ctx, [][]string{moveArgs, recordArgs})
 	}
 	return s.runSequence(ctx, [][]string{
 		{"new-session", "-d", "-s", sessionName, "-n", placeholderWindowName, placeholderCommand},
 		{"set-option", "-t", target, "detach-on-destroy", "off"},
 		moveArgs,
+		recordArgs,
 		{"kill-window", "-t", target + "=" + placeholderWindowName},
 	})
 }
@@ -634,14 +651,7 @@ func sessionNameFromTicketID(ticketID model.TicketID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return string(ticketID), nil
-}
-
-func ticketIDFromSessionName(name string) model.TicketID {
-	if name == freeSessionName {
-		return model.NoTicket
-	}
-	return model.TicketID(name)
+	return sessionNamePrefix + string(ticketID), nil
 }
 
 func sessionTarget(name string) string {

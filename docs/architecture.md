@@ -246,12 +246,16 @@ command passes this name to tmux. The terminal of the caller never
 selects the server. Reason: a refresh on another server sees no panes. It
 would stop the live sessions and remove their bridge directories.
 
-The tmux layout follows the model. "mm" creates the tmux sessions. It
-moves windows to fit the tie of their foreground sessions. The model
-stores nothing about tmux sessions and no ID that tmux assigns. Reason:
-the tmux layout follows from the ties of the sessions. A stored copy of
-it could differ from tmux. An ID that tmux assigns is not stable across
-a restart of the tmux server.
+"mm" creates the tmux sessions and places the windows by the ties of
+their foreground sessions. It moves a window only when the ticket of the
+foreground session changes. A window that the user moved stays there
+until then. Reason: the user may arrange the windows by hand. "mm" must
+not undo that.
+
+tmux records for which ticket "mm" placed a window. The model stores
+nothing about tmux sessions and no ID that tmux assigns. Reason: a stored
+copy of the layout could differ from tmux. An ID that tmux assigns is not
+stable across a restart of the tmux server.
 
 A command that starts, resumes or shows an instance refreshes the
 model first. The timer does not replace this refresh. Reason: the stored
@@ -262,6 +266,7 @@ This breaks the shape:
 
 - a start or a show of an instance without a refresh first
 - a command that uses the tmux server of its terminal
+- a move of a window whose ticket did not change
 - a tmux session name stored in the model
 - a pane ID stored in the model
 

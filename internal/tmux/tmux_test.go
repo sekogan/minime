@@ -24,6 +24,8 @@ const (
 	otherInstance      = model.InstanceID("m2x7")
 	testTicket         = model.TicketID("PROJ-1234")
 	otherTicket        = model.TicketID("PROJ-5678")
+	testSessionName    = "mm-PROJ-1234"
+	otherSessionName   = "mm-PROJ-5678"
 	baseSessionName    = "base"
 	showMarker         = "minime-tmux-show"
 	showResultFileName = "show-result"
@@ -232,9 +234,9 @@ func TestCommandArgumentThatEndsInASeparatorReachesTheProgramUnchanged(t *testin
 		for _, window := range []string{"first", "second"} {
 			instanceID := model.InstanceID(fmt.Sprintf("%s-%d", window, index))
 			server.requireArgumentsArrive(instanceID, ticketID, []string{argument, "between", argument})
-			require.Equal(t, string(ticketID), server.pane(instanceID).SessionName, "%q", argument)
+			require.Equal(t, "mm-"+string(ticketID), server.pane(instanceID).SessionName, "%q", argument)
 		}
-		require.Equal(t, 2, server.windowCount(string(ticketID)), "%q", argument)
+		require.Equal(t, 2, server.windowCount("mm-"+string(ticketID)), "%q", argument)
 	}
 }
 
@@ -281,9 +283,9 @@ func TestWindowsOfOneTicketShareTheTmuxSessionOfTheTicket(t *testing.T) {
 	server.open(testInstance, testTicket, longCommand...)
 	server.open(otherInstance, testTicket, longCommand...)
 
-	require.Equal(t, string(testTicket), server.pane(testInstance).SessionName)
-	require.Equal(t, string(testTicket), server.pane(otherInstance).SessionName)
-	require.Equal(t, 2, server.windowCount(string(testTicket)))
+	require.Equal(t, testSessionName, server.pane(testInstance).SessionName)
+	require.Equal(t, testSessionName, server.pane(otherInstance).SessionName)
+	require.Equal(t, 2, server.windowCount(testSessionName))
 
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
@@ -297,7 +299,7 @@ func TestOpenWindowSetsItsOptionsOnlyOnItsOwnWindowAndSession(t *testing.T) {
 	pane := server.pane(testInstance)
 
 	require.Equal(t, "failed", server.tmux("show-options", "-w", "-v", "-t", pane.ID, "remain-on-exit"))
-	require.Equal(t, "off", server.tmux("show-options", "-v", "-t", sessionTarget(string(testTicket)), "detach-on-destroy"))
+	require.Equal(t, "off", server.tmux("show-options", "-v", "-t", sessionTarget(testSessionName), "detach-on-destroy"))
 	require.Empty(t, server.tmux("show-options", "-v", "-t", sessionTarget(baseSessionName), "detach-on-destroy"))
 	require.Empty(t, server.tmux("show-options", "-w", "-v", "-t", sessionTarget(baseSessionName), "remain-on-exit"))
 	require.Equal(t, "on", server.tmux("show-options", "-g", "-v", "detach-on-destroy"))
@@ -397,7 +399,7 @@ func TestCommandThatEndsWellClosesItsWindow(t *testing.T) {
 	require.Equal(t, map[model.InstanceID]model.TicketID{otherInstance: model.NoTicket}, live)
 }
 
-func TestLiveInstancesTellWhereEachWindowIs(t *testing.T) {
+func TestLiveInstancesReturnTheRecordedTicketWhereverTheWindowIs(t *testing.T) {
 	t.Parallel()
 	const elsewhere = "my own windows"
 	server := startServer(t)
@@ -406,13 +408,15 @@ func TestLiveInstancesTellWhereEachWindowIs(t *testing.T) {
 	server.open("p5w2", testTicket, longCommand...)
 	server.tmux("new-session", "-d", "-s", elsewhere, placeholderCommand)
 	server.tmux("move-window", "-d", "-s", server.pane("p5w2").ID, "-t", sessionTarget(elsewhere))
+	server.tmux("set-option", "-p", "-t", sessionTarget(elsewhere), tagOption, "q8r1")
 
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
 	require.Equal(t, map[model.InstanceID]model.TicketID{
 		testInstance:  model.NoTicket,
 		otherInstance: testTicket,
-		"p5w2":        elsewhere,
+		"p5w2":        testTicket,
+		"q8r1":        model.NoTicket,
 	}, live)
 }
 
@@ -439,12 +443,12 @@ func TestMoveToTicketCreatesTheTmuxSessionAndKeepsTheProgram(t *testing.T) {
 		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
 		after := server.pane(testInstance)
 		require.Equal(t, before.ID, after.ID)
-		require.Equal(t, string(testTicket), after.SessionName)
+		require.Equal(t, testSessionName, after.SessionName)
 		require.False(t, after.IsDead)
 		require.Equal(t, pid, server.tmux("display-message", "-p", "-t", after.ID, "#{pane_pid}"))
-		require.Equal(t, 1, server.windowCount(string(testTicket)))
+		require.Equal(t, 1, server.windowCount(testSessionName))
 	}
-	require.Equal(t, "off", server.tmux("show-options", "-v", "-t", sessionTarget(string(testTicket)), "detach-on-destroy"))
+	require.Equal(t, "off", server.tmux("show-options", "-v", "-t", sessionTarget(testSessionName), "detach-on-destroy"))
 }
 
 func TestMoveToTicketJoinsAnExistingTmuxSession(t *testing.T) {
@@ -454,11 +458,78 @@ func TestMoveToTicketJoinsAnExistingTmuxSession(t *testing.T) {
 	server.open(otherInstance, otherTicket, longCommand...)
 
 	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, otherTicket))
-	require.Equal(t, string(otherTicket), server.pane(testInstance).SessionName)
-	require.Equal(t, 2, server.windowCount(string(otherTicket)))
+	require.Equal(t, otherSessionName, server.pane(testInstance).SessionName)
+	require.Equal(t, 2, server.windowCount(otherSessionName))
 
 	require.NoError(t, server.MoveToTicket(testContext(t), otherInstance, model.NoTicket))
 	require.Equal(t, freeSessionName, server.pane(otherInstance).SessionName)
+}
+
+func TestWindowThatTheUserMovedStaysUntilItsTicketChanges(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "my own windows"
+	server := startServer(t)
+	server.tmux("new-session", "-d", "-s", elsewhere, placeholderCommand)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, model.NoTicket, longCommand...)
+	for _, step := range []struct {
+		instanceID model.InstanceID
+		current    model.TicketID
+		next       model.TicketID
+		wantName   string
+	}{
+		{instanceID: testInstance, current: testTicket, next: model.NoTicket, wantName: freeSessionName},
+		{instanceID: otherInstance, current: model.NoTicket, next: testTicket, wantName: testSessionName},
+		{instanceID: otherInstance, current: testTicket, next: otherTicket, wantName: otherSessionName},
+	} {
+		server.tmux("move-window", "-d", "-s", server.pane(step.instanceID).ID, "-t", sessionTarget(elsewhere))
+		require.NoError(t, server.MoveToTicket(testContext(t), step.instanceID, step.current))
+		require.Equal(t, elsewhere, server.pane(step.instanceID).SessionName)
+
+		require.NoError(t, server.MoveToTicket(testContext(t), step.instanceID, step.next))
+		require.Equal(t, step.wantName, server.pane(step.instanceID).SessionName)
+		require.Equal(t, step.next, server.pane(step.instanceID).TicketID)
+	}
+}
+
+func TestWindowStaysInATmuxSessionThatTheUserRenamed(t *testing.T) {
+	t.Parallel()
+	const renamed = "my name"
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	server.tmux("rename-session", "-t", sessionTarget(testSessionName), renamed)
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+	require.Equal(t, renamed, server.pane(testInstance).SessionName)
+}
+
+func TestMoveToTicketOnlyRecordsTheTicketOfAWindowInTheRightPlace(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, otherTicket, longCommand...)
+	server.tmux("move-window", "-d", "-s", server.pane(testInstance).ID, "-t", sessionTarget(otherSessionName)+"7")
+
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, otherTicket))
+	pane := server.pane(testInstance)
+	require.Equal(t, otherTicket, pane.TicketID)
+	require.Equal(t, "7", server.tmux("display-message", "-p", "-t", pane.ID, "#{window_index}"))
+}
+
+func TestFailedMoveRecordsNoTicket(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	server.tmux("set-option", "-s", "command-alias[100]", "move-window=has-session -t =missing: ; move-window")
+
+	require.ErrorContains(t, server.MoveToTicket(testContext(t), testInstance, testTicket), "missing")
+	pane := server.pane(testInstance)
+	require.Equal(t, model.NoTicket, pane.TicketID)
+	require.Equal(t, freeSessionName, pane.SessionName)
+
+	server.tmux("set-option", "-s", "-u", "command-alias[100]")
+	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+	require.Equal(t, testSessionName, server.pane(testInstance).SessionName)
 }
 
 func TestMoveToTicketOfAnInstanceWithoutPaneDoesNothing(t *testing.T) {
@@ -466,7 +537,7 @@ func TestMoveToTicketOfAnInstanceWithoutPaneDoesNothing(t *testing.T) {
 	server := startServer(t)
 	require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
 	require.Contains(t, server.tmux("list-sessions", "-F", "#{session_name}"), baseSessionName)
-	require.NotContains(t, server.tmux("list-sessions", "-F", "#{session_name}"), string(testTicket))
+	require.NotContains(t, server.tmux("list-sessions", "-F", "#{session_name}"), testSessionName)
 }
 
 func TestMoveToTicketDoesNotWaitForAHookJob(t *testing.T) {
@@ -984,7 +1055,7 @@ func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
 	}, waitTimeout, waitInterval, "the terminal of the caller attaches to the pane")
 	require.True(t, isVisible(t, server, testInstance))
 
-	server.tmux("detach-client", "-s", sessionTarget(string(testTicket)))
+	server.tmux("detach-client", "-s", sessionTarget(testSessionName))
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(resultPath)
 		return err == nil

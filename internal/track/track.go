@@ -62,15 +62,16 @@ type Panes interface {
 	// IsRunning reports whether the tmux server answers.
 	IsRunning(ctx context.Context) (bool, error)
 	// LiveInstances returns each instance that has a pane that is not
-	// dead. The value is the ticket whose tmux session holds the window.
-	// It is NoTicket for the tmux session of the free sessions. A window
-	// in any other place has a value that fits no session.
+	// dead. The value is the ticket for which the window was opened or last
+	// moved by MoveToTicket. It is NoTicket for a free session. A move by
+	// the user does not change it.
 	LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error)
 	// IsVisible reports whether an attached client shows the window of
 	// the instance now.
 	IsVisible(ctx context.Context, instanceID model.InstanceID) (bool, error)
 	// MoveToTicket moves the window of the instance into the tmux
-	// session of the ticket. It is safe to repeat.
+	// session of the ticket. It does nothing if LiveInstances returns this
+	// ticket for the instance already. It is safe to repeat.
 	MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error
 }
 
@@ -102,8 +103,9 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. A session whose instance has no live pane becomes stopped.
 // A live instance without a session gets the last session of its log back
-// if that session is not live. Then Refresh moves each live window that is
-// not in the tmux session that fits its foreground session. It removes
+// if that session is not live. Then Refresh moves each live window whose
+// foreground session has another ticket than at the last move or at the
+// start. A window that the user moved stays there until then. Refresh removes
 // each instance without a live pane from the model and removes its bridge
 // directory. It reads only the logs of instances that the model holds. An
 // instance without a session is one of them.
@@ -325,8 +327,8 @@ func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.Instanc
 	return events, next, nil
 }
 
-// misplacedWindows returns the instances whose window is not in the tmux
-// session that fits the foreground session. The value is the ticket of
+// misplacedWindows returns the instances whose window was placed for another
+// ticket than the one of the foreground session. The value is the ticket of
 // that session.
 func misplacedWindows(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID) (map[model.InstanceID]model.TicketID, error) {
 	misplaced := map[model.InstanceID]model.TicketID{}

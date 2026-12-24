@@ -100,7 +100,7 @@ A session can be tied to a Jira ticket.
    server other than the one in the config file.
 
    The second line is optional. By default the tmux status bar cuts a
-   session name after 9 characters. A ticket ID with a few key words is
+   session name after 9 characters. A name such as "mm-PROJ-1234" is
    longer.
 
    "mm tmux setup" puts a counter in front of "status-right". Keep the
@@ -215,17 +215,18 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Run "mm watcher uninstall" if the timer is installed.
-4. End all sessions if they run in the default tmux server. Older
-   versions started them there. The new version looks for them in the
-   server "minime" and would mark them as stopped while they still run.
-   You can resume them after the update.
+4. End all sessions. Older versions use other names for the tmux
+   sessions. The new version does not sort the old windows into the new
+   tmux sessions. Versions before 0.12.0 also started the sessions in the
+   default tmux server. The new version would mark those as stopped while
+   they still run. You can resume all sessions after the update.
 5. Close every open picker.
 6. Run "mm --version". If it prints a version before 0.11.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
-7. Run "make install". Running sessions keep the old binary until they
-   end. If you did step 4, restart the default tmux server now. Until
-   then it keeps the popup key and the counter of "mm".
+7. Run "make install". If your old version is before 0.12.0, restart the
+   default tmux server now. Until then it keeps the popup key and the
+   counter of "mm".
 8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
