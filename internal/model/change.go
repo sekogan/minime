@@ -22,16 +22,48 @@ func NewSession(sessionID SessionID, workDir string, ticketID TicketID, name str
 	return session, instance, nil
 }
 
+// NewPendingSession returns a session that waits for its first start. It
+// has no instance. The name and the initial prompt can be empty.
+func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, name, initialPrompt string, now time.Time) (Session, error) {
+	switch {
+	case sessionID == "":
+		return Session{}, fmt.Errorf("%w: session ID", ErrMissingInput)
+	case workDir == "":
+		return Session{}, fmt.Errorf("%w: work directory", ErrMissingInput)
+	}
+	session := Session{ID: sessionID, TicketID: ticketID, WorkDir: workDir, Name: name, InitialPrompt: initialPrompt}
+	session.setState(StatePending, now)
+	return session, nil
+}
+
+// StartPending runs the pending session in a new instance and returns the
+// instance. The session is its foreground session. The session counts as
+// seen from now on. A session in any other state is an error that wraps
+// ErrInvalidSession.
+func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, error) {
+	if instanceID == "" {
+		return Instance{}, fmt.Errorf("%w: instance ID", ErrMissingInput)
+	}
+	if s.State != StatePending {
+		return Instance{}, fmt.Errorf("%w %q: %s and not pending", ErrInvalidSession, s.ID, s.State)
+	}
+	return s.start(instanceID, now), nil
+}
+
 // Resume runs the stopped session in a new instance and returns the
 // instance. The session is its foreground session. The user sees the
 // session from now on. A session that has an instance is an error that
-// wraps ErrInUse.
+// wraps ErrInUse. A pending session is an error that wraps
+// ErrInvalidSession.
 func (s *Session) Resume(instanceID InstanceID, now time.Time) (Instance, error) {
 	if instanceID == "" {
 		return Instance{}, fmt.Errorf("%w: instance ID", ErrMissingInput)
 	}
 	if s.IsLive() {
 		return Instance{}, fmt.Errorf("session %q: %w: instance %q runs it", s.ID, ErrInUse, s.InstanceID)
+	}
+	if s.State == StatePending {
+		return Instance{}, fmt.Errorf("%w %q: a pending session cannot resume", ErrInvalidSession, s.ID)
 	}
 	return s.start(instanceID, now), nil
 }

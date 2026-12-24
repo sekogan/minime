@@ -6,25 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/sekogan/minime/internal/model"
 )
 
 const (
-	ticketColumns   = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0)`
+	ticketColumns   = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0), coalesce(t.created_at, 0)`
 	instanceColumns = `i.id, i.log_offset, coalesce(i.foreground_session_id, '')`
 	// sessionColumns hold no NULL. So they also fit a LEFT JOIN that finds
 	// no session.
 	sessionColumns = `coalesce(s.id, ''), coalesce(s.ticket_id, ''), coalesce(s.work_dir, ''), coalesce(s.name, ''),
   coalesce(s.prompt_head, ''), coalesce(s.state, ''), coalesce(s.state_since, 0),
   coalesce(s.state_before_dialog, ''), coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
-  coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0)`
+  coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, '')`
 
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`
 	selectForegroundSession = `SELECT ` + sessionColumns + `
 FROM instances i JOIN sessions s ON s.id = i.foreground_session_id WHERE i.id = ?`
 	selectLiveSessions = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.instance_id IS NOT NULL ORDER BY s.id`
-	selectSummaries    = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0)
+	selectSummaries    = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0), coalesce(t.created_at, 0)
 FROM sessions s LEFT JOIN tickets t ON t.id = s.ticket_id ORDER BY s.id`
 
 	selectInstanceByID = `SELECT ` + instanceColumns + ` FROM instances i WHERE i.id = ?`
@@ -39,6 +40,7 @@ FROM tickets t LEFT JOIN sessions s ON s.ticket_id = t.id GROUP BY t.id ORDER BY
 	selectWorkDirs = `SELECT work_dir, coalesce(ticket_id, ''), max(state_since)
 FROM sessions GROUP BY work_dir, ticket_id ORDER BY work_dir, ticket_id`
 	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
+	selectSyncedAt       = `SELECT synced_at FROM watchers WHERE name = ?`
 )
 
 // SessionByID returns the session with this ID. An unknown ID is an error
@@ -78,14 +80,14 @@ func (s *Store) LiveSessions(ctx context.Context) ([]model.Session, error) {
 	return sessions, err
 }
 
-// SessionSummaries returns all sessions with the priority of their
-// tickets, ordered by ID.
+// SessionSummaries returns all sessions with the priority and the creation
+// time of their tickets, ordered by ID.
 func (s *Store) SessionSummaries(ctx context.Context) ([]model.SessionSummary, error) {
 	var summaries []model.SessionSummary
 	err := s.readEach(ctx, selectSummaries, nil, func(result *sql.Rows) error {
 		var row sessionRow
-		var ticketPriority int64
-		err := result.Scan(append(row.columns(), &ticketPriority)...)
+		var ticketPriority, ticketCreatedAt int64
+		err := result.Scan(append(row.columns(), &ticketPriority, &ticketCreatedAt)...)
 		if err != nil {
 			return err
 		}
@@ -97,7 +99,11 @@ func (s *Store) SessionSummaries(ctx context.Context) ([]model.SessionSummary, e
 		if err != nil {
 			return fmt.Errorf("ticket %q: %w", row.ticketID, err)
 		}
-		summaries = append(summaries, model.SessionSummary{Session: session, TicketPriority: priority})
+		summaries = append(summaries, model.SessionSummary{
+			Session:         session,
+			TicketPriority:  priority,
+			TicketCreatedAt: optionalTimeFromMillis(ticketCreatedAt),
+		})
 		return nil
 	})
 	return summaries, err
@@ -240,6 +246,20 @@ func (s *Store) TranscriptTail(ctx context.Context, sessionID model.SessionID) (
 		return nil, s.withPath(fmt.Errorf("transcript tail of session %q: %w", sessionID, err))
 	}
 	return tail, nil
+}
+
+// SyncedAt returns the time of the last successful sync of the watcher. A
+// watcher without one is an error that wraps model.ErrNotFound.
+func (s *Store) SyncedAt(ctx context.Context, watcherName string) (time.Time, error) {
+	var syncedAt int64
+	err := s.conn.QueryRowContext(ctx, selectSyncedAt, watcherName).Scan(&syncedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, fmt.Errorf("last sync of watcher %q: %w", watcherName, model.ErrNotFound)
+	}
+	if err != nil {
+		return time.Time{}, s.withPath(err)
+	}
+	return timeFromMillis(syncedAt), nil
 }
 
 func (s *Store) readSession(ctx context.Context, query, id string) (model.Session, error) {

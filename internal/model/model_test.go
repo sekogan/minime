@@ -284,6 +284,97 @@ func TestValidateRejectsASessionWhoseFieldsDoNotFit(t *testing.T) {
 	}
 }
 
+func newPendingSession(t *testing.T, ticketID TicketID) Session {
+	t.Helper()
+	session, err := NewPendingSession(sessionA, workDirA, ticketID, "given", "do it", at(1))
+	require.NoError(t, err)
+	return session
+}
+
+func TestValidateRejectsAPendingSessionWhoseFieldsDoNotFit(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, newPendingSession(t, NoTicket).Validate())
+	for name, change := range map[string]func(*Session){
+		"with an instance":         func(s *Session) { s.InstanceID = instanceA },
+		"without a work directory": func(s *Session) { s.WorkDir = "" },
+		"after a stop in a turn":   func(s *Session) { s.HasStoppedDuringTurn = true },
+		"with an open dialog":      func(s *Session) { s.StateBeforeDialog = StateWorking },
+	} {
+		session := newPendingSession(t, NoTicket)
+		change(&session)
+		require.ErrorIs(t, session.Validate(), ErrInvalidSession, name)
+	}
+}
+
+func TestNewPendingSessionRejectsMissingInput(t *testing.T) {
+	t.Parallel()
+	_, err := NewPendingSession("", workDirA, NoTicket, "", "", at(1))
+	require.ErrorIs(t, err, ErrMissingInput)
+	_, err = NewPendingSession(sessionA, "", NoTicket, "", "", at(1))
+	require.ErrorIs(t, err, ErrMissingInput)
+}
+
+func TestPendingSessionIsNotLiveAndNeedsNoAttention(t *testing.T) {
+	t.Parallel()
+	pending := newPendingSession(t, NoTicket)
+	require.False(t, pending.IsLive())
+	require.False(t, pending.IsUnread())
+	require.Equal(t, AttentionCounts{}, CountAttention([]Session{pending}))
+}
+
+func TestStartedPendingSessionKeepsItsData(t *testing.T) {
+	t.Parallel()
+	session := newPendingSession(t, ticketA)
+	_, err := session.StartPending("", at(2))
+	require.ErrorIs(t, err, ErrMissingInput)
+	want := session
+	want.State, want.StateSince, want.LastSeenAt, want.InstanceID = StateReady, at(2), at(2), instanceA
+	instance, err := session.StartPending(instanceA, at(2))
+	require.NoError(t, err)
+	require.Equal(t, want, session)
+	require.NoError(t, session.Validate())
+	require.Equal(t, Instance{ID: instanceA, ForegroundSessionID: sessionA}, instance)
+}
+
+func TestOnlyAPendingSessionStartsAsPendingAndItDoesNotResume(t *testing.T) {
+	t.Parallel()
+	for _, session := range []Session{newSession(sessionA, ""), newSession(sessionA, instanceA)} {
+		before := session
+		_, err := session.StartPending(instanceB, at(2))
+		require.ErrorIs(t, err, ErrInvalidSession)
+		require.Equal(t, before, session)
+	}
+	pending := newPendingSession(t, NoTicket)
+	before := pending
+	_, err := pending.Resume(instanceB, at(2))
+	require.ErrorIs(t, err, ErrInvalidSession)
+	require.Equal(t, before, pending)
+}
+
+func TestPendingSessionsStartByPriorityAndThenByAge(t *testing.T) {
+	t.Parallel()
+	summary := func(id SessionID, own, ticket Priority, pendingSince, ticketCreatedAt time.Time) SessionSummary {
+		session := newPendingSession(t, NoTicket)
+		session.ID, session.Priority, session.StateSince = id, own, pendingSince
+		return SessionSummary{Session: session, TicketPriority: ticket, TicketCreatedAt: ticketCreatedAt}
+	}
+	pending := PendingSessions([]SessionSummary{
+		summary("minor", NoPriority, PriorityMinor, at(0), at(0)),
+		summary("new ticket", NoPriority, PriorityMajor, at(10), at(9)),
+		summary("no ticket time", NoPriority, NoPriority, at(8), time.Time{}),
+		{Session: newSession("live", instanceA), TicketPriority: PriorityBlocker},
+		{Session: newSession("stopped", ""), TicketPriority: PriorityBlocker},
+		summary("old ticket", NoPriority, PriorityMajor, at(20), at(7)),
+		summary("own blocker", PriorityBlocker, NoPriority, at(30), time.Time{}),
+		summary("ticket beats own", PriorityBlocker, PriorityCritical, at(1), at(1)),
+	})
+	var ids []SessionID
+	for _, summary := range pending {
+		ids = append(ids, summary.Session.ID)
+	}
+	require.Equal(t, []SessionID{"own blocker", "ticket beats own", "old ticket", "no ticket time", "new ticket", "minor"}, ids)
+}
+
 func TestValidateRejectsAnInvalidInstance(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, Instance{ID: instanceA}.Validate())

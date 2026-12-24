@@ -22,6 +22,7 @@ const (
 	ticketID     = model.TicketID("PROJ-1")
 	tiedID       = model.SessionID("tied-session")
 	freeID       = model.SessionID("free-session")
+	pendingID    = model.SessionID("pending-session")
 	tiedInstance = model.InstanceID("instance-1")
 )
 
@@ -112,7 +113,7 @@ func instanceWithSessions(ctx context.Context, store *Store, instanceID model.In
 func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker}
+	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour)}
 	instance := model.Instance{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}
 	live := model.Session{
 		ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a\x00name", PromptHead: "a prompt",
@@ -120,14 +121,15 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: tiedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
+	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it"}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
-	requireEveryFieldSet(t, live, stopped)
+	requireEveryFieldSet(t, live, stopped, pending)
 
 	added := newStore(t, t.TempDir())
 	require.NoError(t, added.AddTicket(ctx, ticket))
 	require.NoError(t, added.Update(ctx, func() error {
-		return errors.Join(added.AddInstance(ctx, instance), added.AddSession(ctx, live), added.AddSession(ctx, stopped))
+		return errors.Join(added.AddInstance(ctx, instance), added.AddSession(ctx, live), added.AddSession(ctx, stopped), added.AddSession(ctx, pending))
 	}))
 
 	updated := newStore(t, t.TempDir())
@@ -138,6 +140,8 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	require.NoError(t, updated.UpdateSession(ctx, live))
 	require.NoError(t, updated.AddSession(ctx, newSession(stopped.ID, instance.ID)))
 	require.NoError(t, updated.UpdateSession(ctx, stopped))
+	require.NoError(t, updated.AddSession(ctx, newSession(pending.ID, "")))
+	require.NoError(t, updated.UpdateSession(ctx, pending))
 	require.NoError(t, updated.UpdateInstance(ctx, instance))
 
 	for name, store := range map[string]*Store{"added": added, "updated": updated} {
@@ -160,12 +164,19 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		readStopped, err := store.SessionByID(ctx, stopped.ID)
 		require.NoError(t, err, name)
 		require.Equal(t, stopped, readStopped, name)
+		readPending, err := store.SessionByID(ctx, pending.ID)
+		require.NoError(t, err, name)
+		require.Equal(t, pending, readPending, name)
 		sessions, err := store.LiveSessions(ctx)
 		require.NoError(t, err, name)
 		require.Equal(t, []model.Session{live}, sessions, name)
 		summaries, err := store.SessionSummaries(ctx)
 		require.NoError(t, err, name)
-		require.Equal(t, []model.SessionSummary{{Session: stopped}, {Session: live, TicketPriority: model.PriorityBlocker}}, summaries, name)
+		require.Equal(t, []model.SessionSummary{
+			{Session: stopped},
+			{Session: pending},
+			{Session: live, TicketPriority: model.PriorityBlocker, TicketCreatedAt: ticket.CreatedAt},
+		}, summaries, name)
 		ticketSummaries, err := store.TicketSummaries(ctx)
 		require.NoError(t, err, name)
 		require.Equal(t, []model.TicketSummary{{Ticket: ticket, SessionCount: 1, LastActivity: startTime}}, ticketSummaries, name)
@@ -173,6 +184,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		require.NoError(t, err, name)
 		require.Equal(t, []model.WorkDirUse{
 			{LastActivity: startTime},
+			{WorkDir: "/work/pending", LastActivity: startTime},
 			{WorkDir: "/work/tied", TicketID: ticketID, LastActivity: startTime},
 		}, uses, name)
 	}
@@ -212,6 +224,40 @@ func TestTimesAreKeptInMillisecondsAndUTC(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, time.Date(2026, 12, 11, 9, 0, 0, 123000000, time.UTC), read.StateSince)
 	require.True(t, read.LastSeenAt.IsZero())
+}
+
+func TestTicketWithoutACreationTimeKeepsTheStoredOne(t *testing.T) {
+	t.Parallel()
+	store := newStore(t, t.TempDir())
+	ctx := context.Background()
+	ticket := model.Ticket{ID: ticketID, Title: "old", CreatedAt: startTime}
+	require.NoError(t, store.AddTicket(ctx, ticket))
+	require.NoError(t, store.UpdateTicket(ctx, model.Ticket{ID: ticketID, Title: "new"}))
+	ticket.Title = "new"
+	read, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, ticket, read)
+	ticket.CreatedAt = startTime.Add(-time.Hour)
+	require.NoError(t, store.UpdateTicket(ctx, ticket))
+	read, err = store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, ticket, read)
+}
+
+func TestEachWatcherHasItsOwnSyncTime(t *testing.T) {
+	t.Parallel()
+	store := newStore(t, t.TempDir())
+	ctx := context.Background()
+	_, err := store.SyncedAt(ctx, "a")
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.NoError(t, store.SetSyncedAt(ctx, "a", startTime))
+	require.NoError(t, store.SetSyncedAt(ctx, "b", startTime))
+	require.NoError(t, store.SetSyncedAt(ctx, "a", startTime.Add(time.Hour)))
+	for name, want := range map[string]time.Time{"a": startTime.Add(time.Hour), "b": startTime} {
+		syncedAt, err := store.SyncedAt(ctx, name)
+		require.NoError(t, err)
+		require.Equal(t, want, syncedAt, name)
+	}
 }
 
 func TestDatabaseSortsPrioritiesAsTheModelDoes(t *testing.T) {
@@ -666,8 +712,8 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 3": "Install a newer",
-		"PRAGMA user_version = 0": "needs version 2",
+		"PRAGMA user_version = 4": "Install a newer",
+		"PRAGMA user_version = 0": "needs version 3",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)

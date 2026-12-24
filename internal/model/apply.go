@@ -46,7 +46,7 @@ type SessionChanges struct {
 // except such a start. This happens after "/resume" in another instance
 // took the session away.
 //
-// An instance without a session gets a stopped session back when it
+// An instance without a session gets a stopped or pending session when it
 // reports an event of it. The session becomes its foreground session and
 // the event applies. Any other start in such an instance changes nothing.
 // No stored session then tells the directory for a new session.
@@ -96,7 +96,7 @@ func ApplyEvent(
 // ReturnLastSession returns the changes that give the session of the last
 // applied event back to an instance without a session. sessions are all
 // sessions of the instance. Nothing changes if the event is an end or if
-// the session is not stopped.
+// the session is live.
 //
 // The session gets the state that the event tells and the time of the
 // event. So an answer that the user has not seen is unread. The event does
@@ -192,9 +192,10 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 	return changes
 }
 
-// returningSession returns the stopped session that the event names. The
-// session runs in the instance again. It has the state before the event. A
-// session that reports a tie or a priority is in a turn.
+// returningSession returns the session that the event names if it is not
+// live. The returned session runs in the instance. It has the state
+// before the event. A session that reports a tie or a priority is in a
+// turn.
 func returningSession(instanceID InstanceID, event SessionEvent, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
 	header := event.header()
 	session, err := sessionByID(header.SessionID)

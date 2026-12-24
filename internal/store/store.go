@@ -1,13 +1,13 @@
 // Package store keeps the sessions, the tickets and the instances in a
-// SQLite database.
+// SQLite database. It also keeps the time of the last sync of each watcher.
 //
 // The database is the file "model.db" in the directory of the store. It
 // uses the WAL mode of SQLite. The files "model.db-wal" and
 // "model.db-shm" belong to it while they exist. WAL needs memory that all
 // processes share. So the directory must be on a local disk.
 //
-// The database keeps times in milliseconds. A session that is read
-// back has shortened times in UTC.
+// The database keeps times in milliseconds. A time that is read back is
+// shortened and in UTC.
 //
 // After a power loss the last changes can be missing. The database still
 // holds a complete earlier state.
@@ -30,7 +30,7 @@ const (
 	databaseFileName = "model.db"
 	driverName       = "sqlite"
 	connectionValues = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	schemaVersion    = 2
+	schemaVersion    = 3
 	beginUpdate      = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
 )
 

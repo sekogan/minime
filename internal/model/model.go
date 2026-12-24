@@ -3,6 +3,7 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -26,7 +27,8 @@ type LogOffset int64
 //
 // Code outside this package reads the fields and does not set them. These
 // functions create or change an instance:
-//   - NewSession and Session.Resume return a new instance.
+//   - NewSession, Session.Resume and Session.StartPending return a new
+//     instance.
 //   - Instance.AdvanceLog moves the log offset.
 //   - ApplyEvent applies one event of its log.
 //   - ReturnLastSession gives the last session of its log back to it.
@@ -64,6 +66,9 @@ const (
 	StateWaiting SessionState = "waiting"
 	StateReady   SessionState = "ready"
 	StateAsking  SessionState = "asking"
+	// StatePending is the state of a session that waits for its first
+	// start.
+	StatePending SessionState = "pending"
 )
 
 // Session is one Claude Code session.
@@ -71,10 +76,12 @@ const (
 // Code outside this package reads the fields and does not set them. These
 // functions create or change a session:
 //   - NewSession starts a new session.
+//   - NewPendingSession returns a session that waits for its first start.
+//   - Session.StartPending runs a pending session in a new instance.
 //   - Session.Resume runs a stopped session in a new instance.
 //   - Session.MarkSeen records that the user sees the session.
 //   - ApplyEvent applies one event of the log of an instance.
-//   - ReturnLastSession gives a stopped session back to its instance.
+//   - ReturnLastSession gives a session back to its instance.
 //   - StopInstance stops it when the window of its instance is gone.
 //
 // Only the store builds a session from single values. Tests may do so too.
@@ -82,20 +89,24 @@ type Session struct {
 	ID       SessionID
 	TicketID TicketID
 	WorkDir  string
-	// Name is the session name. NewSession sets it. A hook report with
-	// a non-empty name replaces it. It can be empty.
+	// Name is the session name. NewSession and NewPendingSession set it. A
+	// hook report with a non-empty name replaces it. It can be empty.
 	Name string
 	// PromptHead is the start of the first prompt of the session.
 	PromptHead string
-	State      SessionState
-	StateSince time.Time
+	// InitialPrompt is the first message that a pending session gets at its
+	// start. It stays after the start. It can be empty. A session that was
+	// never pending has none.
+	InitialPrompt string
+	State         SessionState
+	StateSince    time.Time
 	// StateBeforeDialog is the state that the session had when a dialog
 	// made it asking. It is empty when the session is not asking because
 	// of a dialog. It is also empty when the session was already asking
 	// for another reason.
 	StateBeforeDialog SessionState
 	LastSeenAt        time.Time
-	// InstanceID is empty for a stopped session.
+	// InstanceID is empty for a stopped and for a pending session.
 	InstanceID InstanceID
 	// HasStoppedDuringTurn is true when the session stopped while it
 	// was working. Its transcript tail can then miss the end of the turn.
@@ -217,6 +228,8 @@ type Ticket struct {
 	// Priority is the ticket priority. NoPriority means that Jira gave
 	// no priority with a mapping.
 	Priority Priority
+	// CreatedAt is the creation time in Jira. It is zero if it is not known.
+	CreatedAt time.Time
 }
 
 // The errors of the model and the store. The text around an error names
@@ -259,6 +272,15 @@ func (s Session) Validate() error {
 		if s.IsLive() {
 			return fmt.Errorf("%w %q: stopped with instance %q", ErrInvalidSession, s.ID, s.InstanceID)
 		}
+	case StatePending:
+		switch {
+		case s.IsLive():
+			return fmt.Errorf("%w %q: pending with instance %q", ErrInvalidSession, s.ID, s.InstanceID)
+		case s.WorkDir == "":
+			return fmt.Errorf("%w %q: pending without a work directory", ErrInvalidSession, s.ID)
+		case s.HasStoppedDuringTurn:
+			return fmt.Errorf("%w %q: pending with the mark of a stop during a turn", ErrInvalidSession, s.ID)
+		}
 	case StateWorking, StateWaiting, StateReady, StateAsking:
 		if !s.IsLive() {
 			return fmt.Errorf("%w %q: %s without an instance", ErrInvalidSession, s.ID, s.State)
@@ -282,11 +304,12 @@ func (s Session) Validate() error {
 	}
 }
 
-// SessionSummary is a session with the priority of its ticket. A free
-// session has NoPriority there.
+// SessionSummary is a session with the priority and the creation time of
+// its ticket. A free session has NoPriority and a zero time there.
 type SessionSummary struct {
-	Session        Session
-	TicketPriority Priority
+	Session         Session
+	TicketPriority  Priority
+	TicketCreatedAt time.Time
 }
 
 // EffectivePriority returns the priority that the picker sorts the
@@ -301,6 +324,33 @@ func (s SessionSummary) EffectivePriority() Priority {
 		return DefaultPriority
 	}
 	return s.Session.Priority
+}
+
+// PendingSessions returns the pending sessions in the order of their start.
+// A higher effective priority comes first. Inside one priority the oldest
+// ticket comes first. A session without the creation time of a ticket uses
+// the time when it became pending.
+func PendingSessions(summaries []SessionSummary) []SessionSummary {
+	var pending []SessionSummary
+	for _, summary := range summaries {
+		if summary.Session.State == StatePending {
+			pending = append(pending, summary)
+		}
+	}
+	slices.SortStableFunc(pending, func(a, b SessionSummary) int {
+		return cmp.Or(
+			ComparePriorities(b.EffectivePriority(), a.EffectivePriority()),
+			a.waitingSince().Compare(b.waitingSince()),
+		)
+	})
+	return pending
+}
+
+func (s SessionSummary) waitingSince() time.Time {
+	if s.TicketCreatedAt.IsZero() {
+		return s.Session.StateSince
+	}
+	return s.TicketCreatedAt
 }
 
 // TicketSummary is a ticket with the number of its sessions and the time

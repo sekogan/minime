@@ -1,12 +1,14 @@
 -- A time is the number of milliseconds since 1970-01-01 in UTC.
 -- A priority is 10 for minor, 20 for major, 30 for critical and 40 for
 -- blocker. NULL means that no priority is set.
+-- A NULL in created_at means that the time is not known.
 CREATE TABLE tickets (
-  id       TEXT PRIMARY KEY CHECK (id <> ''),
-  title    TEXT NOT NULL,
-  type     TEXT NOT NULL,
-  kind     TEXT NOT NULL,
-  priority INTEGER CHECK (priority > 0)
+  id         TEXT PRIMARY KEY CHECK (id <> ''),
+  title      TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  priority   INTEGER CHECK (priority > 0),
+  created_at INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE instances (
   id                    TEXT PRIMARY KEY CHECK (id <> ''),
@@ -28,8 +30,13 @@ CREATE TABLE sessions (
   transcript_tail         TEXT NOT NULL CHECK (json_valid(transcript_tail)),
   has_stopped_during_turn INTEGER NOT NULL CHECK (has_stopped_during_turn IN (0, 1)),
   priority                INTEGER CHECK (priority > 0),
+  initial_prompt          TEXT CHECK (initial_prompt <> ''),
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
 CREATE INDEX sessions_by_instance ON sessions (instance_id);
-PRAGMA user_version = 2;
+CREATE TABLE watchers (
+  name      TEXT PRIMARY KEY CHECK (name <> ''),
+  synced_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+PRAGMA user_version = 3;

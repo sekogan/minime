@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"modernc.org/sqlite"
 
@@ -11,8 +12,11 @@ import (
 )
 
 const (
-	insertTicket = `INSERT INTO tickets (id, title, type, kind, priority) VALUES (?1, ?2, ?3, ?4, nullif(?5, 0))`
-	updateTicket = `UPDATE tickets SET title = ?2, type = ?3, kind = ?4, priority = nullif(?5, 0) WHERE id = ?1`
+	insertTicket = `INSERT INTO tickets (id, title, type, kind, priority, created_at)
+VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0))`
+	updateTicket = `UPDATE tickets SET title = ?2, type = ?3, kind = ?4, priority = nullif(?5, 0),
+  created_at = coalesce(nullif(?6, 0), created_at)
+WHERE id = ?1`
 	deleteTicket = `DELETE FROM tickets WHERE id = ?`
 
 	insertInstance = `INSERT INTO instances (id, log_offset, foreground_session_id) VALUES (?1, ?2, nullif(?3, ''))`
@@ -20,14 +24,18 @@ const (
 	deleteInstance = `DELETE FROM instances WHERE id = ?`
 
 	insertSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
-  state_before_dialog, last_seen_at, instance_id, transcript_tail, has_stopped_during_turn, priority)
-VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, nullif(?8, ''), ?9, nullif(?10, ''), '[]', ?11, nullif(?12, 0))`
+  state_before_dialog, last_seen_at, instance_id, transcript_tail, has_stopped_during_turn, priority, initial_prompt)
+VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, nullif(?8, ''), ?9, nullif(?10, ''), '[]', ?11, nullif(?12, 0), nullif(?13, ''))`
 	updateSession = `UPDATE sessions SET ticket_id = nullif(?2, ''), work_dir = ?3, name = ?4, prompt_head = ?5,
   state = ?6, state_since = ?7, state_before_dialog = nullif(?8, ''), last_seen_at = ?9,
-  instance_id = nullif(?10, ''), has_stopped_during_turn = ?11, priority = nullif(?12, 0)
+  instance_id = nullif(?10, ''), has_stopped_during_turn = ?11, priority = nullif(?12, 0),
+  initial_prompt = nullif(?13, '')
 WHERE id = ?1`
 	updateTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
 	deleteSession        = `DELETE FROM sessions WHERE id = ?`
+
+	upsertSyncedAt = `INSERT INTO watchers (name, synced_at) VALUES (?1, ?2)
+ON CONFLICT (name) DO UPDATE SET synced_at = excluded.synced_at`
 )
 
 // The extended result codes of SQLite for a broken constraint.
@@ -115,8 +123,9 @@ func (s *Store) AddTicket(ctx context.Context, ticket model.Ticket) error {
 	return s.add(ctx, insertTicket, "ticket", row.id, row.columns())
 }
 
-// UpdateTicket replaces the stored ticket with the same ID. The sessions
-// of the ticket stay tied to it. An unknown ID is an error that wraps
+// UpdateTicket replaces the stored ticket with the same ID. A ticket
+// without a creation time keeps the stored one. The sessions of the ticket
+// stay tied to it. An unknown ID is an error that wraps
 // model.ErrNotFound.
 func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	row, err := newTicketRow(ticket)
@@ -132,6 +141,11 @@ func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 // that wraps model.ErrInUse.
 func (s *Store) RemoveTicket(ctx context.Context, ticketID model.TicketID) error {
 	return s.remove(ctx, deleteTicket, "ticket", string(ticketID))
+}
+
+func (s *Store) SetSyncedAt(ctx context.Context, watcherName string, syncedAt time.Time) error {
+	_, err := s.write(ctx, upsertSyncedAt, watcherName, syncedAt.UnixMilli())
+	return err
 }
 
 func (s *Store) add(ctx context.Context, query, kind, id string, columns []any) error {

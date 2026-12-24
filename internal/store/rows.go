@@ -21,11 +21,11 @@ var priorityNumbers = map[model.Priority]int64{
 	model.PriorityBlocker:  40,
 }
 
-// ticketRow is a row of the table "tickets". The priority 0 stands for
-// NULL.
+// ticketRow is a row of the table "tickets". The priority 0 and the
+// createdAt 0 stand for NULL.
 type ticketRow struct {
 	id, title, ticketType, kind string
-	priority                    int64
+	priority, createdAt         int64
 }
 
 // instanceRow is a row of the table "instances". An empty
@@ -37,8 +37,8 @@ type instanceRow struct {
 }
 
 // sessionRow is a row of the table "sessions" without the column
-// "transcript_tail". An empty ticketID, stateBeforeDialog or instanceID
-// stands for NULL. So does the priority 0.
+// "transcript_tail". An empty ticketID, stateBeforeDialog, instanceID or
+// initialPrompt stands for NULL. So does the priority 0.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -48,6 +48,7 @@ type sessionRow struct {
 	instanceID                              string
 	hasStoppedDuringTurn                    bool
 	priority                                int64
+	initialPrompt                           string
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -81,7 +82,7 @@ func execute(ctx context.Context, target executor, statements []statement) error
 // columns returns pointers to the fields in the order of the columns in
 // ticketColumns.
 func (r *ticketRow) columns() []any {
-	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority}
+	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt}
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
@@ -90,11 +91,12 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 		return model.Ticket{}, fmt.Errorf("ticket %q: %w", r.id, err)
 	}
 	ticket := model.Ticket{
-		ID:       model.TicketID(r.id),
-		Title:    r.title,
-		Type:     model.TicketType(r.ticketType),
-		Kind:     model.TicketKind(r.kind),
-		Priority: priority,
+		ID:        model.TicketID(r.id),
+		Title:     r.title,
+		Type:      model.TicketType(r.ticketType),
+		Kind:      model.TicketKind(r.kind),
+		Priority:  priority,
+		CreatedAt: optionalTimeFromMillis(r.createdAt),
 	}
 	return ticket, ticket.Validate()
 }
@@ -108,13 +110,17 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 	if err != nil {
 		return ticketRow{}, err
 	}
-	return ticketRow{
+	row := ticketRow{
 		id:         string(ticket.ID),
 		title:      ticket.Title,
 		ticketType: string(ticket.Type),
 		kind:       string(ticket.Kind),
 		priority:   priority,
-	}, nil
+	}
+	if !ticket.CreatedAt.IsZero() {
+		row.createdAt = ticket.CreatedAt.UnixMilli()
+	}
+	return row, nil
 }
 
 // columns returns pointers to the fields in the order of the columns in
@@ -123,7 +129,7 @@ func (r *sessionRow) columns() []any {
 	return []any{
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.stateBeforeDialog, &r.lastSeenAt, &r.instanceID,
-		&r.hasStoppedDuringTurn, &r.priority,
+		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
 	}
 }
 
@@ -145,6 +151,7 @@ func (r sessionRow) toSession() (model.Session, error) {
 		InstanceID:           model.InstanceID(r.instanceID),
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
 		Priority:             priority,
+		InitialPrompt:        r.initialPrompt,
 	}
 	return session, session.Validate()
 }
@@ -171,6 +178,7 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		instanceID:           string(session.InstanceID),
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		priority:             priority,
+		initialPrompt:        session.InitialPrompt,
 	}, nil
 }
 
@@ -225,6 +233,13 @@ func decodeTranscriptTail(encoded string) ([]model.TranscriptMessage, error) {
 
 func timeFromMillis(milliseconds int64) time.Time {
 	return time.UnixMilli(milliseconds).UTC()
+}
+
+func optionalTimeFromMillis(milliseconds int64) time.Time {
+	if milliseconds == 0 {
+		return time.Time{}
+	}
+	return timeFromMillis(milliseconds)
 }
 
 func encodePriority(priority model.Priority) (int64, error) {

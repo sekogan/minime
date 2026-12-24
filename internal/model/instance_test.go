@@ -252,6 +252,38 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 	}
 }
 
+func TestEventThatNamesAPendingSessionMakesItLive(t *testing.T) {
+	t.Parallel()
+	pending := newPendingSession(t, NoTicket)
+	event := WorkStartedEvent{EventHeader: header(sessionA, 2)}
+	resume := SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume}
+	for name, test := range map[string]struct {
+		instanceID InstanceID
+		change     func(*memory) error
+		want       SessionState
+	}{
+		"event":        {instanceA, func(m *memory) error { return m.Apply(instanceA, event) }, StateWorking},
+		"last event":   {instanceA, func(m *memory) error { return m.returnLastSession(instanceA, event) }, StateWorking},
+		"switch to it": {instanceB, func(m *memory) error { return m.Apply(instanceB, resume) }, StateReady},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, err := newMemory(nil,
+				[]Instance{{ID: instanceA}, {ID: instanceB, ForegroundSessionID: sessionB}},
+				[]Session{pending, newSession(sessionB, instanceB)},
+			)
+			require.NoError(t, err)
+			require.NoError(t, test.change(m))
+			requireInvariants(t, m)
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, test.instanceID, session.InstanceID)
+			require.Equal(t, test.want, session.State)
+			require.Equal(t, pending.InitialPrompt, session.InitialPrompt)
+			require.Equal(t, pending.Name, session.Name)
+		})
+	}
+}
+
 func TestEndInAnInstanceWithoutASessionKeepsTheSessionStopped(t *testing.T) {
 	t.Parallel()
 	m := newInstanceWithoutASession(t)
