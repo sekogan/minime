@@ -51,6 +51,18 @@ var commandTable = []command{
 	},
 	storeUpgradeCommand,
 	{
+		topic:   "watcher",
+		word:    "install",
+		summary: "Install a systemd user timer that runs the watchers every 5 minutes.",
+		run:     runWatcherInstall,
+	},
+	{
+		topic:   "watcher",
+		word:    "uninstall",
+		summary: "Remove the timer of the watchers.",
+		run:     runWatcherUninstall,
+	},
+	{
 		topic:     "session",
 		word:      "tie",
 		arguments: "TICKET",
