@@ -48,9 +48,13 @@ install: check-prefix build
 	@echo '   run-shell "$(PREFIX)/bin/mm tmux setup"'
 	@echo
 	@echo '3. Restart the tmux server. The prefix key and then "j" open the picker.'
+	@echo
+	@echo '4. Optional. Fill in the watchers keys in the config file. Then run "$(PREFIX)/bin/mm watcher install".'
+	@echo '   It installs a systemd user timer that adds new Jira tickets and starts sessions for them.'
 
 .PHONY: uninstall
 uninstall: check-prefix
+	if $(PREFIX)/bin/mm --help 2>/dev/null | grep -q 'mm watcher uninstall'; then $(PREFIX)/bin/mm watcher uninstall; fi
 	rm -f $(PREFIX)/bin/mm
 
 .PHONY: clean

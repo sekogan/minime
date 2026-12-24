@@ -30,6 +30,47 @@ func TestReadmeRunsConfigInit(t *testing.T) {
 	require.Contains(t, string(content), relativeConfigPath)
 }
 
+func TestMakefileAndReadmeNameTheTimerCommands(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Makefile", "README.md"} {
+		content, err := os.ReadFile(filepath.Join(moduleRoot(t), name))
+		require.NoError(t, err)
+		require.Contains(t, string(content), "mm watcher install", name)
+		require.Contains(t, string(content), "mm watcher uninstall", name)
+	}
+}
+
+func TestUninstallRemovesTheTimerOnlyIfTheBinaryKnowsIt(t *testing.T) {
+	t.Parallel()
+	help := "echo 'mm watcher uninstall'"
+	for name, test := range map[string]struct {
+		script   string
+		isFailed bool
+		isKept   bool
+	}{
+		"older binary":     {script: `[ "$1" = --help ]`},
+		"no binary":        {},
+		"timer is removed": {script: `[ "$1" = --help ] && ` + help + ` || touch "$0.called"`},
+		"failed removal":   {script: `[ "$1" = --help ] && ` + help, isFailed: true, isKept: true},
+	} {
+		prefix := t.TempDir()
+		programPath := filepath.Join(prefix, "bin", programName)
+		require.NoError(t, os.Mkdir(filepath.Dir(programPath), 0o700))
+		if test.script != "" {
+			require.NoError(t, os.WriteFile(programPath, []byte("#!/bin/sh\n"+test.script+"\n"), 0o700))
+		}
+		output, err := exec.CommandContext(t.Context(), "make", "-C", moduleRoot(t), "uninstall", "PREFIX="+prefix).CombinedOutput()
+		require.Equal(t, test.isFailed, err != nil, "%s: %s", name, output)
+		require.Equal(t, test.isKept, fileExists(programPath), name)
+		require.Equal(t, name == "timer is removed", fileExists(programPath+".called"), name)
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func TestTmuxConfLineRunsTmuxSetup(t *testing.T) {
 	t.Parallel()
 	readme, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))

@@ -65,6 +65,8 @@ A session can be tied to a Jira ticket.
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "ticket-session-prompts" | optional. The first messages of new sessions of a ticket |
+   | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
+   | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -97,6 +99,13 @@ A session can be tied to a Jira ticket.
 
 6. Restart the tmux server.
 
+7. Optional. Install the timer of the watchers. The section "Watchers"
+   explains it.
+
+   ```
+   mm watcher install
+   ```
+
 ## Use
 
 - The prefix key and then "j" open the picker. "mm" in a terminal
@@ -111,6 +120,61 @@ A session can be tied to a Jira ticket.
 - Inside a session, "/minime:unticket" unties the session from its
   ticket.
 
+## Watchers
+
+"mm watcher install" installs a systemd user timer. It runs every 5
+minutes and does this:
+
+1. It refreshes the sessions. The picker then opens faster.
+2. It adds new Jira tickets that are assigned to you. Your rules decide
+   which tickets it adds and which of them get a pending session. It skips
+   a ticket that matches no rule. It ignores tickets that you created and
+   done tickets. It removes a pending session when its ticket
+   is done or no longer assigned to you. The ticket goes away too if it has
+   no other session.
+3. It starts the pending sessions until the session limit is reached.
+   Tickets with a higher priority come first, then older tickets.
+
+A ticket is new when "mm" does not hold it. So an old ticket is new too
+after any update, such as a comment or a bulk edit. Add rules with the
+action "skip" for the tickets that a later rule must not add.
+
+The section "watchers" of the config file holds the limit and the rules.
+Without the section the timer only refreshes the sessions. The comments
+in the example config explain the keys. "mm config init" writes that
+example, but it leaves an existing file as it is. The example is also in
+"internal/cli/config.example.yaml".
+
+Warning: other people can write the title and the labels of a ticket. A
+session of the timer starts without you, and a rule can put such text into
+its prompt or its directory. So use only "{ticket}" in a prompt. Use a
+strict pattern for a part of a directory, such as "[a-z0-9-]+". "mm" does
+not check the text.
+
+While no tmux server runs, the timer does not refresh or start sessions.
+It still reads Jira. So it still adds and removes pending sessions.
+
+systemd does not know the environment of your shell. So the installation
+copies "XDG_CONFIG_HOME", "XDG_DATA_HOME", "TMUX_TMPDIR", "PATH" and
+"SSH_AUTH_SOCK" into the service. tmux gives a new window the "PATH" of the
+program that opens it, and the window needs it to find "curb". Run
+"mm watcher install" again after a change of one of these variables.
+
+"SSH_AUTH_SOCK" is the path of the socket of your SSH agent. With it a
+session that the timer starts can use your SSH keys without you. Some
+systems change this path at each login. Run "mm watcher install" again then.
+
+Errors go only to the journal:
+
+```
+journalctl --user -u minime-watcher.service
+```
+
+If the rules fail for a ticket, "mm" adds the ticket without a session.
+The journal shows this error once. Start the session by hand then.
+
+"mm watcher uninstall" removes the timer. Use it to pause the watchers.
+
 ## Update
 
 Leave out steps 1 and 2 if you checked out a tag.
@@ -118,12 +182,16 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. Close every open picker.
-4. Run "mm --version". If it prints a version before 0.10.0, follow
+3. Run "mm watcher uninstall" if the timer is installed.
+4. Close every open picker.
+5. Run "mm --version". If it prints a version before 0.10.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
-5. Run "make install". Running sessions keep the old binary until they
+6. Run "make install". Running sessions keep the old binary until they
    end.
+7. Run "mm store upgrade" if "mm" reports the wrong schema version 2. It
+   keeps the old database as "model-v2.db" in the data directory.
+8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -170,7 +238,8 @@ help then, because it prints the new version. Look for these signs:
 
 ## Uninstall
 
-Run "make uninstall" with the same "PREFIX". It removes the binary.
+Run "make uninstall" with the same "PREFIX". It removes the timer of the
+watchers and the binary.
 The data directory stays. Remove the line from "~/.tmux.conf" by hand.
 
 ## License
