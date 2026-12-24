@@ -48,6 +48,8 @@ const (
 	jiraTokenPathKey       = "jira.token-path"
 	projectMasksKey        = "project-masks"
 	ticketSessionPromptKey = "ticket-session-prompts"
+	maxLiveSessionsKey     = "watchers.max-live-sessions"
+	jiraRulesKey           = "watchers.jira.rules"
 )
 
 var (
@@ -64,6 +66,8 @@ type config struct {
 	jira           jiraConfig
 	projectMasks   []picker.ProjectMask
 	sessionPrompts []picker.SessionPrompt
+	// watchers is nil if the config file has no section "watchers".
+	watchers *watcherSettings
 }
 
 // configDocument is the content of the config file. Its format is YAML.
@@ -73,6 +77,8 @@ type configDocument struct {
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks         *[]string             `yaml:"project-masks"`
 	TicketSessionPrompts []sessionPromptConfig `yaml:"ticket-session-prompts"`
+	// Watchers is nil if the key is absent or null.
+	Watchers *watchersConfig `yaml:"watchers"`
 }
 
 // jiraConfig holds the access to Jira. Every key is required.
@@ -188,8 +194,8 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 // content must hold exactly one YAML document. An unknown key is an
 // error. So is a missing required key. Without the key "project-masks"
 // the masks are defaultProjectMasks. An empty list gives no masks. A bad
-// mask and a bad session prompt are errors. A path that starts with "~/"
-// needs HOME.
+// mask and a bad session prompt are errors. So is a bad rule of a watcher.
+// A path that starts with "~/" needs HOME.
 func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
@@ -230,7 +236,11 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	return config{jira: jira, projectMasks: masks, sessionPrompts: prompts}, nil
+	watchers, err := parseWatchers(lookupEnv, document.Watchers)
+	if err != nil {
+		return config{}, err
+	}
+	return config{jira: jira, projectMasks: masks, sessionPrompts: prompts, watchers: watchers}, nil
 }
 
 func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {

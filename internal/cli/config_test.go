@@ -16,12 +16,16 @@ import (
 )
 
 // configKeys returns the keys of the config file. Each key is the YAML
-// tag of a field of the type or of a type inside it.
+// tag of a field of the type or of a type inside it. An inline field has
+// no key of its own.
 func configKeys(t *testing.T, of reflect.Type) []string {
 	t.Helper()
 	var keys []string
 	for field := range of.Fields() {
-		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		key, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if options == "inline" {
+			continue
+		}
 		require.NotEmpty(t, key, "the field %s has no YAML tag", field.Name)
 		keys = append(keys, key)
 		inner := field.Type
@@ -117,6 +121,7 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
 	require.Empty(t, parsed.sessionPrompts)
+	require.Nil(t, parsed.watchers)
 }
 
 func TestExampleConfigSamplePromptsAreValid(t *testing.T) {
@@ -124,6 +129,14 @@ func TestExampleConfigSamplePromptsAreValid(t *testing.T) {
 	text := uncommentBlock(t, string(exampleConfig), "jira")
 	text = uncommentBlock(t, text, ticketSessionPromptKey)
 	require.Equal(t, []string{"develop", "review"}, promptNames(mustParseConfig(t, text).sessionPrompts))
+}
+
+func TestExampleConfigSampleWatchersAreValid(t *testing.T) {
+	t.Parallel()
+	text := uncommentBlock(t, string(exampleConfig), "jira")
+	watchers := mustParseConfig(t, uncommentBlock(t, text, "watchers")).watchers
+	require.Positive(t, watchers.maxLiveSessions)
+	require.NotNil(t, watchers.ticketMatcher)
 }
 
 func TestExampleConfigNamesEveryKey(t *testing.T) {

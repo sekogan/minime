@@ -40,3 +40,81 @@ project-masks:
 #  - name: review
 #    prompt: |
 #      Review {ticket}.
+
+# Optional. The watchers. "mm watcher install" installs a timer that runs
+# them every 5 minutes. Without this key the timer only refreshes the
+# sessions. Remove the "#" at the start of each line below to use the
+# sample.
+#
+# "max-live-sessions" is required. The timer starts no session while this
+# many sessions run. Sessions that you start count too. The limit never
+# blocks a start by you.
+#
+# "jira" is optional. It adds the tickets that are assigned to you. It
+# leaves out done tickets and tickets that you created. "rules" says what
+# to do with a new ticket. A ticket is new when "mm" does not hold it. So an
+# old ticket is new too after any update, such as a comment. Use "skip" for
+# the tickets that you do not want. The first matching rule wins. A ticket
+# that matches no rule is skipped. Only the last rule may have no "when". It
+# then matches every ticket that is left.
+#
+# "when" lists conditions. All of them must match. A plain text must equal
+# the whole value. In a "glob", "*" matches any text and "?" matches one
+# character. All other characters are plain, "[" and "]" too. A "regexp" is
+# a Go regular expression. It must match the whole value. The syntax is at
+# https://pkg.go.dev/regexp/syntax.
+#
+# Every condition is case-sensitive. "(?i)" at the start of a regexp ignores
+# the case. A regexp needs "\[" and "\]" for plain brackets. Single quotes in
+# YAML keep the backslash. An example is '(?i).*\[ci\].*'.
+#
+# The fields of a ticket are:
+# - "ticket" is the ticket ID, such as "PROJ-1234".
+# - "project" is the Jira project key, such as "PROJ". It is not the project
+#   of "project-masks".
+# - "type" is the type of the ticket, such as "Bug".
+# - "priority" is the name of the priority, such as "High".
+# - "status" is the name of the status, such as "In Progress".
+# - "title" is the title of the ticket, such as "Fix the login timeout".
+# - "components" is the list of the components, such as "storage, net".
+# - "labels" is the list of the labels, such as "urgent, repo:web".
+# - "parent" is the ID of the parent ticket, such as "PROJ-1000".
+#
+# A list is one text with ", " between its values. An empty field matches no
+# condition. The description of a ticket is not available.
+#
+# "action" is one of these:
+# - "start" adds the ticket and starts a session for it when the limit
+#   allows. "directory" is required. It must start with "/", "~/" or a
+#   "{...}". "~/" stands for your home directory. "prompt" is optional. It
+#   is the first message. It must not end in ";".
+# - "add" adds only the ticket.
+# - "skip" adds nothing.
+#
+# In "directory" and "prompt" a "{...}" stands for a field or for a named
+# group of a regexp of the rule. Put a text that starts with "{" in quotes.
+# A "directory" that starts with "{...}" must give an absolute path. A "~/"
+# from a ticket does not stand for your home directory.
+#
+# Warning: other people can write the title and the labels of a ticket. A
+# session starts without you and reads such text. So use only "{ticket}" in
+# a prompt. Use a strict pattern for a part of a directory, such as
+# "[a-z0-9-]+". "mm" does not check the text.
+#watchers:
+#  max-live-sessions: 5
+#  jira:
+#    rules:
+#      - when:
+#          title: {glob: "*[DRAFT]*"}
+#        action: skip
+#      - when:
+#          type: Epic
+#        action: add
+#      - when:
+#          labels: {regexp: '.*repo:(?P<repo>[a-z0-9-]+).*'}
+#        action: start
+#        directory: ~/src/{repo}.git
+#        prompt: /start-ticket-dev {ticket}
+#      - action: start
+#        directory: ~/src/inbox
+#        prompt: Read {ticket} and propose a plan.
