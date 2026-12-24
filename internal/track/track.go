@@ -70,8 +70,9 @@ type Panes interface {
 	// the instance now.
 	IsVisible(ctx context.Context, instanceID model.InstanceID) (bool, error)
 	// MoveToTicket moves the window of the instance into the tmux
-	// session of the ticket. It does nothing if LiveInstances returns this
-	// ticket for the instance already. It is safe to repeat.
+	// session of the ticket. NoTicket means a new tmux session of its own.
+	// MoveToTicket does nothing if LiveInstances returns this ticket for the
+	// instance already. It is safe to repeat.
 	MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error
 }
 

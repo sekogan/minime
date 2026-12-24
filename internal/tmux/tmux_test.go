@@ -26,6 +26,7 @@ const (
 	otherTicket        = model.TicketID("PROJ-5678")
 	testSessionName    = "mm-PROJ-1234"
 	otherSessionName   = "mm-PROJ-5678"
+	freeSessionName    = "mm-free-1"
 	baseSessionName    = "base"
 	showMarker         = "minime-tmux-show"
 	showResultFileName = "show-result"
@@ -271,9 +272,7 @@ func TestWorkDirectoryThatIsMissingOrAFileOpensNoWindow(t *testing.T) {
 		_, found, err := server.FindPane(testContext(t), testInstance)
 		require.NoError(t, err)
 		require.False(t, found, workDir)
-		hasSession, err := server.hasSession(testContext(t), freeSessionName)
-		require.NoError(t, err)
-		require.False(t, hasSession, workDir)
+		require.Equal(t, baseSessionName, server.tmux("list-sessions", "-F", "#{session_name}"), workDir)
 	}
 }
 
@@ -290,6 +289,52 @@ func TestWindowsOfOneTicketShareTheTmuxSessionOfTheTicket(t *testing.T) {
 	live, err := server.LiveInstances(testContext(t))
 	require.NoError(t, err)
 	require.Equal(t, map[model.InstanceID]model.TicketID{testInstance: testTicket, otherInstance: testTicket}, live)
+}
+
+func TestEachFreeInstanceGetsATmuxSessionWithTheSmallestUnusedNumber(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.tmux("new-session", "-d", "-s", "mm-free-10", placeholderCommand)
+	for index, instanceID := range []model.InstanceID{"a1", "a2", "a3"} {
+		server.open(instanceID, model.NoTicket, longCommand...)
+		require.Equal(t, fmt.Sprintf("mm-free-%d", index+1), server.pane(instanceID).SessionName)
+	}
+
+	server.tmux("kill-pane", "-t", server.pane("a2").ID)
+	server.open("a4", model.NoTicket, longCommand...)
+	require.Equal(t, "mm-free-2", server.pane("a4").SessionName)
+	for _, instanceID := range []model.InstanceID{"a1", "a3", "a4"} {
+		require.Equal(t, 1, server.windowCount(server.pane(instanceID).SessionName))
+	}
+}
+
+func TestDeadPaneOrWindowOfTheUserKeepsTheNumberOfAFreeSession(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open("a1", model.NoTicket, "sh", "-c", "exit 3")
+	require.Eventually(t, func() bool {
+		return server.pane("a1").IsDead
+	}, waitTimeout, waitInterval)
+	server.open("a2", model.NoTicket, longCommand...)
+	server.tmux("new-window", "-d", "-t", sessionTarget("mm-free-2"), placeholderCommand)
+	server.tmux("kill-pane", "-t", server.pane("a2").ID)
+
+	server.open("a3", model.NoTicket, longCommand...)
+	require.Equal(t, "mm-free-3", server.pane("a3").SessionName)
+}
+
+func TestUntiedWindowGetsANewTmuxSessionAndStaysThere(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(otherInstance, model.NoTicket, longCommand...)
+	server.open(testInstance, testTicket, longCommand...)
+
+	for range 2 {
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, model.NoTicket))
+		require.NoError(t, server.MoveToTicket(testContext(t), otherInstance, model.NoTicket))
+		require.Equal(t, "mm-free-2", server.pane(testInstance).SessionName)
+		require.Equal(t, freeSessionName, server.pane(otherInstance).SessionName)
+	}
 }
 
 func TestOpenWindowSetsItsOptionsOnlyOnItsOwnWindowAndSession(t *testing.T) {
@@ -367,6 +412,7 @@ func TestOpenWindowRejectsATagThatAPaneCarries(t *testing.T) {
 	server := startServer(t)
 	server.open(testInstance, model.NoTicket, "sh", "-c", "exit 3")
 	server.open(otherInstance, model.NoTicket, longCommand...)
+	names := map[model.InstanceID]string{testInstance: freeSessionName, otherInstance: "mm-free-2"}
 	require.Eventually(t, func() bool {
 		return server.pane(testInstance).IsDead
 	}, waitTimeout, waitInterval)
@@ -379,7 +425,7 @@ func TestOpenWindowRejectsATagThatAPaneCarries(t *testing.T) {
 			Command:    longCommand,
 		})
 		require.ErrorIs(t, err, errTagInUse, instanceID)
-		require.Equal(t, freeSessionName, server.pane(instanceID).SessionName, "no second window")
+		require.Equal(t, names[instanceID], server.pane(instanceID).SessionName, "no second window")
 	}
 }
 
@@ -478,7 +524,7 @@ func TestWindowThatTheUserMovedStaysUntilItsTicketChanges(t *testing.T) {
 		next       model.TicketID
 		wantName   string
 	}{
-		{instanceID: testInstance, current: testTicket, next: model.NoTicket, wantName: freeSessionName},
+		{instanceID: testInstance, current: testTicket, next: model.NoTicket, wantName: "mm-free-2"},
 		{instanceID: otherInstance, current: model.NoTicket, next: testTicket, wantName: testSessionName},
 		{instanceID: otherInstance, current: testTicket, next: otherTicket, wantName: otherSessionName},
 	} {
@@ -1128,8 +1174,8 @@ func isVisible(t *testing.T, server testServer, instanceID model.InstanceID) boo
 func TestIsVisibleNeedsAClientThatShowsTheWindow(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	server.open(testInstance, model.NoTicket, longCommand...)
-	server.open(otherInstance, model.NoTicket, longCommand...)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, testTicket, longCommand...)
 	require.False(t, isVisible(t, server, testInstance))
 
 	attachClient(t, server, baseSessionName)

@@ -234,7 +234,7 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	require.Equal(t, []string{"scan", "move " + string(firstInstance), "scan"}, f.panes.calls)
 }
 
-func TestUntiedWindowMovesBackToTheFreeTmuxSession(t *testing.T) {
+func TestUntiedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)

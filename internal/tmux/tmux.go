@@ -4,8 +4,8 @@
 // "@minime-instance". It holds the instance ID. The pane option
 // "@minime-ticket" records the ticket for which this package placed the
 // window. It is empty for a free session. The windows of the ticket
-// PROJ-1234 go to the tmux session "mm-PROJ-1234". The windows of free
-// sessions go to the tmux session "mm-free".
+// PROJ-1234 go to the tmux session "mm-PROJ-1234". The window of a free
+// session goes to a new tmux session of its own, such as "mm-free-1".
 package tmux
 
 import (
@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sekogan/minime/internal/model"
@@ -29,7 +30,7 @@ const (
 	ticketOption          = "@minime-ticket"
 	ticketFormat          = "#{" + ticketOption + "}"
 	sessionNamePrefix     = "mm-"
-	freeSessionName       = sessionNamePrefix + "free"
+	freeSessionNamePrefix = sessionNamePrefix + "free-"
 	placeholderWindowName = "minime-placeholder"
 	placeholderCommand    = "cat"
 	windowNameFormat      = "#{pane_title}"
@@ -146,8 +147,8 @@ func NewOnSocket(socketPath string) (*Server, error) {
 // Window describes a window to open for an instance.
 type Window struct {
 	InstanceID model.InstanceID
-	// TicketID selects the tmux session of the window. NoTicket means the
-	// tmux session of the free sessions.
+	// TicketID selects the tmux session of the window. NoTicket means a
+	// new tmux session of its own.
 	TicketID model.TicketID
 	WorkDir  string
 	// Command is the program and its arguments. The window has no shell
@@ -183,10 +184,6 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	if err != nil {
 		return err
 	}
-	sessionName, err := sessionNameFromTicketID(window.TicketID)
-	if err != nil {
-		return err
-	}
 	switch {
 	case window.WorkDir == "":
 		return fmt.Errorf("%w: work directory", model.ErrMissingInput)
@@ -208,7 +205,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 		return fmt.Errorf("%w %q", errTagInUse, window.InstanceID)
 	}
 	workDir := strings.ReplaceAll(window.WorkDir, formatMarker, formatMarker+formatMarker)
-	hasSession, err := s.hasSession(ctx, sessionName)
+	sessionName, hasSession, err := s.targetSession(ctx, window.TicketID)
 	if err != nil {
 		return err
 	}
@@ -338,13 +335,13 @@ func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bo
 
 // MoveToTicket moves the window of the instance into the tmux session of
 // the ticket and records the ticket. The window can come from any tmux
-// session. NoTicket means the tmux session of the free sessions.
-// MoveToTicket creates the tmux session if it does not exist. A failed move
-// records nothing. MoveToTicket does nothing if the ticket is recorded
-// already, wherever the window is. It also does nothing if no pane carries
-// the tag.
+// session. NoTicket means a new tmux session of its own. MoveToTicket
+// creates the tmux session if it does not exist. A failed move records
+// nothing. MoveToTicket does nothing if the ticket is recorded already,
+// wherever the window is. It also does nothing if no pane carries the
+// tag.
 func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
-	sessionName, err := sessionNameFromTicketID(ticketID)
+	sessionName, hasSession, err := s.targetSession(ctx, ticketID)
 	if err != nil {
 		return err
 	}
@@ -355,10 +352,6 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 	recordArgs := []string{"set-option", "-p", "-t", pane.ID, ticketOption, string(ticketID)}
 	if pane.SessionName == sessionName {
 		_, err = s.run(ctx, recordArgs...)
-		return err
-	}
-	hasSession, err := s.hasSession(ctx, sessionName)
-	if err != nil {
 		return err
 	}
 	target := sessionTarget(sessionName)
@@ -565,15 +558,31 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 	return s.runSequence(ctx, commands)
 }
 
-func (s *Server) hasSession(ctx context.Context, name string) (bool, error) {
-	output, err := s.run(ctx, "list-sessions", "-f", "#{==:#{session_name},"+name+"}", "-F", "#{session_name}")
-	if errors.Is(err, errNoServer) {
-		return false, nil
+// targetSession returns the name of the tmux session for a window of the
+// ticket. exists reports whether this tmux session exists. For NoTicket the
+// name is an unused one.
+func (s *Server) targetSession(ctx context.Context, ticketID model.TicketID) (name string, exists bool, err error) {
+	if ticketID != model.NoTicket {
+		err = checkName(ticketID, errBadTicket)
+		if err != nil {
+			return "", false, err
+		}
 	}
-	if err != nil {
-		return false, err
+	output, err := s.run(ctx, "list-sessions", "-F", "#{session_name}")
+	if err != nil && !errors.Is(err, errNoServer) {
+		return "", false, err
 	}
-	return len(outputLines(output)) > 0, nil
+	names := outputLines(output)
+	if ticketID != model.NoTicket {
+		name = sessionNamePrefix + string(ticketID)
+		return name, slices.Contains(names, name), nil
+	}
+	for number := 1; ; number++ {
+		name = freeSessionNamePrefix + strconv.Itoa(number)
+		if !slices.Contains(names, name) {
+			return name, false, nil
+		}
+	}
 }
 
 func (s *Server) arguments(args ...string) []string {
@@ -641,17 +650,6 @@ func isNoServerMessage(message string) bool {
 	}
 	return strings.HasPrefix(message, "error connecting to ") &&
 		strings.HasSuffix(message, "(No such file or directory)")
-}
-
-func sessionNameFromTicketID(ticketID model.TicketID) (string, error) {
-	if ticketID == model.NoTicket {
-		return freeSessionName, nil
-	}
-	err := checkName(ticketID, errBadTicket)
-	if err != nil {
-		return "", err
-	}
-	return sessionNamePrefix + string(ticketID), nil
 }
 
 func sessionTarget(name string) string {
