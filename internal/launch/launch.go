@@ -32,7 +32,8 @@ const (
 // The arguments of the instance command line. MountFlag takes one
 // mount in the form "<host path>:<container path>:<mode>". The arguments
 // after the first ArgumentSeparator go to Claude Code. A second
-// ArgumentSeparator ends the flags of Claude Code.
+// ArgumentSeparator ends the flags of Claude Code. So Claude Code never
+// reads a prompt after it as a flag.
 const (
 	MountFlag         = "--mount"
 	ArgumentSeparator = "--"
@@ -145,8 +146,8 @@ type Launcher struct {
 	windows Windows
 }
 
-// New returns a launcher. It rejects a config with a missing value. It
-// also rejects a host path that is not absolute or that holds a colon.
+// New returns a launcher. Every value of the config is required. A host
+// path must be absolute and must not hold a colon.
 func New(config Config, store Store, bridges Bridges, windows Windows) (*Launcher, error) {
 	switch {
 	case len(config.InstanceCommand) == 0 || config.InstanceCommand[0] == "":
@@ -170,24 +171,11 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 }
 
 // Start starts a new session in a new instance and returns the instance.
-// The session starts in workDir. It is tied to the ticket unless the
-// ticket is NoTicket. The ticket must be in the store.
+// The ticket must be in the store. NoTicket starts a free session. A
+// prompt that is not empty is the first message of the session.
 //
-// Start adds the session, creates the bridge directory and opens the
-// window inside one Update of the store. If one of them fails, nothing is
-// written. A bridge directory that Start created then stays until the
-// next refresh removes it. If the window opens and the write of the
-// model fails, the window runs without a session in the model.
-//
-// A session tied to a ticket gets a name from the cleaned ticket title.
-// A number keeps it apart from the names of the other sessions of the
-// ticket. Start stores the name in the model and passes it to Claude
-// Code. A free session gets no name. A title that cleans to nothing
-// gives no name, and the start still succeeds.
-//
-// A prompt that is not empty is the first message of the session. It
-// stands after a second ArgumentSeparator. So Claude Code never reads it
-// as a flag. The prompt does not change the name.
+// If the window opens and the write of the model fails, the window runs
+// without a session in the model.
 func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
 	sessionID := newSessionID()
 	instanceID := newInstanceID()
@@ -216,10 +204,9 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 	return instanceID, nil
 }
 
-// Resume gives a stopped session a new instance and returns the
-// instance. The session keeps its ID, its ticket and its directory. For
-// a session that has an instance, Resume opens no window and returns
-// that instance. Resume writes the model as Start does.
+// Resume gives a stopped session a new instance and returns the instance.
+// For a live session it opens no window and returns the instance of the
+// session.
 func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func() error {
@@ -252,22 +239,19 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 	return instanceID, nil
 }
 
-// NewPendingSession returns a pending session for a new ticket. It gets
-// an ID and the name that Start gives to the first session of the ticket.
-// A ticket without an ID gives a free session. The prompt can be empty.
+// NewPendingSession returns a pending session for a new ticket. A ticket
+// without an ID gives a free session. The prompt can be empty.
 func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
 	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, now)
 }
 
 // StartPending starts a pending session in a new instance and returns the
-// instance. The session keeps its ID, its name and its initial prompt.
-// For a session that has an instance, StartPending opens no window and
-// returns that instance. If maxLive or more sessions are live, it returns
-// an error that wraps model.ErrSessionLimit. NoLimit allows every start.
+// instance. For a live session it opens no window and returns the instance
+// of the session. If maxLive or more sessions are live, the error wraps
+// model.ErrSessionLimit.
 //
-// After any error the session is still pending. A window can then stay
-// open without a session in the model. A later StartPending fails while
-// that window is open.
+// After an error a window can stay open without a session in the model. A
+// later StartPending fails while that window is open.
 func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, maxLive int, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func() error {
@@ -354,8 +338,6 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 	return command
 }
 
-// newSessionNameByID returns the name for a new session of the stored
-// ticket.
 func (l *Launcher) newSessionNameByID(ctx context.Context, ticketID model.TicketID) (string, error) {
 	if ticketID == model.NoTicket {
 		return "", nil
@@ -367,8 +349,8 @@ func (l *Launcher) newSessionNameByID(ctx context.Context, ticketID model.Ticket
 	return newSessionName(ticket, sessions), nil
 }
 
-// newSessionName returns the name for a new session of the ticket.
-// sessions are the other sessions of the ticket.
+// newSessionName returns a name that none of the sessions has. The name is
+// empty if the title has no visible text.
 func newSessionName(ticket model.Ticket, sessions []model.Session) string {
 	title := cleanTitle(ticket.Title)
 	if title == "" {
@@ -385,8 +367,8 @@ func newSessionName(ticket model.Ticket, sessions []model.Session) string {
 	return name
 }
 
-// numberedName returns the title with the ASCII suffix. It cuts the title
-// so that the name fits maxNameRunes.
+// numberedName cuts the title so that the name fits maxNameRunes. The
+// suffix must be ASCII.
 func numberedName(title, suffix string) string {
 	room := maxNameRunes - len(suffix)
 	runes := []rune(title)
@@ -396,9 +378,7 @@ func numberedName(title, suffix string) string {
 	return title + suffix
 }
 
-// cleanTitle turns a ticket title into one line of visible text. It drops
-// characters that are not visible and joins runs of white space into one
-// space.
+// cleanTitle turns a ticket title into one line of visible text.
 func cleanTitle(title string) string {
 	visible := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsGraphic(r) {

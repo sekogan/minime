@@ -11,17 +11,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// WritePreview prints the preview of the row. It shows only what Enter
-// opens. For a live session it is the last lines of the visible text of
-// its window. They fill at most the height. For a stopped session it is
-// its transcript tail, a note if it stopped during a turn and one
-// sentence that says what Enter does. Long lines of the tail wrap at the
-// width. The last lines fill at most the height. For a pending session it
-// is what Enter does, the directory and the initial prompt. For a ticket
-// it is the table of its sessions with the column names. The table fills
-// the width in terminal cells. For a row with a session prompt it is one
-// sentence and the text of the prompt. For any other row it says what
-// Enter does.
+// WritePreview prints the preview of the row. The width is in terminal
+// cells and the height is in lines. Only the preview of a live or a
+// stopped session is cut to the height.
 func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -106,8 +98,6 @@ func stoppedSessionLines(session model.Session, tail []model.TranscriptMessage, 
 	return append(lines, paint(quietColor, "Enter resumes this session."))
 }
 
-// messageLines returns the clean lines of the message wrapped at the
-// width. A prompt of the user has promptMark before each line.
 func messageLines(message model.TranscriptMessage, width int) []string {
 	mark, color := "", ""
 	if message.Role == model.MessageRoleUser {
@@ -132,7 +122,6 @@ func wrap(line string, width int) []string {
 	return parts
 }
 
-// lastLines returns at most the last height lines.
 func lastLines(lines []string, height int) []string {
 	return lines[max(len(lines)-height, 0):]
 }

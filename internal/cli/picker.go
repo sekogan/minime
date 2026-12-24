@@ -63,12 +63,10 @@ type pickerSettings struct {
 	watchers *watcherSettings
 }
 
-// readPickerSettings reads the settings. The config file must exist and
-// be valid. The rows command needs its project masks and session
-// prompts, but fzf hides the error text of that command. So a bad value
-// stops the picker before its first menu. The data directory must be
-// known. HOME must be absolute. programPath is the path of the running
-// "mm".
+// readPickerSettings also checks the project masks and the session
+// prompts. The rows command needs them, but fzf hides the error text of
+// that command. So a bad value stops the picker before its first menu.
+// programPath is the path of the running "mm".
 func readPickerSettings(lookupEnv func(string) (string, bool), programPath string) (pickerSettings, error) {
 	dataDir, err := readDataDir(lookupEnv)
 	if err != nil {
@@ -181,8 +179,6 @@ func runPickerPreview(ctx context.Context, args []string) error {
 	})
 }
 
-// parseHeight reads a height in lines. It must be a positive decimal
-// number.
 func parseHeight(text string) (int, error) {
 	height, err := strconv.Atoi(text)
 	if err != nil {
@@ -194,8 +190,6 @@ func parseHeight(text string) (int, error) {
 	return height, nil
 }
 
-// parseWidth reads a width in terminal cells. It must be a decimal
-// number.
 func parseWidth(text string) (int, error) {
 	width, err := strconv.Atoi(text)
 	if err != nil {
@@ -213,8 +207,6 @@ func programAndSettings() (string, pickerSettings, error) {
 	return programPath, settings, err
 }
 
-// withList calls write with a list on the store of the user. It closes
-// the store at the end.
 func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 	dataDir, err := readDataDir(os.LookupEnv)
 	if err != nil {
@@ -367,7 +359,6 @@ func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 	return 0, fmt.Errorf("%w %d", errUnknownMenu, kind)
 }
 
-// deadlineRefresher gives each refresh the deadline lockedTmuxTimeout.
 type deadlineRefresher struct {
 	tracker *track.Tracker
 }
@@ -378,8 +369,6 @@ func (r deadlineRefresher) Refresh(ctx context.Context, now time.Time) error {
 	return r.tracker.Refresh(ctx, now)
 }
 
-// deadlineLauncher gives each start and resume the deadline
-// lockedTmuxTimeout.
 type deadlineLauncher struct {
 	launcher *launch.Launcher
 	// maxLive limits only the starts of pending sessions.

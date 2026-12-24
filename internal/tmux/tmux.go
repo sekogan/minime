@@ -57,6 +57,8 @@ const (
 )
 
 const (
+	// statusOption holds the command of the status counter. status-right
+	// refers to the option. So a new program path changes only the option.
 	statusOption          = "@minime-status"
 	statusCounter         = "#{E:" + statusOption + "}"
 	statusInterval        = "10"
@@ -77,6 +79,9 @@ var chooserFormat = "#{?pane_format," +
 	`#[fg=themelightgrey]#{session_windows} windows#{?session_grouped, (group #{session_group}: #{session_group_list}),}#{?session_attached, (attached),}` +
 	"}"
 
+// repairTitle restores the last good title of a pane. A program that does
+// not see tmux may send a Kitty graphics query. tmux takes the text of the
+// query as the pane title.
 var repairTitle = fmt.Sprintf(
 	`if-shell -F "#{m:%s,#{pane_title}}" "select-pane -T \"#{%s}\"" "set-option -p -F %s \"#{pane_title}\""`,
 	kittyQueryTitlePattern, lastGoodTitleOption, lastGoodTitleOption)
@@ -172,14 +177,10 @@ type Pane struct {
 }
 
 // OpenWindow opens a window for the instance in the tmux session of its
-// ticket. It creates the tmux session if it does not exist. It tags the
-// pane and records the ticket. The pane starts in the work directory. A
-// work directory that is missing or not a directory is an error. The
-// window stays open as a dead pane if its command fails. tmux then
-// scrolls the top row of the pane out of view. The name of the window
-// follows the title of its pane. A tmux session that it creates switches
-// its client to another tmux session when its last window closes. A pane
-// that carries the tag already is an error, also when it is dead.
+// ticket. A work directory that is missing is an error. So is a pane that
+// carries the tag already, also when it is dead. The window stays open as
+// a dead pane if its command fails. tmux then scrolls the top row of the
+// pane out of view.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	err := checkName(window.InstanceID, errBadInstance)
 	if err != nil {
@@ -270,10 +271,9 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 	}, true, nil
 }
 
-// LiveInstances returns each instance whose tagged pane is not dead. The
-// value is the recorded ticket of the window. It does not depend on the
-// tmux session that holds the window. It is NoTicket for a window without a
-// recorded ticket. LiveInstances returns none if no tmux server runs.
+// LiveInstances returns the recorded ticket of each instance whose tagged
+// pane is not dead. The ticket does not depend on the tmux session that
+// holds the window. LiveInstances returns none if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
 	recordedTickets, err := s.livePaneValues(ctx, ticketFormat)
 	if err != nil {
@@ -286,16 +286,15 @@ func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.
 	return tickets, nil
 }
 
-// PaneTitles returns the pane title of each instance whose tagged pane
-// is not dead. A title can be empty. An instance without such a pane
-// has no entry. It returns none if no tmux server runs.
+// PaneTitles returns the pane title of each instance whose tagged pane is
+// not dead. A title can be empty. PaneTitles returns none if no tmux
+// server runs.
 func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, error) {
 	return s.livePaneValues(ctx, "#{pane_title}")
 }
 
-// livePaneValues returns the value of the tmux format for each
-// instance whose tagged pane is not dead. Two such panes with one tag are
-// an error. It returns none if no tmux server runs.
+// livePaneValues returns the value of the tmux format for each instance
+// whose tagged pane is not dead.
 func (s *Server) livePaneValues(ctx context.Context, format string) (map[model.InstanceID]string, error) {
 	output, err := s.run(ctx, "list-panes", "-a",
 		"-f", "#{!=:#{"+tagOption+"},}",
@@ -335,14 +334,13 @@ func (s *Server) IsVisible(ctx context.Context, instanceID model.InstanceID) (bo
 }
 
 // MoveToTicket moves the window of the instance into the tmux session of
-// the ticket and records the ticket. The window can come from any tmux
-// session. NoTicket means a new tmux session of its own. MoveToTicket
-// creates the tmux session if it does not exist. Each client that shows
-// the window follows it. The other clients of the target tmux session
-// then show the window too. The active pane and the zoom of the window
-// stay. A failed move records nothing. MoveToTicket does nothing if the
-// ticket is recorded already, wherever the window is. It also does
-// nothing if no pane carries the tag.
+// the ticket and records the ticket. NoTicket means a new tmux session of
+// its own. Each client that shows the window follows it. The other clients
+// of the target tmux session then show the window too. A failed move
+// records nothing.
+//
+// MoveToTicket does nothing if the ticket is recorded already, wherever
+// the window is. It also does nothing if no pane carries the tag.
 func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
 	sessionName, hasSession, err := s.targetSession(ctx, ticketID)
 	if err != nil {
@@ -378,13 +376,12 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 }
 
 // followCommands returns the commands that let the clients follow the
-// window of the pane to the tmux session of target. They must run in one
-// sequence with the move. Otherwise the hooks can see another window as
-// visible. before keeps tmux from detaching the clients when the move ends
-// their tmux session. The move must make the window the current one of
-// target. after switches each client that shows the window now to target.
-// The active pane and the zoom of the window stay. after skips a client
-// that is gone by then.
+// window of the pane to target. They must run in one sequence with the
+// move. Otherwise the hooks can see another window as visible. The move
+// must make the window the current one of target.
+//
+// before keeps tmux from detaching the clients when the move ends their
+// tmux session. after skips a client that is gone by then.
 func (s *Server) followCommands(ctx context.Context, pane Pane, target string) (before, after [][]string, err error) {
 	if !pane.IsVisible {
 		return nil, nil, nil
@@ -432,11 +429,10 @@ func (s *Server) IsRunning(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
-// Show shows the window of the instance to the user and makes its pane
-// the active one. Inside tmux it switches the client of the caller.
-// Outside tmux it attaches the terminal of the caller and returns when
-// the terminal detaches. A pane that is dead is shown too. Inside another
-// tmux server the error wraps ErrOtherServer.
+// Show shows the window of the instance to the user, also when its pane is
+// dead. Outside tmux it attaches the terminal of the caller and returns
+// when the terminal detaches. Inside another tmux server the error wraps
+// ErrOtherServer.
 func (s *Server) Show(ctx context.Context, instanceID model.InstanceID) error {
 	pane, err := s.requirePane(ctx, instanceID)
 	if err != nil {
@@ -505,11 +501,9 @@ func (s *Server) requirePane(ctx context.Context, instanceID model.InstanceID) (
 	return pane, nil
 }
 
-// StatusText returns the status counter as plain text without tmux
-// styles. It names the asking sessions and the unread ready sessions. A
-// count of zero is left out. The text is empty when both counts are
-// zero. A non-empty text ends with a space that sets it apart from what
-// follows.
+// StatusText returns the status counter without tmux styles. It is empty
+// if no session needs the user. Otherwise it ends with a space that sets
+// it apart from what follows.
 func StatusText(counts model.AttentionCounts) string {
 	var parts []string
 	if counts.Asking > 0 {
@@ -525,8 +519,8 @@ func StatusText(counts model.AttentionCounts) string {
 }
 
 // RefreshStatus redraws the status line of every client. tmux then runs
-// the commands in the status line again. It does nothing if no tmux
-// server runs or no client is attached.
+// the commands in the status line again. Without a tmux server it does
+// nothing.
 func (s *Server) RefreshStatus(ctx context.Context) error {
 	output, err := s.run(ctx, "list-clients", "-F", "#{client_name}")
 	if errors.Is(err, errNoServer) {
@@ -545,28 +539,11 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 	return s.runSequence(ctx, commands)
 }
 
-// Setup binds the popup key and sets the hooks. The popup key opens the
-// picker in a popup over the whole terminal. The picker acts on that
-// terminal, not on the one that the user used last. The popup and its border
-// have the background of the terminal. The popup closes when the picker
-// ends well. After an error it stays open and shows the error until the
-// user closes it. programPath is the path of "mm". The hooks run "mm
-// tmux mark-seen" with the tag of the pane that the user sees now. The
-// tag is empty for a pane without one. Another hook repairs the pane
-// title. A program that does not see tmux may send a Kitty graphics
-// query. tmux takes the text of the query as the pane title. The hook
-// then restores the last other title of the pane. Setup uses one fixed
-// slot of each hook. So a second run replaces its own hooks and keeps
-// the hooks of the user. Setup also binds the chooser keys "w" and "s"
-// to the tmux default commands. Their lines omit the pane title of a
-// window of an instance. That title is already the window name. Setup
-// puts the counter of "mm tmux status" in front of the global
-// status-right and redraws the status line every 10 seconds. The
-// counter of a client gets the tag of the pane that this client shows.
-// The user option "@minime-status" holds the command. status-right
-// holds a reference to the option. So a new path of the program changes
-// only the option. Setup adds the reference only if status-right does
-// not hold it yet. The rest of status-right stays.
+// Setup sets the popup key and the chooser keys. It also sets the hooks
+// and the status counter. programPath is the path of "mm". The picker in
+// the popup acts on the terminal that shows the popup, not on the one used
+// last. Setup keeps the hooks and the status-right of the user. It is safe
+// to repeat.
 func (s *Server) Setup(ctx context.Context, programPath string) error {
 	if !programPattern.MatchString(programPath) {
 		return fmt.Errorf("%w %q", errBadProgram, programPath)
@@ -599,8 +576,7 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 }
 
 // targetSession returns the name of the tmux session for a window of the
-// ticket. exists reports whether this tmux session exists. For NoTicket the
-// name is an unused one.
+// ticket. For NoTicket the name is an unused one.
 func (s *Server) targetSession(ctx context.Context, ticketID model.TicketID) (name string, exists bool, err error) {
 	if ticketID != model.NoTicket {
 		err = checkName(ticketID, errBadTicket)
@@ -643,7 +619,6 @@ func (s *Server) runSequence(ctx context.Context, commands [][]string) error {
 	return err
 }
 
-// run runs one command and returns its output.
 func (s *Server) run(ctx context.Context, args ...string) (string, error) {
 	return s.runEscaped(ctx, escapeSeparators(args))
 }

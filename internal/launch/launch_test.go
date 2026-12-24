@@ -268,7 +268,6 @@ func (f fixture) requireBridgeAndWindowInsideTheUpdate(t *testing.T) {
 	require.False(t, f.windows.isOutsideLock, "the window was opened outside the update")
 }
 
-// claudeArguments returns the arguments after the separator.
 func claudeArguments(t *testing.T, command []string) []string {
 	t.Helper()
 	separator := slices.Index(command, ArgumentSeparator)
@@ -305,8 +304,6 @@ func requireMounts(t *testing.T, command []string, bridgeDir string) {
 	}, mounts(t, command))
 }
 
-// requireJiraSettings checks that the one bridge directory got the Jira
-// settings of the config.
 func requireJiraSettings(t *testing.T, settings []ContainerSettings) {
 	t.Helper()
 	config := testConfig()

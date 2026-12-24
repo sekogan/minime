@@ -28,9 +28,8 @@ type ProjectMask struct {
 	suffix string
 }
 
-// ParseProjectMasks returns the masks in the texts in their order. Each
-// text holds exactly one "*". Every other character is a plain
-// character. A text without exactly one "*" is an error.
+// ParseProjectMasks returns the masks in the order of the texts. Each text
+// must hold exactly one "*". Every other character is plain.
 func ParseProjectMasks(texts []string) ([]ProjectMask, error) {
 	masks := make([]ProjectMask, 0, len(texts))
 	for _, text := range texts {
@@ -43,8 +42,6 @@ func ParseProjectMasks(texts []string) ([]ProjectMask, error) {
 	return masks, nil
 }
 
-// match returns the project name in the element and reports whether
-// the element matches the mask.
 func (mask ProjectMask) match(element string) (string, bool) {
 	rest, hasPrefix := strings.CutPrefix(element, mask.prefix)
 	name, hasSuffix := strings.CutSuffix(rest, mask.suffix)
@@ -54,9 +51,7 @@ func (mask ProjectMask) match(element string) (string, bool) {
 	return name, true
 }
 
-// projectName returns the project name of a work directory. The first
-// mask that matches the last element of the path gives the name. If no
-// mask matches, the name is the whole last element.
+// projectName returns the last element of the path if no mask matches it.
 func projectName(workDir string, masks []ProjectMask) string {
 	element := filepath.Base(workDir)
 	for _, mask := range masks {
@@ -68,8 +63,6 @@ func projectName(workDir string, masks []ProjectMask) string {
 	return cleanLine(element)
 }
 
-// projectNames returns the project name of each of the sessions. The
-// masks of the list give the names.
 func (l *List) projectNames(sessions []model.Session) map[model.SessionID]string {
 	names := make(map[model.SessionID]string, len(sessions))
 	for _, session := range sessions {
@@ -78,9 +71,6 @@ func (l *List) projectNames(sessions []model.Session) map[model.SessionID]string
 	return names
 }
 
-// projectColumn returns the column of the project names. It is as wide
-// as the longest of the names. It is never narrower than its header and
-// never wider than maxProjectWidth.
 func projectColumn(names map[model.SessionID]string) column {
 	width := utf8.RuneCountInString(projectHeader)
 	for _, name := range names {

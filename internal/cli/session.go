@@ -24,7 +24,6 @@ const sessionIDVariable = "CLAUDE_CODE_SESSION_ID"
 
 var errNoBridgeSettings = errors.New("the bridge directory has no settings file")
 
-// readSessionID returns the ID of the session that runs this command.
 func readSessionID(lookupEnv func(string) (string, bool)) (model.SessionID, error) {
 	id, err := requiredVariable(lookupEnv, sessionIDVariable)
 	if err != nil {
@@ -45,10 +44,7 @@ func runSessionTie(ctx context.Context, args []string) error {
 }
 
 // tieSession checks the ticket in Jira and appends the "ticket" line of
-// the session to the log of the bridge directory. Jira gets the address
-// and the account email from the settings of the bridge directory and the
-// token from the file at tokenPath. The transport sends the requests to
-// Jira. A failed check appends nothing.
+// the session to the log. A failed check appends nothing.
 func tieSession(ctx context.Context, stdout io.Writer, sessionID model.SessionID, bridgeDir, tokenPath string, transport http.RoundTripper, typedID string, now time.Time) error {
 	id := model.TicketID(strings.ToUpper(strings.TrimSpace(typedID)))
 	if id == model.NoTicket {
@@ -94,8 +90,6 @@ func runSessionUntie(_ context.Context, args []string) error {
 	return untieSession(os.Stdout, sessionID, launch.ContainerBridgeDir, time.Now())
 }
 
-// untieSession appends the "untie" line of the session to the log of
-// the bridge directory.
 func untieSession(stdout io.Writer, sessionID model.SessionID, bridgeDir string, now time.Time) error {
 	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
 	err := reporter.Untie(sessionID, now)
@@ -117,9 +111,7 @@ func runSessionPriority(_ context.Context, args []string) error {
 	return setSessionPriority(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
 }
 
-// setSessionPriority appends the "priority" line of the session to the
-// log of the bridge directory. The typed priority is one of
-// model.Priorities in any case.
+// setSessionPriority accepts the typed priority in any case.
 func setSessionPriority(stdout io.Writer, sessionID model.SessionID, bridgeDir, typed string, now time.Time) error {
 	priority := model.Priority(strings.ToLower(strings.TrimSpace(typed)))
 	if priority == model.NoPriority {

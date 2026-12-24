@@ -15,17 +15,14 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// defaultPrompt ends the prompt of a list. The prompt of a ticket list
-// is the ticket and defaultPrompt.
+// defaultPrompt ends the prompt of a list.
 const defaultPrompt = "> "
 
-// directoryPrompt is the prompt of the directory menu.
 const directoryPrompt = "directory? > "
 
 // homePrefix starts a typed path under the home directory.
 const homePrefix = "~/"
 
-// ErrNotDirectory tells that a path does not name a directory.
 var ErrNotDirectory = errors.New("not a directory")
 
 var (
@@ -139,9 +136,8 @@ const (
 	forgetAction
 )
 
-// Mode selects the rows of the main list and of the directory menu. The
-// main list has two modes. They are its views. The directory menu has
-// two other modes. Tab switches a menu between its two modes.
+// Mode selects the rows of the main list and of the directory menu. Each
+// of them has two modes. The modes of the main list are its views.
 type Mode string
 
 const (
@@ -172,12 +168,10 @@ var modeWords = map[Mode]string{
 	AllDirectories:    "all directories",
 }
 
-// isView reports whether the mode is a view of the main list.
 func isView(mode Mode) bool {
 	return mode == SessionsView || mode == TicketsView
 }
 
-// binding is a key of a menu, its action and the words of its hint.
 type binding struct {
 	key    Key
 	action action
@@ -187,7 +181,6 @@ type binding struct {
 var forgetBinding = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
 
 // menuBindings returns the keys of the menu in the order of their hints.
-// A menu of an unknown kind has no keys.
 func menuBindings(menu Menu) []binding {
 	switch menu.Kind {
 	case MainList:
@@ -228,8 +221,6 @@ func keyHints(bindings []binding) []KeyHint {
 	return hints
 }
 
-// findAction returns the action of the key. A key that the menu does not
-// have is an error.
 func findAction(bindings []binding, key Key) (action, error) {
 	for _, b := range bindings {
 		if b.key == key {
@@ -241,16 +232,14 @@ func findAction(bindings []binding, key Key) (action, error) {
 
 // Choice is what the user chose in a menu.
 type Choice struct {
-	// Key is the key that closed the menu.
 	Key Key
 	// Query is the typed text.
 	Query string
 	// Row is the row under the cursor. It is empty when no row matches the
 	// typed text.
 	Row RowID
-	// Position is the position of the cursor in the menu after Ctrl-X. The
-	// first row has the position 1. It is 0 after every other key and when
-	// no row matches the typed text.
+	// Position is the position of the cursor after Ctrl-X, counted from 1.
+	// It is 0 after every other key and when no row matches the typed text.
 	Position int
 }
 
@@ -286,8 +275,7 @@ type Menu struct {
 	FirstMessage string
 }
 
-// newListMenu returns the ticket list of the ticket in the view. It returns
-// the main list in the view for NoTicket.
+// newListMenu returns the main list for NoTicket.
 func newListMenu(ticketID model.TicketID, view Mode) Menu {
 	if ticketID == model.NoTicket {
 		return Menu{Kind: MainList, Mode: view}
@@ -297,11 +285,10 @@ func newListMenu(ticketID model.TicketID, view Mode) Menu {
 
 // Chooser shows one menu to the user.
 type Chooser interface {
-	// Run shows the menu. The prompt stands before the typed text. The
-	// header lines stand above the column names. An empty line shows as
-	// a blank line. The keys close the menu. The menu shows their hints.
-	// A key that Run cannot offer is an error. Run returns the choice of
-	// the user when the menu closes.
+	// Run shows the menu and returns the choice of the user when a key
+	// closes it. The prompt stands before the typed text. The header lines
+	// stand above the column names. A key that Run cannot offer is an
+	// error.
 	Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error)
 }
 
@@ -332,9 +319,8 @@ type Parts struct {
 	SessionPrompts []SessionPrompt
 }
 
-// New returns a picker. A typed path that starts with "~/" is under
-// homeDir. An empty homeDir, a relative homeDir and a missing part are
-// errors.
+// New returns a picker. homeDir must be absolute. All parts except the
+// session prompts are required.
 func New(homeDir string, parts Parts) (*Picker, error) {
 	if homeDir == "" {
 		return nil, fmt.Errorf("%w: home directory", model.ErrMissingInput)
@@ -359,20 +345,8 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 	}, nil
 }
 
-// Open brings the model up to date. It records that the user saw the
-// foreground session of the current window. Then it shows the sessions
-// view of the main list and acts on each choice of the user. Tab switches
-// the main list between the sessions and the tickets view. A ticket opens
-// its ticket list. Esc in a ticket list goes back to the view that opened
-// it. An action row that creates a session opens the directory menu with
-// the recent directories. Tab switches the menu between the recent and
-// all directories. Tab keeps the typed text in both menus. Ctrl-X in the
-// sessions view and in a ticket list forgets the chosen session. It shows
-// the same menu again with the typed text and the cursor at the same
-// position. Esc in the main list and in the directory menu closes the
-// picker. Open returns when it showed a window, when the user closes the
-// picker or after an error. now returns the current time. Open calls it
-// for each step.
+// Open runs the picker until it shows a window or the user closes it. now
+// returns the current time. Open calls it for each step.
 func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	err := p.refresher.Refresh(ctx, now())
 	if err != nil {
@@ -436,9 +410,8 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	}
 }
 
-// forgetSession removes the pending or stopped session of the row from
-// the model. It changes nothing for a live session or a session that is
-// already gone. It also changes nothing for any other row and for no row.
+// forgetSession does nothing for a live session and for a row that is not
+// a session.
 func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) error {
 	if row == "" {
 		return nil
@@ -463,20 +436,12 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 	})
 }
 
-// otherMode returns the same menu in the other mode with the typed text.
 func otherMode(menu Menu, query string) Menu {
 	menu.Mode = otherModes[menu.Mode]
 	menu.Query, menu.Position = query, 0
 	return menu
 }
 
-// menuTexts returns the prompt and the header of the menu. The prompt of
-// the main list names its view. So the user cannot mistake one view for
-// the other. The prompt of the directory menu asks
-// for a directory. The prompt of a menu with a ticket names the ticket.
-// The header of a ticket list shows the ticket. The other menus have no
-// header. A main list of an unknown view is an error. So is a ticket
-// that the model does not hold.
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
 	ticketID := menu.TicketID
 	switch menu.Kind {
@@ -503,36 +468,19 @@ func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, heade
 	return ticketPrompt(ticketID, prompt), ticketHeader(ticket), nil
 }
 
-// viewPrompt returns the prompt of the main list in the view. It names
-// the view before defaultPrompt.
+// viewPrompt names the view. So the user cannot mistake one view for the
+// other.
 func viewPrompt(view Mode) string {
 	return modeWords[view] + " " + defaultPrompt
 }
 
-// ticketPrompt returns the prompt of a menu of the ticket. It names the
-// ticket before the prompt of the menu.
 func ticketPrompt(ticketID model.TicketID, prompt string) string {
 	return cleanLine(string(ticketID)) + " " + prompt
 }
 
 // accept acts on the row that the user chose in the menu. An empty row
 // means that no row matched the typed text. Then accept acts on the text.
-//
-// A session with an instance is shown. A stopped session is resumed and
-// shown. A pending session is started and shown. accept reports that it is
-// done after it shows a window. A
-// ticket row returns its ticket list. Typed text in the form of a ticket
-// ID adds the ticket and returns its ticket list. A ticket list keeps
-// the view of the menu. The forget row removes its ticket and returns
-// the main list in that view. The update row fetches its ticket from
-// Jira again, replaces the stored data and returns the ticket list. An
-// action row that creates a session returns the directory menu with the
-// recent directories for its ticket. A row with a session prompt puts
-// the text of the prompt for the ticket into that menu. A directory row
-// or a typed path in the directory menu starts a new session for the
-// ticket of the menu in that directory and shows it. Unless accept is
-// done, the caller then opens the returned menu. After an error or when
-// accept is done, the returned menu is empty.
+// Unless accept is done, the caller opens the next menu.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, done bool, err error) {
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
@@ -618,10 +566,6 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	})
 }
 
-// startSessionIn starts a new session for the ticket of the directory
-// menu in the directory and shows it. The session works in the directory
-// with every symbolic link resolved. A path that is not a directory now
-// is an error. The session gets the first message of the menu.
 func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now time.Time) error {
 	resolvedDir, err := p.directories.Resolve(dir)
 	if err != nil {
@@ -634,9 +578,6 @@ func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now 
 	return p.screen.Show(ctx, instanceID)
 }
 
-// typedDirectory returns the path that the user typed in the directory
-// menu. The text is an absolute path or a path that starts with "~/".
-// "~" stands for the home directory. Any other text is an error.
 func (p *Picker) typedDirectory(query string) (string, error) {
 	relativeDir, ok := strings.CutPrefix(query, homePrefix)
 	switch {
@@ -648,8 +589,6 @@ func (p *Picker) typedDirectory(query string) (string, error) {
 	return "", fmt.Errorf("%w: %q", errBadDirectory, query)
 }
 
-// updateTicket fetches the ticket from Jira and replaces its stored
-// data. A failed fetch and a response for another ticket change nothing.
 func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 	ticket, err := p.tickets.Fetch(ctx, id)
 	if err != nil {
@@ -661,9 +600,8 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 	return p.store.UpdateTicket(ctx, ticket)
 }
 
-// acceptText acts on typed text that matches no row. Text in the form
-// of a ticket ID is looked up in the model first and in Jira second. It
-// returns the ticket.
+// acceptText acts on typed text that matches no row. It returns the ticket
+// that the text names.
 //
 // TODO(design): what Enter does on typed text that is not a ticket ID. It is an error for now.
 func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, error) {
@@ -698,9 +636,7 @@ func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, 
 	return ticket.ID, nil
 }
 
-// parseTicketID returns the ticket ID in the text. The text has the form
-// of a Jira ticket ID, such as "PROJ-1234". Spaces around it and lower
-// case letters are allowed.
+// parseTicketID allows spaces around the ID and lower case letters.
 func parseTicketID(text string) (model.TicketID, bool) {
 	id := strings.ToUpper(strings.TrimSpace(text))
 	if !ticketIDPattern.MatchString(id) {

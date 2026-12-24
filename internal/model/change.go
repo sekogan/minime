@@ -6,8 +6,7 @@ import (
 )
 
 // NewSession returns a new session and the new instance that runs it. The
-// session is the foreground session of the instance. The user sees the
-// session from now on. The name can be empty.
+// name can be empty.
 func NewSession(sessionID SessionID, workDir string, ticketID TicketID, name string, instanceID InstanceID, now time.Time) (Session, Instance, error) {
 	switch {
 	case sessionID == "":
@@ -22,8 +21,8 @@ func NewSession(sessionID SessionID, workDir string, ticketID TicketID, name str
 	return session, instance, nil
 }
 
-// NewPendingSession returns a session that waits for its first start. It
-// has no instance. The name and the initial prompt can be empty.
+// NewPendingSession returns a session that waits for its first start. The
+// name and the initial prompt can be empty.
 func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, name, initialPrompt string, now time.Time) (Session, error) {
 	switch {
 	case sessionID == "":
@@ -37,8 +36,7 @@ func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, n
 }
 
 // StartPending runs the pending session in a new instance and returns the
-// instance. The session is its foreground session. The session counts as
-// seen from now on. A session in any other state is an error that wraps
+// instance. A session in any other state is an error that wraps
 // ErrInvalidSession.
 func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, error) {
 	if instanceID == "" {
@@ -51,10 +49,8 @@ func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, 
 }
 
 // Resume runs the stopped session in a new instance and returns the
-// instance. The session is its foreground session. The user sees the
-// session from now on. A session that has an instance is an error that
-// wraps ErrInUse. A pending session is an error that wraps
-// ErrInvalidSession.
+// instance. A live session is an error that wraps ErrInUse. A pending
+// session is an error that wraps ErrInvalidSession.
 func (s *Session) Resume(instanceID InstanceID, now time.Time) (Instance, error) {
 	if instanceID == "" {
 		return Instance{}, fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -84,8 +80,7 @@ func (s *Session) MarkSeen(now time.Time) {
 }
 
 // AdvanceLog records that the log of the instance is applied up to next.
-// An offset before the present one is an error that wraps
-// ErrInvalidInstance. It changes nothing.
+// An earlier offset is an error that wraps ErrInvalidInstance.
 func (i *Instance) AdvanceLog(next LogOffset) error {
 	if next < i.LogOffset {
 		return fmt.Errorf("%w %q: log offset %d after %d", ErrInvalidInstance, i.ID, next, i.LogOffset)

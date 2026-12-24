@@ -34,12 +34,9 @@ func reportHook(bridgeDir string, hook io.Reader, now time.Time) error {
 	return reporter.Report(hook, now)
 }
 
-// runBridgeCheck prints the ID of each instance whose bridge log holds
-// lines that the model lacks, one per line. It also prints each instance
-// of the model without a bridge directory. It prints nothing when the
-// model is up to date. It does not wait for a running change of the model.
-// A read of the store that takes longer than lockedTmuxTimeout is an
-// error.
+// runBridgeCheck prints the ID of each instance that the next refresh has
+// work for, one per line. It does not wait for a running change of the
+// model.
 func runBridgeCheck(ctx context.Context, args []string) (err error) {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)

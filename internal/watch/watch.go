@@ -15,9 +15,9 @@ type Watcher interface {
 	Watch(ctx context.Context, now time.Time) error
 }
 
-// Run calls the refresher, then the other watchers and then the starter.
-// A failed watcher does not stop the others. A failed refresher stops the
-// starter. A nil starter starts nothing. Run returns all errors.
+// Run runs the refresher, then the watchers and then the starter. A failed
+// watcher does not stop the others. A failed refresher stops the starter.
+// The starter can be nil.
 func Run(ctx context.Context, refresher Watcher, watchers []Watcher, starter *Starter, now func() time.Time) error {
 	refreshErr := watch(ctx, refresher, now())
 	errs := []error{refreshErr}

@@ -146,10 +146,8 @@ func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, e
 	return s.titles, nil
 }
 
-// fakeDirectories holds every path as a directory except the missing
-// ones. The check and the resolve of a failing path fail. A link resolves
-// to its target. Any other directory resolves to itself. Walk visits the
-// walked directories in order and records each root.
+// fakeDirectories holds every path as a directory except the missing ones.
+// The check and the resolve of a failing path fail.
 type fakeDirectories struct {
 	missing    map[string]bool
 	failing    map[string]bool
@@ -202,9 +200,8 @@ type chooserRun struct {
 	menu   Menu
 }
 
-// fakeChooser returns its choices in order. A run after the last
-// choice fails the test. A run fails with err if it is set. keys holds
-// the keys of each run.
+// fakeChooser returns its choices in order. A run after the last choice
+// fails the test.
 type fakeChooser struct {
 	t       *testing.T
 	choices []Choice
@@ -237,7 +234,6 @@ var (
 	ticketsMenu  = Menu{Kind: MainList, Mode: TicketsView}
 )
 
-// withQuery returns the menu with the typed text.
 func withQuery(menu Menu, query string) Menu {
 	menu.Query = query
 	return menu

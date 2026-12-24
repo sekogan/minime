@@ -13,8 +13,7 @@ import (
 
 // maxRecentDirectories is the most rows of the recent directories. The
 // user picks a recent directory at a glance. A longer list would push the
-// useful rows off the screen. The user finds any other directory among
-// all directories.
+// useful rows off the screen.
 const maxRecentDirectories = 30
 
 const (
@@ -37,20 +36,17 @@ type Directories interface {
 	Walk(ctx context.Context, rootDir string, visit func(dir string) error) error
 }
 
-// WriteDirectories prints the rows of the directory menu in the form of
-// WriteRows. The first line is the header. It names the mode. Each other
-// line is the row of one directory. Its text is the path.
+// WriteDirectories prints a header line and the rows of the directory menu
+// in the form of WriteRows.
 //
-// RecentDirectories prints the distinct work directories of the sessions.
-// It prints at most maxRecentDirectories of them. A directory that no
-// longer exists is left out. So is a path whose check fails. The latest
-// activity of a session in a directory comes first. For a ticket other
-// than NoTicket the directories of its sessions come before the others.
+// RecentDirectories prints the work directories of the sessions, at most
+// maxRecentDirectories. Those of the ticket come first. Inside each group
+// the latest activity comes first. A directory that no longer exists is
+// left out.
 //
-// AllDirectories prints the home directory and every directory under it
-// in the order of the walk. Each row is written as soon as the walk finds
-// it. The walk stops when a write fails. The ticket is not used. An empty
-// home directory is an error. So is any other mode.
+// AllDirectories prints the home directory and every directory under it.
+// Each row is written as soon as the walk finds it. The ticket is not
+// used.
 func (l *List) WriteDirectories(ctx context.Context, w io.Writer, mode Mode, ticketID model.TicketID) error {
 	switch mode {
 	case RecentDirectories:
@@ -107,8 +103,6 @@ type workDirectory struct {
 	activity time.Time
 }
 
-// recentDirectories returns the distinct work directories of the
-// sessions in the order of the recent directories.
 func recentDirectories(uses []model.WorkDirUse, ticketID model.TicketID) []string {
 	byDir := map[string]*workDirectory{}
 	var found []*workDirectory

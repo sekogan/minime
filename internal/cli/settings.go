@@ -116,9 +116,8 @@ func requiredVariable(lookupEnv func(string) (string, bool), name string) (strin
 	return value, nil
 }
 
-// readBaseDir returns the value of the variable if it is set and not
-// empty. Otherwise it returns fallbackDir under HOME. The result must be
-// absolute.
+// readBaseDir returns fallbackDir under HOME if the variable is unset or
+// empty. The result must be absolute.
 func readBaseDir(lookupEnv func(string) (string, bool), variable, fallbackDir string) (string, error) {
 	baseDir, ok := lookupEnv(variable)
 	name := variable
@@ -136,9 +135,6 @@ func readBaseDir(lookupEnv func(string) (string, bool), variable, fallbackDir st
 	return baseDir, nil
 }
 
-// readDataDir returns "minime" under the data home. The data home
-// is XDG_DATA_HOME if it is set and not empty. Otherwise it is
-// ".local/share" under HOME. The data home must be absolute.
 func readDataDir(lookupEnv func(string) (string, bool)) (string, error) {
 	dataHomeDir, err := readBaseDir(lookupEnv, dataHomeVariable, defaultDataHomeDir)
 	if err != nil {
@@ -147,11 +143,8 @@ func readDataDir(lookupEnv func(string) (string, bool)) (string, error) {
 	return filepath.Join(dataHomeDir, dataDirName), nil
 }
 
-// readConfigPath returns the path of the config file. It is
-// "minime/config.yaml" under the config home. The config home is
-// XDG_CONFIG_HOME if it is set and not empty. Otherwise it is ".config"
-// under HOME. The config home must be absolute. This is the rule of
-// os.UserConfigDir.
+// readConfigPath returns the path of the config file. It follows the rule
+// of os.UserConfigDir.
 func readConfigPath(lookupEnv func(string) (string, bool)) (string, error) {
 	configHomeDir, err := readBaseDir(lookupEnv, configHomeVariable, defaultConfigHomeDir)
 	if err != nil {
@@ -160,7 +153,6 @@ func readConfigPath(lookupEnv func(string) (string, bool)) (string, error) {
 	return filepath.Join(configHomeDir, relativeConfigPath), nil
 }
 
-// readHomeDir returns HOME. It must be set and absolute.
 func readHomeDir(lookupEnv func(string) (string, bool)) (string, error) {
 	homeDir, err := requiredVariable(lookupEnv, homeVariable)
 	if err != nil {
@@ -172,9 +164,8 @@ func readHomeDir(lookupEnv func(string) (string, bool)) (string, error) {
 	return homeDir, nil
 }
 
-// expandHome replaces "~" at the start of a path with HOME if the path
-// starts with "~/". The rest of the path stays as it is. Any other path is
-// returned unchanged and does not need HOME.
+// expandHome replaces "~" with HOME in a path that starts with "~/". Any
+// other path does not need HOME.
 func expandHome(lookupEnv func(string) (string, bool), path string) (string, error) {
 	if !strings.HasPrefix(path, homePrefix) {
 		return path, nil
@@ -186,8 +177,8 @@ func expandHome(lookupEnv func(string) (string, bool), path string) (string, err
 	return homeDir + strings.TrimPrefix(path, "~"), nil
 }
 
-// readConfig reads and checks the config file. A missing file is an
-// error. Every error names the path of the file.
+// readConfig reads and checks the config file. Every error names the path
+// of the file.
 func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 	path, err := readConfigPath(lookupEnv)
 	if err != nil {
@@ -204,13 +195,8 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 	return parsed, nil
 }
 
-// parseConfig decodes and checks the content of a config file. The
-// content must hold exactly one YAML document. An unknown key is an
-// error. So is a missing required key. Without the key "tmux.server" the
-// tmux server is defaultTmuxServer. Without the key "project-masks" the
-// masks are defaultProjectMasks. An empty list gives no masks. A bad
-// mask and a bad session prompt are errors. So are a bad server name and a
-// bad rule of a watcher. A path that starts with "~/" needs HOME.
+// parseConfig decodes and checks the content of a config file. An unknown
+// key is an error.
 func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)

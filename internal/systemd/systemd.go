@@ -67,9 +67,8 @@ func New(config Config) (*Timer, error) {
 }
 
 // Install installs and starts the timer. It replaces an earlier install.
-// The timer runs "mm watcher run" with the program at programPath. The
-// path must be absolute. The environment maps the name of a variable to
-// its value. An empty value counts as unset.
+// programPath must be absolute. The environment maps the name of a
+// variable to its value. An empty value counts as unset.
 func (t *Timer) Install(ctx context.Context, programPath string, environment map[string]string) error {
 	service, err := serviceUnit(programPath, environment)
 	if err != nil {

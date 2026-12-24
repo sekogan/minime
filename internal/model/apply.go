@@ -12,10 +12,9 @@ import (
 // ErrInvalidEvent is the error for an event that the model cannot apply.
 var ErrInvalidEvent = errors.New("invalid event")
 
-// SessionChanges is what one event or one stop changes. It holds the new
-// value of each object that changes. An empty field changes nothing. All
-// fields belong together. The references between the objects are valid only
-// after the whole change.
+// SessionChanges holds the new value of each object that one event or one
+// stop changes. An empty field changes nothing. The references between the
+// objects are valid only after the whole change.
 type SessionChanges struct {
 	// Ticket is new or replaces the ticket with the same ID.
 	Ticket *Ticket
@@ -33,33 +32,12 @@ type SessionChanges struct {
 }
 
 // ApplyEvent returns the changes by one event from the log of the
-// instance. sessions are all sessions of the instance.
+// instance. sessions must hold all sessions of the instance. An event can
+// name a session that another instance took away by "/resume". It then
+// changes nothing.
 //
-// An event changes only the session that it names. A start by "/clear",
-// "/resume" or "/branch" stops the foreground session and puts another
-// session in its place. The source of a start by "/branch" is "fork". A new
-// session after "/clear" or "/branch" gets the ticket, the directory and
-// the priority of the stopped one. After "/resume" or "/branch" a session
-// that is already stored keeps its own data. The other sessions of the
-// instance stay. If the instance has no foreground session, no session
-// stops. An event about a session outside the instance changes nothing,
-// except such a start. This happens after "/resume" in another instance
-// took the session away.
-//
-// An instance without a session gets a stopped or pending session when it
-// reports an event of it. The session becomes its foreground session and
-// the event applies. Any other start in such an instance changes nothing.
-// No stored session then tells the directory for a new session.
-//
-// A tie replaces the stored data of its ticket. An end without a
-// transcript removes the session, because Claude Code cannot resume it. An
-// end of a turn replaces the transcript tail of the session. A closed
-// dialog gives the session back the state it had before the dialog. It
-// changes nothing if another event changed the state in between.
-//
-// ApplyEvent calls sessionByID for a session that is not in the instance.
-// It calls instanceByID for the instance that such a session leaves. Both
-// return an error that wraps ErrNotFound for an unknown ID.
+// sessionByID and instanceByID must return an error that wraps ErrNotFound
+// for an unknown ID.
 func ApplyEvent(
 	instance Instance,
 	sessions []Session,
@@ -93,14 +71,12 @@ func ApplyEvent(
 	return switchSession(instance, sessions, start, sessionByID, instanceByID)
 }
 
-// ReturnLastSession returns the changes that give the session of the last
-// applied event back to an instance without a session. sessions are all
-// sessions of the instance. Nothing changes if the event is an end or if
-// the session is live.
+// ReturnLastSession returns the changes that give an instance without a
+// session its last session back. last is the last applied event of its
+// log. sessions must hold all sessions of the instance.
 //
-// The session gets the state that the event tells and the time of the
-// event. So an answer that the user has not seen is unread. The event does
-// not apply again. ReturnLastSession calls sessionByID as ApplyEvent does.
+// The session gets the time of the event. So an answer that the user has
+// not seen is unread. sessionByID is the same as in ApplyEvent.
 func ReturnLastSession(
 	instance Instance,
 	sessions []Session,
@@ -122,8 +98,7 @@ func ReturnLastSession(
 }
 
 // StopInstance returns the changes when the window of the instance is
-// gone. All its sessions stop. A session that was working records that it
-// stopped during a turn.
+// gone. sessions must hold all sessions of the instance.
 func StopInstance(instance Instance, sessions []Session, now time.Time) SessionChanges {
 	changes := SessionChanges{RemovedInstanceID: instance.ID}
 	for _, session := range sessions {
@@ -193,9 +168,8 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 }
 
 // returningSession returns the session that the event names if it is not
-// live. The returned session runs in the instance. It has the state
-// before the event. A session that reports a tie or a priority is in a
-// turn.
+// live. The session has the state before the event. A session that reports
+// a tie or a priority is in a turn.
 func returningSession(instanceID InstanceID, event SessionEvent, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
 	header := event.header()
 	session, err := sessionByID(header.SessionID)

@@ -51,11 +51,10 @@ type transcriptBlock struct {
 }
 
 // transcriptTail returns the last messages of the transcript, oldest
-// first. Their text is at most maxTranscriptTailBytes. The oldest message
-// can miss its start. lastResponse is the last message of the agent as the
-// hook got it. Claude Code may not have written it to the transcript yet.
-// The tail ends with it unless lastResponse is blank. A transcript that the
-// bridge cannot read costs only its messages.
+// first. The oldest message can miss its start. lastResponse is the last
+// message of the agent as the hook got it. Claude Code may not have
+// written it to the transcript yet. A transcript that the bridge cannot
+// read costs only its messages.
 func transcriptTail(transcriptPath, lastResponse string) []model.TranscriptMessage {
 	messages := readTranscriptMessages(transcriptPath)
 	if strings.TrimSpace(lastResponse) != "" && !endsWithResponse(messages, lastResponse) {
@@ -73,9 +72,7 @@ func endsWithResponse(messages []model.TranscriptMessage, response string) bool 
 }
 
 // readTranscriptMessages returns the last messages of the transcript,
-// oldest first. It reads at most the last maxTranscriptReadBytes of the
-// file and keeps only its complete lines. It stops when the messages
-// hold maxTranscriptTailBytes of text.
+// oldest first. Their text can be longer than maxTranscriptTailBytes.
 func readTranscriptMessages(transcriptPath string) []model.TranscriptMessage {
 	if transcriptPath == "" {
 		return nil
@@ -167,9 +164,8 @@ func textFromContent(content json.RawMessage) string {
 	}
 }
 
-// cutToTailLimit returns the last messages whose text is at most
-// maxTranscriptTailBytes. It cuts the oldest kept message from its start
-// on a rune boundary.
+// cutToTailLimit keeps the last maxTranscriptTailBytes of the text. It
+// cuts on a rune boundary.
 func cutToTailLimit(messages []model.TranscriptMessage) []model.TranscriptMessage {
 	left := maxTranscriptTailBytes
 	for i, message := range slices.Backward(messages) {

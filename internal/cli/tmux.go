@@ -117,8 +117,8 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	return errors.Join(refreshErr, err)
 }
 
-// countAttention counts the sessions that need the user. It leaves out the
-// foreground session of the excluded instance. An empty ID excludes none.
+// countAttention leaves out the foreground session of the excluded
+// instance. An empty ID excludes none.
 func countAttention(ctx context.Context, modelStore *store.Store, excludedID model.InstanceID) (model.AttentionCounts, error) {
 	sessions, err := modelStore.LiveSessions(ctx)
 	if err != nil {

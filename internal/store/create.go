@@ -28,11 +28,9 @@ var (
 	errWALLeft     = errors.New("the WAL file is left after the close")
 )
 
-// create creates an empty database in dir. It also creates a missing
-// directory. The database is complete as soon as it exists under its name.
-// An existing database is an error that wraps fs.ErrExist. It stays as it
-// is. A file "model.db-wal" or "model.db-shm" without a database is an
-// error too.
+// create creates an empty database in dir. The database is complete as
+// soon as it exists under its name. An existing database is an error that
+// wraps fs.ErrExist.
 func create(ctx context.Context, dir string) error {
 	err := os.MkdirAll(dir, dirPerm)
 	if err != nil {
@@ -51,15 +49,8 @@ func create(ctx context.Context, dir string) error {
 	return publish(privatePath, dir)
 }
 
-// publish links a complete and closed database file into the directory of
-// a store under its final name. An existing database is an error that
-// wraps fs.ErrExist. It stays as it is.
-//
-// A file "model.db-wal" or "model.db-shm" without a database is an error
-// too. SQLite would apply the old content of such a file to the new
-// database. Another process can publish a database at the same time and
-// open it. Its files are valid. publish then returns the error for an
-// existing database.
+// publish links a complete and closed database file into dir under its
+// final name. An existing database is an error that wraps fs.ErrExist.
 func publish(path, dir string) error {
 	databasePath := filepath.Join(dir, databaseFileName)
 	for _, suffix := range []string{walSuffix, sharedMemorySuffix} {
@@ -75,6 +66,10 @@ func publish(path, dir string) error {
 	return syncPath(dir)
 }
 
+// checkNoStaleFile rejects a WAL or shared memory file without a database.
+// SQLite would apply its old content to the new database. Another process
+// can publish a database at the same time. The file is then valid and the
+// error wraps fs.ErrExist.
 func checkNoStaleFile(databasePath, suffix string) error {
 	_, err := os.Lstat(databasePath + suffix)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -9,9 +9,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// RowID names one row: a session, a ticket, a directory or an action. It holds only
-// letters, digits and the characters "-_.~%+:". So it is safe as a field
-// of a row and as an argument of a command line.
+// RowID names one row: a session, a ticket, a directory or an action. It
+// holds only letters, digits and the characters "-_.~%+:". So it is safe
+// as a field of a row and as an argument of a command line.
 type RowID string
 
 // rowKind is the kind of object or action that a row stands for.
@@ -88,17 +88,14 @@ func directoryRowID(dir string) RowID {
 	return newRowID(directoryRow, dir)
 }
 
-// startPromptedSessionRowID returns the ID of the row that creates a
-// session of the ticket with the named session prompt. The ticket ID
-// comes first. A ticket ID never holds partSeparator. So the first one
-// ends the ID.
+// A ticket ID never holds partSeparator. So the first one in the value
+// ends the ticket ID.
 func startPromptedSessionRowID(ticketID model.TicketID, prompt string) RowID {
 	return newRowID(startPromptedSessionRow, string(ticketID)+partSeparator+prompt)
 }
 
-// parsePromptedValue returns the ticket and the prompt name of the value
-// of a row of the kind startPromptedSessionRow. A bad ticket ID and an
-// empty name are errors.
+// parsePromptedValue takes the value of a row of the kind
+// startPromptedSessionRow.
 func parsePromptedValue(value string) (model.TicketID, string, error) {
 	ticket, prompt, found := strings.Cut(value, partSeparator)
 	if !found || !ticketIDPattern.MatchString(ticket) || prompt == "" {

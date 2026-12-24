@@ -34,10 +34,9 @@ func NewRoot(dir string) *Root {
 	return &Root{dir: dir}
 }
 
-// Events returns the events of the log of the instance from the offset
-// on. It also returns the offset after the last complete line. A line
-// without its newline is not complete yet. A line that is not a valid
-// event is an error that names the line. The error returns no events.
+// Events returns the events of the log from the offset on, and the offset
+// after the last complete line. A bad line is an error that names the
+// line. The error returns no events.
 func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
 	path, err := r.logPath(instanceID)
 	if err != nil {
@@ -65,9 +64,9 @@ func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) ([]mode
 	}
 }
 
-// Instances returns the instances that have a bridge directory, ordered
-// by ID. A missing root holds no bridge directory. An entry of the root
-// that is not a directory is an error.
+// Instances returns the instances that have a bridge directory, ordered by
+// ID. A missing root holds none. An entry that is not a directory is an
+// error.
 func (r *Root) Instances() ([]model.InstanceID, error) {
 	if r.dir == "" {
 		return nil, fmt.Errorf("%w: bridge root", errMissingPath)
@@ -90,8 +89,7 @@ func (r *Root) Instances() ([]model.InstanceID, error) {
 }
 
 // CreateBridge creates the bridge directory of a new instance with an
-// empty log. It returns the path of the directory. It creates the root if
-// it is missing. An existing bridge directory of the instance is an error.
+// empty log and returns its path. An existing directory is an error.
 func (r *Root) CreateBridge(instanceID model.InstanceID) (string, error) {
 	dir, err := r.bridgeDir(instanceID)
 	if err != nil {

@@ -224,8 +224,6 @@ func (f pickerFixture) pickerOutsideTmux(t *testing.T) string {
 		shellQuote(t, f.config.BinaryPath) + " picker open; echo " + pickerExitText + "$?; exec cat"
 }
 
-// startTerminal starts the terminal of the user. It runs the shell
-// command with the environment of the tmux server of the fixture.
 func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 	t.Helper()
 	f.outerSocketPath = filepath.Join(t.TempDir(), "outer")
@@ -244,9 +242,6 @@ func (f *pickerFixture) startTerminal(t *testing.T, command string) {
 	f.commandTarget = strings.TrimSpace(runTmux(t, f.outerSocketPath, "list-panes", "-F", "#{pane_id}"))
 }
 
-// attachTerminal starts the terminal of the user with a client that
-// attaches to the first session of the tmux server. It waits until the
-// client attaches.
 func (f *pickerFixture) attachTerminal(t *testing.T) {
 	t.Helper()
 	attachedClientCount := func() int {
@@ -260,9 +255,8 @@ func (f *pickerFixture) attachTerminal(t *testing.T) {
 	})
 }
 
-// installStandInAsCurb writes a script named like the instance program
-// into a new directory and returns the directory. The script runs the
-// stand-in command with its own arguments.
+// installStandInAsCurb returns the directory of a script that is named
+// like the instance program and runs the stand-in.
 func installStandInAsCurb(t *testing.T, standIn []string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -275,8 +269,6 @@ func installStandInAsCurb(t *testing.T, standIn []string) string {
 	return dir
 }
 
-// shellQuote returns the value in single quotes for "sh". It fails the
-// test if the value holds a single quote.
 func shellQuote(t *testing.T, value string) string {
 	t.Helper()
 	require.NotContains(t, value, "'")
@@ -313,7 +305,6 @@ func (f pickerFixture) clientName(t *testing.T) string {
 	return strings.TrimSpace(runTmux(t, f.outerSocketPath, "display-message", "-p", "-t", f.commandTarget, "#{pane_tty}"))
 }
 
-// openPopup presses the popup key in the terminal of the user.
 func (f pickerFixture) openPopup(t *testing.T) {
 	t.Helper()
 	f.sendKeys(t, prefixKey, popupKey)
@@ -346,8 +337,6 @@ func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	runTmux(t, f.outerSocketPath, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
 }
 
-// chooseBuildSession filters the rows to the session of the fixture and
-// presses Enter.
 func (f pickerFixture) chooseBuildSession(t *testing.T) {
 	t.Helper()
 	f.sendKeys(t, "-l", "build")

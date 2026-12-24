@@ -32,10 +32,8 @@ func runConfigInit(_ context.Context, args []string) error {
 	return initConfig(os.LookupEnv, os.Stdout)
 }
 
-// initConfig writes exampleConfig to the path of the config file. It
-// creates the directory of the file if needed. An existing file is an
-// error that names the path. The file stays as it is then. On success
-// initConfig prints the path.
+// initConfig writes exampleConfig to the path of the config file and
+// prints the path. An existing file is an error and stays as it is.
 func initConfig(lookupEnv func(string) (string, bool), stdout io.Writer) error {
 	path, err := readConfigPath(lookupEnv)
 	if err != nil {

@@ -919,10 +919,9 @@ while IFS= read -r line; do
 done`
 )
 
-// writeTitles opens a pane that runs titleWriterScript and sends the
-// steps to it. It waits until the pane printed each step and the title
-// hook ran for it. It returns the pane ID and the title that tmux took at
-// the last title step, or "" if no step is a title.
+// writeTitles opens a pane that runs titleWriterScript and sends the steps
+// to it. It returns the pane ID and the title that tmux took at the last
+// title step. The title is "" if no step is a title.
 func writeTitles(t *testing.T, server testServer, instanceID model.InstanceID, steps []string) (string, string) {
 	t.Helper()
 	server.open(instanceID, model.NoTicket, "sh", "-c", titleWriterScript)
@@ -1072,8 +1071,6 @@ func setupVisibleProgram(t *testing.T, server testServer) string {
 	return setupScriptProgram(t, server, body)
 }
 
-// waitForReportLines waits until the report has at least count lines and
-// returns its lines.
 func waitForReportLines(t *testing.T, reportPath string, count int) []string {
 	t.Helper()
 	var lines []string
@@ -1359,8 +1356,6 @@ func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
 	require.Equal(t, statusInterval, server.tmux("show-options", "-gv", "status-interval"))
 }
 
-// requireStatusShows waits until the status line of the terminal shows
-// the text.
 func requireStatusShows(t *testing.T, terminal testServer, text string) {
 	t.Helper()
 	require.Eventually(t, func() bool {

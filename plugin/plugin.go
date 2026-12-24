@@ -52,12 +52,9 @@ func Files() fs.FS {
 	return files
 }
 
-// Install writes the plugin files into a directory under parentDir
-// and returns that directory. A hash of the files names the directory. So
-// each version of the plugin gets its own directory, and Install writes
-// it once. A running instance keeps the directory of its version.
-// Install writes a new directory under a temporary name and renames it
-// when it is complete.
+// Install writes the plugin files into a directory under parentDir and
+// returns that directory. Each version of the plugin gets its own
+// directory. So a running instance keeps the directory of its version.
 func Install(parentDir string) (string, error) {
 	if parentDir == "" {
 		return "", fmt.Errorf("%w: plugin root", errMissingPath)
@@ -91,7 +88,6 @@ func Install(parentDir string) (string, error) {
 	return versionDir, nil
 }
 
-// hashFiles returns a hash of the paths and the content of all files.
 func hashFiles(files fs.FS) (string, error) {
 	hash := sha256.New()
 	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {

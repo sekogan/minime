@@ -20,15 +20,11 @@ type printedRow struct {
 	text string
 }
 
-// testWidth is the width of the tables in most tests.
 const testWidth = 120
 
-// testHeight is the height of the preview in most tests.
 const testHeight = 40
 
-// printTable returns the header line and the rows that WriteRows prints for
-// the shown list and the width. The shown list is a view of the main list
-// or a ticket list.
+// printTable returns the header line and the rows that WriteRows prints.
 func printTable(t *testing.T, list *List, shown Menu, width int) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
@@ -38,8 +34,6 @@ func printTable(t *testing.T, list *List, shown Menu, width int) (printedRow, []
 	return rows[0], rows[1:]
 }
 
-// parseRows returns the rows of the printed lines. It fails on a line
-// without two fields and on no lines.
 func parseRows(t *testing.T, output string) []printedRow {
 	t.Helper()
 	var rows []printedRow
@@ -67,14 +61,10 @@ func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 	return lines
 }
 
-// sessionsTableOf returns the table of the sessions view that WriteRows
-// prints at testWidth.
 func sessionsTableOf(f fixture) table {
 	return sessionsTable(f.list.projectNames(f.store.allSessions()), testWidth)
 }
 
-// ticketListTableOf returns the table of the ticket list of the ticket
-// that WriteRows prints at testWidth.
 func ticketListTableOf(f fixture, ticketID model.TicketID) table {
 	return ticketListTable(f.list.projectNames(f.store.tiedSessions(ticketID)), testWidth)
 }
@@ -211,8 +201,6 @@ func requireOrder(t *testing.T, rows []printedRow, ids ...RowID) {
 	}
 }
 
-// requireAllBefore checks that every row of earlier comes before every
-// row of later.
 func requireAllBefore(t *testing.T, rows []printedRow, earlier, later []RowID) {
 	t.Helper()
 	for _, first := range earlier {
@@ -378,7 +366,6 @@ func TestTicketListUsesTheSameGroups(t *testing.T) {
 	)
 }
 
-// withPriority returns the session with the session priority.
 func withPriority(s model.Session, priority model.Priority) model.Session {
 	s.Priority = priority
 	return s
@@ -973,7 +960,6 @@ type frameColumn struct {
 	isRightAligned bool
 }
 
-// tableColumns returns every column of the table.
 func tableColumns(shape table) []frameColumn {
 	all := []frameColumn{
 		{name: shape.wordHeader, width: stateWordWidth},
@@ -1066,7 +1052,6 @@ func sessionsOfEveryPriority(ticketID model.TicketID) []model.Session {
 	return sessions
 }
 
-// priorityCellText returns the text of the priority cell as a row shows it.
 func priorityCellText(priority model.Priority) string {
 	style := priorityStyles[priority]
 	return paint(style.color, fit(style.symbol, priorityWidth))

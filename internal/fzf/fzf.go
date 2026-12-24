@@ -1,20 +1,16 @@
 // Package fzf shows the menus of the picker in fzf. It runs the "fzf"
 // program.
 //
-// fzf reads its rows from a command. Each row is a hidden row ID, the
-// field separator and the text that the user sees. The directory menu
-// has no preview.
-// fzf runs the check command of a list each check interval. It runs the
-// rows command again when the check reports a change and each full
-// reload interval. The typed text stays. The cursor stays at its
-// place until the user moves it. From then on it stays on the row with
-// the same row ID. Typed text that hides this row ends that. The
-// directory menu does not refresh. The first row names the columns. fzf
-// shows it above the other rows and never offers it as a choice. The
-// prompt line also shows the count of the matching rows. No line
-// separates the prompt from the rows. A footer line at the bottom shows
-// the hints of the keys. fzf runs no command on Enter or Esc. It prints
-// the choice of the user and ends. So the caller acts on the choice in
+// Each row is a hidden row ID, the field separator and the text that the
+// user sees. The first row names the columns. fzf never offers it as a
+// choice.
+//
+// An open list refreshes itself. The typed text stays. The cursor stays at
+// its place until the user moves it. From then on it stays on the row with
+// the same row ID. Typed text that hides this row ends that. The directory
+// menu does not refresh and has no preview.
+//
+// fzf runs no command on Enter or Esc. So the caller acts on the choice in
 // its own terminal.
 package fzf
 
@@ -220,9 +216,9 @@ type Runner struct {
 	config Config
 }
 
-// New returns a runner. It rejects a missing command, a missing interval,
-// an empty separator and an argument that holds a brace. fzf would read a
-// brace as the start of a field of the row.
+// New returns a runner. Every value of the config is required. An argument
+// of a command must not hold a brace. fzf would read a brace as the start
+// of a field of the row.
 func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
@@ -252,15 +248,10 @@ func New(config Config) (*Runner, error) {
 	return &Runner{config: config}, nil
 }
 
-// Run shows the menu. The prompt stands before the typed text. fzf shows it as it
-// is. The header lines stand between the prompt and the first row. fzf
-// shows them as they are. An empty last line shows as a blank line. No
-// header lines show nothing. The keys close the menu. Other keys that
-// close fzf make it fail. The footer shows the name of each key in bold
-// and then its words. Run returns the choice of the user when fzf ends. fzf that fails
-// is an error. So is a menu without a mode, a ticket list without a
-// ticket and a menu of an unknown kind. A key that fzf cannot
-// offer is an error.
+// Run shows the menu and returns the choice of the user when fzf ends. The
+// prompt and the header lines show as they are. An empty last header line
+// shows as a blank line. The keys close the menu. Any other key that
+// closes fzf makes Run fail. A key that fzf cannot offer is an error.
 func (r *Runner) Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
 	args, names, err := r.arguments(prompt, header, keys, menu)
 	if err != nil {
@@ -341,13 +332,6 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	return args, names, nil
 }
 
-// listArguments returns the arguments of the main list and of a ticket
-// list. The rows command gets the width and then the menu arguments. The
-// rows keep their order. They follow the width of the terminal
-// and refresh when the check reports a change and each full reload
-// interval. Each row has a preview. A move of the cursor makes the cursor
-// follow its row. A position above 1 moves the cursor there after the first
-// rows are shown.
 func (r *Runner) listArguments(menuArguments []string, position int) []string {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument + " " + shellLine(menuArguments)
@@ -379,15 +363,11 @@ func seconds(duration time.Duration) string {
 	return strconv.FormatFloat(duration.Seconds(), 'f', -1, 64)
 }
 
-// directoryArguments returns the arguments of the directory menu. On
-// start it runs the directories command with the menu arguments.
 func (r *Runner) directoryArguments(menuArguments []string) []string {
 	rows := append(slices.Clone(r.config.Commands.Directories), menuArguments...)
 	return []string{"--bind=start:reload:" + shellLine(rows)}
 }
 
-// keyArguments returns the fzf names of the keys in their order and the
-// footer for the keys.
 func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 	names = make([]string, 0, len(keys))
 	var hints []string
@@ -404,13 +384,12 @@ func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 	return names, strings.Join(hints, hintSeparator), nil
 }
 
-// parseOutput reads the output of fzf with "--print-query" and
-// "--expect". The first line is the typed text. The second line is the
-// expected key that closed fzf. The third line is the chosen row. It is
-// missing when no row matches. After Ctrl-X the second line is empty and
-// the position of the cursor stands before the chosen row. names are the
-// fzf names of the keys in the same order. A key that is not one of the
-// keys is an error.
+// parseOutput reads the output of fzf with "--print-query" and "--expect".
+// The first line is the typed text. The second line is the expected key
+// that closed fzf. The third line is the chosen row. It is missing when no
+// row matches. After Ctrl-X the second line is empty and the position of
+// the cursor stands before the chosen row. names are the fzf names of the
+// keys in the same order.
 func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Choice, error) {
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) < 2 {
@@ -440,8 +419,6 @@ func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Cho
 	return choice, nil
 }
 
-// ticketArguments returns the ticket as the last argument of a command.
-// NoTicket gives no argument.
 func ticketArguments(ticketID model.TicketID) ([]string, error) {
 	if ticketID == model.NoTicket {
 		return nil, nil
@@ -459,8 +436,7 @@ func checkArguments(command []string) error {
 	return nil
 }
 
-// shellLine returns the command as one line for "sh". Each argument is
-// in single quotes.
+// shellLine returns the command as one line for "sh".
 func shellLine(command []string) string {
 	quoted := make([]string, 0, len(command))
 	for _, argument := range command {

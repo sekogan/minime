@@ -60,12 +60,8 @@ type standInRecord struct {
 }
 
 // runStandIn acts like a container that runs Claude Code. Its arguments
-// are the record directory, the directory of the hook inputs and then
-// the arguments of the instance command. It resolves the container paths
-// through the mounts. It feeds hook inputs to "mm bridge report". It
-// records its arguments in the record directory under the instance ID.
-// It sets the title of its pane as Claude Code does. Then it waits for
-// the end of its standard input.
+// are the record directory, the directory of the hook inputs and then the
+// arguments of the instance command.
 func runStandIn(args []string) int {
 	if len(args) < 2 {
 		return 2
@@ -119,9 +115,7 @@ func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
 	return recordName, nil
 }
 
-// reportHookInput runs "mm bridge report" with the hook input in the
-// file at hookPath. The input gets the session ID. It returns the
-// standard output of "mm".
+// reportHookInput returns the standard output of "mm".
 func reportHookInput(programPath, bridgeDir, hookPath, session string) (string, error) {
 	content, err := os.ReadFile(hookPath)
 	if err != nil {
@@ -211,8 +205,6 @@ func writeRecord(path string, record standInRecord) error {
 	return os.Rename(temporaryPath, path)
 }
 
-// buildProgram builds the "mm" binary into a temporary directory and
-// returns its path.
 func buildProgram(t *testing.T) string {
 	t.Helper()
 	programPath := filepath.Join(t.TempDir(), programName)

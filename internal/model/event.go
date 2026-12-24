@@ -2,9 +2,7 @@ package model
 
 import "time"
 
-// SessionEvent is one line of a bridge log, already parsed. It is one of
-// the nine event types below. Only a type that embeds EventHeader
-// satisfies it.
+// SessionEvent is one line of a bridge log, already parsed.
 type SessionEvent interface {
 	header() EventHeader
 }
@@ -22,7 +20,8 @@ func (h EventHeader) header() EventHeader {
 // StartSource is the source of a session start as Claude Code names it.
 type StartSource string
 
-// The sources of a session start.
+// The sources of a session start. A start by "/branch" has the source
+// "fork".
 const (
 	StartSourceStartup StartSource = "startup"
 	StartSourceClear   StartSource = "clear"
@@ -74,7 +73,6 @@ const (
 	MessageRoleAssistant MessageRole = "assistant"
 )
 
-// MessageRoles lists every author of transcript messages.
 var MessageRoles = []MessageRole{MessageRoleUser, MessageRoleAssistant}
 
 // TranscriptMessage is one message of a transcript. Text is the text as

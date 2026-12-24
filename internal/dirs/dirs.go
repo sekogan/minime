@@ -14,12 +14,10 @@ import (
 
 const hiddenPrefix = "."
 
-// ErrNotDirectory tells that a path does not name a directory.
 var ErrNotDirectory = errors.New("not a directory")
 
-// IsDir reports whether the path names a directory. It follows
-// symbolic links. A path that does not exist is not a directory. Any
-// other failure is an error.
+// IsDir reports whether the path names a directory. It follows symbolic
+// links. A path that does not exist is not a directory.
 func IsDir(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
@@ -31,10 +29,9 @@ func IsDir(path string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// Resolve returns the path of a directory with every symbolic link in it
-// replaced by its target, as "pwd -P" does. A path that is not a
-// directory is an error that wraps ErrNotDirectory. A path that does not
-// exist is not a directory.
+// Resolve returns the path of a directory without symbolic links, as
+// "pwd -P" does. A path that is missing or not a directory is an error
+// that wraps ErrNotDirectory.
 func Resolve(path string) (string, error) {
 	isDir, err := IsDir(path)
 	if err != nil {
@@ -46,12 +43,10 @@ func Resolve(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-// Walk calls visit for the root and for every directory under it. It
-// goes level by level, so a directory comes before the directories under
-// it. It skips hidden directories, whose names start with a dot. It does
-// not follow symbolic links. It skips a directory that it cannot read.
-// A root that it cannot read is an error. Walk stops with the error of
-// visit or of the context.
+// Walk calls visit for the root and for every directory under it, level by
+// level. It skips hidden directories, symbolic links and directories that
+// it cannot read. A root that it cannot read is an error. Walk stops with
+// the error of visit or of the context.
 func Walk(ctx context.Context, rootDir string, visit func(dir string) error) error {
 	pendingDirs := []string{rootDir}
 	for len(pendingDirs) > 0 {

@@ -81,8 +81,7 @@ var kindWords = map[model.TicketKind]string{
 const otherTicketGlyph = "🎫"
 
 // ticketStyle returns the look of a ticket row and the word of its kind.
-// The word stands in the word column. It is dim. The rest of the row is
-// not quiet, because the tickets view holds only tickets.
+// The row is not quiet, because the tickets view holds only tickets.
 func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 	glyph, ok := kindGlyphs[ticket.Kind]
 	word := kindWords[ticket.Kind]
@@ -100,10 +99,9 @@ type priorityStyle struct {
 	color  string
 }
 
-// priorityStyles holds the look of each priority.
-// PriorityMajor is the default, so its cell is blank and only the
-// unusual rows stand out. NoPriority is blank too. No symbol is yellow,
-// because the unread mark before the cell is yellow.
+// priorityStyles holds the look of each priority. PriorityMajor is the
+// default, so its cell is blank and only the unusual rows stand out. No
+// symbol is yellow, because the unread mark before the cell is yellow.
 var priorityStyles = map[model.Priority]priorityStyle{
 	model.PriorityBlocker:  {symbol: "⇈", color: blockerColor},
 	model.PriorityCritical: {symbol: "↑", color: criticalColor},
@@ -187,40 +185,36 @@ type table struct {
 	columns    []column
 }
 
-// sessionsTable returns the table of the sessions view. Its lines fill
-// the width in terminal cells. The projects are the project names of its
-// sessions.
+// sessionsTable returns the table of the sessions view. The width is in
+// terminal cells.
 func sessionsTable(projects map[model.SessionID]string, width int) table {
 	ticket := ticketColumn()
 	project := projectColumn(projects)
 	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{ticket, project, lastColumn(nameHeader, width, ticket, project)}}
 }
 
-// ticketsTable returns the table of the tickets view. Its lines fill the
-// width in terminal cells. The word column shows the kind of a ticket. A
-// ticket is never unread. So the mark column has no name.
+// ticketsTable returns the table of the tickets view. The width is in
+// terminal cells. A ticket is never unread. So the mark column has no
+// name.
 func ticketsTable(width int) table {
 	ticket := ticketColumn()
 	sessions := column{name: sessionsHeader, width: utf8.RuneCountInString(sessionsHeader), text: func(cells rowCells) string { return cells.sessions }}
 	return table{wordHeader: kindHeader, columns: []column{ticket, sessions, lastColumn(titleHeader, width, ticket, sessions)}}
 }
 
-// ticketListTable returns the table of the ticket list. Its lines fill
-// the width in terminal cells.
+// ticketListTable returns the table of the ticket list. The width is in
+// terminal cells.
 func ticketListTable(projects map[model.SessionID]string, width int) table {
 	project := projectColumn(projects)
 	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{project, lastColumn(nameHeader, width, project)}}
 }
 
-// ticketColumn returns the column of the ticket IDs. A longer ID is cut.
 func ticketColumn() column {
 	return column{name: ticketIDHeader, width: ticketWidth, text: func(cells rowCells) string { return cells.ticket }}
 }
 
-// lastColumn returns the last column of a table of the width. It has the
-// name and shows the name cell of a row. The fixed columns come
-// before it. The last column takes the cells that the rest of a line
-// leaves. It is never narrower than minNameWidth.
+// lastColumn returns a column that takes the cells that the fixed columns
+// leave. It is never narrower than minNameWidth.
 func lastColumn(name string, width int, fixed ...column) column {
 	texts := make([]string, 0, len(fixed)+1)
 	for _, c := range fixed {
@@ -248,10 +242,7 @@ type tableLine struct {
 }
 
 // text returns the line. Each part has its own color, so no reset cuts
-// another color short. Only the word has the word color, not its
-// padding. The age is right-aligned. The mark and the priority each
-// have markGap on both sides. All other columns have columnGap between
-// them.
+// another color short.
 func (l tableLine) text() string {
 	word := truncate(l.word, stateWordWidth)
 	ageText := truncate(l.age, ageWidth)
@@ -264,7 +255,6 @@ func (l tableLine) text() string {
 	)
 }
 
-// header returns the header line of the table. It names the columns.
 func (t table) header() string {
 	names := make([]string, 0, len(t.columns))
 	for _, c := range t.columns {
@@ -273,8 +263,6 @@ func (t table) header() string {
 	return tableLine{word: t.wordHeader, mark: t.markHeader, priority: priorityHeader, age: ageHeader, cells: names}.text()
 }
 
-// glyphCell returns the glyph. An empty glyph becomes blank cells of the
-// same width.
 func glyphCell(glyph string) string {
 	if glyph == "" {
 		return strings.Repeat(" ", glyphWidth)
@@ -308,11 +296,8 @@ type List struct {
 	prompts     []SessionPrompt
 }
 
-// NewList returns a list that reads the store. The
-// refresher brings the model up to date before the rows. The directory
-// menu walks the home directory. The masks give the project names of the
-// sessions. The first mask that matches wins. Each session prompt adds
-// a row to a ticket list.
+// NewList returns a list. The first mask that matches a work directory
+// gives the project name. Each session prompt adds a row to a ticket list.
 func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, prompts []SessionPrompt) *List {
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, prompts: prompts}
 }
@@ -326,18 +311,13 @@ type row struct {
 	activity time.Time
 }
 
-// WriteRows prints the main list in the view. SessionsView prints the
-// sessions and the action that creates a free session. TicketsView
-// prints the tickets. For a ticket other than NoTicket it prints the
-// ticket list of that ticket in either view. A mode that is not a view
-// is an error. Each line is the row ID, the field separator and the
-// text. The first line is the header that names the columns. The order
-// of the other lines is the order of the list. The header and the object rows fill the width in terminal
-// cells.
+// WriteRows refreshes the model and prints the main list in the view. For
+// a ticket other than NoTicket it prints the ticket list of that ticket.
+// Each line is the row ID, the field separator and the text. The first
+// line is the header. The width is in terminal cells.
 //
-// WriteRows first brings the model up to date. A failed refresh does not
-// stop the rows. WriteRows then prints the rows of the stored model and returns
-// the error of the refresh.
+// After a failed refresh WriteRows prints the rows of the stored model.
+// Then it returns the error of the refresh.
 func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
 	if !isView(view) {
 		return fmt.Errorf("%w %q", errBadMode, view)
@@ -373,8 +353,6 @@ func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID m
 	return nil
 }
 
-// writeRow writes the row as one line: the row ID, the field separator
-// and the text.
 func writeRow(w io.Writer, r row) error {
 	_, err := io.WriteString(w, string(r.id)+FieldSeparator+r.text+"\n")
 	return err
@@ -398,10 +376,6 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	return shape, append(rows, actionRow(startFreeSessionRowID(), "create a new free session...")), nil
 }
 
-// ticketsViewRows returns a row for each ticket. The ticket with the
-// latest activity comes first. A row shows the number of the sessions of
-// its ticket. A ticket is never unread.
-//
 // TODO(design): the model keeps no activity time of a ticket itself. The last activity is that of its sessions.
 func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
 	summaries, err := l.store.TicketSummaries(ctx)
@@ -432,11 +406,6 @@ func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (t
 	return shape, rows, nil
 }
 
-// ticketHeader returns the header lines of the ticket list of the
-// ticket. The first line shows the glyph and the word of the ticket kind,
-// then the priority. The priority has the color of its cell in a row. A
-// ticket without a priority shows none. The second line is the title. An
-// empty line ends the header.
 func ticketHeader(ticket model.Ticket) []string {
 	style, word := ticketStyle(ticket)
 	facts := style.glyph + " " + word
@@ -451,9 +420,6 @@ func ticketHeader(ticket model.Ticket) []string {
 	return []string{facts, cleanLine(ticket.Title), ""}
 }
 
-// ticketRows returns the rows of the ticket list. The sessions come
-// first. The action rows follow. A row for each session prompt comes
-// right before the row that creates a plain session.
 func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width int, now time.Time) (table, []row, error) {
 	ticket, sessions, err := l.store.TicketWithSessions(ctx, ticketID)
 	if err != nil {
@@ -499,16 +465,14 @@ func sessionRows(columns []column, summaries []model.SessionSummary, names sessi
 	return rows
 }
 
-// sessionNames are the names that the rows of sessions show and that
-// do not come from the sessions alone. The pane titles name the
-// foreground sessions. The projects map holds the project name of each
-// session.
+// sessionNames are the names that the rows of sessions show and that do
+// not come from the sessions alone. Only foreground sessions have a pane
+// title.
 type sessionNames struct {
 	paneTitles map[model.SessionID]string
 	projects   map[model.SessionID]string
 }
 
-// sessionNames returns the names that the rows of the sessions show.
 func (l *List) sessionNames(ctx context.Context, sessions []model.Session) (sessionNames, error) {
 	paneTitles, err := l.screen.PaneTitles(ctx)
 	if err != nil {
@@ -545,8 +509,6 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	}
 }
 
-// foregroundTitles returns the pane titles by the foreground session of
-// each instance.
 func foregroundTitles(instances []model.Instance, paneTitles map[model.InstanceID]string) map[model.SessionID]string {
 	titles := make(map[model.SessionID]string, len(paneTitles))
 	for _, instance := range instances {
@@ -558,9 +520,8 @@ func foregroundTitles(instances []model.Instance, paneTitles map[model.InstanceI
 	return titles
 }
 
-// sessionDisplayName returns the pane title of a foreground session, as
-// tmux shows it. The title can be empty. Any other session returns its
-// own display name.
+// sessionDisplayName prefers the pane title of a foreground session, even
+// an empty one.
 func sessionDisplayName(session model.Session, paneTitles map[model.SessionID]string) string {
 	title, ok := paneTitles[session.ID]
 	if ok {
@@ -584,10 +545,8 @@ func sessionGroup(session model.Session) int {
 	}
 }
 
-// sortRows orders the rows by their group. Inside the needs-action,
-// the ready and the busy group a higher priority comes first. Then the row
-// with the latest activity comes first. Rows with equal keys keep their
-// order. The rows of the pending group keep their order too.
+// sortRows keeps the order of the rows of the pending group. They must
+// come in the order of their start.
 func sortRows(rows []row) {
 	slices.SortStableFunc(rows, func(a, b row) int {
 		if a.group == pendingGroup && b.group == pendingGroup {
@@ -601,9 +560,8 @@ func sortRows(rows []row) {
 	})
 }
 
-// isSortedByPriority reports whether the group orders its rows by
-// priority. The past group is a log of past activity. It has no
-// priority key.
+// isSortedByPriority returns false for the past group, because it is a log
+// of past activity.
 func isSortedByPriority(group int) bool {
 	return group == needsActionGroup || group == readyGroup || group == busyGroup
 }
@@ -616,10 +574,6 @@ func joinColumns(fields ...string) string {
 	return strings.Join(fields, columnGap)
 }
 
-// rowText returns the text of an object row in a table with the columns.
-// The mark of an unread row has its own color. The priority symbol has
-// its own color, also in a quiet row. The cells of the columns are dim in
-// a quiet row. The age is always dim.
 func rowText(columns []column, style stateStyle, cells rowCells) string {
 	mark, markColor := readMark, ""
 	if cells.isUnread {

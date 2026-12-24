@@ -69,9 +69,8 @@ type Client struct {
 }
 
 // New returns a client. The address, the user and the token path are
-// required. The address must be an absolute HTTPS address. The client
-// sends the token with each request, so it never uses plain HTTP. It
-// also does not follow a redirect to plain HTTP.
+// required. The address must be an absolute HTTPS address, because each
+// request carries the token.
 func New(config Config) (*Client, error) {
 	switch {
 	case config.URL == "":
@@ -186,10 +185,9 @@ type account struct {
 	ID string `json:"accountId"`
 }
 
-// Fetch returns the ID, the title, the issue type and the priority of
-// the ticket. The ID is the key as Jira returns it. Fetch returns an
-// error that wraps model.ErrNotFound if Jira does not show the
-// ticket.
+// Fetch returns the ticket without its creation time. The ID is the key as
+// Jira returns it. The error wraps model.ErrNotFound if Jira does not show
+// the ticket.
 func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error) {
 	if !ticketIDPattern.MatchString(string(id)) {
 		return model.Ticket{}, fmt.Errorf("%w: %q", errBadTicketID, id)

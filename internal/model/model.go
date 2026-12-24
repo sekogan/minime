@@ -42,7 +42,6 @@ type Instance struct {
 	ForegroundSessionID SessionID
 }
 
-// Validate checks that the instance has an ID and no negative offset.
 func (i Instance) Validate() error {
 	if i.ID == "" {
 		return fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -89,21 +88,17 @@ type Session struct {
 	ID       SessionID
 	TicketID TicketID
 	WorkDir  string
-	// Name is the session name. NewSession and NewPendingSession set it. A
-	// hook report with a non-empty name replaces it. It can be empty.
+	// Name can be empty.
 	Name string
 	// PromptHead is the start of the first prompt of the session.
 	PromptHead string
-	// InitialPrompt is the first message that a pending session gets at its
-	// start. It stays after the start. It can be empty. A session that was
-	// never pending has none.
+	// InitialPrompt is the first message that a pending session gets at
+	// its start. It stays after the start. It can be empty.
 	InitialPrompt string
 	State         SessionState
 	StateSince    time.Time
-	// StateBeforeDialog is the state that the session had when a dialog
-	// made it asking. It is empty when the session is not asking because
-	// of a dialog. It is also empty when the session was already asking
-	// for another reason.
+	// StateBeforeDialog is the state before a dialog made the session
+	// asking. It is empty if no dialog did so.
 	StateBeforeDialog SessionState
 	LastSeenAt        time.Time
 	// InstanceID is empty for a stopped and for a pending session.
@@ -161,14 +156,12 @@ const (
 	TicketKindOther   TicketKind = "other"
 )
 
-// TicketKinds lists every kind of ticket.
 var TicketKinds = []TicketKind{
 	TicketKindBug, TicketKindTask, TicketKindStory, TicketKindEpic, TicketKindSubtask, TicketKindOther,
 }
 
-// NormalizeTicketKind returns the kind of a ticket. It returns
-// TicketKindOther for an empty kind. A kind that is not in TicketKinds
-// is an error that wraps ErrUnknownTicketKind.
+// NormalizeTicketKind returns TicketKindOther for an empty kind. An
+// unknown kind is an error that wraps ErrUnknownTicketKind.
 func NormalizeTicketKind(kind TicketKind) (TicketKind, error) {
 	if kind == "" {
 		return TicketKindOther, nil
@@ -198,8 +191,8 @@ var Priorities = []Priority{PriorityMinor, PriorityMajor, PriorityCritical, Prio
 // priority.
 const DefaultPriority = PriorityMajor
 
-// Validate returns an error that wraps ErrUnknownPriority for a priority
-// that is not in Priorities. NoPriority is valid.
+// Validate accepts NoPriority. An unknown priority is an error that wraps
+// ErrUnknownPriority.
 func (p Priority) Validate() error {
 	if p == NoPriority {
 		return nil
@@ -210,9 +203,8 @@ func (p Priority) Validate() error {
 	return nil
 }
 
-// ComparePriorities returns a negative number if a is lower than b, zero
-// if they are equal and a positive number if a is higher. NoPriority is
-// lower than every priority in Priorities.
+// ComparePriorities returns a negative number if a is lower than b.
+// NoPriority is the lowest.
 func ComparePriorities(a, b Priority) int {
 	return slices.Index(Priorities, a) - slices.Index(Priorities, b)
 }
@@ -246,7 +238,6 @@ var (
 	ErrSessionLimit      = errors.New("session limit reached")
 )
 
-// Validate checks the ID, the kind and the priority of the ticket.
 func (t Ticket) Validate() error {
 	if t.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)
@@ -260,7 +251,6 @@ func (t Ticket) Validate() error {
 	return nil
 }
 
-// Validate checks that the values of the session fit together.
 func (s Session) Validate() error {
 	if s.ID == "" {
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
@@ -313,10 +303,8 @@ type SessionSummary struct {
 	TicketCreatedAt time.Time
 }
 
-// EffectivePriority returns the priority that the picker sorts the
-// session by. A tied session whose ticket has a priority gets the ticket
-// priority. Any other session gets its session priority, or
-// DefaultPriority if it has none.
+// EffectivePriority returns the priority that the picker sorts the session
+// by. The ticket priority wins over the session priority.
 func (s SessionSummary) EffectivePriority() Priority {
 	if s.TicketPriority != NoPriority {
 		return s.TicketPriority
@@ -327,10 +315,9 @@ func (s SessionSummary) EffectivePriority() Priority {
 	return s.Session.Priority
 }
 
-// PendingSessions returns the pending sessions in the order of their start.
-// A higher effective priority comes first. Inside one priority the oldest
-// ticket comes first. A session without the creation time of a ticket uses
-// the time when it became pending.
+// PendingSessions returns the pending sessions in the order of their
+// start. A higher effective priority comes first. Then an older ticket
+// comes first.
 func PendingSessions(summaries []SessionSummary) []SessionSummary {
 	var pending []SessionSummary
 	for _, summary := range summaries {
@@ -379,8 +366,8 @@ type AttentionCounts struct {
 	UnreadReady int
 }
 
-// CountAttention counts the sessions that need the user. No other state
-// counts. It leaves out the excluded sessions.
+// CountAttention counts the sessions that need the user. It leaves out the
+// excluded sessions.
 func CountAttention(sessions []Session, excluded ...SessionID) AttentionCounts {
 	var counts AttentionCounts
 	for _, session := range sessions {

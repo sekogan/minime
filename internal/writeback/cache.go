@@ -51,7 +51,6 @@ type entry[Object any] struct {
 	isRemoved bool
 }
 
-// New returns an empty cache over the functions.
 func New[ID comparable, Object any](funcs Funcs[ID, Object]) *Cache[ID, Object] {
 	return &Cache[ID, Object]{funcs: funcs, entries: map[ID]entry[Object]{}}
 }
@@ -101,9 +100,8 @@ func (c *Cache[ID, Object]) Set(object Object) {
 	c.entries[id] = entry[Object]{object: object, isStored: c.entries[id].isStored, isChanged: true}
 }
 
-// Update changes a copy of the object and sets it. An error of change is
-// returned, and the object stays as it was. So does a change of the ID. An
-// unknown object is an error as in Get.
+// Update changes the object. If change fails or replaces the ID, the
+// object stays as it was. An unknown object is an error as in Get.
 func (c *Cache[ID, Object]) Update(ctx context.Context, id ID, change func(*Object) error) error {
 	object, err := c.Get(ctx, id)
 	if err != nil {
@@ -125,14 +123,9 @@ func (c *Cache[ID, Object]) Remove(id ID) {
 	c.entries[id] = entry[Object]{isStored: c.entries[id].isStored, isRemoved: true}
 }
 
-// Flush writes each changed object once, in no fixed order. It updates or
-// removes a stored object and adds a new one. It looks up an object that
-// was never loaded. It does not write an object that was added and removed
-// again.
-//
-// Flush does not commit. It stops at the first error. Some objects are then
-// written and others are not. The caller must undo the Update of the store
-// and must not use the cache again.
+// Flush writes each changed object once, in no fixed order. It does not
+// commit. It stops at the first error. The caller must then undo the
+// Update of the store and must not use the cache again.
 func (c *Cache[ID, Object]) Flush(ctx context.Context) error {
 	for id, pending := range c.entries {
 		if !pending.isChanged && !pending.isRemoved {

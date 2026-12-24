@@ -84,7 +84,6 @@ type Tracker struct {
 	panes Panes
 }
 
-// New returns a tracker that works on these parts.
 func New(store Store, logs Logs, panes Panes) *Tracker {
 	return &Tracker{store: store, logs: logs, panes: panes}
 }
@@ -103,34 +102,21 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
-// the model. A session whose instance has no live pane becomes stopped.
-// A live instance without a session gets the last session of its log back
-// if that session is not live. Then Refresh moves each live window whose
-// foreground session has another ticket than at the last move or at the
-// start. A window that the user moved stays there until then. Refresh removes
-// each instance without a live pane from the model and removes its bridge
-// directory. It reads only the logs of instances that the model holds. An
-// instance without a session is one of them.
-//
-// A bridge directory without a log has no events yet. Claude Code has
-// not run a hook there yet.
+// the model. It moves a live window if the ticket of its foreground
+// session changed. It removes the bridge directory of an instance without
+// a live pane.
 //
 // A missing bridge directory or a log that cannot be read is an error if
 // the instance has a live pane. Refresh then writes nothing. Without a
-// live pane the session stops. A log that cannot be read then loses its
-// new events. Refresh returns its error once, after the store wrote the
-// model.
+// live pane the session stops and the log loses its new events. Refresh
+// returns the error of such a log once, after the store wrote the model.
 //
 // A caller that starts an instance must create its bridge directory, its
 // window and its session inside one Update of the store. Otherwise a
-// refresh can run in between. It then removes the bridge directory of
-// the new instance.
+// refresh in between removes the bridge directory of the new instance.
 //
-// A failed move or removal does not undo the changes of the model. The
-// next call tries it again. Refresh then returns the error of the move
-// or the removal. Refresh removes a bridge directory only after the
-// store wrote the model. It keeps the directory of an instance that
-// started in between.
+// A failed move or removal does not undo the changes of the model. Refresh
+// returns the error and the next call tries again.
 func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	var skipped []error
 	var moveErr error
@@ -176,11 +162,8 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 }
 
 // PendingInstances returns the instances that the next Refresh has work
-// for. The bridge log of such an instance holds new events. Or the model
-// holds the instance, but it has no bridge directory. The next Refresh
-// then removes the instance or returns an error. A log that cannot
-// be read is an error. PendingInstances changes nothing and does not look
-// at tmux.
+// for. An instance without a bridge directory is one of them.
+// PendingInstances changes nothing and does not look at tmux.
 func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
 	instances, err := t.store.Instances(ctx)
 	if err != nil {
@@ -206,8 +189,7 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 
 // MarkSeen records that the user sees the foreground session of this
 // instance now. It reports whether the session was unread before. It does
-// nothing for an empty ID, for an instance that no attached client shows
-// and for an instance without a foreground session.
+// nothing if no attached client shows the instance.
 func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now time.Time) (bool, error) {
 	if instanceID == "" {
 		return false, nil
@@ -235,10 +217,9 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 	return wasUnread, nil
 }
 
-// applyLogs applies the new events of the logs to the model. A failed read
-// is an error if the instance has a live pane. Otherwise applyLogs skips
-// the log. skipped holds the errors of the skipped logs, without those
-// of missing bridge directories. err must undo the whole change.
+// applyLogs applies the new events of the logs to the model. skipped holds
+// the errors of the logs that it could not read. err must undo the whole
+// change.
 func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
 	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
 		events, next, err := t.readNewEvents(instance, bridges)
@@ -259,7 +240,6 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 	return skipped, nil
 }
 
-// applyEvents applies the events and advances the log offset to next.
 func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset) error {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
@@ -291,8 +271,7 @@ func stopInstancesWithoutPane(work *unitOfWork, live map[model.InstanceID]model.
 	}
 }
 
-// returnLastSessions reads the whole log of each instance without a
-// foreground session. It skips a log with lines that are not applied yet,
+// returnLastSessions skips a log with lines that are not applied yet,
 // because the next refresh applies them. It also skips a log that cannot
 // be read. The session then comes back with its next event.
 func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) error {
@@ -312,9 +291,9 @@ func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) erro
 	return nil
 }
 
-// readNewEvents returns the events of the log after the offset of the
-// instance, and the offset after them. A missing log has no events. A
-// missing bridge directory is an error that wraps errMissingBridge.
+// readNewEvents returns no events for a missing log, because Claude Code
+// has not run a hook there yet. A missing bridge directory is an error
+// that wraps errMissingBridge.
 func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.InstanceID) ([]model.SessionEvent, model.LogOffset, error) {
 	if !slices.Contains(bridges, instance.ID) {
 		return nil, 0, fmt.Errorf("%w: %q", errMissingBridge, instance.ID)

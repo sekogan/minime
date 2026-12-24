@@ -35,10 +35,9 @@ func NewStarter(sessions SessionReader, launcher Launcher, server Server) *Start
 	return &Starter{sessions: sessions, launcher: launcher, server: server}
 }
 
-// Start starts the pending sessions in the order of model.PendingSessions
-// until the limit allows no more. The limit is no error. A failed start
-// does not stop the next one. Start returns the errors of all failed
-// starts. Without a tmux server it starts nothing.
+// Start starts pending sessions until the limit allows no more. The limit
+// is no error. A failed start does not stop the next one. Without a tmux
+// server Start does nothing.
 func (s *Starter) Start(ctx context.Context, now time.Time) error {
 	isRunning, err := s.server.IsRunning(ctx)
 	if err != nil || !isRunning {

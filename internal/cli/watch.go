@@ -199,8 +199,7 @@ func runWatcherRun(ctx context.Context, args []string) (err error) {
 }
 
 // runWatchers runs the watchers and the starter once. Without watcher
-// settings it runs only the refresher. The transport sends the requests
-// to Jira.
+// settings it runs only the refresher.
 func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSettings, server *tmux.Server, transport http.RoundTripper) error {
 	refresher := deadlineWatcher{Watcher: newTracker(modelStore, settings.dataDir, server), timeout: lockedTmuxTimeout}
 	watchers := settings.watchers

@@ -126,10 +126,9 @@ var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}}, testKeys...)
 
 var ticketListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}}, testKeys...)
 
-// runHelper takes the record directory, the kind of the menu, the mode of
-// the directories, the ticket ID, the initial query, the full reload
-// interval as a Go duration and the initial position. It writes the result
-// of Run into the result file. The rename makes the file appear whole.
+// runHelper takes the record directory, the initial menu and the full
+// reload interval. The order is the one in openMenuWithFullReload. The
+// rename makes the result file appear whole.
 func runHelper(args []string) int {
 	if len(args) != 7 {
 		return 2
@@ -181,11 +180,8 @@ func runHelper(args []string) int {
 	return 0
 }
 
-// printRows takes the width, the mode and an optional ticket ID. Each
-// row ends with the width and the mode. A width that is not a number is an error. So is an empty mode. If the
-// rows file exists, printRows prints the header and then the content of
-// the file. Each run adds a line to the rows runs file and removes the
-// pending file.
+// printRows takes the width, the mode and an optional ticket ID. If the
+// rows file exists, printRows prints its content in place of its own rows.
 func printRows(args []string) int {
 	if len(args) < 2 || len(args) > 3 {
 		return 2
@@ -225,8 +221,6 @@ func printRows(args []string) int {
 	return 0
 }
 
-// printCheck takes no arguments. It adds a line to the check runs file.
-// It prints a line if the pending file exists.
 func printCheck(args []string) int {
 	if len(args) != 0 {
 		return 2
@@ -246,7 +240,6 @@ func printCheck(args []string) int {
 	return 0
 }
 
-// countRun adds a line to the file.
 func countRun(path string) error {
 	runs, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -256,10 +249,8 @@ func countRun(path string) error {
 	return errors.Join(err, runs.Close())
 }
 
-// printDirectories takes the mode and an optional ticket ID. recentMode
-// prints three rows. The first is the longer one of the two that start
-// with "recent". allMode prints three other rows. Each row names
-// the ticket ID. Any other mode is an error.
+// printDirectories takes the mode and an optional ticket ID. The longer of
+// the two rows that start with "recent" comes first.
 func printDirectories(args []string) int {
 	if len(args) < 1 || len(args) > 2 {
 		return 2
@@ -287,9 +278,7 @@ func printDirectories(args []string) int {
 	return 0
 }
 
-// printPreview takes the width, the height and the row ID. It prints the
-// row ID, the width and the height. A width or a height that is not a
-// number is an error.
+// printPreview takes the width, the height and the row ID.
 func printPreview(args []string) int {
 	if len(args) != 3 {
 		return 2
@@ -354,8 +343,6 @@ func (m menu) screen() string {
 	return m.tmux("capture-pane", "-p")
 }
 
-// waitFor waits until the screen is as wanted. It fails with the
-// description and the screen after waitTimeout.
 func (m menu) waitFor(description string, isWanted func(screen string) bool) {
 	m.t.Helper()
 	deadline := time.Now().Add(waitTimeout)
@@ -451,8 +438,6 @@ func shownNumber(screen, text string) (int, bool) {
 	return number, err == nil
 }
 
-// requireShownNumber returns the number that the screen shows right
-// after the text. It fails if the screen does not show the text.
 func (m menu) requireShownNumber(screen, text string) int {
 	m.t.Helper()
 	number, ok := shownNumber(screen, text)
@@ -537,8 +522,6 @@ func TestCtrlCReturnsInterrupt(t *testing.T) {
 	require.Equal(t, Interrupt, m.waitForChoice().Key)
 }
 
-// screenLines returns the lines of the screen without the trailing
-// spaces.
 func screenLines(screen string) []string {
 	lines := strings.Split(screen, "\n")
 	for i, line := range lines {
@@ -559,7 +542,6 @@ func TestPromptLineShowsTheCountAndTheHeaderFollowsIt(t *testing.T) {
 	require.Equal(t, Esc, m.waitForChoice().Key)
 }
 
-// footerLine returns the last line of the screen that is not empty.
 func footerLine(screen string) string {
 	lines := screenLines(screen)
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -871,8 +853,6 @@ func TestShellLineKeepsEachArgumentWhole(t *testing.T) {
 	require.Equal(t, `[it's][two words]["$HOME"][a;b][]`, string(output))
 }
 
-// testRow returns a row with the ID "id-<name>" and the text
-// "<name> row".
 func testRow(name string) string {
 	return "id-" + name + testSeparator + name + " row"
 }
@@ -894,7 +874,6 @@ func (m menu) setRowsUnseen(rows ...string) {
 	require.NoError(m.t, os.Rename(path+".new", path))
 }
 
-// runs returns the number of lines in the runs file.
 func (m menu) runs(name string) int {
 	m.t.Helper()
 	content, err := os.ReadFile(filepath.Join(m.recordDir, name))
@@ -905,7 +884,6 @@ func (m menu) runs(name string) int {
 	return strings.Count(string(content), "\n")
 }
 
-// waitForChecks waits until the check helper ran count more times.
 func (m menu) waitForChecks(count int) {
 	m.t.Helper()
 	wanted := m.runs(checkRunsFileName) + count
@@ -914,8 +892,6 @@ func (m menu) waitForChecks(count int) {
 	})
 }
 
-// waitForOrder waits until the screen shows the rows of the names in
-// this order.
 func (m menu) waitForOrder(names ...string) {
 	m.t.Helper()
 	m.waitFor(fmt.Sprintf("the rows in the order %q", names), func(screen string) bool {

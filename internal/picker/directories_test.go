@@ -15,8 +15,8 @@ import (
 
 var errWrite = errors.New("write failed")
 
-// printDirectories returns the header line and the rows that Directories
-// prints.
+// printDirectories returns the header line and the rows that
+// WriteDirectories prints.
 func printDirectories(t *testing.T, f fixture, mode Mode, ticketID model.TicketID) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
@@ -26,8 +26,6 @@ func printDirectories(t *testing.T, f fixture, mode Mode, ticketID model.TicketI
 	return rows[0], rows[1:]
 }
 
-// directoryPaths returns the path of each directory row. It fails on any
-// other row.
 func directoryPaths(t *testing.T, rows []printedRow) []string {
 	t.Helper()
 	dirs := make([]string, 0, len(rows))
@@ -41,7 +39,6 @@ func directoryPaths(t *testing.T, rows []printedRow) []string {
 	return dirs
 }
 
-// inDirectory returns the session with the work directory.
 func inDirectory(s model.Session, dir string) model.Session {
 	s.WorkDir = dir
 	return s

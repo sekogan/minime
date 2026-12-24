@@ -81,7 +81,6 @@ func TestStatusLeavesOutOnlyTheForegroundSessionOfTheInstance(t *testing.T) {
 	}
 }
 
-// runTmux runs tmux on the socket at socketPath and returns its output.
 func runTmux(t *testing.T, socketPath string, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
@@ -104,12 +103,9 @@ func tmuxTmpDirOf(socketPath string) string {
 	return filepath.Dir(filepath.Dir(socketPath))
 }
 
-// startTmuxServer starts a private tmux server with the name
-// defaultTmuxServer. It returns the server, its socket and the data home
-// of the server. Every process that the server starts has the data home in
-// XDG_DATA_HOME, a config file and the "TMUX_TMPDIR" of the server. So no
-// "mm" that it runs can reach the data, the config or a tmux server of the
-// user.
+// startTmuxServer returns a private tmux server, its socket and its data
+// home. No "mm" that the server runs can reach the data, the config or a
+// tmux server of the user.
 func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	t.Helper()
 	socketPath := newSocketPath(t)
@@ -129,10 +125,9 @@ func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	return server, socketPath, dataHomeDir
 }
 
-// stopTmuxServer stops the tmux server. Then it waits until no process
-// has the data home in its environment. tmux does not stop the command
-// of a hook when it ends. So an "mm" of a hook may still write into the
-// data home. The wait reads "/proc" and works on Linux only.
+// tmux does not stop the command of a hook when it ends. So an "mm" of a
+// hook may still write into the data home. stopTmuxServer waits for its
+// end. The wait reads "/proc" and works on Linux only.
 func stopTmuxServer(t *testing.T, socketPath string, dataHomeDir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)

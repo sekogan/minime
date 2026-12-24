@@ -17,9 +17,8 @@ const (
 	ellipsis               = "…"
 )
 
-// cleanLine returns the text as one line that cannot break a row. It
-// removes escape sequences, control characters and format characters.
-// Each tab, line break and other separator becomes a space.
+// cleanLine returns the text as one line that cannot break a row or change
+// the terminal.
 func cleanLine(text string) string {
 	var line strings.Builder
 	for _, piece := range splitEscapes(text) {
@@ -96,8 +95,6 @@ func afterOperatingCommand(text string) string {
 	return ""
 }
 
-// truncate returns the line cut to width characters. A cut line ends
-// with an ellipsis.
 func truncate(line string, width int) string {
 	if utf8.RuneCountInString(line) <= width {
 		return line
@@ -105,13 +102,11 @@ func truncate(line string, width int) string {
 	return string([]rune(line)[:width-1]) + ellipsis
 }
 
-// padding returns the spaces that fill the width after the line.
 func padding(line string, width int) string {
 	return strings.Repeat(" ", max(width-utf8.RuneCountInString(line), 0))
 }
 
-// fit returns the line cut or padded with spaces to width characters. A
-// cut line ends with an ellipsis.
+// fit cuts or pads the line to width characters.
 func fit(line string, width int) string {
 	truncated := truncate(line, width)
 	return truncated + padding(truncated, width)

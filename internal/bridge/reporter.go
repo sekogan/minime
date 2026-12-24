@@ -71,12 +71,8 @@ type hookInput struct {
 	AgentID              string            `json:"agent_id"`
 }
 
-// Report reads one hook input of Claude Code and appends its event to
-// the log. A hook without an event appends nothing. PostToolUse and
-// PostToolBatch have an event only right after a dialog of the same
-// session and the same agent. The event is "dialog-end". Claude Code runs
-// PostToolBatch of a subagent after the user answers its dialog with a
-// yes or a no.
+// Report reads one hook input of Claude Code and appends its event to the
+// log. A hook without an event appends nothing.
 func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if r.logPath == "" {
 		return fmt.Errorf("%w: bridge log", errMissingPath)
@@ -193,16 +189,13 @@ type transcriptEntry struct {
 	AITitle     string `json:"aiTitle"`
 }
 
-// readSessionName returns the name of the session from its transcript.
-// The name is the last rename. Without a rename it is the last generated
-// title. The name is "" if the transcript has neither or cannot be read.
-// The format of the transcript is internal to Claude Code, so a
-// transcript that the bridge cannot read costs only the name.
+// readSessionName returns the last rename of the session. Without a rename
+// it returns the last generated title. The format of the transcript is
+// internal to Claude Code. So a transcript that the bridge cannot read
+// costs only the name.
 //
-// transcriptMissing is true when no file exists at a given path. Claude Code
-// writes no transcript for a session without content. An empty path or
-// another read error reports a transcript, so the session stays in the
-// model.
+// transcriptMissing is true only when no file exists at a given path.
+// Claude Code writes no transcript for a session without content.
 func readSessionName(transcriptPath string) (name string, transcriptMissing bool) {
 	if transcriptPath == "" {
 		return "", false
@@ -261,6 +254,8 @@ func lastRunes(text string, count int) string {
 	return string(runes[len(runes)-count:])
 }
 
+// isAfterDialog tells the answer to a dialog from any other use of a tool.
+// Claude Code runs PostToolBatch of a subagent after a yes and after a no.
 func (r *Reporter) isAfterDialog(sessionID model.SessionID, agent string) (bool, error) {
 	last, err := readLastLine(r.logPath)
 	if err != nil || last == nil {

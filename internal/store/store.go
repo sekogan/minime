@@ -86,13 +86,11 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 }
 
 // Clone opens another connection to the same database and returns it as a
-// new Store. The caller closes it. The two stores do not depend on each
-// other. A missing database is an error.
+// new Store. The caller closes it. A missing database is an error.
 //
 // A clone that is made inside Update is not a part of that Update. It
-// reads the last committed state. A write on it waits for the end of the
-// Update. So a write on it inside the callback fails after 60 seconds, or
-// when its context ends.
+// reads the last committed state. A write on it inside the callback fails
+// after 60 seconds, or when its context ends.
 func (s *Store) Clone(ctx context.Context) (*Store, error) {
 	return connect(ctx, s.path)
 }

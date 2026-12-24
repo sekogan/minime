@@ -22,13 +22,11 @@ const (
 // jiraConfigText is a "jira" section with every required key.
 var jiraConfigText = jiraConfigFor(testJiraURL, testJiraUser, testJiraTokenPath)
 
-// jiraConfigFor returns a "jira" section with the values.
 func jiraConfigFor(url, user, tokenPath string) string {
 	return fmt.Sprintf("jira:\n  url: %q\n  user: %q\n  token-path: %q\n", url, user, tokenPath)
 }
 
-// writeConfig writes the content into the config file under a new config
-// home. It returns the config home.
+// writeConfig returns the config home of the new config file.
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 	configHomeDir := t.TempDir()
@@ -54,7 +52,6 @@ func parseConfigText(text string) (config, error) {
 	return parseConfig(lookupIn(map[string]string{homeVariable: "/home/user"}), []byte(text))
 }
 
-// mustParseConfig returns the config of the text. The text must be valid.
 func mustParseConfig(t *testing.T, text string) config {
 	t.Helper()
 	parsed, err := parseConfigText(text)

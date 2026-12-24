@@ -118,10 +118,8 @@ func (w *TicketWatcher) Name() string {
 }
 
 // Watch removes the pending sessions whose tickets are done or have
-// another assignee. It removes such a ticket too if it has no other
-// session. Then it reads the tickets with an update since the last sync.
-// It updates a stored ticket. The rules decide about any other ticket,
-// unless the user created it or it is done.
+// another assignee. Then it stores the tickets with an update since the
+// last sync. The rules decide about new tickets.
 //
 // If the rules give no valid session for a ticket, Watch adds the ticket
 // alone and returns the error. The next call does not return the error
@@ -169,10 +167,9 @@ func (w *TicketWatcher) removeOutdatedSessions(ctx context.Context) (checkErrs [
 	return checkErrs, errors.Join(errs...)
 }
 
-// removePendingSession removes the session. It removes the ticket too if
-// no other session is tied to it. It changes nothing if the session is
-// not pending any more. It never removes a ticket that the user added. Only
-// the watcher adds pending sessions, always together with their ticket.
+// removePendingSession also removes the ticket if no other session is tied
+// to it. Only the watcher adds pending sessions, always together with
+// their ticket. So the user did not add the ticket.
 func (w *TicketWatcher) removePendingSession(ctx context.Context, sessionID model.SessionID) error {
 	return w.parts.Store.Update(ctx, func() error {
 		session, err := w.parts.Store.SessionByID(ctx, sessionID)

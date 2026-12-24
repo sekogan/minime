@@ -41,20 +41,17 @@ type BadSessionPromptError struct {
 	Err   error
 }
 
-// Error returns the index and the reason.
 func (e *BadSessionPromptError) Error() string {
 	return fmt.Sprintf("entry %d: %v", e.Index, e.Err)
 }
 
-// Unwrap returns the reason.
 func (e *BadSessionPromptError) Unwrap() error {
 	return e.Err
 }
 
-// NewSessionPrompts returns the session prompts of the entries in their
-// order. A bad entry is a *BadSessionPromptError with its index. An
-// empty name and an empty text are bad. The only placeholder in a text
-// is "{ticket}". A name that an earlier entry has is bad too.
+// NewSessionPrompts checks the entries. A bad entry is a
+// *BadSessionPromptError with its index. The names must differ. The only
+// placeholder in a text is "{ticket}".
 func NewSessionPrompts(entries []SessionPromptEntry) ([]SessionPrompt, error) {
 	prompts := make([]SessionPrompt, 0, len(entries))
 	indexByName := map[string]int{}
@@ -87,20 +84,15 @@ func newSessionPrompt(name, text string) (SessionPrompt, error) {
 	return SessionPrompt{name: name, text: text}, nil
 }
 
-// Name returns the name of the prompt.
 func (p SessionPrompt) Name() string {
 	return p.name
 }
 
-// textFor returns the text of the prompt with the ticket ID in place of
-// each placeholder.
 func (p SessionPrompt) textFor(ticketID model.TicketID) string {
 	return strings.ReplaceAll(p.text, ticketPlaceholder, string(ticketID))
 }
 
-// findPrompt returns the ticket and the session prompt of the value of
-// a row of the kind startPromptedSessionRow. A name that no prompt has is an
-// error.
+// findPrompt takes the value of a row of the kind startPromptedSessionRow.
 func findPrompt(prompts []SessionPrompt, value string) (model.TicketID, SessionPrompt, error) {
 	ticketID, name, err := parsePromptedValue(value)
 	if err != nil {
