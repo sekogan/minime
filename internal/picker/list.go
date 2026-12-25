@@ -376,7 +376,6 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	return shape, append(rows, actionRow(startFreeSessionRowID(), "create a new free session...")), nil
 }
 
-// TODO(design): the model keeps no activity time of a ticket itself. The last activity is that of its sessions.
 func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
 	summaries, err := l.store.TicketSummaries(ctx)
 	if err != nil {

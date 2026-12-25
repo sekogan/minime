@@ -170,7 +170,6 @@ type commandKey struct {
 func Main() {
 	err := Run(context.Background(), os.Args[1:], os.Stdout)
 	if err != nil {
-		// TODO(design): where the error of a hook command or a plumbing command goes.
 		fmt.Fprintf(os.Stderr, "mm: %v\n", err)
 		os.Exit(1)
 	}

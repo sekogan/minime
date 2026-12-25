@@ -55,7 +55,6 @@ func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) ([]mode
 		}
 		event, err := decodeLine(text[:end])
 		if err != nil {
-			// TODO(design): what "mm" does with a log line of an older format.
 			return nil, from, fmt.Errorf("%s: line at offset %d: %q: %w", path, next, text[:end], err)
 		}
 		events = append(events, event)

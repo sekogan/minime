@@ -211,7 +211,6 @@ func switchSession(
 	switch event.Source {
 	case StartSourceClear, StartSourceResume, StartSourceFork:
 	default:
-		// TODO(design): a start with a source other than "clear", "resume" or "fork" that names another session. It changes nothing for now.
 		return SessionChanges{}, nil
 	}
 	next, err := sessionByID(event.SessionID)

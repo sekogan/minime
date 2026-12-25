@@ -553,8 +553,6 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 		return err
 	}
 	statusRight := strings.TrimSuffix(output, "\n")
-	// TODO(design): which key opens the popup. The key "j" after the prefix is a choice of the code.
-	// TODO(design): where the error of a plumbing command such as "mm picker rows" goes. The popup stays open only for an error of "mm picker open".
 	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, programPath)
 	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)

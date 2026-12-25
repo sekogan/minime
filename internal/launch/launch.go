@@ -20,8 +20,6 @@ import (
 // The paths inside the container of an instance. The launcher mounts
 // the bridge directory, the plugin directory, the "mm" binary and the
 // Jira token file there.
-//
-// TODO(design): the paths of the plugin directory and of the Jira token file inside the container.
 const (
 	ContainerBridgeDir     = "/minime"
 	ContainerPluginDir     = "/opt/minime/plugin"
@@ -88,8 +86,6 @@ type Bridges interface {
 
 // ContainerSettings are the values that the commands inside the
 // container of an instance read from its bridge directory.
-//
-// TODO(design): how the Jira address and the account email reach the container. A file in the bridge directory needs no change of curb. Is it the right way?
 type ContainerSettings struct {
 	// JiraURL is the base address for Jira API calls.
 	JiraURL string

@@ -602,8 +602,6 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 
 // acceptText acts on typed text that matches no row. It returns the ticket
 // that the text names.
-//
-// TODO(design): what Enter does on typed text that is not a ticket ID. It is an error for now.
 func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, error) {
 	id, ok := parseTicketID(query)
 	if !ok {
