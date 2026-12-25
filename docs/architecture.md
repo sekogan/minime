@@ -8,7 +8,8 @@ changes this document in the same commit.
 
 ## What minime is
 
-minime helps one user work with many Claude Code sessions at once.
+minime is a tool for building a personal software factory. It runs and
+tracks many Claude Code sessions for one user.
 Its CLI is "mm". "mm" is a thin layer over tmux and fzf. It also uses
 curb and the hooks of Claude Code. "mm" adds the model of sessions and
 tickets and the rules about them.

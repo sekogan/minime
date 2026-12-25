@@ -1,18 +1,16 @@
 # minime
 
-minime helps one user work with many Claude Code sessions at once. The
-goals of minime are:
+minime is a tool for building a personal software factory.
 
-- to show at once which sessions need the user's attention
-- to tie sessions to tickets so the user finds them by ticket ID or title
-- to let the user find past tickets and sessions and resume them
-- to help the user manage agents, such as stopping or updating them
-- to take routine steps of a workflow off the user
-- to cut context switches and distractions
+Its goals are:
 
-Its command is "mm".
+- to track agents and help manage them
+- to enable agents to automatically run workflows in response to external events
+- to minimize distractions
+- to reduce mental load
+
+minime runs and tracks many agent sessions for one user. Its command is "mm".
 Each session runs in its own tmux window and in its own curb container.
-The windows are in a tmux server of their own.
 A session can be tied to a Jira ticket.
 
 ## Requirements

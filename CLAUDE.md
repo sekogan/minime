@@ -1,6 +1,7 @@
 # minime
 
-minime helps one user work with many Claude Code sessions at once.
+minime is a tool for building a personal software factory. It runs and
+tracks many Claude Code sessions for one user.
 Its CLI is "mm". "mm" is a thin layer over tmux, fzf, curb and Claude
 Code hooks. One static binary runs on the host and, mounted read-only,
 in every container.
