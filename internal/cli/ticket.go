@@ -26,16 +26,11 @@ const (
 	priorityFlag = "priority"
 )
 
-// maxClockSkew is how far a time of the tracker may lie in the future. A
-// later time would block every real update of the ticket.
-const maxClockSkew = 5 * time.Minute
-
 var (
 	requiredTicketFlags = []string{titleFlag, typeFlag, kindFlag, createdFlag, updatedFlag}
 
-	errBadFlag    = errors.New("bad flag")
-	errBadTime    = errors.New("bad time")
-	errFutureTime = errors.New("the time is in the future")
+	errBadFlag = errors.New("bad flag")
+	errBadTime = errors.New("bad time")
 )
 
 // newTicketFlags returns the flags of "mm ticket sync". They print nothing.
@@ -139,17 +134,14 @@ func ticketFromFlags(id model.TicketID, flags *flag.FlagSet, now time.Time) (mod
 	return ticket, nil
 }
 
-// parseTrackerTime reads an RFC 3339 time. A time too far after now is an
-// error.
+// parseTrackerTime reads an RFC 3339 time that model.ValidateTicketTime
+// accepts.
 func parseTrackerTime(text string, now time.Time) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339, text)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("%w %q: want RFC 3339, such as 2026-01-31T09:18:00.250+01:00", errBadTime, text)
 	}
-	if parsed.After(now.Add(maxClockSkew)) {
-		return time.Time{}, fmt.Errorf("%w: %q", errFutureTime, text)
-	}
-	return parsed, nil
+	return parsed, model.ValidateTicketTime(parsed, now)
 }
 
 func isBlank(text string) bool {

@@ -148,7 +148,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		unreadable, badLines, err = t.applyLogs(ctx, work, bridges, live)
+		unreadable, badLines, err = t.applyLogs(ctx, work, bridges, live, now)
 		if err != nil {
 			return err
 		}
@@ -241,7 +241,7 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 // applyLogs applies the new events of the logs to the model. unreadable
 // holds the errors of the logs that it could not read. badLines holds the
 // errors of the lines that it skipped. err must undo the whole change.
-func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (unreadable, badLines []error, err error) {
+func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID, now time.Time) (unreadable, badLines []error, err error) {
 	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
 		events, undecoded, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
@@ -253,7 +253,7 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 			}
 			continue
 		}
-		rejected, err := applyEvents(ctx, work, instance.ID, events, next)
+		rejected, err := applyEvents(ctx, work, instance.ID, events, next, now)
 		if err != nil {
 			return nil, nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
@@ -264,7 +264,7 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 
 // applyEvents skips the events that the model rejects. rejected holds their
 // errors.
-func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset) (rejected []error, err error) {
+func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset, now time.Time) (rejected []error, err error) {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
 	for _, event := range events {
@@ -272,7 +272,7 @@ func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.Instanc
 		if err != nil {
 			return nil, err
 		}
-		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID)
+		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, now)
 		if errors.Is(err, model.ErrInvalidEvent) {
 			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, err))
 			continue

@@ -37,7 +37,8 @@ type SessionChanges struct {
 // name a session that another instance took away by "/resume". It then
 // changes no session. A TicketSyncedEvent changes its ticket for any
 // session, also for one that the model does not know. An event that the
-// model cannot apply is an error that wraps ErrInvalidEvent.
+// model cannot apply is an error that wraps ErrInvalidEvent. So is an event
+// whose ticket has a time that ValidateTicketTime rejects.
 //
 // sessionByID and instanceByID must return an error that wraps ErrNotFound
 // for an unknown ID.
@@ -47,8 +48,9 @@ func ApplyEvent(
 	event SessionEvent,
 	sessionByID func(SessionID) (Session, error),
 	instanceByID func(InstanceID) (Instance, error),
+	now time.Time,
 ) (SessionChanges, error) {
-	err := checkEvent(event)
+	err := checkEvent(event, now)
 	if err != nil {
 		return SessionChanges{}, err
 	}
@@ -92,8 +94,8 @@ func changeSessions(
 }
 
 // ReturnLastSession returns the changes that give an instance without a
-// session its last session back. last is the last applied event of its
-// log. sessions must hold all sessions of the instance.
+// session its last session back. last is the last event of its log, also if
+// ApplyEvent rejected it. sessions must hold all sessions of the instance.
 //
 // The session gets the time of the event. So an answer that the user has
 // not seen is unread. sessionByID is the same as in ApplyEvent.
@@ -130,7 +132,7 @@ func StopInstance(instance Instance, sessions []Session, now time.Time) SessionC
 	return changes
 }
 
-func checkEvent(event SessionEvent) error {
+func checkEvent(event SessionEvent, now time.Time) error {
 	if event == nil {
 		return fmt.Errorf("%w: no event", ErrInvalidEvent)
 	}
@@ -141,15 +143,9 @@ func checkEvent(event SessionEvent) error {
 	case SessionStartedEvent, WorkStartedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
 	case TicketLinkedEvent:
-		if err := typed.Ticket.Validate(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
-		}
-		return nil
+		return checkTicket(typed.Ticket, typed.Ticket.Validate, now)
 	case TicketSyncedEvent:
-		if err := typed.Ticket.ValidateComplete(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
-		}
-		return nil
+		return checkTicket(typed.Ticket, typed.Ticket.ValidateComplete, now)
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
@@ -158,6 +154,17 @@ func checkEvent(event SessionEvent) error {
 	default:
 		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
 	}
+}
+
+func checkTicket(ticket Ticket, validate func() error, now time.Time) error {
+	err := validate()
+	if err == nil {
+		err = ticket.validateTimes(now)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
+	}
+	return nil
 }
 
 func changeSession(instance Instance, session Session, event SessionEvent) SessionChanges {

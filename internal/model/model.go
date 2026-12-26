@@ -251,6 +251,30 @@ func (t Ticket) Update(next Ticket) Ticket {
 	return next
 }
 
+// maxClockSkew is how far a reported time of a ticket may lie after now. A
+// later time would block every real update of the ticket.
+const maxClockSkew = 5 * time.Minute
+
+// ValidateTicketTime accepts a creation or update time of a ticket that is
+// not after now. It allows a small clock difference. A later time is an
+// error that wraps ErrFutureTime. A zero time is valid.
+func ValidateTicketTime(reported, now time.Time) error {
+	if reported.After(now.Add(maxClockSkew)) {
+		return fmt.Errorf("%w: %s", ErrFutureTime, reported.Format(time.RFC3339Nano))
+	}
+	return nil
+}
+
+func (t Ticket) validateTimes(now time.Time) error {
+	if err := ValidateTicketTime(t.CreatedAt, now); err != nil {
+		return fmt.Errorf("ticket %q: creation time: %w", t.ID, err)
+	}
+	if err := ValidateTicketTime(t.UpdatedAt, now); err != nil {
+		return fmt.Errorf("ticket %q: update time: %w", t.ID, err)
+	}
+	return nil
+}
+
 // The errors of the model and the store. The text around an error names
 // the kind and the ID of the object.
 var (
@@ -262,6 +286,7 @@ var (
 	ErrInvalidSession    = errors.New("invalid session")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
+	ErrFutureTime        = errors.New("the time is in the future")
 	ErrSessionLimit      = errors.New("session limit reached")
 )
 

@@ -117,7 +117,7 @@ func TestHooksOfABranchReplaceTheSessionInTheModel(t *testing.T) {
 	log.report(t, "session-start-fork", 3)
 	var changes model.SessionChanges
 	for _, event := range log.events(t) {
-		changes, err = model.ApplyEvent(instance, []model.Session{old}, event, sessionByID, nil)
+		changes, err = model.ApplyEvent(instance, []model.Session{old}, event, sessionByID, nil, at(3))
 		require.NoError(t, err)
 	}
 

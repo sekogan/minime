@@ -2,6 +2,7 @@ package model
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -745,4 +746,51 @@ func TestStartOrResumeClearsTheStopDuringATurn(t *testing.T) {
 	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 6), Source: StartSourceResume})
 	require.True(t, requireSession(t, m, sessionA).IsLive())
 	require.False(t, requireSession(t, m, sessionA).HasStoppedDuringTurn)
+}
+
+func TestTicketTimeMayLieAtMostFiveMinutesInTheFuture(t *testing.T) {
+	t.Parallel()
+	now := at(10)
+	limit := now.Add(5 * time.Minute)
+	for name, test := range map[string]struct {
+		time    time.Time
+		isValid bool
+	}{
+		"now":       {now, true},
+		"limit":     {limit, true},
+		"over it":   {limit.Add(time.Nanosecond), false},
+		"far ahead": {now.AddDate(100, 0, 0), false},
+	} {
+		created := Ticket{ID: ticketB, Title: "t", Type: "Bug", Kind: TicketKindBug, CreatedAt: test.time, UpdatedAt: at(1)}
+		updated := Ticket{ID: ticketB, Title: "t", Type: "Bug", Kind: TicketKindBug, CreatedAt: at(1), UpdatedAt: test.time}
+		for _, event := range []SessionEvent{
+			TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: created},
+			TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: updated},
+			TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: created},
+			TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: updated},
+		} {
+			changes, err := applyAt(t, event, now)
+			if test.isValid {
+				require.NoError(t, err, "%s: %#v", name, event)
+				require.NotNil(t, changes.Ticket)
+				continue
+			}
+			require.ErrorIs(t, err, ErrInvalidEvent, "%s: %#v", name, event)
+			require.ErrorIs(t, err, ErrFutureTime, "%s: %#v", name, event)
+			require.Equal(t, SessionChanges{}, changes)
+		}
+	}
+}
+
+func TestLinkedTicketWithoutTimesIsValid(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, ValidateTicketTime(time.Time{}, at(1)))
+	_, err := applyAt(t, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB}}, at(1))
+	require.NoError(t, err)
+}
+
+func applyAt(t *testing.T, event SessionEvent, now time.Time) (SessionChanges, error) {
+	t.Helper()
+	m := newModelWithLiveSession(t, NoTicket)
+	return ApplyEvent(m.instances[instanceA], m.sessionsByInstance(instanceA), event, m.sessionByID, m.instanceByID, now)
 }

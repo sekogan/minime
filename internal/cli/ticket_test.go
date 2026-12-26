@@ -133,7 +133,7 @@ func TestTrackerTimeIsRFC3339AndNotInTheFuture(t *testing.T) {
 		"2026-01-31T09:18:00+01:00":        moment,
 		"2026-01-31T09:18:00.250+01:00":    moment.Add(250 * time.Millisecond),
 		"2026-01-31T09:18:00.250001+01:00": moment.Add(250001 * time.Microsecond),
-		"2026-12-20T10:05:00Z":             syncNow.Add(maxClockSkew),
+		"2026-12-20T10:05:00Z":             syncNow.Add(5 * time.Minute),
 	} {
 		parsed, err := parseTrackerTime(text, syncNow)
 		require.NoError(t, err, text)
@@ -145,7 +145,7 @@ func TestTrackerTimeIsRFC3339AndNotInTheFuture(t *testing.T) {
 	}
 	for _, name := range []string{createdFlag, updatedFlag} {
 		_, err := parseTicket(syncArguments(linkKey, map[string]string{name: "2026-12-20T10:05:01Z"}), syncNow)
-		require.ErrorIs(t, err, errFutureTime, name)
+		require.ErrorIs(t, err, model.ErrFutureTime, name)
 		require.ErrorContains(t, err, "--"+name)
 	}
 }

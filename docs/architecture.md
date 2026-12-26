@@ -230,6 +230,8 @@ of them must see where the last one stopped.
 
 One bad line does not stop the refresh. The refresh skips it and reports
 it. Reason: the log of one instance must not block the other instances.
+The host checks each line itself, even if "mm" in the container checked it
+before. Reason: an agent can write to the log without "mm".
 
 An applied line stays in the log. A refresh may read it again to find the
 session that an instance still runs. Reason: the model keeps one instance

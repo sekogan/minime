@@ -82,7 +82,7 @@ func (m *memory) sessionsByInstance(id InstanceID) []Session {
 }
 
 func (m *memory) Apply(instanceID InstanceID, event SessionEvent) error {
-	changes, err := ApplyEvent(m.instances[instanceID], m.sessionsByInstance(instanceID), event, m.sessionByID, m.instanceByID)
+	changes, err := ApplyEvent(m.instances[instanceID], m.sessionsByInstance(instanceID), event, m.sessionByID, m.instanceByID, at(60))
 	if err != nil {
 		return err
 	}

@@ -510,6 +510,7 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 	}{
 		"not an event":   {badLine, errBadLine},
 		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, model.ErrInvalidEvent},
+		"future ticket":  {model.TicketLinkedEvent{EventHeader: header(2, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}}, model.ErrFutureTime},
 	} {
 		for _, isLive := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, live %t", name, isLive), func(t *testing.T) {
@@ -586,6 +587,56 @@ func TestReturnOfTheLastSessionReportsNoBadLineAgain(t *testing.T) {
 	require.Equal(t, firstInstance, f.store.session(t, firstSession).InstanceID)
 	require.Contains(t, f.logs.reads[firstInstance], model.LogOffset(0))
 	require.Empty(t, f.errorSink.reported)
+}
+
+func TestRealUpdateAppliesAfterATicketFromTheFuture(t *testing.T) {
+	t.Parallel()
+	for name, createEvent := range map[string]func(model.EventHeader, model.Ticket) model.SessionEvent{
+		"link": func(h model.EventHeader, ticket model.Ticket) model.SessionEvent {
+			return model.TicketLinkedEvent{EventHeader: h, Ticket: ticket}
+		},
+		"sync": func(h model.EventHeader, ticket model.Ticket) model.SessionEvent {
+			return model.TicketSyncedEvent{EventHeader: h, Ticket: ticket}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, firstInstance)
+			f.startSession(t, firstSession, firstInstance)
+			ticket := model.Ticket{ID: testTicketID, Title: "stored", Type: "Bug", Kind: model.TicketKindBug, CreatedAt: at(0), UpdatedAt: at(1)}
+			f.store.tickets[testTicketID] = ticket
+			forged := ticket
+			forged.Title, forged.UpdatedAt = "forged", at(1000)
+			f.logs.append(firstInstance, createEvent(header(2, firstSession), forged))
+			require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+			require.Equal(t, ticket, f.store.tickets[testTicketID])
+			require.True(t, f.store.session(t, firstSession).IsFree())
+
+			ticket.Title, ticket.UpdatedAt = "real", at(4)
+			f.logs.append(firstInstance, createEvent(header(5, firstSession), ticket))
+			require.NoError(t, f.tracker.Refresh(context.Background(), at(1001)))
+			require.Equal(t, ticket, f.store.tickets[testTicketID])
+			require.Len(t, f.errorSink.reported, 1)
+		})
+	}
+}
+
+func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}})
+	for _, refresh := range []struct {
+		offset model.LogOffset
+		now    time.Time
+	}{{0, at(2)}, {1, at(1001)}} {
+		f.store.put(t, model.Instance{ID: firstInstance, LogOffset: refresh.offset}, newSession(firstSession, ""))
+		require.NoError(t, f.tracker.Refresh(context.Background(), refresh.now))
+		session := f.store.session(t, firstSession)
+		require.Equal(t, firstInstance, session.InstanceID)
+		require.True(t, session.IsFree())
+		require.NotContains(t, f.store.tickets, testTicketID)
+		require.Len(t, f.errorSink.reported, 1)
+	}
 }
 
 func TestBadLineIsWorkForTheNextRefresh(t *testing.T) {
