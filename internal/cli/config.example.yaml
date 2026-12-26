@@ -35,13 +35,15 @@ tmux:
 project-masks:
   - "*.git"
 
-# Optional. The session prompts, in order. Each prompt adds a row
-# "create a new session: <name>..." to the screen of a ticket. The new
-# session gets the prompt as its first message. Two prompts must not
-# have the same name. "{ticket}" stands for the ticket ID. No other
-# "{...}" is allowed. Without this key there are no prompts. Remove the
-# "#" at the start of each line below to use the samples.
-#ticket-session-prompts:
+# Optional. The commands that start a new session, in order. Each command
+# adds a row "create a new session: <name>..." to the session list and to
+# the list of each ticket. The new session gets the prompt as its first
+# message. Two commands must not have the same name. "{ticket}" stands for
+# the ticket ID. A command with "{ticket}" works only in the list of a
+# ticket. In the session list it is an error. No other "{...}" is allowed.
+# Without this key there are no commands. Remove the "#" at the start of
+# each line below to use the samples.
+#new-session-commands:
 #  - name: develop
 #    prompt: /start-ticket-dev {ticket}
 #  - name: review

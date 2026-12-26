@@ -48,14 +48,14 @@ const defaultTmuxServer = "minime"
 
 // The keys of the config file that the errors name.
 const (
-	jiraURLKey             = "jira.url"
-	jiraUserKey            = "jira.user"
-	jiraTokenPathKey       = "jira.token-path"
-	tmuxServerKey          = "tmux.server"
-	projectMasksKey        = "project-masks"
-	ticketSessionPromptKey = "ticket-session-prompts"
-	maxLiveSessionsKey     = "watchers.max-live-sessions"
-	jiraRulesKey           = "watchers.jira.rules"
+	jiraURLKey            = "jira.url"
+	jiraUserKey           = "jira.user"
+	jiraTokenPathKey      = "jira.token-path"
+	tmuxServerKey         = "tmux.server"
+	projectMasksKey       = "project-masks"
+	newSessionCommandsKey = "new-session-commands"
+	maxLiveSessionsKey    = "watchers.max-live-sessions"
+	jiraRulesKey          = "watchers.jira.rules"
 )
 
 var (
@@ -83,8 +83,8 @@ type configDocument struct {
 	Jira jiraConfig `yaml:"jira"`
 	Tmux tmuxConfig `yaml:"tmux"`
 	// ProjectMasks is nil if the key is absent or null.
-	ProjectMasks         *[]string              `yaml:"project-masks"`
-	TicketSessionPrompts []sessionCommandConfig `yaml:"ticket-session-prompts"`
+	ProjectMasks       *[]string              `yaml:"project-masks"`
+	NewSessionCommands []sessionCommandConfig `yaml:"new-session-commands"`
 	// Watchers is nil if the key is absent or null.
 	Watchers *watchersConfig `yaml:"watchers"`
 }
@@ -240,7 +240,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	commands, err := parseSessionCommands(document.TicketSessionPrompts)
+	commands, err := parseSessionCommands(document.NewSessionCommands)
 	if err != nil {
 		return config{}, err
 	}
@@ -270,7 +270,7 @@ func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionComma
 	commands, err := picker.NewSessionCommands(commandEntries)
 	var bad *picker.BadSessionCommandError
 	if errors.As(err, &bad) {
-		return nil, fmt.Errorf("%s[%d]: %w", ticketSessionPromptKey, bad.Index, bad.Err)
+		return nil, fmt.Errorf("%s[%d]: %w", newSessionCommandsKey, bad.Index, bad.Err)
 	}
 	return commands, err
 }

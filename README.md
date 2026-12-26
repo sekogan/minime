@@ -64,7 +64,7 @@ A session can be linked to a Jira ticket.
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
-   | "ticket-session-prompts" | optional. The first messages of new sessions of a ticket |
+   | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them |
    | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
    | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
@@ -222,10 +222,14 @@ Leave out steps 1 and 2 if you checked out a tag.
 6. Run "mm --version". If it prints a version before 0.11.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
-7. Run "make install". If your old version is before 0.12.0, restart the
-   default tmux server now. Until then it keeps the popup key and the
-   counter of "mm".
-8. Run "mm watcher install" if you use the timer.
+7. Run "make install".
+8. If your old version is 0.13.0 or older, look for the key
+   "ticket-session-prompts" in the config file. Rename it to
+   "new-session-commands". Its entries stay the same. With the old key
+   "mm" fails.
+9. If your old version is before 0.12.0, restart the default tmux server
+   now. Until then it keeps the popup key and the counter of "mm".
+10. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -250,7 +254,14 @@ the list:
 Then run "git switch master" and update as described above.
 
 Did you already install a version that is too new? "mm --version" does not
-help then, because it prints the new version. Look for these signs:
+help then, because it prints the new version. Run "mm" in a terminal
+outside tmux. If it reports the field "ticket-session-prompts", rename the
+key as in step 8 of "Update". Then run "mm" again.
+
+The versions of the list know only the old key. If you renamed it, change
+it back before you go on with one of them.
+
+Look for these signs:
 
 - "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
   list.

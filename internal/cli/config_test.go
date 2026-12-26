@@ -127,7 +127,7 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	t.Parallel()
 	text := uncommentBlock(t, string(exampleConfig), "jira")
-	text = uncommentBlock(t, text, ticketSessionPromptKey)
+	text = uncommentBlock(t, text, newSessionCommandsKey)
 	require.Equal(t, []string{"develop", "review"}, commandNames(mustParseConfig(t, text).sessionCommands))
 }
 
