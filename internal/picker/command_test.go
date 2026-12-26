@@ -102,18 +102,20 @@ func TestRepeatedSessionCommandNameIsAnError(t *testing.T) {
 func TestStartPromptedSessionRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"develop", "a/b", "a%2Fb", "a:b", "a b", "a=b", "/", "%", ";", "ü\t;"} {
-		id := startPromptedSessionRowID(commandTicket.ID, name)
-		require.NotContains(t, string(id), FieldSeparator)
-		require.NotContains(t, string(id), " ")
-		kind, value, err := parseRowID(id)
-		require.NoError(t, err, "%q", name)
-		require.Equal(t, startPromptedSessionRow, kind)
-		ticketID, parsed, err := parsePromptedValue(value)
-		require.NoError(t, err, "%q", name)
-		require.Equal(t, commandTicket.ID, ticketID, "%q", name)
-		require.Equal(t, name, parsed)
+		for _, wantTicketID := range []model.TicketID{commandTicket.ID, model.NoTicket} {
+			id := startPromptedSessionRowID(wantTicketID, name)
+			require.NotContains(t, string(id), FieldSeparator)
+			require.NotContains(t, string(id), " ")
+			kind, value, err := parseRowID(id)
+			require.NoError(t, err, "%q", name)
+			require.Equal(t, startPromptedSessionRow, kind)
+			ticketID, parsed, err := parsePromptedValue(value)
+			require.NoError(t, err, "%q", name)
+			require.Equal(t, wantTicketID, ticketID, "%q", name)
+			require.Equal(t, name, parsed)
+		}
 	}
-	for _, value := range []string{"PROJ-1188", "PROJ-1188/", "/develop", "proj/develop", "PROJ-1188x/develop"} {
+	for _, value := range []string{"", "/", "PROJ-1188", "PROJ-1188/", "proj/develop", "PROJ-1188x/develop"} {
 		_, _, err := parsePromptedValue(value)
 		require.ErrorIs(t, err, errBadRow, "%q", value)
 	}
@@ -131,11 +133,33 @@ func TestCommandRowsPrecedeTheCreateRowInTheirOrder(t *testing.T) {
 		forgetTicketRowID(commandTicket.ID),
 	}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, startPromptedSessionRowID(commandTicket.ID, "explore")).text, "explore")
-	for _, row := range printRows(t, f.list, sessionsMenu) {
-		kind, _, err := parseRowID(row.id)
-		require.NoError(t, err)
-		require.NotEqual(t, startPromptedSessionRow, kind, "a free session has no command rows")
-	}
+}
+
+func TestCommandRowsStandBetweenTheSessionsAndTheCreateRowInTheSessionsView(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "develop=/start-ticket-dev {ticket}", "explore=look around")
+	stopped := stoppedSession("stopped")
+	f.store.sessions[stopped.ID] = stopped
+	rows := printRows(t, f.list, sessionsMenu)
+	require.Equal(t, []RowID{
+		sessionRowID(stopped.ID),
+		startPromptedSessionRowID(model.NoTicket, "develop"),
+		startPromptedSessionRowID(model.NoTicket, "explore"),
+		startFreeSessionRowID(),
+	}, rowIDs(rows))
+}
+
+func TestCreateRowsHaveTheSameTextInBothLists(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "develop=/start-ticket-dev {ticket}")
+	free := printRows(t, f.list, sessionsMenu)
+	linked := printRows(t, f.list, ticketListOf(commandTicket.ID))
+	require.Equal(t,
+		findRow(t, linked, startPromptedSessionRowID(commandTicket.ID, "develop")).text,
+		findRow(t, free, startPromptedSessionRowID(model.NoTicket, "develop")).text)
+	require.Equal(t,
+		findRow(t, linked, startTicketSessionRowID(commandTicket.ID)).text,
+		findRow(t, free, startFreeSessionRowID()).text)
 }
 
 func TestCommandRowShowsACleanName(t *testing.T) {
@@ -156,6 +180,37 @@ func TestPreviewOfACommandRowShowsThePromptForTheTicket(t *testing.T) {
 
 	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, startPromptedSessionRowID(commandTicket.ID, "gone"), testWidth, testHeight, testNow)
 	require.ErrorIs(t, err, errUnknownSessionCommand)
+}
+
+func TestPreviewOfACommandRowOfAFreeSessionNamesNoTicketAndKeepsThePlaceholder(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "triage=look at {ticket}")
+	lines := previewOf(t, f, startPromptedSessionRowID(model.NoTicket, "triage"), testWidth)
+	require.Contains(t, lines[0], "Choose a directory")
+	require.NotContains(t, lines[0], "ticket")
+	require.Equal(t, "look at {ticket}", lines[len(lines)-1])
+}
+
+func TestCommandRowOfTheSessionsViewStartsAFreeSessionWithItsPrompt(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "explore=look around")
+	require.NoError(t, f.open(
+		accept("", startPromptedSessionRowID(model.NoTicket, "explore")),
+		accept("", directoryRowID("/src/project")),
+	))
+	require.Equal(t, []startCall{{workDir: "/src/project", ticketID: model.NoTicket, prompt: "look around"}}, f.launcher.starts)
+	require.Len(t, f.screen.shown, 1)
+}
+
+func TestCommandThatNeedsATicketIsAnErrorInTheSessionsViewAndStartsNothing(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "triage=look at {ticket}")
+	err := f.open(accept("", startPromptedSessionRowID(model.NoTicket, "triage")))
+	require.ErrorIs(t, err, errBadSessionCommand)
+	require.ErrorContains(t, err, ticketPlaceholder)
+	require.ErrorContains(t, err, `"triage"`)
+	require.Empty(t, f.laterRuns(), "the directory menu does not open")
+	require.Empty(t, f.launcher.starts)
 }
 
 func TestCommandRowStartsASessionWithItsPromptAfterTheDirectoryMenu(t *testing.T) {

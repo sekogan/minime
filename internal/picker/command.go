@@ -20,8 +20,9 @@ var (
 	placeholderPattern       = regexp.MustCompile(`\{[^{}]*\}`)
 )
 
-// SessionCommand is a named first message of a new session of a ticket.
-// Each one adds an action row to the ticket list.
+// SessionCommand is a named first message of a new session. Each one adds
+// an action row to the sessions view and to every ticket list. A command
+// with "{ticket}" in its prompt cannot start a free session.
 type SessionCommand struct {
 	name   string
 	prompt string
@@ -88,11 +89,25 @@ func (c SessionCommand) Name() string {
 	return c.name
 }
 
+// validateFor returns an error if the prompt needs a ticket and ticketID is
+// NoTicket.
+func (c SessionCommand) validateFor(ticketID model.TicketID) error {
+	if ticketID == model.NoTicket && strings.Contains(c.prompt, ticketPlaceholder) {
+		return fmt.Errorf("%w: %s in %q, but a free session has no ticket", errBadSessionCommand, ticketPlaceholder, c.name)
+	}
+	return nil
+}
+
+// promptFor keeps the placeholder for NoTicket.
 func (c SessionCommand) promptFor(ticketID model.TicketID) string {
+	if ticketID == model.NoTicket {
+		return c.prompt
+	}
 	return strings.ReplaceAll(c.prompt, ticketPlaceholder, string(ticketID))
 }
 
 // findCommand takes the value of a row of the kind startPromptedSessionRow.
+// The ticket ID is NoTicket for a free session.
 func findCommand(commands []SessionCommand, value string) (model.TicketID, SessionCommand, error) {
 	ticketID, name, err := parsePromptedValue(value)
 	if err != nil {

@@ -297,7 +297,8 @@ type List struct {
 }
 
 // NewList returns a list. The first mask that matches a work directory
-// gives the project name. Each session command adds a row to a ticket list.
+// gives the project name. Each session command adds a row to the sessions
+// view and to every ticket list.
 func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, commands []SessionCommand) *List {
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, commands: commands}
 }
@@ -373,7 +374,7 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	}
 	shape := sessionsTable(names.projects, width)
 	rows := sessionRows(shape.columns, summaries, names, now)
-	return shape, append(rows, createRows(nil, model.NoTicket)...), nil
+	return shape, append(rows, createRows(l.commands, model.NoTicket)...), nil
 }
 
 func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
@@ -445,10 +446,11 @@ func createRows(commands []SessionCommand, ticketID model.TicketID) []row {
 	for _, command := range commands {
 		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
 	}
+	plainRowID := startTicketSessionRowID(ticketID)
 	if ticketID == model.NoTicket {
-		return append(rows, actionRow(startFreeSessionRowID(), "create a new free session..."))
+		plainRowID = startFreeSessionRowID()
 	}
-	return append(rows, actionRow(startTicketSessionRowID(ticketID), "create a new session..."))
+	return append(rows, actionRow(plainRowID, "create a new session..."))
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {

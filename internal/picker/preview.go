@@ -26,7 +26,7 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	case ticketRow:
 		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
 	case startFreeSessionRow:
-		lines = []string{"Choose a directory. Then start a new free session there."}
+		lines = []string{"Choose a directory. Then start a new session there."}
 	case startTicketSessionRow:
 		lines = []string{fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there.", cleanLine(value))}
 	case startPromptedSessionRow:
@@ -148,8 +148,12 @@ func (l *List) promptedPreview(value string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	target := "a new session"
+	if ticketID != model.NoTicket {
+		target += " for the ticket " + cleanLine(string(ticketID))
+	}
 	lines := []string{
-		fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there with this first message:", cleanLine(string(ticketID))),
+		fmt.Sprintf("Choose a directory. Then start %s there with this first message:", target),
 		"",
 	}
 	return append(lines, strings.Split(cleanText(command.promptFor(ticketID)), "\n")...), nil

@@ -141,7 +141,7 @@ const (
 type Mode string
 
 const (
-	// SessionsView shows every session and the action that creates a free
+	// SessionsView shows every session and the actions that create a free
 	// session.
 	SessionsView Mode = "sessions"
 	// TicketsView shows every ticket.
@@ -314,8 +314,8 @@ type Parts struct {
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
-	// SessionCommands are the session commands of the ticket lists. The
-	// list can be empty.
+	// SessionCommands are the session commands of the sessions view and of
+	// the ticket lists. The list can be empty.
 	SessionCommands []SessionCommand
 }
 
@@ -513,6 +513,10 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case startPromptedSessionRow:
 		ticketID, command, err := findCommand(p.commands, value)
+		if err != nil {
+			return Menu{}, false, err
+		}
+		err = command.validateFor(ticketID)
 		if err != nil {
 			return Menu{}, false, err
 		}

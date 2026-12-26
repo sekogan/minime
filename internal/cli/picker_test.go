@@ -22,7 +22,7 @@ import (
 const (
 	popupWaitTimeout  = 30 * time.Second
 	attachedSession   = "0"
-	actionRowText     = "create a new free session"
+	actionRowText     = "create a new session"
 	popupBorderCorner = "┌"
 	noActionText      = "no row matches"
 	prefixKey         = "C-b"
@@ -426,7 +426,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	recentDir := f.loadSession(t, ctx, f.sessionID).WorkDir
 	f.openPopup(t)
 
-	f.sendKeys(t, "-l", "free session")
+	f.sendKeys(t, "-l", "new session")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
 		return strings.Contains(screen, "1/2") && !strings.Contains(screen, standInPaneTitle)
