@@ -46,8 +46,7 @@ func oneEventOfEachType() []model.SessionEvent {
 			{Role: model.MessageRoleUser, Text: "fix it\nnow"},
 			{Role: model.MessageRoleAssistant, Text: "Done."},
 		}},
-		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
-		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, UpdatedAt: at(5)}},
+		model.TicketLinkedEvent{EventHeader: header(6), TicketID: "group/project#5"},
 		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "any text", Title: "Fix timeout", Type: "Defect", Kind: model.TicketKindOther, CreatedAt: at(1), UpdatedAt: at(5)}},
 		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(1), UpdatedAt: at(5)}},
 		model.TicketUnlinkedEvent{EventHeader: header(7)},
@@ -132,63 +131,36 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
-		"empty":                  ``,
-		"not JSON":               `start`,
-		"two objects":            `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end"}{}`,
-		"no time":                `{"session":"s","event":"end"}`,
-		"no session":             `{"time":"2026-12-10T10:31:07Z","event":"end"}`,
-		"no event":               `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
-		"unknown event":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
-		"unknown field":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
-		"start, no source":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","state":"ready","in-turn":false}`,
-		"start, no state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","source":"startup"}`,
-		"prompt, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","prompt":"fix it"}`,
-		"end, in-turn":           `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","in-turn":false}`,
-		"state, no state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state"}`,
-		"state, stopped":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state","state":"stopped","in-turn":false}`,
-		"prompt, pending":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","state":"pending","in-turn":false}`,
-		"turn-end, unknown":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"sleeping","in-turn":false}`,
-		"turn-end, no in-turn":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready"}`,
-		"turn-end, no state":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","in-turn":true}`,
-		"turn-end, odd in-turn":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":"yes"}`,
-		"end, state":             `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","state":"ready","in-turn":false}`,
-		"priority, state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"priority","priority":"minor","state":"ready","in-turn":false}`,
-		"link-ticket, state":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","state":"ready","in-turn":false}`,
-		"unlink-ticket, state":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"unlink-ticket","state":"ready","in-turn":false}`,
-		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
-		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
-		"link-ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","title":"t","type":"Bug"}`,
-		"link-ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","kind":"chore"}`,
-		"link-ticket, odd time":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"yesterday"}`,
-		"link-ticket, no zone":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"2026-12-10T10:31:07"}`,
-		"link-ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","priority":"urgent"}`,
+		"empty":                 ``,
+		"not JSON":              `start`,
+		"two objects":           `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end"}{}`,
+		"no time":               `{"session":"s","event":"end"}`,
+		"no session":            `{"time":"2026-12-10T10:31:07Z","event":"end"}`,
+		"no event":              `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
+		"unknown event":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
+		"unknown field":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
+		"start, no source":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","state":"ready","in-turn":false}`,
+		"start, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","source":"startup"}`,
+		"prompt, no state":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","prompt":"fix it"}`,
+		"end, in-turn":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","in-turn":false}`,
+		"state, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state"}`,
+		"state, stopped":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state","state":"stopped","in-turn":false}`,
+		"prompt, pending":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","state":"pending","in-turn":false}`,
+		"turn-end, unknown":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"sleeping","in-turn":false}`,
+		"turn-end, no in-turn":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready"}`,
+		"turn-end, no state":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","in-turn":true}`,
+		"turn-end, odd in-turn": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":"yes"}`,
+		"end, state":            `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","state":"ready","in-turn":false}`,
+		"priority, state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"priority","priority":"minor","state":"ready","in-turn":false}`,
+		"link-ticket, state":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","state":"ready","in-turn":false}`,
+		"unlink-ticket, state":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"unlink-ticket","state":"ready","in-turn":false}`,
+		"tail, odd role":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
+		"link-ticket, no ID":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket"}`,
 	} {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)
 	}
-}
-
-func TestLinkTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
-	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
-	require.NoError(t, err)
-	require.Equal(t, model.TicketKindOther, decoded.(model.TicketLinkedEvent).Ticket.Kind)
-}
-
-func TestLinkTicketLineHasTheUpdateTimeInUTCOnlyIfItIsKnown(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1", Kind: model.TicketKindBug}
-	text, err := encodeLine(model.TicketLinkedEvent{EventHeader: header(1), Ticket: ticket})
-	require.NoError(t, err)
-	require.NotContains(t, string(text), "updated")
-	decoded, err := decodeLine(text)
-	require.NoError(t, err)
-	require.True(t, decoded.(model.TicketLinkedEvent).Ticket.UpdatedAt.IsZero())
-
-	ticket.UpdatedAt = time.Date(2026, 12, 10, 12, 30, 0, 0, time.FixedZone("", 2*60*60))
-	text, err = encodeLine(model.TicketLinkedEvent{EventHeader: header(1), Ticket: ticket})
-	require.NoError(t, err)
-	require.Contains(t, string(text), `"updated":"2026-12-10T10:30:00Z"`)
 }
 
 func TestSyncTicketLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testing.T) {
@@ -207,6 +179,8 @@ func TestSyncTicketLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testin
 		{`"created":"2026-12-01T00:00:00Z",`, ``},
 		{`,"updated":"2026-12-02T00:00:00Z"`, ``},
 		{`"2026-12-02T00:00:00Z"`, `"2026-12-02"`},
+		{`"2026-12-02T00:00:00Z"`, `"2026-12-02T00:00:00"`},
+		{`"2026-12-02T00:00:00Z"`, `"yesterday"`},
 	} {
 		require.Contains(t, text, change[0])
 		_, err := decodeLine([]byte(strings.Replace(text, change[0], change[1], 1)))

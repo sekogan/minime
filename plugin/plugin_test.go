@@ -143,7 +143,7 @@ func TestManifestNamesThePluginAfterTheCommand(t *testing.T) {
 func TestEachSkillRunsItsCommand(t *testing.T) {
 	t.Parallel()
 	skills := map[string]string{
-		"link-ticket":   " session link-ticket $ARGUMENTS\n",
+		"link-ticket":   "\n/usr/local/bin/mm session link-ticket 'PROJ-1234'\n",
 		"unlink-ticket": " session unlink-ticket\n",
 		"set-priority":  " session priority $ARGUMENTS\n",
 		"sync-ticket":   "\n/usr/local/bin/mm ticket sync 'PROJ-1234' --title ",
@@ -154,5 +154,20 @@ func TestEachSkillRunsItsCommand(t *testing.T) {
 		text := string(content)
 		require.True(t, strings.HasPrefix(text, "---\nname: "+name+"\n"), name)
 		require.Contains(t, text, command, name)
+		require.NotContains(t, text, "Jira", name)
 	}
+}
+
+func TestLinkTicketSkillMayRunTheSyncSkillAndItsOwnCommand(t *testing.T) {
+	t.Parallel()
+	content, err := fs.ReadFile(Files(), "skills/link-ticket/SKILL.md")
+	require.NoError(t, err)
+	_, rest, found := strings.Cut(string(content), "\nallowed-tools: ")
+	require.True(t, found)
+	allowed, body, _ := strings.Cut(rest, "\n")
+	require.ElementsMatch(t, []string{
+		"Skill(mm:sync-ticket)",
+		"Bash(/usr/local/bin/mm session link-ticket *)",
+	}, strings.Split(allowed, ", "))
+	require.Contains(t, body, "/mm:sync-ticket")
 }

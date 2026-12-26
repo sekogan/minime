@@ -117,7 +117,7 @@ func TestHooksOfABranchReplaceTheSessionInTheModel(t *testing.T) {
 	log.report(t, "session-start-fork", 3)
 	var changes model.SessionChanges
 	for _, event := range log.events(t) {
-		changes, err = model.ApplyEvent(instance, []model.Session{old}, event, sessionByID, nil, at(3))
+		changes, err = model.ApplyEvent(instance, []model.Session{old}, event, sessionByID, nil, nil, at(3))
 		require.NoError(t, err)
 	}
 
@@ -333,23 +333,27 @@ func TestHookWithoutEventWritesNoLine(t *testing.T) {
 	}
 }
 
-func TestLinkTicketWritesTheLinkTicketLine(t *testing.T) {
+func TestLinkTicketWritesOnlyTheTicketID(t *testing.T) {
 	t.Parallel()
-	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
+	for _, ticketID := range []model.TicketID{"PROJ-1234", "group/project#5", " a b\n", `it's "x"`} {
 		log := newReportedLog(t)
-		ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug, Priority: priority}
-		require.NoError(t, log.reporter.LinkTicket(testSession, ticket, at(1)))
+		require.NoError(t, log.reporter.LinkTicket(testSession, ticketID, at(1)))
 		line, event := log.onlyLine(t, eventLinkTicket)
-		require.Equal(t, string(ticket.ID), line["ticket"])
-		require.Equal(t, ticket, event.(model.TicketLinkedEvent).Ticket)
+		delete(line, "time")
+		require.Equal(t, map[string]any{"session": string(testSession), "event": "link-ticket", "ticket": string(ticketID)}, line)
+		require.Equal(t, model.TicketLinkedEvent{EventHeader: header(1), TicketID: ticketID}, event)
 	}
 }
 
-func TestLinkTicketLineWithoutAPriorityHasNoPriority(t *testing.T) {
+func TestSyncTicketKeepsEachPriority(t *testing.T) {
 	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
-	require.NoError(t, err)
-	require.Equal(t, model.NoPriority, decoded.(model.TicketLinkedEvent).Ticket.Priority)
+	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
+		log := newReportedLog(t)
+		ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug, Priority: priority, CreatedAt: at(0), UpdatedAt: at(1)}
+		require.NoError(t, log.reporter.SyncTicket(testSession, ticket, at(1)))
+		_, event := log.onlyLine(t, eventSyncTicket)
+		require.Equal(t, ticket, event.(model.TicketSyncedEvent).Ticket)
+	}
 }
 
 func TestSyncTicketWritesTheTimesInUTCAndRefusesAnIncompleteTicket(t *testing.T) {
@@ -416,7 +420,7 @@ func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
 func TestLinkTicketNeedsATicket(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
-	require.ErrorIs(t, log.reporter.LinkTicket(testSession, model.Ticket{}, at(1)), model.ErrMissingInput)
+	require.ErrorIs(t, log.reporter.LinkTicket(testSession, model.NoTicket, at(1)), model.ErrMissingInput)
 	require.Empty(t, log.rawLines(t))
 }
 
@@ -441,7 +445,7 @@ func TestReporterNeedsALogPath(t *testing.T) {
 	t.Parallel()
 	input := readHookInput(t, "session-start-startup")
 	require.ErrorIs(t, NewReporter("").Report(bytes.NewReader(input), at(1)), errMissingPath)
-	require.ErrorIs(t, NewReporter("").LinkTicket(testSession, model.Ticket{ID: "PROJ-1"}, at(1)), errMissingPath)
+	require.ErrorIs(t, NewReporter("").LinkTicket(testSession, "PROJ-1", at(1)), errMissingPath)
 	require.ErrorIs(t, NewReporter("").UnlinkTicket(testSession, at(1)), errMissingPath)
 }
 

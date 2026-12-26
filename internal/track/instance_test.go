@@ -385,7 +385,8 @@ func TestManyEventsWriteEachChangedObjectOnce(t *testing.T) {
 		f.logs.append(firstInstance,
 			model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, i, firstSession), PromptHead: "first prompt"},
 			model.TurnEndedEvent{EventHeader: headerWithState(model.StateReady, i, secondSession), TranscriptTail: tail},
-			model.TicketLinkedEvent{EventHeader: header(i, secondSession), Ticket: model.Ticket{ID: testTicketID, Title: "Fix it"}},
+			model.TicketSyncedEvent{EventHeader: header(i, secondSession), Ticket: completeTicket("Fix it", i)},
+			model.TicketLinkedEvent{EventHeader: header(i, secondSession), TicketID: testTicketID},
 			model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, i, clearedSession)},
 		)
 	}

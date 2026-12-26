@@ -66,7 +66,7 @@ var commandTable = []command{
 		topic:     "session",
 		word:      "link-ticket",
 		arguments: "TICKET",
-		summary:   "Link the current session to a Jira ticket. Works inside the container of an instance.",
+		summary:   "Link the current session to a ticket that minime holds. Works inside the container of an instance.",
 		run:       runSessionLinkTicket,
 	},
 	{

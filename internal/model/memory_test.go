@@ -77,12 +77,20 @@ func (m *memory) instanceByID(id InstanceID) (Instance, error) {
 	return instance, nil
 }
 
+func (m *memory) ticketByID(id TicketID) (Ticket, error) {
+	ticket, ok := m.tickets[id]
+	if !ok {
+		return Ticket{}, fmt.Errorf("ticket %q: %w", id, ErrNotFound)
+	}
+	return ticket, nil
+}
+
 func (m *memory) sessionsByInstance(id InstanceID) []Session {
 	return m.sessionsWhere(func(s Session) bool { return s.IsLive() && s.InstanceID == id })
 }
 
 func (m *memory) Apply(instanceID InstanceID, event SessionEvent) error {
-	changes, err := ApplyEvent(m.instances[instanceID], m.sessionsByInstance(instanceID), event, m.sessionByID, m.instanceByID, at(60))
+	changes, err := ApplyEvent(m.instances[instanceID], m.sessionsByInstance(instanceID), event, m.sessionByID, m.instanceByID, m.ticketByID, at(60))
 	if err != nil {
 		return err
 	}

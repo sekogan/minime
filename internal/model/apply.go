@@ -38,16 +38,19 @@ type SessionChanges struct {
 // an instance without a session. A TicketSyncedEvent changes its ticket for any
 // session, also for one that the model does not know. An event that the
 // model cannot apply is an error that wraps ErrInvalidEvent. So is an event
-// whose ticket has a time that ValidateTicketTime rejects.
+// whose ticket has a time that ValidateTicketTime rejects. So is a
+// TicketLinkedEvent that would link a session to an unknown ticket.
 //
-// sessionByID and instanceByID must return an error that wraps ErrNotFound
-// for an unknown ID.
+// sessionByID, instanceByID and ticketByID must return an error that wraps
+// ErrNotFound for an unknown ID. ApplyEvent returns any other error of them
+// as it is.
 func ApplyEvent(
 	instance Instance,
 	sessions []Session,
 	event SessionEvent,
 	sessionByID func(SessionID) (Session, error),
 	instanceByID func(InstanceID) (Instance, error),
+	ticketByID func(TicketID) (Ticket, error),
 	now time.Time,
 ) (SessionChanges, error) {
 	err := checkEvent(event, now)
@@ -58,10 +61,27 @@ func ApplyEvent(
 	if err != nil {
 		return SessionChanges{}, err
 	}
-	if synced, ok := event.(TicketSyncedEvent); ok {
-		changes.Ticket = &synced.Ticket
+	switch typed := event.(type) {
+	case TicketSyncedEvent:
+		changes.Ticket = &typed.Ticket
+	case TicketLinkedEvent:
+		if len(changes.Sessions) == 0 {
+			break
+		}
+		err = checkTicketIsKnown(typed.TicketID, ticketByID)
+		if err != nil {
+			return SessionChanges{}, err
+		}
 	}
 	return changes, nil
+}
+
+func checkTicketIsKnown(ticketID TicketID, ticketByID func(TicketID) (Ticket, error)) error {
+	_, err := ticketByID(ticketID)
+	if errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("%w: link to ticket %q: %w", ErrInvalidEvent, ticketID, err)
+	}
+	return err
 }
 
 func changeSessions(
@@ -187,9 +207,12 @@ func checkEvent(event SessionEvent, now time.Time) error {
 	case SessionStartedEvent, PromptSubmittedEvent, StateChangedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
 	case TicketLinkedEvent:
-		return checkTicket(typed.Ticket, typed.Ticket.Validate, now)
+		if typed.TicketID == NoTicket {
+			return fmt.Errorf("%w: %w: ticket ID", ErrInvalidEvent, ErrMissingInput)
+		}
+		return nil
 	case TicketSyncedEvent:
-		return checkTicket(typed.Ticket, typed.Ticket.ValidateComplete, now)
+		return checkSyncedTicket(typed.Ticket, now)
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
@@ -209,8 +232,8 @@ func needsState(event SessionEvent) bool {
 	}
 }
 
-func checkTicket(ticket Ticket, validate func() error, now time.Time) error {
-	err := validate()
+func checkSyncedTicket(ticket Ticket, now time.Time) error {
+	err := ticket.ValidateComplete()
 	if err == nil {
 		err = ticket.validateTimes(now)
 	}
@@ -234,8 +257,7 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 	case TurnEndedEvent:
 		changes.TranscriptTails = map[SessionID][]TranscriptMessage{session.ID: slices.Clone(typed.TranscriptTail)}
 	case TicketLinkedEvent:
-		session.TicketID = typed.Ticket.ID
-		changes.Ticket = &typed.Ticket
+		session.TicketID = typed.TicketID
 	case TicketUnlinkedEvent:
 		session.TicketID = NoTicket
 	case PrioritySetEvent:

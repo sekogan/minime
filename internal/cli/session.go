@@ -2,18 +2,14 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/jira"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 )
@@ -21,8 +17,6 @@ import (
 // sessionIDVariable is set by Claude Code for every command that a
 // session runs. It holds the ID of that session.
 const sessionIDVariable = "CLAUDE_CODE_SESSION_ID"
-
-var errNoBridgeSettings = errors.New("the bridge directory has no settings file")
 
 func readSessionID(lookupEnv func(string) (string, bool)) (model.SessionID, error) {
 	id, err := requiredVariable(lookupEnv, sessionIDVariable)
@@ -32,7 +26,7 @@ func readSessionID(lookupEnv func(string) (string, bool)) (model.SessionID, erro
 	return model.SessionID(id), nil
 }
 
-func runSessionLinkTicket(ctx context.Context, args []string) error {
+func runSessionLinkTicket(_ context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one ticket ID, got %q", errWrongArgumentCount, args)
 	}
@@ -40,42 +34,21 @@ func runSessionLinkTicket(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return linkTicket(ctx, os.Stdout, sessionID, launch.ContainerBridgeDir, launch.ContainerJiraTokenPath, http.DefaultTransport, args[0], time.Now())
+	return linkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
 }
 
-// linkTicket checks the ticket in Jira and appends the "link-ticket" line of
-// the session to the log. A failed check appends nothing.
-func linkTicket(ctx context.Context, stdout io.Writer, sessionID model.SessionID, bridgeDir, tokenPath string, transport http.RoundTripper, typedID string, now time.Time) error {
-	id := model.TicketID(strings.ToUpper(strings.TrimSpace(typedID)))
-	if id == model.NoTicket {
+// linkTicket keeps the ID as it is typed. It cannot know whether minime
+// holds the ticket.
+func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID string, now time.Time) error {
+	if isBlank(typedID) {
 		return fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
 	}
-	settings, err := bridge.ReadSettings(bridgeDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w %s", errNoBridgeSettings, filepath.Join(bridgeDir, bridge.SettingsFileName))
-	}
-	if err != nil {
-		return err
-	}
-	client, err := jira.New(jira.Config{
-		URL:       settings.JiraURL,
-		User:      settings.JiraUser,
-		TokenPath: tokenPath,
-		Transport: transport,
-	})
-	if err != nil {
-		return err
-	}
 	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
-	ticket, err := client.Fetch(ctx, id)
+	err := reporter.LinkTicket(sessionID, model.TicketID(typedID), now)
 	if err != nil {
 		return err
 	}
-	err = reporter.LinkTicket(sessionID, ticket, now)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(stdout, "The session is linked to %s now. Its title is %q.\n", ticket.ID, ticket.Title)
+	_, err = fmt.Fprintf(stdout, "The link to ticket %q is recorded. minime applies it at its next refresh, if it holds the ticket.\n", typedID)
 	return err
 }
 

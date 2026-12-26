@@ -166,10 +166,10 @@ func (r *Reporter) changeState(effect hookEffect, sessionID model.SessionID) (be
 }
 
 // LinkTicket appends the "link-ticket" line of the session.
-func (r *Reporter) LinkTicket(sessionID model.SessionID, ticket model.Ticket, now time.Time) error {
+func (r *Reporter) LinkTicket(sessionID model.SessionID, ticketID model.TicketID, now time.Time) error {
 	return r.appendEvent(model.TicketLinkedEvent{
 		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
-		Ticket:      ticket,
+		TicketID:    ticketID,
 	})
 }
 

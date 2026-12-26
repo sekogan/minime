@@ -236,7 +236,7 @@ func TestLineOfACommandHasNoStateAndKeepsTheDialog(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1", Title: "dialog", Type: "Bug", Kind: model.TicketKindBug, CreatedAt: at(0), UpdatedAt: at(1)}
 	for name, run := range map[string]func(*Reporter) error{
 		"priority": func(r *Reporter) error { return r.SetPriority(testSession, model.PriorityMinor, at(2)) },
-		"link":     func(r *Reporter) error { return r.LinkTicket(testSession, ticket, at(2)) },
+		"link":     func(r *Reporter) error { return r.LinkTicket(testSession, ticket.ID, at(2)) },
 		"unlink":   func(r *Reporter) error { return r.UnlinkTicket(testSession, at(2)) },
 		"sync":     func(r *Reporter) error { return r.SyncTicket(testSession, ticket, at(2)) },
 	} {
@@ -488,7 +488,7 @@ func replayCapture(t *testing.T, name string) []capturedStep {
 		require.Empty(t, badLines)
 		require.NoError(t, instance.AdvanceLog(next))
 		for _, event := range events {
-			changes, err := model.ApplyEvent(instance, []model.Session{session}, event, nil, nil, at(59))
+			changes, err := model.ApplyEvent(instance, []model.Session{session}, event, nil, nil, nil, at(59))
 			require.NoError(t, err)
 			session = changes.Sessions[0]
 		}

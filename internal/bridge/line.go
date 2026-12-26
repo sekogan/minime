@@ -23,19 +23,15 @@
 //     first. Each message has "role" and "text". "role" is "user" or
 //     "assistant". The text of all messages is at most 4 KiB of UTF-8. The
 //     oldest message can miss its start.
-//   - "link-ticket" links the session to a ticket. It has "ticket",
-//     "title" and "type" as Jira names them. It has "kind", one of "bug",
-//     "task", "story", "epic", "sub-task" and "other". A line without it
-//     means "other". It has "priority" if Jira gave a priority with a
-//     mapping. It is one of "minor", "major", "critical" and "blocker". It
-//     has "updated" (RFC 3339, in UTC) if the time of the last update in
-//     the tracker is known.
+//   - "link-ticket" links the session to a ticket. It has "ticket", the
+//     ticket ID. The host skips the line if it does not hold the ticket.
 //   - "sync-ticket" carries the data of any ticket. It does not link the
 //     session. It has "ticket", "title" and "type" as the tracker names
-//     them. It has "kind" as the "link-ticket" line. It has "created" and
-//     "updated" (RFC 3339, in UTC), the times of the creation and of the
-//     last update in the tracker. All these fields are required. It has
-//     "priority" as the "link-ticket" line if the ticket has a priority.
+//     them. It has "kind", one of "bug", "task", "story", "epic",
+//     "sub-task" and "other". It has "created" and "updated" (RFC 3339, in
+//     UTC), the times of the creation and of the last update in the tracker.
+//     All these fields are required. It has "priority" if the ticket has a
+//     priority. It is one of "minor", "major", "critical" and "blocker".
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -141,16 +137,11 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			}
 		})
 	case model.TicketLinkedEvent:
-		if typed.Ticket.ID == model.NoTicket {
+		if typed.TicketID == model.NoTicket {
 			return line{}, fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
 		}
 		return newLine(typed.EventHeader, eventLinkTicket, func(encoded *line) {
-			encoded.Ticket = typed.Ticket.ID
-			encoded.Title = typed.Ticket.Title
-			encoded.Type = typed.Ticket.Type
-			encoded.Kind = typed.Ticket.Kind
-			encoded.Priority = typed.Ticket.Priority
-			encoded.Updated = typed.Ticket.UpdatedAt.UTC()
+			encoded.Ticket = typed.TicketID
 		})
 	case model.TicketSyncedEvent:
 		if err := typed.Ticket.ValidateComplete(); err != nil {
@@ -271,22 +262,7 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
 		}
-		kind, err := model.NormalizeTicketKind(decoded.Kind)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errBadLine, err)
-		}
-		if err := decoded.Priority.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: %w", errBadLine, err)
-		}
-		ticket := model.Ticket{
-			ID:        decoded.Ticket,
-			Title:     decoded.Title,
-			Type:      decoded.Type,
-			Kind:      kind,
-			Priority:  decoded.Priority,
-			UpdatedAt: decoded.Updated,
-		}
-		return model.TicketLinkedEvent{EventHeader: header, Ticket: ticket}, nil
+		return model.TicketLinkedEvent{EventHeader: header, TicketID: decoded.Ticket}, nil
 	case eventSyncTicket:
 		ticket := model.Ticket{
 			ID:        decoded.Ticket,

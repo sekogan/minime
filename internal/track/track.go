@@ -267,12 +267,13 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset, now time.Time) (rejected []error, err error) {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
+	ticketByID := func(id model.TicketID) (model.Ticket, error) { return work.tickets.Get(ctx, id) }
 	for _, event := range events {
 		instance, err := instanceByID(instanceID)
 		if err != nil {
 			return nil, err
 		}
-		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, now)
+		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, ticketByID, now)
 		if errors.Is(err, model.ErrInvalidEvent) {
 			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, err))
 			continue

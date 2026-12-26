@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestApplyRejectsAStateInAnEventThatCannotHaveOne(t *testing.T) {
 	for _, event := range []SessionEvent{
 		SessionEndedEvent{EventHeader: stated},
 		PrioritySetEvent{EventHeader: stated, Priority: PriorityMinor},
-		TicketLinkedEvent{EventHeader: stated, Ticket: Ticket{ID: ticketA}},
+		TicketLinkedEvent{EventHeader: stated, TicketID: ticketA},
 		TicketUnlinkedEvent{EventHeader: stated},
 		TicketSyncedEvent{EventHeader: stated, Ticket: syncedTicket(1)},
 	} {
@@ -296,10 +297,11 @@ func TestForkInheritsTheDataOfThePreviousSession(t *testing.T) {
 func TestEventsAfterAForkChangeOnlyTheNewSession(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
+	require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 1), Source: StartSourceFork})
 	previous := requireSession(t, m, sessionA)
 	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 2), PromptHead: "try another way"})
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 3), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 3), TicketID: ticketB})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
 
 	fork := requireSession(t, m, sessionB)
@@ -313,8 +315,9 @@ func TestEventsAfterAForkChangeOnlyTheNewSession(t *testing.T) {
 func TestResumeAfterAForkGoesBackToTheOldSession(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
+	require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 1), Source: StartSourceFork})
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 2), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 2), TicketID: ticketB})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 3), Source: StartSourceResume})
 
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
@@ -399,7 +402,7 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), PromptHead: "x"},
 		StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
 		TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
-		TicketLinkedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
+		TicketLinkedEvent{EventHeader: header(sessionA, 3), TicketID: ticketB},
 		TicketUnlinkedEvent{EventHeader: header(sessionA, 3)},
 		PrioritySetEvent{EventHeader: header(sessionA, 3), Priority: PriorityBlocker},
 		SessionEndedEvent{EventHeader: header(sessionA, 3)},
@@ -480,28 +483,72 @@ func TestStartOfTheCurrentSessionChangesOnlyTheNameForAnySource(t *testing.T) {
 	}
 }
 
-func TestLinkAddsAnUnknownTicket(t *testing.T) {
+func TestLinkToAnUnknownTicketIsRejected(t *testing.T) {
 	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	linked := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: linked})
-	ticket, found := m.Ticket(ticketA)
-	require.True(t, found)
-	require.Equal(t, linked, ticket)
-	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
-	require.Empty(t, m.sessionsWhere(Session.IsFree))
+	linked := func(sessionID SessionID) SessionEvent {
+		return TicketLinkedEvent{EventHeader: header(sessionID, 1), TicketID: ticketB}
+	}
+	for name, test := range map[string]struct {
+		m         *memory
+		sessionID SessionID
+	}{
+		"session with a ticket": {newModelWithLiveSession(t, ticketA), sessionA},
+		"background session":    {newSharedInstance(t), sessionB},
+		"stopped session":       {newInstanceWithoutASession(t), sessionA},
+	} {
+		sessions, instances := test.m.Sessions(), test.m.Instances()
+		err := test.m.Apply(instanceA, linked(test.sessionID))
+		require.ErrorIs(t, err, ErrInvalidEvent, name)
+		require.ErrorContains(t, err, string(ticketB), name)
+		require.Equal(t, sessions, test.m.Sessions(), name)
+		require.Equal(t, instances, test.m.Instances(), name)
+		_, found := test.m.Ticket(ticketB)
+		require.False(t, found, name)
+	}
 }
 
-func TestLinkToAKnownTicketUpdatesItsData(t *testing.T) {
+func TestLinkThatChangesNoSessionNeedsNoTicket(t *testing.T) {
+	t.Parallel()
+	for name, sessionID := range map[string]SessionID{"session of another instance": sessionB, "session nobody knows": sessionC} {
+		m := newModelWithLiveSession(t, ticketA)
+		require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
+		before := m.Sessions()
+		apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionID, 2), TicketID: ticketB})
+		require.Equal(t, before, m.Sessions(), name)
+	}
+}
+
+func TestFailedTicketLookupIsNoInvalidEvent(t *testing.T) {
+	t.Parallel()
+	errLookup := errors.New("lookup failed")
+	m := newModelWithLiveSession(t, NoTicket)
+	event := TicketLinkedEvent{EventHeader: header(sessionA, 1), TicketID: ticketA}
+	ticketByID := func(TicketID) (Ticket, error) { return Ticket{}, errLookup }
+	changes, err := ApplyEvent(m.instances[instanceA], m.sessionsByInstance(instanceA), event, m.sessionByID, m.instanceByID, ticketByID, at(2))
+	require.ErrorIs(t, err, errLookup)
+	require.NotErrorIs(t, err, ErrInvalidEvent)
+	require.Equal(t, SessionChanges{}, changes)
+}
+
+func TestLinkMovesTheSessionToAKnownTicketAndKeepsItsData(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "first"}})
-	second := Ticket{ID: ticketB, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityCritical}
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), Ticket: second})
-	ticket, _ := m.Ticket(ticketB)
-	require.Equal(t, second, ticket)
-	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
-	require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
+	require.NoError(t, m.AddTicket(syncedTicket(1)))
+	for range 2 {
+		apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), TicketID: ticketB})
+		ticket, _ := m.Ticket(ticketB)
+		require.Equal(t, syncedTicket(1), ticket)
+		require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
+		require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
+	}
+}
+
+func TestLinkIsCaseSensitive(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.AddTicket(Ticket{ID: "proj-1"}))
+	require.ErrorIs(t, m.Apply(instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), TicketID: "PROJ-1"}), ErrInvalidEvent)
+	require.True(t, requireSession(t, m, sessionA).IsFree())
 }
 
 func syncedTicket(minute int) Ticket {
@@ -574,7 +621,6 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
 		"no session":       {instanceID: instanceA, event: StateChangedEvent{EventHeader: headerWithState(StateAsking, "", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
-		"link, odd kind":   {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA, Kind: "chore"}}, want: ErrUnknownTicketKind},
 		"sync, no kind":    {instanceID: instanceA, event: TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}}, want: ErrMissingInput},
 		"pointer to event": {instanceID: instanceA, event: &StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: ErrInvalidEvent},
 	}
@@ -735,8 +781,6 @@ func TestTicketTimeMayLieAtMostFiveMinutesInTheFuture(t *testing.T) {
 		created := Ticket{ID: ticketB, Title: "t", Type: "Bug", Kind: TicketKindBug, CreatedAt: test.time, UpdatedAt: at(1)}
 		updated := Ticket{ID: ticketB, Title: "t", Type: "Bug", Kind: TicketKindBug, CreatedAt: at(1), UpdatedAt: test.time}
 		for _, event := range []SessionEvent{
-			TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: created},
-			TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: updated},
 			TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: created},
 			TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: updated},
 		} {
@@ -753,15 +797,13 @@ func TestTicketTimeMayLieAtMostFiveMinutesInTheFuture(t *testing.T) {
 	}
 }
 
-func TestLinkedTicketWithoutTimesIsValid(t *testing.T) {
+func TestUnknownTicketTimeIsValid(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, ValidateTicketTime(time.Time{}, at(1)))
-	_, err := applyAt(t, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB}}, at(1))
-	require.NoError(t, err)
 }
 
 func applyAt(t *testing.T, event SessionEvent, now time.Time) (SessionChanges, error) {
 	t.Helper()
 	m := newModelWithLiveSession(t, NoTicket)
-	return ApplyEvent(m.instances[instanceA], m.sessionsByInstance(instanceA), event, m.sessionByID, m.instanceByID, now)
+	return ApplyEvent(m.instances[instanceA], m.sessionsByInstance(instanceA), event, m.sessionByID, m.instanceByID, m.ticketByID, now)
 }

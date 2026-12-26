@@ -38,6 +38,7 @@ Rules for the times:
 
 Rules for the command:
 
+- If the user gives an address or a short reference such as `#5`, use the full ticket ID. Examples are `PROJ-1234` and `group/project#5`. If the project is not clear, ask the user.
 - If the tracker writes the ticket ID in another letter case than the user, use the form of the tracker.
 - Put the ticket ID and each value in single quotes.
 - Write a single quote inside a value as `'\''`.

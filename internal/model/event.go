@@ -83,11 +83,11 @@ type TurnEndedEvent struct {
 	TranscriptTail []TranscriptMessage
 }
 
-// TicketLinkedEvent says that the session got linked to a ticket. It carries
-// the ticket as Jira described it.
+// TicketLinkedEvent says that the session got linked to a ticket. The model
+// must hold the ticket already.
 type TicketLinkedEvent struct {
 	EventHeader
-	Ticket Ticket
+	TicketID TicketID
 }
 
 // TicketSyncedEvent carries the data of a ticket as the agent read it in

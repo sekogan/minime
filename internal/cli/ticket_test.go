@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
+	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/internal/track"
 )
 
@@ -216,6 +218,47 @@ func TestSyncedTicketIsCreatedAndThenUpdatedInTheStore(t *testing.T) {
 	sessions, err := modelStore.SessionSummaries(ctx)
 	require.NoError(t, err)
 	require.Empty(t, sessions)
+}
+
+func TestSyncAndLinkCommandsLinkTheSessionToAnyTicket(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	modelStore, err := store.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = modelStore.Close() })
+	root := bridge.NewRoot(filepath.Join(dir, bridgesDirName))
+	bridgeDir, err := root.CreateBridge(linkInstance)
+	require.NoError(t, err)
+	session, instance, err := model.NewSession(linkSessionID, "/work", model.NoTicket, "", linkInstance, syncNow)
+	require.NoError(t, err)
+	require.NoError(t, modelStore.Update(ctx, func() error {
+		return errors.Join(modelStore.AddInstance(ctx, instance), modelStore.AddSession(ctx, session))
+	}))
+	server, _, _ := startTmuxServer(t)
+	require.NoError(t, server.OpenWindow(ctx, tmux.Window{InstanceID: linkInstance, WorkDir: dir, Command: []string{"sleep", "300"}}))
+	tracker := track.New(modelStore, root, server, discardingSink{})
+	want := model.NoTicket
+	for _, id := range []string{linkKey, "group/project#5", "Group/project#5"} {
+		require.NoError(t, linkTicket(&bytes.Buffer{}, linkSessionID, bridgeDir, id, syncNow))
+		require.NoError(t, tracker.Refresh(ctx, syncNow))
+		stored, err := modelStore.SessionByID(ctx, linkSessionID)
+		require.NoError(t, err)
+		require.Equal(t, want, stored.TicketID, "a link to an unknown ticket changes nothing")
+
+		ticket, err := parseTicket(syncArguments(id, nil), syncNow)
+		require.NoError(t, err)
+		require.NoError(t, syncTicket(&bytes.Buffer{}, linkSessionID, bridgeDir, ticket, syncNow))
+		require.NoError(t, linkTicket(&bytes.Buffer{}, linkSessionID, bridgeDir, id, syncNow))
+		require.NoError(t, tracker.Refresh(ctx, syncNow))
+		want = model.TicketID(id)
+		stored, err = modelStore.SessionByID(ctx, linkSessionID)
+		require.NoError(t, err)
+		require.Equal(t, want, stored.TicketID)
+		live, err := server.LiveInstances(ctx)
+		require.NoError(t, err)
+		require.Equal(t, want, live[linkInstance])
+	}
 }
 
 func TestFailedSyncPrintsNoUsage(t *testing.T) {

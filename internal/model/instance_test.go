@@ -65,7 +65,7 @@ func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
 	require.Equal(t, StateAsking, background.State)
 	require.True(t, background.IsFree())
 	require.Equal(t, PriorityMinor, background.Priority)
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 5), Ticket: Ticket{ID: ticketA}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 5), TicketID: ticketA})
 	require.Equal(t, ticketA, requireSession(t, m, sessionB).TicketID)
 	require.Equal(t, foreground, requireSession(t, m, sessionA))
 	require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
@@ -253,10 +253,11 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 func TestEventWithoutAStateChangesTheDataOfAStoppedSessionOnly(t *testing.T) {
 	t.Parallel()
 	m := newInstanceWithoutASession(t)
+	require.NoError(t, m.AddTicket(Ticket{ID: ticketA}))
 	want := requireSession(t, m, sessionA)
 	want.Priority, want.TicketID = PriorityMinor, ticketA
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor})
-	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), Ticket: Ticket{ID: ticketA}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), TicketID: ticketA})
 	apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionA, 3), Ticket: syncedTicket(1)})
 	require.Equal(t, want, requireSession(t, m, sessionA))
 	require.Empty(t, requireInstance(t, m, instanceA).ForegroundSessionID)
@@ -366,7 +367,7 @@ func TestLastSessionKeepsItsStateBehindOtherEvents(t *testing.T) {
 		"commands": {[]SessionEvent{
 			StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)},
 			PrioritySetEvent{EventHeader: header(sessionA, 2), Priority: PriorityMinor},
-			TicketLinkedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketA}},
+			TicketLinkedEvent{EventHeader: header(sessionA, 3), TicketID: ticketA},
 			TicketSyncedEvent{EventHeader: header(sessionC, 4), Ticket: syncedTicket(1)},
 		}, StateAsking, 1},
 		"turn under a dialog": {[]SessionEvent{

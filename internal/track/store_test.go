@@ -27,9 +27,11 @@ type fakeStore struct {
 	updates   int
 	// writes names the object of each write.
 	writes []string
-	// sessionErr fails each read of one session. writeErr fails each write.
-	// commitErr fails the end of an Update.
+	// sessionErr fails each read of one session. ticketErr fails each read of
+	// one ticket. writeErr fails each write. commitErr fails the end of an
+	// Update.
 	sessionErr  error
+	ticketErr   error
 	writeErr    error
 	commitErr   error
 	isUpdating  bool
@@ -116,6 +118,9 @@ func (s *fakeStore) LiveSessions(context.Context) ([]model.Session, error) {
 }
 
 func (s *fakeStore) TicketByID(_ context.Context, id model.TicketID) (model.Ticket, error) {
+	if s.ticketErr != nil {
+		return model.Ticket{}, s.ticketErr
+	}
 	return lookUp(s.tickets, id)
 }
 

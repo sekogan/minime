@@ -180,6 +180,17 @@ func headerWithState(state model.SessionState, minute int, sessionID model.Sessi
 	return stated
 }
 
+func completeTicket(title string, updatedMinute int) model.Ticket {
+	return model.Ticket{ID: testTicketID, Title: title, Type: "Bug", Kind: model.TicketKindBug, CreatedAt: at(0), UpdatedAt: at(updatedMinute)}
+}
+
+func (f fixture) syncAndLink(instanceID model.InstanceID, sessionID model.SessionID, minute int, ticket model.Ticket) {
+	f.logs.append(instanceID,
+		model.TicketSyncedEvent{EventHeader: header(minute, sessionID), Ticket: ticket},
+		model.TicketLinkedEvent{EventHeader: header(minute, sessionID), TicketID: ticket.ID},
+	)
+}
+
 func TestRefreshAppliesEachNewLineOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
@@ -249,10 +260,7 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	f := newFixture(t, firstInstance, secondInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(firstInstance, model.TicketLinkedEvent{
-		EventHeader: header(1, firstSession),
-		Ticket:      model.Ticket{ID: testTicketID, Title: "Fix timeout", Type: "Bug"},
-	})
+	f.syncAndLink(firstInstance, firstSession, 1, completeTicket("Fix timeout", 0))
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
@@ -265,38 +273,67 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 
 func TestOrderOfTheLogsDoesNotChangeTheTicket(t *testing.T) {
 	t.Parallel()
-	stored := model.Ticket{ID: testTicketID, Title: "stored", CreatedAt: at(0), UpdatedAt: at(1)}
-	older := model.Ticket{ID: testTicketID, Title: "older", Priority: model.PriorityBlocker, UpdatedAt: at(2)}
-	olderWithCreation := older
-	olderWithCreation.CreatedAt = at(0)
-	newer := model.Ticket{ID: testTicketID, Title: "newer", UpdatedAt: at(3)}
-	for _, isStored := range []bool{true, false} {
+	older, newer := completeTicket("older", 2), completeTicket("newer", 3)
+	older.Priority = model.PriorityBlocker
+	storedWithCreation := model.Ticket{ID: testTicketID, Title: "stored", CreatedAt: at(0), UpdatedAt: at(1)}
+	storedWithoutCreation := storedWithCreation
+	storedWithoutCreation.CreatedAt = time.Time{}
+	for storedName, stored := range map[string][]model.Ticket{
+		"unknown ticket":        nil,
+		"stored ticket":         {storedWithCreation},
+		"without creation time": {storedWithoutCreation},
+	} {
 		for _, inOneRefresh := range []bool{true, false} {
-			for _, tickets := range [][]model.Ticket{{older, newer}, {newer, older}, {olderWithCreation, newer}, {newer, olderWithCreation}} {
-				createdAt := slices.MaxFunc(tickets, func(a, b model.Ticket) int { return a.CreatedAt.Compare(b.CreatedAt) }).CreatedAt
-				name := fmt.Sprintf("stored %t, one refresh %t, %s first, creation time %t", isStored, inOneRefresh, tickets[0].Title, !createdAt.IsZero())
+			for _, tickets := range [][]model.Ticket{{older, newer}, {newer, older}} {
+				name := fmt.Sprintf("%s, one refresh %t, %s first", storedName, inOneRefresh, tickets[0].Title)
 				f := newFixture(t, firstInstance, secondInstance)
 				f.startSession(t, firstSession, firstInstance)
 				f.startSession(t, secondSession, secondInstance)
-				want := newer
-				want.CreatedAt = createdAt
-				if isStored {
-					f.store.tickets[testTicketID] = stored
-					want.CreatedAt = stored.CreatedAt
+				for _, ticket := range stored {
+					f.store.tickets[testTicketID] = ticket
 				}
-				f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(4, firstSession), Ticket: tickets[0]})
+				f.syncAndLink(firstInstance, firstSession, 4, tickets[0])
 				if !inOneRefresh {
 					require.NoError(t, f.tracker.Refresh(context.Background(), at(5)), name)
 				}
-				f.logs.append(secondInstance, model.TicketLinkedEvent{EventHeader: header(4, secondSession), Ticket: tickets[1]})
+				f.syncAndLink(secondInstance, secondSession, 4, tickets[1])
 				require.NoError(t, f.tracker.Refresh(context.Background(), at(6)), name)
 
-				require.Equal(t, want, f.store.tickets[testTicketID], name)
+				require.Equal(t, newer, f.store.tickets[testTicketID], name)
 				require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID, name)
 				require.Equal(t, testTicketID, f.store.session(t, secondSession).TicketID, name)
 			}
 		}
 	}
+}
+
+func TestSyncAndLinkInOneRefreshLinkTheSessionToTheNewTicket(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	ticket := completeTicket("Fix timeout", 0)
+	for minute := range 2 {
+		f.syncAndLink(firstInstance, firstSession, minute+1, ticket)
+		require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+		require.Equal(t, map[model.TicketID]model.Ticket{testTicketID: ticket}, f.store.tickets)
+		require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID)
+		require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
+		require.Empty(t, f.errorSink.reported)
+	}
+}
+
+func TestLinkBeforeTheSyncOfItsTicketIsRejected(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance,
+		model.TicketLinkedEvent{EventHeader: header(1, firstSession), TicketID: testTicketID},
+		model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("Fix timeout", 0)},
+	)
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.True(t, f.store.session(t, firstSession).IsFree())
+	require.Contains(t, f.store.tickets, testTicketID)
+	require.Len(t, f.errorSink.reported, 1)
 }
 
 func TestSyncOfAnyTicketAddsItAndMovesNoWindow(t *testing.T) {
@@ -320,10 +357,7 @@ func TestUnlinkedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance, model.TicketLinkedEvent{
-		EventHeader: header(1, firstSession),
-		Ticket:      model.Ticket{ID: testTicketID},
-	})
+	f.syncAndLink(firstInstance, firstSession, 1, completeTicket("Fix timeout", 0))
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
 
@@ -367,7 +401,7 @@ func TestFailedWriteMovesNoWindowAndFailedCommitWritesNothing(t *testing.T) {
 	for _, isCommit := range []bool{false, true} {
 		f := newFixture(t, firstInstance)
 		f.startSession(t, firstSession, firstInstance)
-		f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID}})
+		f.syncAndLink(firstInstance, firstSession, 1, completeTicket("Fix timeout", 0))
 		if isCommit {
 			f.store.commitErr = errInjected
 		} else {
@@ -389,10 +423,7 @@ func TestFailedActionKeepsTheModelAndIsTriedAgain(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(firstInstance, model.TicketLinkedEvent{
-		EventHeader: header(1, firstSession),
-		Ticket:      model.Ticket{ID: testTicketID},
-	})
+	f.syncAndLink(firstInstance, firstSession, 1, completeTicket("Fix timeout", 0))
 	f.panes.moveErr = errInjected
 	f.logs.removeErr = errInjected
 
@@ -437,10 +468,7 @@ func TestFailedWriteRemovesNoBridge(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(secondInstance, model.TicketLinkedEvent{
-		EventHeader: header(1, secondSession),
-		Ticket:      model.Ticket{ID: testTicketID},
-	})
+	f.syncAndLink(secondInstance, secondSession, 1, completeTicket("Fix timeout", 0))
 	f.logs.append(orphanInstance)
 	f.store.commitErr = errInjected
 
@@ -551,7 +579,8 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 	}{
 		"not an event":   {badLine, errBadLine},
 		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, model.ErrInvalidEvent},
-		"future ticket":  {model.TicketLinkedEvent{EventHeader: header(2, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}}, model.ErrFutureTime},
+		"future ticket":  {model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("Fix timeout", 1000)}, model.ErrFutureTime},
+		"unknown ticket": {model.TicketLinkedEvent{EventHeader: header(2, firstSession), TicketID: testTicketID}, model.ErrInvalidEvent},
 	} {
 		for _, isLive := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, live %t", name, isLive), func(t *testing.T) {
@@ -573,6 +602,8 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 				require.Equal(t, "before", f.store.session(t, firstSession).PromptHead)
 				require.Equal(t, "after", f.store.session(t, firstSession).Name)
 				require.Equal(t, "other log", f.store.session(t, secondSession).PromptHead)
+				require.True(t, f.store.session(t, firstSession).IsFree())
+				require.Empty(t, f.store.tickets)
 				require.Len(t, f.errorSink.reported, 1)
 				require.ErrorIs(t, f.errorSink.reported[0], test.want)
 				require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
@@ -603,19 +634,36 @@ func TestBadLineOfAnUndoneRefreshIsReportedOnlyByTheNextOne(t *testing.T) {
 
 func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, firstInstance)
-	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance,
-		model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession), PromptHead: "fix it"},
-		model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: model.StartSourceClear},
-	)
-	f.store.sessionErr = errInjected
-	before := maps.Clone(f.store.sessions)
+	for name, test := range map[string]struct {
+		event model.SessionEvent
+		fail  func(*fakeStore)
+	}{
+		"session": {
+			model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: model.StartSourceClear},
+			func(store *fakeStore) { store.sessionErr = errInjected },
+		},
+		"ticket": {
+			model.TicketLinkedEvent{EventHeader: header(2, firstSession), TicketID: testTicketID},
+			func(store *fakeStore) { store.ticketErr = errInjected },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, firstInstance)
+			f.startSession(t, firstSession, firstInstance)
+			f.logs.append(firstInstance,
+				model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession), PromptHead: "fix it"},
+				test.event,
+			)
+			test.fail(f.store)
+			before := maps.Clone(f.store.sessions)
 
-	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(3)), errInjected)
-	require.Equal(t, before, f.store.sessions)
-	require.Zero(t, f.store.instance(t, firstInstance).LogOffset)
-	require.Empty(t, f.errorSink.reported)
+			require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(3)), errInjected)
+			require.Equal(t, before, f.store.sessions)
+			require.Zero(t, f.store.instance(t, firstInstance).LogOffset)
+			require.Empty(t, f.errorSink.reported)
+		})
+	}
 }
 
 func TestReturnOfTheLastSessionReportsNoBadLineAgain(t *testing.T) {
@@ -632,34 +680,20 @@ func TestReturnOfTheLastSessionReportsNoBadLineAgain(t *testing.T) {
 
 func TestRealUpdateAppliesAfterATicketFromTheFuture(t *testing.T) {
 	t.Parallel()
-	for name, createEvent := range map[string]func(model.EventHeader, model.Ticket) model.SessionEvent{
-		"link": func(h model.EventHeader, ticket model.Ticket) model.SessionEvent {
-			return model.TicketLinkedEvent{EventHeader: h, Ticket: ticket}
-		},
-		"sync": func(h model.EventHeader, ticket model.Ticket) model.SessionEvent {
-			return model.TicketSyncedEvent{EventHeader: h, Ticket: ticket}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, firstInstance)
-			f.startSession(t, firstSession, firstInstance)
-			ticket := model.Ticket{ID: testTicketID, Title: "stored", Type: "Bug", Kind: model.TicketKindBug, CreatedAt: at(0), UpdatedAt: at(1)}
-			f.store.tickets[testTicketID] = ticket
-			forged := ticket
-			forged.Title, forged.UpdatedAt = "forged", at(1000)
-			f.logs.append(firstInstance, createEvent(header(2, firstSession), forged))
-			require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
-			require.Equal(t, ticket, f.store.tickets[testTicketID])
-			require.True(t, f.store.session(t, firstSession).IsFree())
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	ticket := completeTicket("stored", 1)
+	f.store.tickets[testTicketID] = ticket
+	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("forged", 1000)})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, ticket, f.store.tickets[testTicketID])
+	require.True(t, f.store.session(t, firstSession).IsFree())
 
-			ticket.Title, ticket.UpdatedAt = "real", at(4)
-			f.logs.append(firstInstance, createEvent(header(5, firstSession), ticket))
-			require.NoError(t, f.tracker.Refresh(context.Background(), at(1001)))
-			require.Equal(t, ticket, f.store.tickets[testTicketID])
-			require.Len(t, f.errorSink.reported, 1)
-		})
-	}
+	ticket = completeTicket("real", 4)
+	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(5, firstSession), Ticket: ticket})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1001)))
+	require.Equal(t, ticket, f.store.tickets[testTicketID])
+	require.Len(t, f.errorSink.reported, 1)
 }
 
 func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
@@ -667,7 +701,7 @@ func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.logs.append(firstInstance,
 		model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession)},
-		model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}},
+		model.TicketSyncedEvent{EventHeader: header(1, firstSession), Ticket: completeTicket("forged", 1000)},
 	)
 	for _, refresh := range []struct {
 		offset model.LogOffset

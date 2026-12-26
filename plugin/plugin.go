@@ -7,7 +7,8 @@
 //   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
 //     with the bridge directory inside the container.
 //   - "skills/link-ticket/SKILL.md", the skill "/mm:link-ticket". It runs
-//     "mm session link-ticket" with the ticket ID that the user typed.
+//     the skill "/mm:sync-ticket". Then it runs "mm session link-ticket"
+//     with the same ticket ID.
 //   - "skills/unlink-ticket/SKILL.md", the skill "/mm:unlink-ticket". It runs
 //     "mm session unlink-ticket".
 //   - "skills/set-priority/SKILL.md", the skill "/mm:set-priority". It runs
