@@ -373,7 +373,7 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	}
 	shape := sessionsTable(names.projects, width)
 	rows := sessionRows(shape.columns, summaries, names, now)
-	return shape, append(rows, actionRow(startFreeSessionRowID(), "create a new free session...")), nil
+	return shape, append(rows, createRows(nil, model.NoTicket)...), nil
 }
 
 func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
@@ -430,15 +430,25 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 	}
 	shape := ticketListTable(names.projects, width)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
-	for _, command := range l.commands {
-		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
-	}
-	rows = append(rows, actionRow(startTicketSessionRowID(ticketID), "create a new session..."))
+	rows = append(rows, createRows(l.commands, ticketID)...)
 	rows = append(rows, actionRow(updateTicketRowID(ticketID), "update from Jira"))
 	if len(sessions) == 0 {
 		rows = append(rows, actionRow(forgetTicketRowID(ticketID), "forget this ticket"))
 	}
 	return shape, rows, nil
+}
+
+// createRows returns the rows that create a session of the ticket. For
+// NoTicket they create a free session.
+func createRows(commands []SessionCommand, ticketID model.TicketID) []row {
+	rows := make([]row, 0, len(commands)+1)
+	for _, command := range commands {
+		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
+	}
+	if ticketID == model.NoTicket {
+		return append(rows, actionRow(startFreeSessionRowID(), "create a new free session..."))
+	}
+	return append(rows, actionRow(startTicketSessionRowID(ticketID), "create a new session..."))
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
