@@ -613,13 +613,33 @@ func TestTranscriptTailIsACopyOfTheEvent(t *testing.T) {
 	require.Equal(t, "Done.", m.tails[sessionA][0].Text)
 }
 
-func TestOnlyAWorkingSessionWithoutAWindowStopsDuringATurn(t *testing.T) {
+func TestSessionStopsDuringATurnIfItsLastStateSaysSo(t *testing.T) {
 	t.Parallel()
-	for _, before := range []SessionState{StateWorking, StateAsking, StateReady, StateWaiting} {
+	last := func(sessionID SessionID, state SessionState, isInTurn bool) SessionEvent {
+		stated := headerWithState(state, sessionID, 1)
+		stated.IsInTurn = isInTurn
+		return StateChangedEvent{EventHeader: stated}
+	}
+	command := TicketUnlinkedEvent{EventHeader: header(sessionA, 2)}
+	for name, testCase := range map[string]struct {
+		state  SessionState
+		events []SessionEvent
+		want   bool
+	}{
+		"working":                    {StateWorking, []SessionEvent{last(sessionA, StateWorking, true)}, true},
+		"asking in a turn":           {StateAsking, []SessionEvent{last(sessionA, StateAsking, true)}, true},
+		"asking after a turn":        {StateAsking, []SessionEvent{last(sessionA, StateWorking, true), last(sessionA, StateAsking, false)}, false},
+		"command after it":           {StateAsking, []SessionEvent{last(sessionA, StateAsking, true), command}, true},
+		"another session after it":   {StateAsking, []SessionEvent{last(sessionA, StateAsking, true), last(sessionB, StateReady, false)}, true},
+		"working, no state in a log": {StateWorking, []SessionEvent{command}, true},
+		"asking, no state in a log":  {StateAsking, []SessionEvent{command}, false},
+		"working, no log":            {StateWorking, nil, true},
+		"asking, no log":             {StateAsking, nil, false},
+	} {
 		m := newModelWithLiveSession(t, NoTicket)
-		moveToState(t, m, before, 1)
-		m.StopSessionsNotIn(nil, at(2))
-		require.Equal(t, before == StateWorking, requireSession(t, m, sessionA).HasStoppedDuringTurn, before)
+		moveToState(t, m, testCase.state, 1)
+		m.stopSessionsNotIn(nil, testCase.events, at(3))
+		require.Equal(t, testCase.want, requireSession(t, m, sessionA).HasStoppedDuringTurn, name)
 	}
 }
 

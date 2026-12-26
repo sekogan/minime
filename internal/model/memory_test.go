@@ -141,11 +141,15 @@ func (m *memory) saveStart(session Session, instance Instance) error {
 }
 
 func (m *memory) StopSessionsNotIn(live []InstanceID, now time.Time) {
+	m.stopSessionsNotIn(live, nil, now)
+}
+
+func (m *memory) stopSessionsNotIn(live []InstanceID, events []SessionEvent, now time.Time) {
 	for _, id := range slices.Sorted(maps.Keys(m.instances)) {
 		if slices.Contains(live, id) {
 			continue
 		}
-		if err := m.save(StopInstance(m.instances[id], m.sessionsByInstance(id), now)); err != nil {
+		if err := m.save(StopInstance(m.instances[id], m.sessionsByInstance(id), events, now)); err != nil {
 			panic(err)
 		}
 	}

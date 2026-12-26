@@ -107,8 +107,9 @@ type Session struct {
 	LastSeenAt        time.Time
 	// InstanceID is empty for a stopped and for a pending session.
 	InstanceID InstanceID
-	// HasStoppedDuringTurn is true when the session stopped while it
-	// was working. Its transcript tail can then miss the end of the turn.
+	// HasStoppedDuringTurn is true when the window vanished during a
+	// turn, also while the session was asking. Its transcript tail can
+	// then miss the end of the turn.
 	HasStoppedDuringTurn bool
 	// Priority is the session priority. NoPriority means that the user
 	// set none.

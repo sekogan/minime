@@ -246,7 +246,9 @@ before. Reason: an agent can write to the log without "mm".
 
 An applied line stays in the log. A refresh may read it again to find the
 session that an instance still runs. Reason: the model keeps one instance
-per session, but two windows can run the same session.
+per session, but two windows can run the same session. A refresh may also
+find in the log whether a turn ran when a window vanished. Reason: only
+this rare moment needs it, so the model does not keep it.
 
 This breaks the shape:
 

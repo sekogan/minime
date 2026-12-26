@@ -145,16 +145,28 @@ func lastStateOrEnd(events []SessionEvent) int {
 }
 
 // StopInstance returns the changes when the window of the instance is
-// gone. sessions must hold all sessions of the instance.
-func StopInstance(instance Instance, sessions []Session, now time.Time) SessionChanges {
+// gone. sessions must hold all sessions of the instance. events must hold
+// all events of its log. It is empty if the log cannot be read. Only a
+// working session then counts as stopped during a turn.
+func StopInstance(instance Instance, sessions []Session, events []SessionEvent, now time.Time) SessionChanges {
 	changes := SessionChanges{RemovedInstanceID: instance.ID}
 	for _, session := range sessions {
-		wasWorking := session.State == StateWorking
+		wasInTurn := isInTurn(session, events)
 		session.stop(now)
-		session.HasStoppedDuringTurn = wasWorking
+		session.HasStoppedDuringTurn = wasInTurn
 		changes.Sessions = append(changes.Sessions, session)
 	}
 	return changes
+}
+
+func isInTurn(session Session, events []SessionEvent) bool {
+	for _, event := range slices.Backward(events) {
+		header := event.header()
+		if header.SessionID == session.ID && header.State != "" {
+			return header.IsInTurn
+		}
+	}
+	return session.State == StateWorking
 }
 
 func checkEvent(event SessionEvent, now time.Time) error {

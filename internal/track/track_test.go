@@ -508,6 +508,41 @@ func TestUnreadableLogWithoutPaneFailsOnlyOnce(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
 }
 
+func TestWindowThatVanishesUnderADialogStopsTheSessionDuringItsTurn(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		isInTurn, isUnreadable, isApplied bool
+		want                              bool
+	}{
+		"in a turn":                  {isInTurn: true, want: true},
+		"in a turn, applied before":  {isInTurn: true, isApplied: true, want: true},
+		"after a turn":               {},
+		"in a turn, log is not read": {isInTurn: true, isApplied: true, isUnreadable: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, firstInstance)
+			f.startSession(t, firstSession, firstInstance)
+			asking := headerWithState(model.StateAsking, 1, firstSession)
+			asking.IsInTurn = test.isInTurn
+			f.logs.append(firstInstance,
+				model.StateChangedEvent{EventHeader: asking},
+				model.PrioritySetEvent{EventHeader: header(2, firstSession), Priority: model.PriorityMinor},
+			)
+			if test.isApplied {
+				require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+				require.Equal(t, model.StateAsking, f.store.session(t, firstSession).State)
+			}
+			f.logs.badLog[firstInstance] = test.isUnreadable
+			delete(f.panes.ticketOf, firstInstance)
+			err := f.tracker.Refresh(context.Background(), at(3))
+			require.Equal(t, test.isUnreadable, errors.Is(err, errInjected))
+			require.Equal(t, test.want, f.store.session(t, firstSession).HasStoppedDuringTurn)
+			require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
+		})
+	}
+}
+
 func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {

@@ -152,7 +152,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		err = stopInstancesWithoutPane(ctx, work, live, now)
+		err = t.stopInstancesWithoutPane(ctx, work, live, now)
 		if err != nil {
 			return err
 		}
@@ -292,13 +292,16 @@ func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.Instanc
 	return rejected, work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
 }
 
-func stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) error {
+// stopInstancesWithoutPane does not report a log that it cannot read.
+// applyLogs must run first and report it.
+func (t *Tracker) stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) error {
 	hasNoPane := func(instance model.Instance) bool {
 		_, ok := live[instance.ID]
 		return !ok
 	}
 	for _, instance := range work.instances.Select(hasNoPane) {
-		err := work.apply(ctx, model.StopInstance(instance, work.sessionsByInstance(instance.ID), now))
+		events, _, _, _ := t.logs.Events(instance.ID, 0)
+		err := work.apply(ctx, model.StopInstance(instance, work.sessionsByInstance(instance.ID), events, now))
 		if err != nil {
 			return err
 		}
