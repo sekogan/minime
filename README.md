@@ -246,7 +246,23 @@ Leave out steps 1 and 2 if you checked out a tag.
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
-8. Run "mm watcher install" if you use the timer.
+8. Run "mm store upgrade" if "mm" reports the wrong schema version 4. It
+   keeps the old database as "model-v4.db" in the data directory. A second
+   upgrade replaces this copy. Move it to another place to keep it.
+
+   To go back to the older version:
+
+   - Repeat steps 3 to 5.
+   - Run "tmux -L minime kill-server". Use your name in place of "minime"
+     if you set "tmux.server". With the name "default" this also ends your
+     other tmux sessions. Without this step the status line of tmux can
+     make a new empty database.
+   - Move "model.db" away together with its "-wal" and "-shm" files. Then
+     rename "model-v4.db" to "model.db".
+   - Install the older version. Then do step 9 with it.
+
+   The changes since the upgrade are lost.
+9. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
