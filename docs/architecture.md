@@ -375,9 +375,13 @@ command that fzf starts gets the terminal of fzf as "/dev/tty". tmux
 refuses to attach a client on that terminal. The picker process keeps
 the real terminal of the user.
 
-fzf calls "mm" back through plumbing commands only for the rows and
-the preview. A call from fzf keeps no state between calls outside the
-store. Reason: without a daemon there is no other place for state.
+fzf calls "mm" back through plumbing commands only for the preview and
+the directories. A call from fzf keeps no state between calls outside the
+store. Reason: each call is a new process.
+
+The picker process keeps the rows and the preview of an open list up to
+date. It finds each change itself. Reason: another process can change
+the model in any command. No writer has to know about open lists.
 
 The package "picker" does not know whether it runs inside tmux. The
 tmux adapter handles the difference. Reason: the picker must work the
@@ -386,6 +390,8 @@ same in a tmux popup and in a plain terminal.
 This breaks the shape:
 
 - state that one call from fzf keeps for the next outside the store
+- an open list that depends on a message from the process that changed the
+  model
 - an fzf binding that runs "mm" to act on a choice
 - an application package that checks whether it runs inside tmux
 

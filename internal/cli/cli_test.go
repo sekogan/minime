@@ -36,10 +36,10 @@ func TestNoArgumentsRunsTheDefaultCommand(t *testing.T) {
 
 func TestCommandGetsTheArgumentsAfterItsName(t *testing.T) {
 	t.Parallel()
-	found, args, err := findCommand([]string{"picker", "rows", "PROJ-1"})
+	found, args, err := findCommand([]string{"picker", "directories", "recent"})
 	require.NoError(t, err)
-	require.Equal(t, "rows", found.word)
-	require.Equal(t, []string{"PROJ-1"}, args)
+	require.Equal(t, "directories", found.word)
+	require.Equal(t, []string{"recent"}, args)
 }
 
 func TestUnknownCommandFails(t *testing.T) {

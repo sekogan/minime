@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/sekogan/minime/internal/dirs"
@@ -26,13 +28,6 @@ import (
 const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirName = "plugin"
-
-// The intervals of the refresh of an open list. A check is cheap. A full
-// reload brings the age of a row and the title of a pane up to date.
-const (
-	listCheckInterval      = time.Second
-	listFullReloadInterval = 10 * time.Second
-)
 
 // The command that starts the container of an instance with Claude Code
 // in it. The search path of the tmux server finds the program.
@@ -58,6 +53,7 @@ type pickerSettings struct {
 	launch            launch.Config
 	jira              jiraConfig
 	tmuxServer        tmux.ServerName
+	projectMasks      []picker.ProjectMask
 	sessionCommands   []picker.SessionCommand
 	allowedDirs       []string
 	// watchers is nil if the config file has no section "watchers".
@@ -65,7 +61,7 @@ type pickerSettings struct {
 }
 
 // readPickerSettings also checks the project masks and the session
-// commands. The rows command needs them, but fzf hides the error text of
+// commands. The preview command needs them, but fzf hides the error text of
 // that command. So a bad value stops the picker before its first menu.
 // programPath is the path of the running "mm".
 func readPickerSettings(lookupEnv func(string) (string, bool), programPath string) (pickerSettings, error) {
@@ -91,6 +87,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		},
 		jira:            settings.jira,
 		tmuxServer:      settings.tmuxServer,
+		projectMasks:    settings.projectMasks,
 		sessionCommands: settings.sessionCommands,
 		allowedDirs:     settings.allowedDirs,
 		watchers:        settings.watchers,
@@ -101,6 +98,8 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
+	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM)
+	defer cancel()
 	programPath, settings, err := programAndSettings()
 	if err != nil {
 		return err
@@ -129,20 +128,7 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return p.Open(ctx, time.Now)
-}
-
-func runPickerRows(ctx context.Context, args []string) error {
-	if len(args) < 1 || len(args) > 2 {
-		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
-	}
-	ticketID := model.NoTicket
-	if len(args) == 2 {
-		ticketID = model.TicketID(args[1])
-	}
-	return withList(ctx, func(list *picker.List) error {
-		return list.WriteRows(ctx, os.Stdout, picker.Mode(args[0]), ticketID, time.Now())
-	})
+	return p.Open(ctx, time.Now, time.After)
 }
 
 func runPickerDirectories(ctx context.Context, args []string) error {
@@ -221,9 +207,7 @@ func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	server := tmux.New(settings.tmuxServer)
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, server)}
-	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionCommands))
+	return write(picker.NewList(modelStore, tmux.New(settings.tmuxServer), fileDirectories{}, homeDir, settings.projectMasks, settings.sessionCommands))
 }
 
 // fileDirectories looks at the directories of the file system.
@@ -252,14 +236,10 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 	}
 	runner, err := fzf.New(fzf.Config{
 		Commands: fzf.Commands{
-			Rows:        []string{programPath, "picker", "rows"},
 			Preview:     []string{programPath, "picker", "preview"},
 			Directories: []string{programPath, "picker", "directories"},
-			Check:       []string{programPath, "bridge", "check"},
 		},
-		FieldSeparator:     picker.FieldSeparator,
-		CheckInterval:      listCheckInterval,
-		FullReloadInterval: listFullReloadInterval,
+		FieldSeparator: picker.FieldSeparator,
 	})
 	if err != nil {
 		return nil, err
@@ -271,6 +251,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 		Screen:          server,
 		Directories:     fileDirectories{},
 		Chooser:         fzfChooser{runner: runner},
+		ProjectMasks:    settings.projectMasks,
 		SessionCommands: settings.sessionCommands,
 	})
 }
@@ -280,7 +261,7 @@ type fzfChooser struct {
 	runner *fzf.Runner
 }
 
-func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []string, keys []picker.KeyHint, menu picker.Menu) (picker.Choice, error) {
+func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []string, keys []picker.KeyHint, menu picker.Menu, update func(context.Context, picker.OpenList)) (picker.Choice, error) {
 	kind, err := fzfMenuKind(menu.Kind)
 	if err != nil {
 		return picker.Choice{}, err
@@ -293,7 +274,9 @@ func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []strin
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position})
+	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position}, func(ctx context.Context, list *fzf.List) {
+		update(ctx, openList{List: list})
+	})
 	if err != nil {
 		return picker.Choice{}, err
 	}
@@ -302,6 +285,15 @@ func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []strin
 		return picker.Choice{}, err
 	}
 	return picker.Choice{Key: key, Query: choice.Query, Row: picker.RowID(choice.RowID), Position: choice.Position}, nil
+}
+
+type openList struct {
+	*fzf.List
+}
+
+func (l openList) CurrentRow(ctx context.Context) (picker.RowID, error) {
+	rowID, err := l.List.CurrentRow(ctx)
+	return picker.RowID(rowID), err
 }
 
 // keyPairs pairs each key of the picker with its key of fzf.
@@ -337,10 +329,8 @@ func pickerKey(key fzf.Key) (picker.Key, error) {
 
 func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 	switch kind {
-	case picker.MainList, picker.TicketMenu:
-		return fzf.MainList, nil
-	case picker.TicketList:
-		return fzf.TicketList, nil
+	case picker.MainList, picker.TicketList, picker.TicketMenu:
+		return fzf.ListMenu, nil
 	case picker.DirectoryMenu:
 		return fzf.DirectoryMenu, nil
 	}
@@ -355,6 +345,10 @@ func (r deadlineRefresher) Refresh(ctx context.Context, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
 	return r.tracker.Refresh(ctx, now)
+}
+
+func (r deadlineRefresher) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
+	return r.tracker.PendingInstances(ctx)
 }
 
 type deadlineLauncher struct {

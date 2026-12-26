@@ -5,13 +5,15 @@
 // user sees. The first row names the columns. fzf never offers it as a
 // choice.
 //
-// An open list refreshes itself. The typed text stays. The cursor stays at
-// its place until the user moves it. From then on it stays on the row with
-// the same row ID. Typed text that hides this row ends that. The directory
-// menu does not refresh and has no preview.
+// The caller gives a list its rows while the list is open. After new rows
+// the typed text stays. The cursor stays at its place until the user moves
+// it. From then on it stays on the row with the same row ID. Typed text that
+// hides this row ends that. The directory menu loads its rows itself and has
+// no preview.
 //
 // Enter, Alt-Enter and Ctrl-X in a list wait until fzf has searched all rows
-// for the typed text. So a paste right before the key counts too. The
+// for the typed text. So a paste right before the key counts too. Before the
+// first rows they wait for these rows. Esc and Ctrl-C end the wait. The
 // directory menu does not wait, because its rows can take long to load.
 //
 // Run does not act on a choice. It returns the choice after fzf has ended. So
@@ -29,6 +31,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/sekogan/minime/internal/model"
@@ -40,6 +44,8 @@ const (
 	// noMatchStatus is the exit status of fzf after a key that closes it
 	// while no row matches the typed text.
 	noMatchStatus = 1
+	// cancelWaitDelay is the time that fzf gets to restore the terminal.
+	cancelWaitDelay = time.Second
 	// rowIDIndex is the index of the row ID among the fields of a row.
 	rowIDIndex = "1"
 	rowIDField = "{" + rowIDIndex + "}"
@@ -68,6 +74,7 @@ var (
 	errBadOutput          = errors.New("unexpected output of fzf")
 	errBadMenu            = errors.New("unknown kind of menu")
 	errUnknownKey         = errors.New("key that fzf cannot offer")
+	errLongSocketPath     = errors.New("the path of the socket is too long. Set TMPDIR to a shorter directory")
 )
 
 // cursorMoveBinds bind the keys and mouse events that move the cursor of
@@ -106,11 +113,6 @@ var keyNames = map[Key]struct{ option, shown string }{
 // Commands are the command lines that fzf runs. Each is a program and
 // its first arguments.
 type Commands struct {
-	// Rows prints the header line and then the rows. The adapter appends
-	// the mode of the menu. Then it appends the ticket ID if the menu is
-	// the ticket list of a ticket. fzf cuts a row that is wider than the
-	// list.
-	Rows []string
 	// Preview prints the preview of a row. The adapter appends the width
 	// of the preview text in cells, the height of the preview in lines and
 	// then the row ID. Both sizes are decimal numbers. The height is
@@ -121,10 +123,6 @@ type Commands struct {
 	// appends the ticket ID if the menu has a ticket. fzf shows each row
 	// as soon as the command prints it.
 	Directories []string
-	// Check tells whether the rows of a list are out of date. It prints
-	// nothing and ends well when they are up to date. Any output or a
-	// failure makes fzf run the rows command again.
-	Check []string
 }
 
 // Config describes the menus.
@@ -133,13 +131,6 @@ type Config struct {
 	// FieldSeparator ends the row ID at the start of each row. The row
 	// ID never holds it.
 	FieldSeparator string
-	// CheckInterval is the time between two runs of the check command of
-	// a list.
-	CheckInterval time.Duration
-	// FullReloadInterval is the time between two runs of the rows command
-	// of a list without a check. It shows what changes without a line in
-	// a bridge log, such as the age of a row and the title of a pane.
-	FullReloadInterval time.Duration
 }
 
 // Key is the key that closed a menu.
@@ -186,29 +177,26 @@ type Choice struct {
 type MenuKind int
 
 const (
-	// MainList is a list of all sessions or of all tickets. Its mode
-	// selects which.
-	MainList MenuKind = iota + 1
-	// TicketList is the list of one ticket.
-	TicketList
+	// ListMenu shows the rows that the caller gives it and their previews.
+	ListMenu MenuKind = iota + 1
 	// DirectoryMenu asks for the directory of a new session. It has no
 	// preview. It shows the directories of its mode. The best match of the
 	// typed text comes first.
 	DirectoryMenu
 )
 
-// Mode selects the rows of a menu. It is the mode argument of the rows
-// command or of the directories command. The adapter passes it on as it
-// is.
+// Mode selects the rows of a directory menu. It is the mode argument of the
+// directories command. The adapter passes it on as it is.
 type Mode string
 
 // Menu describes the menu that fzf shows.
 type Menu struct {
 	Kind MenuKind
-	// TicketID names the ticket of a ticket list. A directory menu may have a
-	// ticket too.
+	// TicketID names the ticket of a directory menu. It can be empty. A list
+	// ignores it.
 	TicketID model.TicketID
-	// Mode is the mode of the menu. Every menu needs one.
+	// Mode is the mode of a directory menu, which needs one. A list ignores
+	// it.
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
@@ -230,19 +218,9 @@ func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
 	}
-	for name, interval := range map[string]time.Duration{
-		"check":       config.CheckInterval,
-		"full reload": config.FullReloadInterval,
-	} {
-		if interval <= 0 {
-			return nil, fmt.Errorf("%w: %s interval", model.ErrMissingInput, name)
-		}
-	}
 	for name, command := range map[string][]string{
-		"rows":        config.Commands.Rows,
 		"preview":     config.Commands.Preview,
 		"directories": config.Commands.Directories,
-		"check":       config.Commands.Check,
 	} {
 		if len(command) == 0 || command[0] == "" {
 			return nil, fmt.Errorf("%w: %s command", model.ErrMissingInput, name)
@@ -256,13 +234,38 @@ func New(config Config) (*Runner, error) {
 // shows as a blank line. The hint shows only while the search line is empty.
 // The keys close the menu. Any other key that closes fzf makes Run fail. A key
 // that fzf cannot offer is an error.
-func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
+//
+// A list opens without rows. Run calls update in a goroutine of its own to
+// fill the list. The context of update ends when the menu closes. Run
+// returns after update returned. A directory menu ignores update.
+func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(ctx context.Context, list *List)) (Choice, error) {
 	args, names, err := r.arguments(prompt, hint, header, keys, menu)
 	if err != nil {
 		return Choice{}, err
 	}
 	command := exec.CommandContext(ctx, fzfProgram, args...)
-	command.Stdin = strings.NewReader("")
+	if menu.Kind == ListMenu {
+		list, err := newList(r.config.FieldSeparator)
+		if err != nil {
+			return Choice{}, fmt.Errorf("directory for the updates of the list: %w", err)
+		}
+		defer func() { _ = list.close() }()
+		command.Args = append(command.Args, "--listen="+list.socketPath())
+		list.firstRows, err = command.StdinPipe()
+		if err != nil {
+			return Choice{}, err
+		}
+		var updates sync.WaitGroup
+		defer updates.Wait()
+		updateCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		updates.Go(func() { update(updateCtx, list) })
+	} else {
+		command.Stdin = strings.NewReader("")
+	}
+	command.Env = append(os.Environ(), noAPIKey)
+	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
+	command.WaitDelay = cancelWaitDelay
 	var output bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = os.Stderr
@@ -282,24 +285,15 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 	if err != nil {
 		return nil, nil, err
 	}
-	if menu.Mode == "" {
-		return nil, nil, fmt.Errorf("%w: mode of the menu", model.ErrMissingInput)
-	}
-	menuArguments := []string{string(menu.Mode)}
-	if menu.TicketID != model.NoTicket {
-		menuArguments = append(menuArguments, string(menu.TicketID))
-	}
 	var menuArgs []string
 	switch menu.Kind {
-	case MainList:
-		menuArgs = r.listArguments(menuArguments, menu)
-	case TicketList:
-		if menu.TicketID == model.NoTicket {
-			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
-		}
-		menuArgs = r.listArguments(menuArguments, menu)
+	case ListMenu:
+		menuArgs = r.listArguments(menu)
 	case DirectoryMenu:
-		menuArgs = r.directoryArguments(menuArguments)
+		menuArgs, err = r.directoryArguments(menu)
+		if err != nil {
+			return nil, nil, err
+		}
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
@@ -336,21 +330,14 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 	return args, names, nil
 }
 
-func (r *Runner) listArguments(menuArguments []string, menu Menu) []string {
-	commands := r.config.Commands
-	rows := shellLine(append(slices.Clone(commands.Rows), menuArguments...))
-	reload := "reload-sync:" + rows
-	check := "out=$(" + shellLine(commands.Check) + `) && [ -z "$out" ] || printf %s ` + shellLine([]string{reload})
+func (r *Runner) listArguments(menu Menu) []string {
 	args := []string{
 		"--no-sort",
 		"--id-nth=" + rowIDIndex,
 		"--no-hscroll",
 		"--ellipsis=" + ellipsis,
-		"--bind=start:reload:" + rows,
 		"--bind=resize:refresh-preview",
-		"--bind=every(" + seconds(r.config.CheckInterval) + "):bg-transform:" + check,
-		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
-		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
+		"--preview=" + shellLine(r.config.Commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
 	if menu.Position > 1 {
 		args = append(args, startPositionBind(menu.Position, menu.Query))
@@ -378,14 +365,15 @@ func waitingAcceptBind(name string) string {
 	return fmt.Sprintf(`--bind=%s:wait+enable-search+wait+trigger(result-final)+transform:echo "print(%s)+print($FZF_POS)+accept"`, name, name)
 }
 
-// seconds returns the duration in seconds as fzf reads it.
-func seconds(duration time.Duration) string {
-	return strconv.FormatFloat(duration.Seconds(), 'f', -1, 64)
-}
-
-func (r *Runner) directoryArguments(menuArguments []string) []string {
-	rows := append(slices.Clone(r.config.Commands.Directories), menuArguments...)
-	return []string{"--bind=start:reload:" + shellLine(rows)}
+func (r *Runner) directoryArguments(menu Menu) ([]string, error) {
+	if menu.Mode == "" {
+		return nil, fmt.Errorf("%w: mode of the menu", model.ErrMissingInput)
+	}
+	rows := append(slices.Clone(r.config.Commands.Directories), string(menu.Mode))
+	if menu.TicketID != model.NoTicket {
+		rows = append(rows, string(menu.TicketID))
+	}
+	return []string{"--bind=start:reload:" + shellLine(rows)}, nil
 }
 
 func keyArguments(keys []KeyHint) (names []string, footer string, err error) {

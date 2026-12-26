@@ -84,6 +84,19 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	return connect(ctx, path)
 }
 
+// Version returns a number that identifies the state of the database for
+// this Store. The number changes after each commit of another connection. It
+// can also change without one. It does not change after a commit of this
+// Store. The numbers of two stores do not compare.
+func (s *Store) Version(ctx context.Context) (int64, error) {
+	var version int64
+	err := s.conn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version)
+	if err != nil {
+		return 0, s.withPath(err)
+	}
+	return version, nil
+}
+
 // Clone opens another connection to the same database and returns it as a
 // new Store. The caller closes it. A missing database is an error.
 //

@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,20 +25,16 @@ import (
 
 const (
 	runMarker      = "minime-fzf-run"
-	rowsMarker     = "minime-fzf-rows"
 	previewMarker  = "minime-fzf-preview"
 	dirsMarker     = "minime-fzf-directories"
-	checkMarker    = "minime-fzf-check"
 	recentHeader   = "TEST-RECENT-HEADER"
 	allHeader      = "TEST-ALL-HEADER"
 	recentMode     = "test-recent"
 	allMode        = "test-all"
 	slowMode       = "test-slow"
-	listMode       = "test-view"
-	modeMark       = "mode="
 	testSeparator  = "\t"
 	testHeader     = "TEST-HEADER"
-	ticketHeader   = "TEST-TICKET-HEADER"
+	infoHeader     = "TEST-INFO-HEADER"
 	headerTail     = "TEST-HEADER-TAIL"
 	headerID       = "id-header"
 	borderCorner   = "╭"
@@ -46,64 +46,69 @@ const (
 	menuHeight     = 30
 	testPrompt     = "TEST-PROMPT-{q} > "
 	previewPrefix  = "PREVIEW-OF-"
-	resultFileName = "result.json"
-	commandTimeout = 10 * time.Second
-	waitTimeout    = 15 * time.Second
-	waitInterval   = 20 * time.Millisecond
-	testTicket     = model.TicketID("PROJ-7")
-	menuWidth      = 160
-	enterWords     = "TEST-ENTER-WORDS"
-	escWords       = "TEST-ESC-WORDS"
-	tabWords       = "TEST-TAB-WORDS"
-	testHint       = "TEST-HINT, + for more"
-	ctrlXWords     = "TEST-CTRL-X-WORDS"
-	altEnterWords  = "TEST-ALT-ENTER-WORDS"
-	// rowsFileVariable names the file of the rows that the rows helper
-	// prints in place of its own rows.
-	rowsFileVariable = "TEST_ROWS_FILE"
-	rowsFileName     = "rows"
-	// pendingFileName names a file next to the rows file. The file makes
-	// the check helper report a change. The rows helper removes it.
-	pendingFileName = "pending"
-	// rowsRunsFileName and checkRunsFileName name the files that get one
-	// line for each run of the rows helper and of the check helper. The line
-	// holds the arguments.
-	rowsRunsFileName  = "rows-runs"
-	checkRunsFileName = "check-runs"
-
-	// slowRowsDelay is the time that the rows helper needs in the slow mode.
-	slowRowsDelay = time.Second
-
-	testCheckInterval = 100 * time.Millisecond
-	// noFullReload is a full reload interval that no test outlasts.
-	noFullReload = time.Hour
+	// previewTimeMark stands before the time of a run of the preview helper.
+	previewTimeMark = "PREVIEW-TIME-"
+	resultFileName  = "result.json"
+	commandTimeout  = 10 * time.Second
+	waitTimeout     = 15 * time.Second
+	waitInterval    = 20 * time.Millisecond
+	testTicket      = model.TicketID("PROJ-7")
+	menuWidth       = 160
+	enterWords      = "TEST-ENTER-WORDS"
+	escWords        = "TEST-ESC-WORDS"
+	tabWords        = "TEST-TAB-WORDS"
+	ctrlXWords      = "TEST-CTRL-X-WORDS"
+	altEnterWords   = "TEST-ALT-ENTER-WORDS"
+	testHint        = "TEST-HINT, + for more"
+	// rowsFileName names a file in the record directory. The run helper gives
+	// its rows to the list and removes it.
+	rowsFileName = "rows"
+	// refreshFileName names a file there. The run helper refreshes the
+	// preview and removes it.
+	refreshFileName = "refresh"
+	// currentFileName names the file there with the current row.
+	currentFileName = "current"
+	// updateEndFileName names a file there. The update function of the run
+	// helper writes it at its end, updateEndDelay after its context ended.
+	updateEndFileName = "update-end"
+	updateEndDelay    = 200 * time.Millisecond
+	// lockFileName names a file there. The run helper and the programs that it
+	// starts hold a lock on it until they end.
+	lockFileName = "lock"
+	// loadsFileName names a file there that gets one line for each load.
+	loadsFileName = "loads"
+	// slowFileName names a file there. A load that finds it removes it and
+	// takes slowLoadDelay longer.
+	slowFileName  = "slow"
+	slowLoadDelay = 500 * time.Millisecond
+	// quietPeriod is longer than a load.
+	quietPeriod = 300 * time.Millisecond
+	// apiKeyVariable makes fzf ask for a key on its socket.
+	apiKeyVariable = "FZF_API_KEY"
 )
 
-// The lists of the tests. Both have a mode.
+// The lists of the tests. The run helper shows headerList with a header and
+// with Ctrl-X.
 var (
-	mainList   = Menu{Kind: MainList, Mode: listMode}
-	ticketList = Menu{Kind: TicketList, TicketID: testTicket, Mode: listMode}
+	testList   = Menu{Kind: ListMenu}
+	headerList = Menu{Kind: ListMenu, TicketID: testTicket}
 )
 
-// testKeys are the keys of the main list. Every other test menu has more.
-// Ctrl-C has no hint.
+// testKeys are the keys of testList. Every other test menu has more. Ctrl-C
+// has no hint.
 var testKeys = []KeyHint{{Key: Enter, Words: enterWords}, {Key: Esc, Words: escWords}, {Key: Interrupt}}
 
 // TestMain runs the test binary as a helper when its first argument is
-// one of the markers. The helpers run fzf and print rows and previews.
+// one of the markers. The helpers run fzf and print directories and previews.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case runMarker:
 			os.Exit(runHelper(os.Args[2:]))
-		case rowsMarker:
-			os.Exit(printRows(os.Args[2:]))
 		case previewMarker:
 			os.Exit(printPreview(os.Args[2:]))
 		case dirsMarker:
 			os.Exit(printDirectories(os.Args[2:]))
-		case checkMarker:
-			os.Exit(printCheck(os.Args[2:]))
 		}
 	}
 	os.Exit(m.Run())
@@ -112,14 +117,10 @@ func TestMain(m *testing.M) {
 func testConfig(programPath string) Config {
 	return Config{
 		Commands: Commands{
-			Rows:        []string{programPath, rowsMarker},
 			Preview:     []string{programPath, previewMarker},
 			Directories: []string{programPath, dirsMarker},
-			Check:       []string{programPath, checkMarker},
 		},
-		FieldSeparator:     testSeparator,
-		CheckInterval:      testCheckInterval,
-		FullReloadInterval: noFullReload,
+		FieldSeparator: testSeparator,
 	}
 }
 
@@ -132,47 +133,46 @@ type runResult struct {
 // directoryKeys are the keys of every test directory menu.
 var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
-var ticketListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
+var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
-// runHelper takes the record directory, the initial menu and the full
-// reload interval. The order is the one in openMenuWithFullReload. The
-// rename makes the result file appear whole.
+// runHelper takes the record directory and the initial menu. The order is
+// the one in openMenu. The rename makes the result file appear whole.
 func runHelper(args []string) int {
-	if len(args) != 7 {
+	if len(args) != 6 {
 		return 2
 	}
 	kind, err := strconv.Atoi(args[1])
 	if err != nil {
 		return 2
 	}
-	position, err := strconv.Atoi(args[6])
+	position, err := strconv.Atoi(args[5])
 	if err != nil {
 		return 2
 	}
 	recordDir := args[0]
+	if lockUntilExit(filepath.Join(recordDir, lockFileName)) != nil {
+		return 1
+	}
 	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4], Position: position}
 	programPath, err := os.Executable()
 	if err != nil {
 		return 1
 	}
-	config := testConfig(programPath)
-	config.FullReloadInterval, err = time.ParseDuration(args[5])
-	if err != nil {
-		return 2
-	}
 	var result runResult
-	runner, err := New(config)
+	runner, err := New(testConfig(programPath))
 	if err == nil {
 		var header []string
 		keys := testKeys
-		if menu.Kind == TicketList {
-			header = []string{ticketHeader, headerTail, ""}
-			keys = ticketListKeys
-		}
-		if menu.Kind == DirectoryMenu {
+		switch {
+		case menu.Kind == DirectoryMenu:
 			keys = directoryKeys
+		case menu.TicketID == testTicket:
+			header = []string{infoHeader, headerTail, ""}
+			keys = headerListKeys
 		}
-		result.Choice, err = runner.Run(context.Background(), testPrompt, testHint, header, keys, menu)
+		result.Choice, err = runner.Run(context.Background(), testPrompt, testHint, header, keys, menu, func(ctx context.Context, list *List) {
+			updateFromFiles(ctx, list, recordDir)
+		})
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -188,74 +188,45 @@ func runHelper(args []string) int {
 	return 0
 }
 
-// printRows takes the mode and an optional ticket ID. If the rows file
-// exists, printRows prints its content in place of its own rows. In the slow
-// mode it waits first.
-func printRows(args []string) int {
-	if len(args) < 1 || len(args) > 2 || args[0] == "" {
-		return 2
-	}
-	if args[0] == slowMode {
-		time.Sleep(slowRowsDelay)
-	}
-	header := headerID + testSeparator + testHeader
-	rowsPath := os.Getenv(rowsFileVariable)
-	if recordRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFileName), args) != nil {
-		return 1
-	}
-	err := os.Remove(filepath.Join(filepath.Dir(rowsPath), pendingFileName))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return 1
-	}
-	content, err := os.ReadFile(rowsPath)
-	if err == nil {
-		fmt.Println(header)
-		fmt.Print(string(content))
-		return 0
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return 1
-	}
-	mode := modeMark + args[0]
-	rows := []string{
-		"id-alpha" + testSeparator + "alpha row " + mode,
-		"id-beta" + testSeparator + "beta row " + mode,
-	}
-	if len(args) == 2 {
-		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[1] + " " + mode}
-	}
-	for _, row := range append([]string{header}, rows...) {
-		fmt.Println(row)
-	}
-	return 0
-}
-
-func printCheck(args []string) int {
-	if len(args) != 0 {
-		return 2
-	}
-	dir := filepath.Dir(os.Getenv(rowsFileVariable))
-	if recordRun(filepath.Join(dir, checkRunsFileName), args) != nil {
-		return 1
-	}
-	_, err := os.Stat(filepath.Join(dir, pendingFileName))
-	if errors.Is(err, os.ErrNotExist) {
-		return 0
-	}
-	if err != nil {
-		return 1
-	}
-	fmt.Println(pendingFileName)
-	return 0
-}
-
-func recordRun(path string, args []string) error {
-	runs, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+// lockUntilExit locks the file until this process and all that it starts end.
+// They inherit the open file.
+func lockUntilExit(path string) error {
+	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(runs, "%q\n", args)
-	return errors.Join(err, runs.Close())
+	return syscall.Flock(fd, syscall.LOCK_SH)
+}
+
+// waitForUnlock waits until no process holds the lock of lockUntilExit.
+func waitForUnlock(t *testing.T, path string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, file.Close()) }()
+	require.NoError(t, syscall.Flock(int(file.Fd()), syscall.LOCK_EX))
+}
+
+// updateFromFiles updates the list from the files in the record directory
+// until the context ends.
+func updateFromFiles(ctx context.Context, list *List, dir string) {
+	rowsPath := filepath.Join(dir, rowsFileName)
+	for ctx.Err() == nil {
+		rows, err := os.ReadFile(rowsPath)
+		if err == nil && os.Remove(rowsPath) == nil {
+			_ = list.SetRows(ctx, string(rows))
+		}
+		if os.Remove(filepath.Join(dir, refreshFileName)) == nil {
+			_ = list.RefreshPreview(ctx)
+		}
+		rowID, err := list.CurrentRow(ctx)
+		if err == nil {
+			_ = os.WriteFile(filepath.Join(dir, currentFileName), []byte(rowID), 0o600)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(updateEndDelay)
+	_ = os.WriteFile(filepath.Join(dir, updateEndFileName), nil, 0o600)
 }
 
 // printDirectories takes the mode and an optional ticket ID. The longer of
@@ -302,6 +273,7 @@ func printPreview(args []string) int {
 		}
 	}
 	fmt.Println(previewPrefix + args[2] + " " + widthMark + args[0] + " " + heightMark + args[1])
+	fmt.Println(previewTimeMark + strconv.FormatInt(time.Now().UnixNano(), 10))
 	return 0
 }
 
@@ -312,14 +284,15 @@ type menu struct {
 }
 
 // openMenu runs Run in the pane of a private tmux server and waits until
-// fzf shows its rows.
+// fzf shows the text. A list has the rows alpha and beta.
 func openMenu(t *testing.T, shown Menu, shownText string) menu {
 	t.Helper()
-	return openMenuWithFullReload(t, shown, shownText, noFullReload)
+	return openMenuWithRows(t, shown, shownText, testRow("alpha"), testRow("beta"))
 }
 
-// openMenuWithFullReload is openMenu with this full reload interval.
-func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval time.Duration) menu {
+// openMenuWithRows is openMenu with these rows. Without rows a list stays
+// empty. A directory menu ignores the rows.
+func openMenuWithRows(t *testing.T, shown Menu, shownText string, rows ...string) menu {
 	t.Helper()
 	for _, program := range []string{"tmux", fzfProgram} {
 		_, err := exec.LookPath(program)
@@ -332,14 +305,44 @@ func openMenuWithFullReload(t *testing.T, shown Menu, shownText string, interval
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
 		_ = exec.CommandContext(ctx, "tmux", "-S", m.socketPath, "kill-server").Run()
+		waitForUnlock(t, filepath.Join(m.recordDir, lockFileName))
 	})
+	socketRootDir, err := os.MkdirTemp("", "")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(socketRootDir) })
+	if shown.Kind == ListMenu && len(rows) > 0 {
+		m.setRows(rows...)
+	}
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
-		rowsFileVariable+"="+filepath.Join(m.recordDir, rowsFileName),
+		apiKeyVariable+"=secret", "TMPDIR="+socketRootDir, "PATH="+m.countLoads()+string(os.PathListSeparator)+os.Getenv("PATH"),
 		programPath, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
-		interval.String(), strconv.Itoa(shown.Position))
+		strconv.Itoa(shown.Position))
 	m.waitForScreen(shownText)
 	return m
+}
+
+// countLoads returns the directory of a "cat" that also handles the files of
+// the loads.
+func (m menu) countLoads() string {
+	m.t.Helper()
+	catPath, err := exec.LookPath("cat")
+	require.NoError(m.t, err)
+	dir := m.t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\necho load >>%[1]s/%[2]s\nrm %[1]s/%[3]s 2>/dev/null && sleep %[4]v\nexec %[5]s \"$@\"\n",
+		m.recordDir, loadsFileName, slowFileName, slowLoadDelay.Seconds(), catPath)
+	writeProgram(m.t, filepath.Join(dir, "cat"), script)
+	return dir
+}
+
+// writeProgram writes an executable file. No other test starts a process
+// meanwhile. Such a process would hold the file open for a moment, and Linux
+// does not run a file that is open for writing.
+func writeProgram(t *testing.T, path, content string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o700))
 }
 
 func (m menu) tmux(args ...string) string {
@@ -406,7 +409,7 @@ func (m menu) waitForChoice() Choice {
 
 func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	screen := m.screen()
 	require.Contains(t, screen, "alpha row")
@@ -422,7 +425,7 @@ func TestRowsShowTheirTextAndHideTheirID(t *testing.T) {
 
 func TestHeaderStaysWhileTheUserTypesAndCannotBeChosen(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.typeText("nothing matches")
 	m.waitForScreen("0/2")
 	require.Contains(t, m.screen(), testHeader, "typed text does not filter the header")
@@ -460,10 +463,10 @@ func (m menu) requireShownNumber(screen, text string) int {
 
 func TestRowsAndPreviewFitTheirSizeAlsoAfterAResize(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.setRows("id-long" + testSeparator + strings.Repeat("0123456789", menuWidth/10) + longRowEnd)
 	m.waitForScreen(previewPrefix + "id-long")
-	runs := m.runs(rowsRunsFileName)
+	loads := m.loads()
 	rowLength := func(screen string) int { return strings.Index(screen, ellipsis) - strings.Index(screen, "0123456789") }
 	screen := m.screen()
 	previewWidth := m.requireShownNumber(screen, previewPrefix+"id-long "+widthMark)
@@ -480,7 +483,7 @@ func TestRowsAndPreviewFitTheirSizeAlsoAfterAResize(t *testing.T) {
 		width, ok := shownNumber(screen, previewPrefix+"id-long "+widthMark)
 		return ok && width < previewWidth && rowLength(screen) > 0 && rowLength(screen) < length
 	})
-	require.Equal(t, runs, m.runs(rowsRunsFileName), "the resize loads no rows")
+	require.Equal(t, loads, m.loads(), "the resize loads no rows")
 
 	m.typeText(longRowEnd)
 	m.waitForScreen("1/1")
@@ -490,7 +493,7 @@ func TestRowsAndPreviewFitTheirSizeAlsoAfterAResize(t *testing.T) {
 
 func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")
@@ -500,7 +503,7 @@ func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
 
 func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.typeText("PROJ-1 'x")
 	m.waitForScreen("0/2")
 	m.pressKey("Enter")
@@ -529,10 +532,10 @@ func TestKeyRightAfterAPasteReturnsTheRowOfThePastedText(t *testing.T) {
 		name string
 		key  Key
 	}{
-		{menu: mainList, name: "Enter", key: Enter},
-		{menu: ticketList, name: "Enter", key: Enter},
-		{menu: ticketList, name: "C-x", key: CtrlX},
-		{menu: ticketList, name: "M-Enter", key: AltEnter},
+		{menu: testList, name: "Enter", key: Enter},
+		{menu: headerList, name: "Enter", key: Enter},
+		{menu: headerList, name: "C-x", key: CtrlX},
+		{menu: headerList, name: "M-Enter", key: AltEnter},
 	} {
 		m := openMenu(t, pressed.menu, " row")
 		m.setRows(rows...)
@@ -557,8 +560,8 @@ func TestKeysInTheDirectoryMenuDoNotWaitForASlowCommand(t *testing.T) {
 
 func TestAltEnterRightAfterAPasteReturnsTheTypedText(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{ticketList, recentMenu(model.NoTicket)} {
-		m := openMenu(t, shown, "of ")
+	for shownText, shown := range map[string]Menu{"beta row": headerList, "of ": recentMenu(model.NoTicket)} {
+		m := openMenu(t, shown, shownText)
 		require.Contains(t, footerLine(m.screen()), "Alt-Enter "+altEnterWords)
 		m.pasteAndPress("nothing", "M-Enter")
 
@@ -570,7 +573,7 @@ func TestAltEnterRightAfterAPasteReturnsTheTypedText(t *testing.T) {
 
 func TestRowsKeepTheirOrderWhileTheUserTypes(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.typeText("row")
 	m.waitForScreen("2/2")
 	m.pressKey("Enter")
@@ -583,7 +586,7 @@ func TestEscReturnsEscWithAndWithoutAMatchingRow(t *testing.T) {
 	for _, typed := range []string{"", "nothing matches"} {
 		t.Run(typed, func(t *testing.T) {
 			t.Parallel()
-			m := openMenu(t, mainList, "beta row")
+			m := openMenu(t, testList, "beta row")
 			if typed != "" {
 				m.typeText(typed)
 				m.waitForScreen("0/2")
@@ -596,7 +599,7 @@ func TestEscReturnsEscWithAndWithoutAMatchingRow(t *testing.T) {
 
 func TestCtrlCReturnsInterrupt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.pressKey("C-c")
 
 	require.Equal(t, Interrupt, m.waitForChoice().Key)
@@ -612,7 +615,7 @@ func screenLines(screen string) []string {
 
 func TestPromptLineShowsTheCountAndTheHeaderFollowsIt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.waitForScreen("2/2")
 	lines := screenLines(m.screen())
 	require.Contains(t, lines[0], strings.TrimSpace(testPrompt), "%q", lines)
@@ -634,7 +637,7 @@ func footerLine(screen string) string {
 
 func TestFooterShowsTheHintOfEachKeyWithWordsInOrder(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{mainList, recentMenu(model.NoTicket)} {
+	for _, shown := range []Menu{testList, recentMenu(model.NoTicket)} {
 		m := openMenu(t, shown, "TEST-")
 		m.waitFor("the footer", func(screen string) bool {
 			return strings.Contains(screen, enterWords)
@@ -651,29 +654,18 @@ func TestFooterShowsTheHintOfEachKeyWithWordsInOrder(t *testing.T) {
 	}
 }
 
-func TestListsPassTheirModeToTheRowsCommand(t *testing.T) {
+func TestHeaderLinesStandAboveTheColumnNames(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{mainList, ticketList} {
-		m := openMenu(t, shown, " row")
-		m.waitForScreen(modeMark + listMode)
-		m.pressKey("Escape")
-		require.Equal(t, Esc, m.waitForChoice().Key)
-	}
-}
-
-func TestTicketListShowsTheRowsOfTheTicket(t *testing.T) {
-	t.Parallel()
-	m := openMenu(t, ticketList, "gamma row of "+string(testTicket))
-	require.NotContains(t, m.screen(), "alpha row")
+	m := openMenu(t, headerList, "beta row")
 	lines := screenLines(m.screen())
-	require.Contains(t, lines[1], ticketHeader, "the header follows the prompt: %q", lines)
+	require.Contains(t, lines[1], infoHeader, "the header follows the prompt: %q", lines)
 	require.Contains(t, lines[2], headerTail, "%q", lines)
 	require.Empty(t, strings.TrimSpace(strings.Split(lines[3], borderVertical)[0]), "the empty last line is blank: %q", lines)
 	require.Contains(t, lines[4], testHeader, "the column names follow the header: %q", lines)
 	m.pressKey("Up")
 	m.pressKey("Enter")
 
-	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
+	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
 func recentMenu(ticketID model.TicketID) Menu {
@@ -684,37 +676,25 @@ func recentMenu(ticketID model.TicketID) Menu {
 // treats in a special way.
 var awkwardTickets = []model.TicketID{"group/project#5", "a{q}b", "{}", "{1}", `\{q}`, "{{q}'{+f}", "a'b\"$(c)`d`", "https://example.com/browse/PROJ-1?a=b&c=d", "-h", "a, b)+abort"}
 
-func TestMenusPassAnyTicketToTheirCommandsAsItIs(t *testing.T) {
+func TestDirectoryMenuPassesAnyTicketToItsCommandAsItIs(t *testing.T) {
 	t.Parallel()
 	for _, ticketID := range awkwardTickets {
-		for _, shown := range []Menu{{Kind: TicketList, TicketID: ticketID, Mode: listMode}, recentMenu(ticketID)} {
-			m := openMenu(t, shown, "of "+string(ticketID))
-			m.typeText("of")
-			m.waitForScreen("> of")
-			m.pressKey("Enter")
-			require.NotEmpty(t, m.waitForChoice().RowID, "%q", ticketID)
-		}
+		m := openMenu(t, recentMenu(ticketID), "of "+string(ticketID))
+		m.typeText("of")
+		m.waitForScreen("> of")
+		m.pressKey("Enter")
+		require.NotEmpty(t, m.waitForChoice().RowID, "%q", ticketID)
 	}
 }
 
-func TestRefreshOfATicketListKeepsAnyTicketAsItIs(t *testing.T) {
+func TestListPassesAnyRowIDToThePreviewAsItIs(t *testing.T) {
 	t.Parallel()
 	for _, ticketID := range awkwardTickets {
-		for _, interval := range []time.Duration{noFullReload, testCheckInterval} {
-			m := openMenuWithFullReload(t, Menu{Kind: TicketList, TicketID: ticketID, Mode: listMode}, "of "+string(ticketID), interval)
-			m.typeText("row")
-			m.waitForScreen("> row")
-			seen := m.runs(rowsRunsFileName)
-			if interval == noFullReload {
-				require.NoError(t, os.WriteFile(filepath.Join(m.recordDir, pendingFileName), nil, 0o600))
-			}
-			m.waitFor("a refresh", func(string) bool { return m.runs(rowsRunsFileName) > seen })
-			content, err := os.ReadFile(filepath.Join(m.recordDir, rowsRunsFileName))
-			require.NoError(t, err)
-			for line := range strings.Lines(string(content)) {
-				require.True(t, strings.HasSuffix(line, fmt.Sprintf(" %q]\n", ticketID)), "%q: %s", ticketID, line)
-			}
-		}
+		m := openMenu(t, testList, "beta row")
+		m.setRows(testRow(string(ticketID)))
+		m.waitForScreen(previewPrefix + "id-" + string(ticketID))
+		m.pressKey("Enter")
+		require.Equal(t, "id-"+string(ticketID), m.waitForChoice().RowID)
 	}
 }
 
@@ -771,7 +751,7 @@ func TestTabEndsTheDirectoryMenuWithTheTypedText(t *testing.T) {
 
 func TestHintShowsOnlyWhileTheSearchLineIsEmpty(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, testHint)
+	m := openMenu(t, testList, testHint)
 	m.typeText("beta")
 	m.waitFor("no hint next to typed text", func(screen string) bool {
 		return strings.Contains(screen, testPrompt+"beta") && !strings.Contains(screen, testHint)
@@ -794,7 +774,7 @@ func TestMenuStartsWithTheQuery(t *testing.T) {
 
 func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.pressKey("Tab")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
@@ -805,18 +785,18 @@ func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 
 func TestCtrlXEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, ticketList, "gamma row")
+	m := openMenu(t, headerList, "beta row")
 	require.Contains(t, footerLine(m.screen()), "Ctrl-X "+ctrlXWords)
-	m.typeText("gam")
-	m.waitForScreen("1/1")
+	m.typeText("bet")
+	m.waitForScreen("1/2")
 	m.pressKey("C-x")
 
-	require.Equal(t, Choice{Key: CtrlX, Query: "gam", RowID: "id-gamma", Position: 1}, m.waitForChoice())
+	require.Equal(t, Choice{Key: CtrlX, Query: "bet", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
 func TestCtrlXReturnsThePositionAmongTheMatchingRows(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, ticketList, "gamma row")
+	m := openMenu(t, headerList, "beta row")
 	m.setRows(testRow("alpha"), testRow("beta"), testRow("zeta"))
 	m.waitForScreen("zeta row")
 	m.typeText("eta")
@@ -830,9 +810,9 @@ func TestCtrlXReturnsThePositionAmongTheMatchingRows(t *testing.T) {
 
 func TestCtrlXWithoutAMatchingRowReturnsNoRowAndNoPosition(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, ticketList, "gamma row")
+	m := openMenu(t, headerList, "beta row")
 	m.typeText("nothing")
-	m.waitForScreen("0/1")
+	m.waitForScreen("0/2")
 	m.pressKey("C-x")
 
 	require.Equal(t, Choice{Key: CtrlX, Query: "nothing"}, m.waitForChoice())
@@ -853,7 +833,7 @@ func TestListOpensWithTheCursorAtThePosition(t *testing.T) {
 		{query: "row", position: 2, rowID: "id-beta", shown: 2},
 		{query: "alpha", position: 2, rowID: "id-alpha", shown: 1},
 	} {
-		shown := mainList
+		shown := testList
 		shown.Query, shown.Position = test.query, test.position
 		m := openMenu(t, shown, previewPrefix+test.rowID)
 		m.pressKey("Enter")
@@ -863,7 +843,7 @@ func TestListOpensWithTheCursorAtThePosition(t *testing.T) {
 
 func TestCursorAtAStartPositionFollowsItsRowAndCanMove(t *testing.T) {
 	t.Parallel()
-	shown := mainList
+	shown := testList
 	shown.Position = 2
 	m := openMenu(t, shown, previewPrefix+"id-beta")
 	m.setRows(testRow("beta"), testRow("alpha"), testRow("gamma"))
@@ -877,15 +857,21 @@ func TestCursorAtAStartPositionFollowsItsRowAndCanMove(t *testing.T) {
 	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
-// openLoadingMenu opens a ticket list at its second row and returns before the
-// rows are there. The rows are alpha, beta and gamma.
+// openLoadingMenu opens a list at its second row. The list has no rows yet.
 func openLoadingMenu(t *testing.T) menu {
 	t.Helper()
-	shown := ticketList
-	shown.Mode, shown.Position = slowMode, 2
-	m := openMenu(t, shown, ticketHeader)
-	m.setRowsUnseen(testRow("alpha"), testRow("beta"), testRow("gamma"))
-	return m
+	shown := headerList
+	shown.Position = 2
+	return openMenuWithRows(t, shown, infoHeader)
+}
+
+// setFirstRows gives the list its rows some time after a key press. The rows
+// are alpha, beta and gamma.
+func (m menu) setFirstRows() {
+	m.t.Helper()
+	time.Sleep(quietPeriod)
+	require.NoFileExists(m.t, filepath.Join(m.recordDir, resultFileName), "the key waits for the rows")
+	m.setRows(testRow("alpha"), testRow("beta"), testRow("gamma"))
 }
 
 func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
@@ -893,6 +879,7 @@ func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
 	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter} {
 		m := openLoadingMenu(t)
 		m.pressKey(name)
+		m.setFirstRows()
 
 		require.Equal(t, Choice{Key: key, RowID: "id-beta", Position: 2}, m.waitForChoice())
 	}
@@ -902,14 +889,46 @@ func TestTextTypedDuringTheLoadCancelsTheStartPosition(t *testing.T) {
 	t.Parallel()
 	m := openLoadingMenu(t)
 	m.pasteAndPress("row", "Enter")
+	m.setFirstRows()
 
 	require.Equal(t, Choice{Key: Enter, Query: "row", RowID: "id-alpha", Position: 1}, m.waitForChoice())
+}
+
+func TestEscDuringTheLoadEndsTheWaitAndThenTheMenu(t *testing.T) {
+	t.Parallel()
+	m := openLoadingMenu(t)
+	m.pressKey("Enter")
+	m.pressKey("Escape")
+	m.setFirstRows()
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.pressKey("Escape")
+
+	require.Equal(t, Esc, m.waitForChoice().Key)
+}
+
+func TestListWithoutRowsEndsOnEsc(t *testing.T) {
+	t.Parallel()
+	m := openLoadingMenu(t)
+	m.pressKey("Escape")
+
+	require.Equal(t, Choice{Key: Esc}, m.waitForChoice())
+}
+
+func TestKeyRightAfterAPasteWaitsForALoadOfTheOpenList(t *testing.T) {
+	t.Parallel()
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter} {
+		m := openMenu(t, headerList, "beta row")
+		m.setRowsSlowly(testRow("beta"), testRow("gamma"), testRow("beta-new"))
+		m.pasteAndPress("new", name)
+
+		require.Equal(t, Choice{Key: key, Query: "new", RowID: "id-beta-new", Position: 1}, m.waitForChoice())
+	}
 }
 
 func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
 	t.Parallel()
 	for _, query := range []string{"row | it's", "row | {q}", "row | a)+abort", `row | \n\`, "row | $HOME", "!nothing"} {
-		shown := mainList
+		shown := testList
 		shown.Query, shown.Position = query, 2
 		m := openMenu(t, shown, previewPrefix+"id-beta")
 		m.pressKey("Enter")
@@ -920,7 +939,7 @@ func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
 
 func TestCtrlXDoesNotEndAMenuWithoutIt(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.pressKey("C-x")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
@@ -954,13 +973,12 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
-	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Mode: listMode})
-	require.ErrorIs(t, err, errBadMenu)
-	for _, kind := range []MenuKind{MainList, TicketList, DirectoryMenu} {
-		_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Kind: kind, TicketID: testTicket})
-		require.ErrorIs(t, err, model.ErrMissingInput, "kind %d", kind)
+	for wanted, menu := range map[error]Menu{
+		errBadMenu:            {Mode: recentMode},
+		model.ErrMissingInput: {Kind: DirectoryMenu, TicketID: testTicket},
+	} {
+		_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, menu)
+		require.ErrorIs(t, err, wanted, "%+v", menu)
 	}
 }
 
@@ -968,7 +986,7 @@ func TestArgumentsRejectABadKey(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, testHint, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, mainList)
+	_, _, err = runner.arguments(testPrompt, testHint, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, testList)
 	require.ErrorIs(t, err, errUnknownKey)
 }
 
@@ -979,25 +997,12 @@ func TestNewRejectsABadConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, drop := range []func(*Commands){
-		func(c *Commands) { c.Rows = nil },
 		func(c *Commands) { c.Preview = nil },
 		func(c *Commands) { c.Directories = nil },
-		func(c *Commands) { c.Check = nil },
 	} {
 		missing := good
 		drop(&missing.Commands)
 		_, err = New(missing)
-		require.ErrorIs(t, err, model.ErrMissingInput)
-	}
-
-	for _, interval := range []time.Duration{0, -time.Second} {
-		missingCheck := good
-		missingCheck.CheckInterval = interval
-		_, err = New(missingCheck)
-		require.ErrorIs(t, err, model.ErrMissingInput)
-		missingFullReload := good
-		missingFullReload.FullReloadInterval = interval
-		_, err = New(missingFullReload)
 		require.ErrorIs(t, err, model.ErrMissingInput)
 	}
 
@@ -1021,39 +1026,39 @@ func testRow(name string) string {
 	return "id-" + name + testSeparator + name + " row"
 }
 
-// setRows makes the rows helper print the rows from now on. Then the
-// check helper reports a change. The rename makes the file appear whole.
+// setRows makes the run helper give the rows to the list. The rename makes
+// the file appear whole.
 func (m menu) setRows(rows ...string) {
 	m.t.Helper()
-	m.setRowsUnseen(rows...)
-	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDir, pendingFileName), nil, 0o600))
-}
-
-// setRowsUnseen makes the rows helper print the rows from now on. The
-// check helper does not report the change.
-func (m menu) setRowsUnseen(rows ...string) {
-	m.t.Helper()
 	path := filepath.Join(m.recordDir, rowsFileName)
-	require.NoError(m.t, os.WriteFile(path+".new", []byte(strings.Join(rows, "\n")+"\n"), 0o600))
+	require.NoError(m.t, os.WriteFile(path+".new", []byte(headerID+testSeparator+testHeader+"\n"+strings.Join(rows, "\n")+"\n"), 0o600))
 	require.NoError(m.t, os.Rename(path+".new", path))
 }
 
-func (m menu) runs(name string) int {
+// setRowsSlowly is setRows with a slow load. It returns during the load.
+func (m menu) setRowsSlowly(rows ...string) {
 	m.t.Helper()
-	content, err := os.ReadFile(filepath.Join(m.recordDir, name))
+	m.createFile(slowFileName)
+	m.setRows(rows...)
+	m.waitFor("the slow load started", func(string) bool {
+		_, err := os.Stat(filepath.Join(m.recordDir, slowFileName))
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
+
+func (m menu) createFile(name string) {
+	m.t.Helper()
+	require.NoError(m.t, os.WriteFile(filepath.Join(m.recordDir, name), nil, 0o600))
+}
+
+func (m menu) loads() int {
+	m.t.Helper()
+	content, err := os.ReadFile(filepath.Join(m.recordDir, loadsFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0
 	}
 	require.NoError(m.t, err)
 	return strings.Count(string(content), "\n")
-}
-
-func (m menu) waitForChecks(count int) {
-	m.t.Helper()
-	wanted := m.runs(checkRunsFileName) + count
-	m.waitFor(fmt.Sprintf("%d runs of the check", wanted), func(string) bool {
-		return m.runs(checkRunsFileName) >= wanted
-	})
 }
 
 func (m menu) waitForOrder(names ...string) {
@@ -1073,7 +1078,7 @@ func (m menu) waitForOrder(names ...string) {
 
 func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
 	t.Parallel()
-	for _, shown := range []Menu{mainList, ticketList} {
+	for _, shown := range []Menu{testList, headerList} {
 		m := openMenu(t, shown, " row")
 		m.setRows(testRow("delta"))
 		m.waitForScreen("delta row")
@@ -1084,7 +1089,7 @@ func TestListsShowNewRowsWithoutAKeyPress(t *testing.T) {
 
 func TestTypedTextSurvivesARefresh(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.typeText("eta")
 	m.waitForScreen("1/2")
 	m.setRows(testRow("alpha"), testRow("beta"), testRow("zeta"))
@@ -1097,7 +1102,7 @@ func TestTypedTextSurvivesARefresh(t *testing.T) {
 
 func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.waitForScreen(previewPrefix + "id-alpha")
 	m.setRows(testRow("beta"), testRow("alpha"))
 	m.waitForOrder("beta", "alpha")
@@ -1109,7 +1114,7 @@ func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
 
 func TestCursorFollowsItsRowAfterAMove(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
+	m := openMenu(t, testList, "beta row")
 	m.setRows(testRow("alpha"), testRow("beta"), testRow("gamma"))
 	m.waitForScreen("gamma row")
 	m.pressKey("Down")
@@ -1127,38 +1132,134 @@ func TestCursorFollowsItsRowAfterAMove(t *testing.T) {
 	require.Equal(t, "id-gamma", m.waitForChoice().RowID)
 }
 
-func TestDirectoryMenuDoesNotRefresh(t *testing.T) {
+func TestListLoadsItsRowsOnceForEachSetRows(t *testing.T) {
 	t.Parallel()
-	runner, err := New(testConfig("/bin/mm"))
-	require.NoError(t, err)
-	args, _, err := runner.arguments(testPrompt, testHint, nil, directoryKeys, recentMenu(model.NoTicket))
-	require.NoError(t, err)
-	for _, argument := range args {
-		require.NotContains(t, argument, "every(")
+	m := openMenu(t, testList, "beta row")
+	time.Sleep(quietPeriod)
+	require.Zero(t, m.loads(), "the first rows need no load")
+
+	for i, name := range []string{"delta", "epsilon"} {
+		m.setRows(testRow(name))
+		m.waitForScreen(name + " row")
+		time.Sleep(quietPeriod)
+		require.Equal(t, i+1, m.loads())
 	}
 }
 
-func TestQuietCheckRunsTheRowsCommandNoMore(t *testing.T) {
+func TestListShowsRowsThatArriveDuringALoad(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, mainList, "beta row")
-	m.waitForChecks(1)
-	rowsRuns := m.runs(rowsRunsFileName)
-	m.waitForChecks(2)
-	require.Equal(t, rowsRuns, m.runs(rowsRunsFileName))
-
-	m.setRows(testRow("delta"))
-	m.waitForScreen("delta row")
-	rowsRuns = m.runs(rowsRunsFileName)
-	m.waitForChecks(2)
-	require.Equal(t, rowsRuns, m.runs(rowsRunsFileName), "the rows command ran once for the change")
+	m := openMenu(t, testList, "beta row")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.setRowsSlowly(testRow("delta"))
+	require.Contains(t, m.screen(), "beta row", "the old rows stay during the load")
+	m.setRows(testRow("epsilon"))
+	m.waitForScreen("epsilon row")
+	require.Equal(t, 2, m.loads())
 }
 
-func TestFullReloadShowsRowsThatTheCheckMissed(t *testing.T) {
+func TestCurrentRowIsTheRowUnderTheCursor(t *testing.T) {
 	t.Parallel()
-	interval := 500 * time.Millisecond
-	m := openMenuWithFullReload(t, mainList, "beta row", interval)
-	start := time.Now()
-	m.setRowsUnseen(testRow("delta"))
-	m.waitForScreen("delta row")
-	require.Less(t, time.Since(start), 2*interval)
+	m := openMenu(t, testList, "beta row")
+	waitForCurrent := func(want string) {
+		m.waitFor("the current row "+want, func(string) bool {
+			rowID, err := os.ReadFile(filepath.Join(m.recordDir, currentFileName))
+			return err == nil && string(rowID) == want
+		})
+	}
+	waitForCurrent("id-alpha")
+	m.pressKey("Down")
+	waitForCurrent("id-beta")
+	m.typeText("nothing matches")
+	waitForCurrent("")
+}
+
+func TestRefreshPreviewRunsOnlyThePreviewAgain(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testList, "beta row")
+	m.waitForScreen(previewTimeMark)
+	first := m.requireShownNumber(m.screen(), previewTimeMark)
+	time.Sleep(quietPeriod)
+	require.Equal(t, first, m.requireShownNumber(m.screen(), previewTimeMark), "without a request")
+	m.createFile(refreshFileName)
+	m.waitFor("a new preview", func(screen string) bool {
+		shown, ok := shownNumber(screen, previewTimeMark)
+		return ok && shown != first
+	})
+	require.Zero(t, m.loads())
+}
+
+func TestRunReturnsAfterItsUpdateFunction(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testList, "beta row")
+	m.pressKey("Escape")
+	m.waitForChoice()
+	require.FileExists(t, filepath.Join(m.recordDir, updateEndFileName))
+}
+
+func TestRequestBeforeFzfListensIsRepeated(t *testing.T) {
+	t.Parallel()
+	list, err := newList(testSeparator)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = list.close() })
+	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
+	defer cancel()
+	refreshed := make(chan error, 1)
+	go func() { refreshed <- list.RefreshPreview(ctx) }()
+	time.Sleep(2 * requestPeriod)
+
+	listener, err := net.Listen("unix", list.socketPath())
+	require.NoError(t, err)
+	actions := make(chan string, 10)
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		body, _ := io.ReadAll(request.Body)
+		actions <- string(body)
+		if len(actions) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	require.NoError(t, <-refreshed)
+	require.Len(t, actions, 2, "the refused request is repeated once")
+}
+
+func TestDirectoryOfAListIsPrivateAndGoesWithTheList(t *testing.T) {
+	t.Parallel()
+	list, err := newList(testSeparator)
+	require.NoError(t, err)
+	info, err := os.Stat(list.dir)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	require.NoError(t, list.close())
+	require.NoDirExists(t, list.dir)
+}
+
+func TestListWithoutASocketIsAnErrorThatNamesTheCause(t *testing.T) {
+	t.Parallel()
+	programPath, err := os.Executable()
+	require.NoError(t, err)
+	rootDir := t.TempDir()
+	longDir := filepath.Join(rootDir, strings.Repeat("d", maxSocketPathLength))
+	require.NoError(t, os.Mkdir(longDir, 0o700))
+	for tempDir, want := range map[string]string{
+		longDir:                           "TMPDIR",
+		filepath.Join(rootDir, "missing"): "no such file",
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+		defer cancel()
+		recordDir := t.TempDir()
+		command := exec.CommandContext(ctx, programPath, runMarker, recordDir, strconv.Itoa(int(testList.Kind)), string(testList.Mode), "", "", "0")
+		command.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + tempDir}
+		require.NoError(t, command.Run())
+		content, err := os.ReadFile(filepath.Join(recordDir, resultFileName))
+		require.NoError(t, err)
+		var result runResult
+		require.NoError(t, json.Unmarshal(content, &result))
+		require.Contains(t, result.Error, "updates of the list")
+		require.Contains(t, result.Error, want)
+	}
+	entries, err := os.ReadDir(longDir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }

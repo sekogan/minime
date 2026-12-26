@@ -99,14 +99,6 @@ var commandTable = []command{
 	},
 	{
 		topic:      "picker",
-		word:       "rows",
-		arguments:  "MODE [TICKET]",
-		summary:    "Print the rows of the picker. MODE \"sessions\" prints the sessions. MODE \"tickets\" prints the tickets. TICKET prints the rows of one ticket in either mode.",
-		isPlumbing: true,
-		run:        runPickerRows,
-	},
-	{
-		topic:      "picker",
 		word:       "preview",
 		arguments:  "WIDTH HEIGHT ID",
 		summary:    "Print the preview of one row. A table in it fills WIDTH cells. Window text fills at most HEIGHT lines.",
@@ -159,13 +151,6 @@ var commandTable = []command{
 		summary:    "Read a Claude Code hook input. Append one line to the log of the bridge directory.",
 		isPlumbing: true,
 		run:        runBridgeReport,
-	},
-	{
-		topic:      "bridge",
-		word:       "check",
-		summary:    "Print the instances that need a refresh. Print nothing if there are none.",
-		isPlumbing: true,
-		run:        runBridgeCheck,
 	},
 	{
 		topic:      "watcher",

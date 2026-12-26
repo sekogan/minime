@@ -154,8 +154,6 @@ func TestCommandsInsideAnotherServerUseTheServerOfTheConfig(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"tmux", "status"},
-		{"picker", "rows", "sessions"},
-		{"bridge", "check"},
 		{"tmux", "mark-seen", string(f.instanceID)},
 		{"watcher", "run"},
 	} {
@@ -178,7 +176,6 @@ func TestMissingConfigStopsTheCommandsOfTmuxWithoutOutput(t *testing.T) {
 		{"tmux", "status"},
 		{"tmux", "mark-seen", "k3f9"},
 		{"tmux", "setup"},
-		{"bridge", "check"},
 	} {
 		command := exec.CommandContext(ctx, h.programPath, args...)
 		command.Env = append(slices.Clone(h.environment), configHomeVariable+"="+t.TempDir())

@@ -33,10 +33,18 @@ type fakeRefresher struct {
 	calls  int
 	err    error
 	change func()
+	// pending are the instances that PendingInstances returns. Refresh
+	// clears them.
+	pending []model.InstanceID
+}
+
+func (r *fakeRefresher) PendingInstances(context.Context) ([]model.InstanceID, error) {
+	return r.pending, nil
 }
 
 func (r *fakeRefresher) Refresh(context.Context, time.Time) error {
 	r.calls++
+	r.pending = nil
 	if r.change != nil {
 		r.change()
 	}
@@ -110,6 +118,10 @@ type fakeScreen struct {
 	texts   map[model.InstanceID]string
 	titles  map[model.InstanceID]string
 	current model.InstanceID
+	// titlesErr makes PaneTitles fail if it is set. beforeTitles runs first
+	// if it is set.
+	titlesErr    error
+	beforeTitles func()
 }
 
 func (s *fakeScreen) Show(_ context.Context, instanceID model.InstanceID) error {
@@ -131,7 +143,10 @@ func (s *fakeScreen) CurrentInstance(context.Context) (model.InstanceID, error) 
 }
 
 func (s *fakeScreen) PaneTitles(context.Context) (map[model.InstanceID]string, error) {
-	return s.titles, nil
+	if s.beforeTitles != nil {
+		s.beforeTitles()
+	}
+	return s.titles, s.titlesErr
 }
 
 // fakeDirectories holds every path as a directory except the missing ones.
@@ -197,12 +212,17 @@ type fakeChooser struct {
 	keys    [][]KeyHint
 	hints   []string
 	err     error
+	// whileOpen runs during Run if it is set.
+	whileOpen func(menu Menu, update func(context.Context, OpenList))
 }
 
-func (c *fakeChooser) Run(_ context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
+func (c *fakeChooser) Run(_ context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(context.Context, OpenList)) (Choice, error) {
 	c.runs = append(c.runs, chooserRun{prompt: prompt, header: header, menu: menu})
 	c.keys = append(c.keys, keys)
 	c.hints = append(c.hints, hint)
+	if c.whileOpen != nil {
+		c.whileOpen(menu, update)
+	}
 	if c.err != nil {
 		return Choice{}, c.err
 	}
@@ -241,6 +261,10 @@ func clock() time.Time {
 	return testNow
 }
 
+func never(time.Duration) <-chan time.Time {
+	return nil
+}
+
 type fixture struct {
 	store       *fakeStore
 	refresher   *fakeRefresher
@@ -266,7 +290,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 	var err error
 	f.picker, err = New(testHomeDir, f.parts())
 	require.NoError(t, err)
-	f.list = NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, nil, nil)
+	f.list = f.picker.list
 	return f
 }
 
@@ -284,7 +308,7 @@ func (f fixture) parts() Parts {
 // open runs Open. The user makes the choices in order.
 func (f fixture) open(choices ...Choice) error {
 	f.chooser.choices = choices
-	return f.picker.Open(context.Background(), clock)
+	return f.picker.Open(context.Background(), clock, never)
 }
 
 // openWithFailure runs Open. The last choice must fail and open its menu
@@ -869,7 +893,7 @@ func TestEndOfTheContextEndsThePicker(t *testing.T) {
 			}
 		}
 		f.chooser.choices = []Choice{choice}
-		require.ErrorIs(t, f.picker.Open(ctx, clock), context.Canceled)
+		require.ErrorIs(t, f.picker.Open(ctx, clock, never), context.Canceled)
 		require.Len(t, f.chooser.runs, 1)
 	}
 }

@@ -1,7 +1,6 @@
 package picker
 
 import (
-	"bytes"
 	"context"
 	"maps"
 	"slices"
@@ -24,13 +23,13 @@ const testWidth = 120
 
 const testHeight = 40
 
-// printTable returns the header line and the rows that WriteRows prints.
+// printTable returns the header line and the rows of a list.
 func printTable(t *testing.T, list *List, shown Menu) (printedRow, []printedRow) {
 	t.Helper()
-	var output bytes.Buffer
-	require.NoError(t, list.WriteRows(context.Background(), &output, shown.Mode, shown.TicketID, testNow))
-	require.True(t, strings.HasSuffix(output.String(), "\n"))
-	rows := parseRows(t, output.String())
+	text, err := list.menuRows(context.Background(), shown, testNow)
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(text, "\n"))
+	rows := parseRows(t, text)
 	return rows[0], rows[1:]
 }
 
@@ -46,9 +45,8 @@ func parseRows(t *testing.T, output string) []printedRow {
 	return rows
 }
 
-// tableLines returns the header and the object rows that WriteRows prints. It
-// leaves out the command rows, the colors and the whole ticket ID at the end of
-// a row.
+// tableLines returns the header and the object rows of a list. It leaves
+// out the command rows, the colors and the whole ticket ID at the end of a row.
 func tableLines(t *testing.T, list *List, shown Menu) []string {
 	t.Helper()
 	header, rows := printTable(t, list, shown)
@@ -76,7 +74,7 @@ func ticketListTableOf(f fixture, ticketID model.TicketID) table {
 	return ticketListTable(f.list.projectNames(f.store.linkedSessions(ticketID)))
 }
 
-// printRows returns the rows that WriteRows prints after the header line.
+// printRows returns the rows of a list after the header line.
 func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 	t.Helper()
 	_, rows := printTable(t, list, shown)
@@ -244,10 +242,8 @@ func TestRowsRejectAModeThatIsNotAView(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, mode := range []Mode{"", RecentDirectories, AllDirectories, "other"} {
-		for _, ticketID := range []model.TicketID{model.NoTicket, unreadTicket} {
-			err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, mode, ticketID, testNow)
-			require.ErrorIs(t, err, errBadMode, "%q", mode)
-		}
+		_, err := f.list.menuRows(context.Background(), Menu{Kind: MainList, Mode: mode}, testNow)
+		require.ErrorIs(t, err, errBadMode, "%q", mode)
 	}
 }
 
@@ -799,7 +795,7 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsCommands(t *testing.T) {
 	rows = printRows(t, f.list, ticketListOf(stoppedTicket))
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
-	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testNow)
+	_, err := f.list.menuRows(context.Background(), ticketListOf("PROJ-9999"), testNow)
 	require.ErrorIs(t, err, model.ErrNotFound)
 }
 
@@ -1204,33 +1200,4 @@ func TestTicketHeaderOfTheOtherKindShowsItsType(t *testing.T) {
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Incident", Kind: model.TicketKindOther}
 	facts := ticketHeader(ticket)[0]
 	require.True(t, strings.HasPrefix(facts, otherTicketGlyph+" incident"), "%q", facts)
-}
-
-func TestRowsShowTheModelAfterARefresh(t *testing.T) {
-	t.Parallel()
-	working := session("working", model.NoTicket, model.StateWorking, time.Minute, false)
-	f := newFixture(t, nil, []model.Session{working})
-	f.refresher.change = func() {
-		session, instance, err := model.NewSession("added", "/work/added", model.NoTicket, "", "i-added", testNow)
-		require.NoError(t, err)
-		f.store.save(session, instance)
-	}
-
-	rows := printRows(t, f.list, sessionsMenu)
-
-	require.Equal(t, 1, f.refresher.calls)
-	require.Contains(t, rowIDs(rows), sessionRowID("added"))
-}
-
-func TestRowsAfterAFailedRefreshShowTheStoredModelAndReturnTheError(t *testing.T) {
-	t.Parallel()
-	working := session("working", model.NoTicket, model.StateWorking, time.Minute, false)
-	f := newFixture(t, nil, []model.Session{working})
-	f.refresher.err = errFake
-	var output bytes.Buffer
-
-	err := f.list.WriteRows(context.Background(), &output, SessionsView, model.NoTicket, testNow)
-
-	require.ErrorIs(t, err, errFake)
-	require.Contains(t, rowIDs(parseRows(t, output.String())), sessionRowID("working"))
 }

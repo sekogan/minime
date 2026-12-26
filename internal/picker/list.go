@@ -3,7 +3,6 @@ package picker
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -286,7 +285,6 @@ type Screen interface {
 // List prints the rows and the previews of the picker.
 type List struct {
 	store       Store
-	refresher   Refresher
 	screen      Screen
 	directories Directories
 	homeDir     string
@@ -297,8 +295,8 @@ type List struct {
 // NewList returns a list. The first mask that matches a work directory
 // gives the project name. Each session command adds a row to the sessions
 // view, to every ticket list or to both.
-func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, commands []SessionCommand) *List {
-	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, commands: commands}
+func NewList(store Store, screen Screen, directories Directories, homeDir string, masks []ProjectMask, commands []SessionCommand) *List {
+	return &List{store: store, screen: screen, directories: directories, homeDir: homeDir, masks: masks, commands: commands}
 }
 
 // row is one line of a list before it is sorted.
@@ -310,49 +308,37 @@ type row struct {
 	activity time.Time
 }
 
-// WriteRows refreshes the model and prints the main list in the view. For
-// a ticket other than NoTicket it prints the ticket list of that ticket.
-// Each line is the row ID, the field separator and the text. The first
-// line is the header. A name has its full length.
+// menuRows returns the main list in the view of the menu or its ticket list.
+// The rows show the stored model and their ages at now. The format is the one
+// of OpenList.
 //
 // In the tickets view a long ticket ID is cut in its column. Such a row ends
 // with the whole ID. So a search of the row finds each part of the ID.
-//
-// After a failed refresh WriteRows prints the rows of the stored model.
-// Then it returns the error of the refresh.
-func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, now time.Time) error {
-	if !isView(view) {
-		return fmt.Errorf("%w %q", errBadMode, view)
-	}
-	refreshErr := l.refresher.Refresh(ctx, now)
-	return errors.Join(l.printRows(ctx, w, view, ticketID, now), refreshErr)
-}
-
-func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, now time.Time) error {
+func (l *List) menuRows(ctx context.Context, menu Menu, now time.Time) (string, error) {
 	var shape table
 	var rows []row
 	var err error
 	switch {
-	case ticketID != model.NoTicket:
-		shape, rows, err = l.ticketRows(ctx, ticketID, now)
-	case view == SessionsView:
+	case menu.TicketID != model.NoTicket:
+		shape, rows, err = l.ticketRows(ctx, menu.TicketID, now)
+	case menu.Mode == SessionsView:
 		shape, rows, err = l.sessionsViewRows(ctx, now)
-	case view == TicketsView:
+	case menu.Mode == TicketsView:
 		shape, rows, err = l.ticketsViewRows(ctx, now)
 	default:
-		return fmt.Errorf("%w %q", errBadMode, view)
+		err = fmt.Errorf("%w %q", errBadMode, menu.Mode)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	header := row{text: shape.header()}
-	for _, r := range append([]row{header}, rows...) {
-		err = writeRow(w, r)
+	var text strings.Builder
+	for _, r := range append([]row{{text: shape.header()}}, rows...) {
+		err = writeRow(&text, r)
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return text.String(), nil
 }
 
 func writeRow(w io.Writer, r row) error {

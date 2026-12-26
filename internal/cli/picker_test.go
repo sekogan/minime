@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,9 +34,8 @@ const (
 	narrowWindowWidth = "80"
 	previewBorders    = "╭│╰"
 	pickerExitText    = "picker exit status "
-	// checkedChangeDelay is the longest wait for a change that the check
-	// of the bridge logs reports. It is shorter than the full reload
-	// interval of fzf.
+	// checkedChangeDelay is the longest wait for a change of the model. It
+	// is shorter than the time between two builds of the rows without a change.
 	checkedChangeDelay = 5 * time.Second
 	// seenStatusDelay is the longest wait for the status line after the
 	// user sees a session. Without a redraw by "mm tmux mark-seen" the
@@ -45,8 +46,6 @@ const (
 func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		{"picker", "rows"},
-		{"picker", "rows", string(picker.SessionsView), "PROJ-1", "PROJ-2"},
 		{"picker", "preview"},
 		{"picker", "preview", "80"},
 		{"picker", "preview", "80", "20"},
@@ -69,10 +68,9 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errBadHeight, "%q", args)
 	}
-	for _, args := range [][]string{{"picker", "open", "now"}, {"bridge", "check", "now"}} {
-		err := Run(context.Background(), args, &bytes.Buffer{})
-		require.ErrorIs(t, err, errUnexpectedArguments, "%q", args)
-	}
+	args := []string{"picker", "open", "now"}
+	err := Run(context.Background(), args, &bytes.Buffer{})
+	require.ErrorIs(t, err, errUnexpectedArguments, "%q", args)
 }
 
 func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
@@ -130,9 +128,9 @@ func TestDirectoriesCommandIsPlumbing(t *testing.T) {
 func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 	t.Parallel()
 	for kind, want := range map[picker.MenuKind]fzf.MenuKind{
-		picker.MainList:      fzf.MainList,
-		picker.TicketList:    fzf.TicketList,
-		picker.TicketMenu:    fzf.MainList,
+		picker.MainList:      fzf.ListMenu,
+		picker.TicketList:    fzf.ListMenu,
+		picker.TicketMenu:    fzf.ListMenu,
 		picker.DirectoryMenu: fzf.DirectoryMenu,
 	} {
 		converted, err := fzfMenuKind(kind)
@@ -707,31 +705,6 @@ func (f pickerFixture) runMMInTerminal(t *testing.T, ctx context.Context, caller
 	return stdout.String(), stderr.String(), err
 }
 
-func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
-	t.Parallel()
-	f := newPickerServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
-	defer cancel()
-	check, _, err := f.runMM(t, ctx, "bridge", "check")
-	require.NoError(t, err)
-	require.Equal(t, string(f.instanceID)+"\n", check, "the hooks of the start are not applied yet")
-	_, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
-	require.NoError(t, err)
-	check, _, err = f.runMM(t, ctx, "bridge", "check")
-	require.NoError(t, err)
-	require.Empty(t, check)
-
-	f.reportHook(t, "user-prompt-submit-typed.json")
-	check, _, err = f.runMM(t, ctx, "bridge", "check")
-	require.NoError(t, err)
-	require.Equal(t, string(f.instanceID)+"\n", check)
-	_, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
-	require.NoError(t, err)
-	check, _, err = f.runMM(t, ctx, "bridge", "check")
-	require.NoError(t, err)
-	require.Empty(t, check)
-}
-
 // reportHook feeds the hook input of the test data to the bridge of the
 // instance of the fixture.
 func (f pickerFixture) reportHook(t *testing.T, hook string) {
@@ -742,36 +715,107 @@ func (f pickerFixture) reportHook(t *testing.T, hook string) {
 	require.NoError(t, err)
 }
 
-func TestPickerRowsShowAnEventOfTheBridgeLogAfterThePreviousRun(t *testing.T) {
+func TestOpenListShowsTheStoredRowsAfterAFailedRefresh(t *testing.T) {
 	t.Parallel()
-	f := newPickerServer(t)
+	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	rows, _, err := f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
-	require.NoError(t, err)
-	require.Contains(t, rows, string(model.StateAsking))
-
-	f.reportHook(t, "user-prompt-submit-typed.json")
-
-	rows, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
-	require.NoError(t, err)
-	require.Contains(t, rows, string(model.StateWorking))
-	require.NotContains(t, rows, string(model.StateAsking))
-}
-
-func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T) {
-	t.Parallel()
-	f := newPickerServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
-	defer cancel()
+	f.openPopup(t)
 	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))))
 
-	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
+	f.addPendingSession(t, ctx, "11111111-added", "added session", "do it", time.Now())
 
-	require.Error(t, err)
-	require.Contains(t, errorText, string(f.instanceID))
-	require.Contains(t, rows, standInPaneTitle)
-	require.Contains(t, rows, createCommandText)
+	f.waitFor(t, "the list shows the new row", func() bool { return strings.Contains(f.terminal(t), "added session") })
+	require.Contains(t, f.terminal(t), standInPaneTitle)
+}
+
+func TestPreviewFollowsTheWindowWithoutAKeyPress(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f.openPopup(t)
+	pane, found, err := f.server.FindPane(ctx, f.instanceID)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	for _, text := range []string{"FIRST-LINE", "SECOND-LINE"} {
+		runTmux(t, f.socketPath, "send-keys", "-l", "-t", pane.ID, text)
+		written := time.Now()
+		f.waitFor(t, "the preview shows "+text, func() bool { return strings.Contains(f.terminal(t), text) })
+		require.Less(t, time.Since(written), checkedChangeDelay)
+	}
+}
+
+// stopTmux stops the tmux server of the sessions until resume or the end of
+// the test.
+func (f pickerFixture) stopTmux(t *testing.T) (resume func()) {
+	t.Helper()
+	serverPID, err := strconv.Atoi(strings.TrimSpace(runTmux(t, f.socketPath, "display-message", "-p", "#{pid}")))
+	require.NoError(t, err)
+	resume = func() { require.NoError(t, syscall.Kill(serverPID, syscall.SIGCONT)) }
+	t.Cleanup(resume)
+	require.NoError(t, syscall.Kill(serverPID, syscall.SIGSTOP))
+	return resume
+}
+
+func TestMenuOpensAndClosesWhileTmuxDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	f.startTerminal(t, f.pickerOutsideTmux(t))
+	f.waitForRows(t)
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "tickets >")
+	f.stopTmux(t)
+
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "sessions >")
+	f.sendKeys(t, "Escape")
+	f.waitForTexts(t, pickerExitText+"0")
+}
+
+func TestEnterBeforeTheRowsTakesTheRowOfTheTypedText(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	f.startTerminal(t, f.pickerOutsideTmux(t))
+	f.waitForRows(t)
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "tickets >")
+	resume := f.stopTmux(t)
+
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "sessions >")
+	f.pasteAndPress(t, createCommandText+"...", "Enter")
+	time.Sleep(time.Second)
+	require.Contains(t, f.terminal(t), "sessions > "+createCommandText)
+	require.NotContains(t, f.terminal(t), noRowText)
+	resume()
+
+	f.waitForTexts(t, directoryMenuText)
+}
+
+func TestPickerRemovesItsTemporaryDirectoryAfterASignal(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM} {
+		tempDir, err := os.MkdirTemp("", "")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(tempDir) })
+		f.startTerminal(t, "exec env -u TMUX -u FZF_DEFAULT_OPTS -u FZF_DEFAULT_OPTS_FILE TMPDIR="+tempDir+" "+shellQuote(t, f.config.BinaryPath)+" picker open")
+		f.waitForRows(t)
+		entries, err := os.ReadDir(tempDir)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		pickerPID, err := strconv.Atoi(strings.TrimSpace(runTmux(t, f.outerSocketPath, "list-panes", "-F", "#{pane_pid}")))
+		require.NoError(t, err)
+
+		require.NoError(t, syscall.Kill(pickerPID, signal))
+
+		require.Eventually(t, func() bool {
+			entries, err := os.ReadDir(tempDir)
+			return err == nil && len(entries) == 0
+		}, popupWaitTimeout, recordWaitPeriod, "%v", signal)
+	}
 }
 
 func TestPickerInAPopupShowsAStateChangeWithoutAKeyPress(t *testing.T) {
@@ -789,7 +833,7 @@ func TestPickerInAPopupShowsAStateChangeWithoutAKeyPress(t *testing.T) {
 		screen := f.terminal(t)
 		return strings.Contains(screen, string(model.StateWorking)) && !strings.Contains(screen, string(model.StateAsking))
 	})
-	require.Less(t, time.Since(reported), checkedChangeDelay, "the check shows the change before a full reload")
+	require.Less(t, time.Since(reported), checkedChangeDelay, "the list shows the change before the next build for the ages")
 }
 
 func TestTmuxStatusCountsTheSessionsAfterARefresh(t *testing.T) {

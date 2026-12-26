@@ -37,7 +37,7 @@ type Directories interface {
 }
 
 // WriteDirectories prints a header line and the rows of the directory menu
-// in the form of WriteRows.
+// in the form of OpenList.
 //
 // RecentDirectories prints the work directories of the sessions, at most
 // maxRecentDirectories. Those of the ticket come first. Inside each group

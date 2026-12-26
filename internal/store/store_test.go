@@ -628,24 +628,6 @@ func TestBadRowIsAnErrorOnlyForItsOwnRead(t *testing.T) {
 	require.ErrorIs(t, err, model.ErrUnknownTicketKind)
 }
 
-func TestUpdateWithoutAWriteWritesNothing(t *testing.T) {
-	t.Parallel()
-	store := newSharedStore(t)
-	ctx := context.Background()
-	watcher := openRaw(t, store)
-	version := func() (number int) {
-		require.NoError(t, watcher.QueryRowContext(ctx, "PRAGMA data_version").Scan(&number))
-		return number
-	}
-	before := version()
-	require.NoError(t, store.Update(ctx, func() error { return nil }))
-	require.Equal(t, before, version())
-	session := newSession(freeID, linkedInstance)
-	session.MarkSeen(startTime.Add(time.Hour))
-	require.NoError(t, store.UpdateSession(ctx, session))
-	require.NotEqual(t, before, version())
-}
-
 func TestStoresOfOneDirectoryDoNotLoseAChange(t *testing.T) {
 	t.Parallel()
 	const users, updatesPerUser = 4, 25
@@ -833,4 +815,35 @@ func TestWriteAfterAnUpgradeByANewerProgramChangesNothing(t *testing.T) {
 	require.ErrorIs(t, store.RemoveTicket(ctx, "PROJ-1"), errSchemaVersion, "a write outside Update")
 	_, err = store.TicketByID(ctx, "PROJ-1")
 	require.NoError(t, err)
+}
+
+func TestVersionChangesOnlyAfterACommitOfAnotherStore(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store, other := newStore(t, dir), newStore(t, dir)
+	ctx := context.Background()
+	last, err := store.Version(ctx)
+	require.NoError(t, err)
+	requireChange := func(want bool, what string) {
+		t.Helper()
+		version, err := store.Version(ctx)
+		require.NoError(t, err)
+		require.Equal(t, want, version != last, what)
+		last = version
+	}
+	requireChange(false, "nothing")
+	require.NoError(t, addTicket(store, "PROJ-1"))
+	requireChange(false, "own commit")
+	require.NoError(t, other.Update(ctx, func() error { return nil }))
+	requireChange(false, "commit without a write")
+	require.ErrorIs(t, other.Update(ctx, func() error { return errors.Join(addTicket(other, "PROJ-2"), errChange) }), errChange)
+	requireChange(false, "change that was undone")
+	require.NoError(t, other.Update(ctx, func() error {
+		require.NoError(t, addTicket(other, "PROJ-2"))
+		requireChange(false, "change that is not committed")
+		return nil
+	}))
+	requireChange(true, "commit")
+	require.NoError(t, addTicket(other, "PROJ-3"))
+	requireChange(true, "second commit")
 }

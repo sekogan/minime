@@ -20,6 +20,7 @@ type fakeStore struct {
 	sessions     map[model.SessionID]model.Session
 	tails        map[model.SessionID][]model.TranscriptMessage
 	writes       int
+	version      int64
 	isUpdating   bool
 	tailErr      error
 	beforeUpdate func()
@@ -216,4 +217,8 @@ func lookUp[ID ~string, Value any](values map[ID]Value, id ID) (Value, error) {
 		return value, fmt.Errorf("%q: %w", id, model.ErrNotFound)
 	}
 	return value, nil
+}
+
+func (s *fakeStore) Version(context.Context) (int64, error) {
+	return s.version, nil
 }

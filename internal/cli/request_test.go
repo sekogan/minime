@@ -78,19 +78,33 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
+	request := func(key string) {
+		for dir, suffix := range map[string]string{allowedDir: "", "/": " outside"} {
+			require.NoError(t, reporter.AddSession(f.sessionID, model.SessionRequest{Key: key + suffix, WorkDir: dir, InitialPrompt: key}, time.Now()))
+		}
+	}
+	requireAdded := func(key string) {
+		require.Equal(t, allowedDir, f.loadSession(t, ctx, launch.SessionIDFromKey(key)).WorkDir, key)
+		_, err := f.store.SessionByID(ctx, launch.SessionIDFromKey(key+" outside"))
+		require.ErrorIs(t, err, model.ErrNotFound, key)
+	}
 	for _, args := range [][]string{
 		{"tmux", "status"},
-		{"picker", "rows", "sessions"},
 		{"watcher", "run"},
 	} {
 		key := args[0] + " " + args[1]
-		for dir, suffix := range map[string]string{allowedDir: "", "/": " outside"} {
-			require.NoError(t, reporter.AddSession(f.sessionID, model.SessionRequest{Key: key + suffix, WorkDir: dir, InitialPrompt: "do it"}, time.Now()))
-		}
+		request(key)
 		_, errorText, err := f.runMM(t, ctx, args...)
 		require.NoError(t, err, "%q: %s", args, errorText)
-		require.Equal(t, allowedDir, f.loadSession(t, ctx, launch.SessionIDFromKey(key)).WorkDir, "%q", args)
-		_, err = f.store.SessionByID(ctx, launch.SessionIDFromKey(key+" outside"))
-		require.ErrorIs(t, err, model.ErrNotFound, "%q", args)
+		requireAdded(key)
+	}
+
+	for _, key := range []string{"first list", "open list"} {
+		request(key)
+		if f.commandTarget == "" {
+			f.startTerminal(t, f.pickerOutsideTmux(t))
+		}
+		f.waitForTexts(t, key)
+		requireAdded(key)
 	}
 }

@@ -75,6 +75,9 @@ type Store interface {
 	// WorkDirs returns one item for each pair of a directory and a
 	// ticket.
 	WorkDirs(ctx context.Context) ([]model.WorkDirUse, error)
+	// Version returns a number that changes after each change of the model
+	// by another process. It can also change without one.
+	Version(ctx context.Context) (int64, error)
 	// TranscriptTail returns the last messages of the transcript at the
 	// last end of a turn, oldest first. It can be empty.
 	TranscriptTail(ctx context.Context, sessionID model.SessionID) ([]model.TranscriptMessage, error)
@@ -90,6 +93,9 @@ type Store interface {
 // the windows of the instances.
 type Refresher interface {
 	Refresh(ctx context.Context, now time.Time) error
+	// PendingInstances returns the instances with a bridge log that the
+	// next Refresh has work for. It is cheap and changes nothing.
+	PendingInstances(ctx context.Context) ([]model.InstanceID, error)
 }
 
 // Launcher starts and resumes instances.
@@ -316,6 +322,21 @@ func newListMenu(ticketID model.TicketID, view Mode) Menu {
 	return Menu{Kind: TicketList, TicketID: ticketID, Mode: view}
 }
 
+// OpenList is a list that the user sees now.
+type OpenList interface {
+	// SetRows shows the rows in place of the old ones. The text is the header
+	// line and then one line for each row. A line is the row ID, the
+	// FieldSeparator and the text that the user sees. The list cuts a long
+	// text. The typed text stays. The preview shows again too.
+	SetRows(ctx context.Context, rows string) error
+	// CurrentRow returns the row under the cursor. It is empty if no row
+	// matches the typed text.
+	CurrentRow(ctx context.Context) (RowID, error)
+	// RefreshPreview shows the preview of the current row again. It then
+	// starts at its first line.
+	RefreshPreview(ctx context.Context) error
+}
+
 // Chooser shows one menu to the user.
 type Chooser interface {
 	// Run shows the menu and returns the choice of the user when a key
@@ -323,7 +344,11 @@ type Chooser interface {
 	// place of the typed text while there is none. It can be empty. The header
 	// lines stand above the column names. A key that Run cannot offer is an
 	// error.
-	Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error)
+	//
+	// A list opens without rows. Run calls update in a goroutine of its own to
+	// fill the list. The context of update ends when the menu closes. Run
+	// returns after update returned. update is nil for a directory menu.
+	Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(ctx context.Context, list OpenList)) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -336,6 +361,7 @@ type Picker struct {
 	directories Directories
 	chooser     Chooser
 	commands    []SessionCommand
+	list        *List
 }
 
 // Parts are the parts that a picker works with.
@@ -346,13 +372,15 @@ type Parts struct {
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
+	// ProjectMasks are the masks of NewList. The list can be empty.
+	ProjectMasks []ProjectMask
 	// SessionCommands are the session commands of the sessions view and of
 	// the ticket lists. The list can be empty.
 	SessionCommands []SessionCommand
 }
 
 // New returns a picker. homeDir must be absolute. All parts except the
-// session commands are required.
+// project masks and the session commands are required.
 func New(homeDir string, parts Parts) (*Picker, error) {
 	if homeDir == "" {
 		return nil, fmt.Errorf("%w: home directory", model.ErrMissingInput)
@@ -373,16 +401,22 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		directories: parts.Directories,
 		chooser:     parts.Chooser,
 		commands:    parts.SessionCommands,
+		list:        NewList(parts.Store, parts.Screen, parts.Directories, homeDir, parts.ProjectMasks, parts.SessionCommands),
 	}, nil
 }
 
 // Open runs the picker until it shows a window or the user closes it. now
-// returns the current time. Open calls it for each step.
+// returns the current time. Open calls it for each step. after returns a
+// channel that gets a value after the duration, as time.After does.
+//
+// An open list follows the model and the preview of the current row. It also
+// follows the ages and the pane titles. It gets new rows only after a change
+// of their text.
 //
 // An error of a choice shows in the same menu, and the typed text stays. From
 // the first call of the launcher or of Screen.Show on, Open returns every error.
 // It also returns an error if the chooser fails or the context ends.
-func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
+func (p *Picker) Open(ctx context.Context, now func() time.Time, after func(time.Duration) <-chan time.Time) error {
 	err := p.refresher.Refresh(ctx, now())
 	if err != nil {
 		return err
@@ -421,7 +455,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			continue
 		}
 		bindings := menuBindings(menu)
-		choice, err := p.chooser.Run(ctx, prompt, menuHint(menu), append(errorHeader(choiceErr), header...), keyHints(bindings), menu)
+		choice, err := p.choose(ctx, prompt, menuHint(menu), append(errorHeader(choiceErr), header...), keyHints(bindings), menu, now, after)
 		if err != nil {
 			return err
 		}

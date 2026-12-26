@@ -66,7 +66,7 @@ func TestSessionRowsShowTheProjectNameOfTheMasks(t *testing.T) {
 	linked.WorkDir = "/home/user/acme-api.repo"
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
 	masks := parseMasks(t, "acme-*.repo")
-	list := NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, masks, nil)
+	list := NewList(f.store, f.screen, f.directories, testHomeDir, masks, nil)
 	require.Equal(t, len(projectHeader), projectColumn(list.projectNames(f.store.allSessions())).width, "the width counts the shown names")
 	for _, shown := range []Menu{sessionsMenu, ticketListOf(ticket.ID)} {
 		text := withoutColors(findRow(t, printRows(t, list, shown), sessionRowID(linked.ID)).text)
