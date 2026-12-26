@@ -112,6 +112,7 @@ have these roles:
 - the adapter "bridge" for the bridge directories
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
 - the adapter "dirs" for the directories of the user
+- the adapter "notify" for changes of files
 - the adapter "systemd" for the timer
 - "plugin" with the Claude Code plugin
 - the composition root "cli" that builds every part and connects them

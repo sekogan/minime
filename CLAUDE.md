@@ -24,6 +24,7 @@ in every container.
 | "internal/fzf" | fzf adapter |
 | "internal/jira" | Jira client |
 | "internal/dirs" | finds directories in the file system |
+| "internal/notify" | reports changes of files |
 | "internal/systemd" | installs and removes the timer that runs the watchers |
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
@@ -41,7 +42,7 @@ in every container.
 | "watch" | "model", "match" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf", "jira" | "model" |
-| "dirs", "match", "systemd" | nothing |
+| "dirs", "match", "notify", "systemd" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
