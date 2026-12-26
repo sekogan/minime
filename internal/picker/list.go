@@ -319,6 +319,10 @@ type row struct {
 // Each line is the row ID, the field separator and the text. The first
 // line is the header. The width is in terminal cells.
 //
+// In the tickets view a long ticket ID is cut in its column. Such a row ends
+// with the whole ID. It can then be wider than width. So a search of the row
+// finds each part of the ID.
+//
 // After a failed refresh WriteRows prints the rows of the stored model.
 // Then it returns the error of the refresh.
 func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
@@ -389,18 +393,19 @@ func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (t
 	for _, summary := range summaries {
 		ticket := summary.Ticket
 		style, word := ticketStyle(ticket)
-		rows = append(rows, row{
-			id: ticketRowID(ticket.ID),
-			text: rowText(shape.columns, style, rowCells{
-				word:     word,
-				priority: ticket.Priority,
-				ticket:   cleanLine(string(ticket.ID)),
-				sessions: strconv.Itoa(summary.SessionCount),
-				name:     cleanLine(ticket.Title),
-				age:      age(summary.LastActivity, now),
-			}),
-			activity: summary.LastActivity,
+		shownID := cleanLine(string(ticket.ID))
+		text := rowText(shape.columns, style, rowCells{
+			word:     word,
+			priority: ticket.Priority,
+			ticket:   shownID,
+			sessions: strconv.Itoa(summary.SessionCount),
+			name:     cleanLine(ticket.Title),
+			age:      age(summary.LastActivity, now),
 		})
+		if utf8.RuneCountInString(shownID) > ticketWidth {
+			text = joinColumns(text, shownID)
+		}
+		rows = append(rows, row{id: ticketRowID(ticket.ID), text: text, activity: summary.LastActivity})
 	}
 	slices.SortStableFunc(rows, func(a, b row) int {
 		return b.activity.Compare(a.activity)

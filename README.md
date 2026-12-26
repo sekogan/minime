@@ -129,6 +129,11 @@ A session can be linked to a ticket of any tracker.
   every terminal, or set it in none.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
+- The key "new-session-commands" in the config file adds your own commands to
+  the lists. In the session list a command with "{ticket}" asks for the ticket
+  and then for the directory. Choose a ticket or type one. The session is
+  linked if minime holds the ticket. Otherwise it starts without a link. The
+  prompt can then ask the agent to run "/mm:link-ticket".
 - Esc goes back to the previous menu. That menu keeps its text and its
   cursor. In the first list Esc closes the picker. Ctrl-C closes it from any
   menu.

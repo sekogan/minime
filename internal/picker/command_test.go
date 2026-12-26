@@ -230,13 +230,16 @@ func TestPreviewOfASessionCommandRowShowsThePromptForTheTicket(t *testing.T) {
 	require.ErrorIs(t, err, errUnknownSessionCommand)
 }
 
-func TestPreviewOfASessionCommandRowOfAFreeSessionNamesNoTicketAndKeepsThePlaceholder(t *testing.T) {
+func TestPreviewOfASessionCommandRowOfTheSessionsViewNamesEachStep(t *testing.T) {
 	t.Parallel()
-	f := commandFixture(t, "triage=look at {ticket}")
-	lines := previewOf(t, f, sessionCommandRowID(model.NoTicket, "triage"), testWidth)
+	f := commandFixture(t, "triage=look at {ticket}", "explore=look around")
+	lines := previewOf(t, f, triageRow, testWidth)
+	require.Equal(t, "Choose a ticket. Then choose a directory.", lines[0])
+	require.Equal(t, "look at {ticket}", lines[len(lines)-1])
+	lines = previewOf(t, f, sessionCommandRowID(model.NoTicket, "explore"), testWidth)
 	require.Contains(t, lines[0], "Choose a directory")
 	require.NotContains(t, lines[0], "ticket")
-	require.Equal(t, "look at {ticket}", lines[len(lines)-1])
+	require.Equal(t, "look around", lines[len(lines)-1])
 }
 
 func TestSessionCommandRowOfTheSessionsViewStartsAFreeSessionWithItsPrompt(t *testing.T) {
@@ -250,19 +253,75 @@ func TestSessionCommandRowOfTheSessionsViewStartsAFreeSessionWithItsPrompt(t *te
 	require.Len(t, f.screen.shown, 1)
 }
 
-func TestCommandThatNeedsATicketIsAnErrorInTheSessionsViewAndStartsNothing(t *testing.T) {
+var triageRow = sessionCommandRowID(model.NoTicket, "triage")
+
+func ticketMenu(prompt string) Menu {
+	return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: prompt}
+}
+
+func TestCommandWithATicketAsksForTheTicketAndThenForTheDirectory(t *testing.T) {
 	t.Parallel()
-	for _, showIn := range []*string{nil, new("sessions")} {
-		f := commandFixture(t)
-		commands, err := NewSessionCommands([]SessionCommandEntry{{Name: "triage", Prompt: "look at {ticket}", ShowIn: showIn}})
-		require.NoError(t, err)
-		f.picker.commands = commands
-		shown := f.openWithFailure(t, accept("tri", sessionCommandRowID(model.NoTicket, "triage")))
-		require.Contains(t, shown, errBadSessionCommand.Error())
-		require.Contains(t, shown, ticketPlaceholder)
-		require.Contains(t, shown, `"triage"`)
-		require.Empty(t, f.launcher.starts)
+	for _, choice := range []Choice{
+		accept("export", ticketRowID(commandTicket.ID)),
+		accept(" PROJ-1188 ", ""),
+	} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		require.NoError(t, f.open(accept("tri", triageRow), choice, accept("", directoryRowID("/src/project"))))
+		directories := directoryMenu(commandTicket.ID)
+		directories.FirstMessage = "look at PROJ-1188"
+		require.Equal(t, []chooserRun{
+			{prompt: ticketMenuPrompt, menu: ticketMenu("look at {ticket}")},
+			{prompt: "PROJ-1188 " + directoryPrompt, menu: directories},
+		}, f.laterRuns())
+		require.Equal(t, []startCall{{workDir: "/src/project", ticketID: commandTicket.ID, prompt: "look at PROJ-1188"}}, f.launcher.starts)
 	}
+}
+
+func TestUnknownTicketStartsAFreeSessionWithTheTypedTextInTheMessage(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{"PROJ-9", "proj-1188", "PROJ-118", "https://example.com/browse/PROJ-1188", "group/project#5", "a{q}b"} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		require.NoError(t, f.open(accept("tri", triageRow), accept(" "+query+"\t", ""), switchMode, accept("~/src", "")), "%q", query)
+		require.Equal(t, []startCall{{workDir: testHomeDir + "/src", ticketID: model.NoTicket, prompt: "look at " + query}}, f.launcher.starts)
+		for _, run := range f.laterRuns()[1:] {
+			require.Equal(t, query+" "+directoryPrompt, run.prompt)
+			require.Equal(t, []string{"Unknown ticket."}, run.header)
+			require.Equal(t, model.NoTicket, run.menu.TicketID)
+		}
+		require.Equal(t, []model.Ticket{commandTicket}, f.store.allTickets(), "%q", query)
+		require.Empty(t, f.tickets.fetched, "%q", query)
+	}
+}
+
+func TestBadTypedTicketKeepsTheTicketMenuOpen(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]error{"": model.ErrMissingInput, "  ": model.ErrMissingInput, "a\x1bb": model.ErrInvalidTicketID} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		require.Contains(t, f.openWithFailure(t, accept("tri", triageRow), accept(query, "")), want.Error(), "%q", query)
+	}
+	f := commandFixture(t, "triage=look at {ticket}")
+	require.Contains(t, f.openWithFailure(t, accept("tri", triageRow), accept("", sessionRowID("a"))), errBadRow.Error())
+}
+
+func TestEscGoesBackThroughTheDirectoryMenuAndTheTicketMenu(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []Choice{accept("PROJ-9", ""), at(4, accept("PROJ", ticketRowID(commandTicket.ID)))} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		require.NoError(t, f.open(at(2, accept("tri", triageRow)), choice, switchMode, back, back, back))
+		menus := menusOf(f.chooser.runs)
+		first := withQuery(sessionsMenu, "tri")
+		first.Position = 2
+		require.Equal(t, []Menu{reopenedMenu(ticketMenu("look at {ticket}"), choice), first}, menus[len(menus)-2:])
+	}
+}
+
+func TestPromptCutsALongTypedTicket(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "triage=look at {ticket}")
+	long := strings.Repeat("x", 3*maxPromptTicketWidth)
+	require.NoError(t, f.open(accept("", triageRow), accept(long, ""), accept("/src", "")))
+	require.Len(t, []rune(f.laterRuns()[1].prompt), maxPromptTicketWidth+len(" "+directoryPrompt))
+	require.Equal(t, "look at "+long, f.launcher.starts[0].prompt)
 }
 
 func TestSessionCommandRowStartsASessionWithItsPromptAfterTheDirectoryMenu(t *testing.T) {

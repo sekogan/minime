@@ -132,12 +132,15 @@ func TestDirectoriesCommandIsPlumbing(t *testing.T) {
 
 func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 	t.Parallel()
-	seen := map[fzf.MenuKind]bool{}
-	for _, kind := range []picker.MenuKind{picker.MainList, picker.TicketList, picker.DirectoryMenu} {
+	for kind, want := range map[picker.MenuKind]fzf.MenuKind{
+		picker.MainList:      fzf.MainList,
+		picker.TicketList:    fzf.TicketList,
+		picker.TicketMenu:    fzf.MainList,
+		picker.DirectoryMenu: fzf.DirectoryMenu,
+	} {
 		converted, err := fzfMenuKind(kind)
 		require.NoError(t, err, "%d", kind)
-		require.False(t, seen[converted], "%d", kind)
-		seen[converted] = true
+		require.Equal(t, want, converted, "%d", kind)
 	}
 	_, err := fzfMenuKind(0)
 	require.ErrorIs(t, err, errUnknownMenu)

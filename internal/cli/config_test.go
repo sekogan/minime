@@ -129,8 +129,8 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	text := uncommentBlock(t, string(exampleConfig), "jira")
 	text = uncommentBlock(t, text, newSessionCommandsKey)
 	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
-		{Name: "develop", Prompt: "/start-ticket-dev {ticket}", ShowIn: new("ticket")},
-		{Name: "review", Prompt: "Review the last commit.\n"},
+		{Name: "triage", Prompt: "Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.\nThen triage the ticket and propose a plan.\n"},
+		{Name: "review", Prompt: "Review the last commit.\n", ShowIn: new("sessions")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, commands, mustParseConfig(t, text).sessionCommands)

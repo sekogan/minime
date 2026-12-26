@@ -33,8 +33,8 @@ const (
 )
 
 // SessionCommand is a named first message of a new session. Each one adds
-// a command row to the lists of its place. A command with "{ticket}" in its
-// prompt cannot start a free session.
+// a command row to the lists of its place. In the sessions view a command
+// with "{ticket}" in its prompt asks for the ticket first.
 type SessionCommand struct {
 	name   string
 	prompt string
@@ -125,13 +125,8 @@ func (c SessionCommand) isShownFor(ticketID model.TicketID) bool {
 	}
 }
 
-// validateFor returns an error if the prompt needs a ticket and ticketID is
-// NoTicket.
-func (c SessionCommand) validateFor(ticketID model.TicketID) error {
-	if ticketID == model.NoTicket && strings.Contains(c.prompt, ticketPlaceholder) {
-		return fmt.Errorf("%w: %s in %q, but a free session has no ticket", errBadSessionCommand, ticketPlaceholder, c.name)
-	}
-	return nil
+func (c SessionCommand) needsTicket() bool {
+	return strings.Contains(c.prompt, ticketPlaceholder)
 }
 
 // promptFor keeps the placeholder for NoTicket.
@@ -139,7 +134,11 @@ func (c SessionCommand) promptFor(ticketID model.TicketID) string {
 	if ticketID == model.NoTicket {
 		return c.prompt
 	}
-	return strings.ReplaceAll(c.prompt, ticketPlaceholder, string(ticketID))
+	return fillTicket(c.prompt, ticketID)
+}
+
+func fillTicket(prompt string, ticketID model.TicketID) string {
+	return strings.ReplaceAll(prompt, ticketPlaceholder, string(ticketID))
 }
 
 // findSessionCommand takes the value of a row of the kind sessionCommandRow.

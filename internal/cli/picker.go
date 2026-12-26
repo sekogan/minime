@@ -348,7 +348,7 @@ func pickerKey(key fzf.Key) (picker.Key, error) {
 
 func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 	switch kind {
-	case picker.MainList:
+	case picker.MainList, picker.TicketMenu:
 		return fzf.MainList, nil
 	case picker.TicketList:
 		return fzf.TicketList, nil

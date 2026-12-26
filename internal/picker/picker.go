@@ -18,7 +18,18 @@ import (
 // defaultPrompt ends the prompt of a list.
 const defaultPrompt = "> "
 
-const directoryPrompt = "directory? > "
+const (
+	ticketMenuPrompt = "ticket? > "
+	directoryPrompt  = "directory? > "
+)
+
+// maxPromptTicketWidth is the most characters of a ticket ID in a prompt.
+// Typed text can be longer, such as the address of a ticket.
+const maxPromptTicketWidth = 40
+
+// unknownTicketText is the header of the directory menu of a ticket that the
+// store does not hold.
+const unknownTicketText = "Unknown ticket."
 
 // errorWidth is the width of an error above a list in characters. A chooser
 // can cut a longer line. The picker does not know the width of the list. This
@@ -209,6 +220,12 @@ func menuBindings(menu Menu) []binding {
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
 		}
+	case TicketMenu:
+		return []binding{
+			{key: KeyEnter, action: acceptAction, words: "choose"},
+			{key: KeyEsc, action: backAction, words: "back"},
+			{key: KeyCtrlC, action: quitAction, words: "close"},
+		}
 	case DirectoryMenu:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "start"},
@@ -259,6 +276,9 @@ const (
 	MainList MenuKind = iota + 1
 	// TicketList shows the sessions and the commands of one ticket.
 	TicketList
+	// TicketMenu asks for the ticket of a session command. It shows the rows
+	// of the tickets view.
+	TicketMenu
 	// DirectoryMenu asks for the directory of a new session.
 	DirectoryMenu
 )
@@ -267,12 +287,15 @@ const (
 type Menu struct {
 	Kind MenuKind
 	// TicketID names the ticket of a ticket list. In a directory menu it is the
-	// ticket of the new session. It is NoTicket in the main list and for
-	// a new free session.
+	// ticket of the new session. It is NoTicket in the main list, in the
+	// ticket menu and for a new free session.
 	TicketID model.TicketID
+	// UnknownTicketID is the ticket that the user typed for a new free
+	// session. The store does not hold it. Only a directory menu has one.
+	UnknownTicketID model.TicketID
 	// Mode is the view of the main list or the mode of the directory menu.
 	// In a ticket list it is the view that opens after the ticket is
-	// forgotten.
+	// forgotten. In a ticket menu it is TicketsView.
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
@@ -280,7 +303,8 @@ type Menu struct {
 	// after the last row means the last row. 0 means the first row.
 	Position int
 	// FirstMessage is the first message of the new session in a directory
-	// menu. It is empty for a session without one.
+	// menu. It is empty for a session without one. In a ticket menu it still
+	// holds the placeholder of the ticket.
 	FirstMessage string
 }
 
@@ -519,29 +543,34 @@ func otherMode(menu Menu, query string) Menu {
 }
 
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {
-	ticketID := menu.TicketID
 	switch menu.Kind {
 	case MainList:
 		if !isView(menu.Mode) {
 			return "", nil, fmt.Errorf("%w %q", errBadMode, menu.Mode)
 		}
 		return viewPrompt(menu.Mode), nil, nil
+	case TicketMenu:
+		return ticketMenuPrompt, nil, nil
+	case TicketList:
+		ticket, err := p.store.TicketByID(ctx, menu.TicketID)
+		if err != nil {
+			return "", nil, err
+		}
+		return ticketPrompt(ticket.ID, defaultPrompt), ticketHeader(ticket), nil
 	case DirectoryMenu:
-		prompt = directoryPrompt
-	default:
-		prompt = defaultPrompt
+		if menu.UnknownTicketID != model.NoTicket {
+			return ticketPrompt(menu.UnknownTicketID, directoryPrompt), []string{unknownTicketText}, nil
+		}
+		if menu.TicketID == model.NoTicket {
+			return directoryPrompt, nil, nil
+		}
+		ticket, err := p.store.TicketByID(ctx, menu.TicketID)
+		if err != nil {
+			return "", nil, err
+		}
+		return ticketPrompt(ticket.ID, directoryPrompt), nil, nil
 	}
-	if ticketID == model.NoTicket {
-		return prompt, nil, nil
-	}
-	ticket, err := p.store.TicketByID(ctx, ticketID)
-	if err != nil {
-		return "", nil, err
-	}
-	if menu.Kind == DirectoryMenu {
-		return ticketPrompt(ticketID, prompt), nil, nil
-	}
-	return ticketPrompt(ticketID, prompt), ticketHeader(ticket), nil
+	return "", nil, fmt.Errorf("%w: menu %d", errBadChoice, menu.Kind)
 }
 
 // viewPrompt names the view. So the user cannot mistake one view for the
@@ -551,7 +580,7 @@ func viewPrompt(view Mode) string {
 }
 
 func ticketPrompt(ticketID model.TicketID, prompt string) string {
-	return cleanLine(string(ticketID)) + " " + prompt
+	return truncate(cleanLine(string(ticketID)), maxPromptTicketWidth) + " " + prompt
 }
 
 // accept acts on the row that the user chose in the menu. An empty row
@@ -562,6 +591,10 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
 		return Menu{}, false, err
+	}
+	if menu.Kind == TicketMenu {
+		next, err = p.acceptTicket(ctx, menu, query, row)
+		return next, false, err
 	}
 	if row == "" && menu.Kind == DirectoryMenu {
 		dir, err := p.typedDirectory(query)
@@ -597,9 +630,8 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if err != nil {
 			return Menu{}, false, err
 		}
-		err = command.validateFor(ticketID)
-		if err != nil {
-			return Menu{}, false, err
+		if ticketID == model.NoTicket && command.needsTicket() {
+			return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: command.prompt}, false, nil
 		}
 		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID)}, false, nil
 	case directoryRow:
@@ -623,6 +655,40 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return newListMenu(id, menu.Mode), false, nil
 	}
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
+}
+
+// acceptTicket returns the directory menu for the ticket of the row. An
+// empty row stands for the typed text. A typed ticket that the store does not
+// hold gives a free session.
+func (p *Picker) acceptTicket(ctx context.Context, menu Menu, query string, row RowID) (Menu, error) {
+	next := Menu{Kind: DirectoryMenu, Mode: RecentDirectories}
+	if row != "" {
+		kind, value, err := parseRowID(row)
+		if err != nil {
+			return Menu{}, err
+		}
+		if kind != ticketRow {
+			return Menu{}, fmt.Errorf("%w %q: want a ticket", errBadRow, row)
+		}
+		next.TicketID = model.TicketID(value)
+		next.FirstMessage = fillTicket(menu.FirstMessage, next.TicketID)
+		return next, nil
+	}
+	ticketID, err := model.ParseTicketID(query)
+	if err != nil {
+		return Menu{}, err
+	}
+	next.FirstMessage = fillTicket(menu.FirstMessage, ticketID)
+	_, err = p.store.TicketByID(ctx, ticketID)
+	switch {
+	case errors.Is(err, model.ErrNotFound):
+		next.UnknownTicketID = ticketID
+	case err != nil:
+		return Menu{}, err
+	default:
+		next.TicketID = ticketID
+	}
+	return next, nil
 }
 
 // showSession shows the window of the session. It first starts the session if

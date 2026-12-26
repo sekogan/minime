@@ -39,8 +39,13 @@ project-masks:
 # adds a row "create a new session: <name>..." to the session list and to
 # the list of each ticket. The new session gets the prompt as its first
 # message. Two commands must not have the same name. "{ticket}" stands for
-# the ticket ID. A command with "{ticket}" works only in the list of a
-# ticket. In the session list it is an error. No other "{...}" is allowed.
+# the ticket ID. In the session list a command with "{ticket}" first asks for
+# the ticket. You can choose one or type one. No other "{...}" is allowed.
+#
+# A session for a ticket that minime holds is linked to it. For any other
+# ticket the session starts without a link. So ask the agent for the link in
+# the prompt, as the first sample does. "/mm:link-ticket" adds the ticket to
+# minime and links the session. It is safe for a linked session too.
 #
 # "show-in" is optional. It limits a command to one of the two lists. Use
 # "ticket" for the list of each ticket and "sessions" for the session list.
@@ -49,12 +54,14 @@ project-masks:
 # Without this key there are no commands. Remove the "#" at the start of
 # each line below to use the samples.
 #new-session-commands:
-#  - name: develop
-#    prompt: /start-ticket-dev {ticket}
-#    show-in: ticket
+#  - name: triage
+#    prompt: |
+#      Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.
+#      Then triage the ticket and propose a plan.
 #  - name: review
 #    prompt: |
 #      Review the last commit.
+#    show-in: sessions
 
 # Optional. The watchers. "mm watcher install" installs a timer that runs
 # them every 5 minutes. Without this key the timer only refreshes the

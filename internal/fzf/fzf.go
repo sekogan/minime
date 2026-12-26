@@ -179,7 +179,7 @@ type Choice struct {
 type MenuKind int
 
 const (
-	// MainList is the list of all sessions or of all tickets. Its mode
+	// MainList is a list of all sessions or of all tickets. Its mode
 	// selects which.
 	MainList MenuKind = iota + 1
 	// TicketList is the list of one ticket.

@@ -47,13 +47,20 @@ func parseRows(t *testing.T, output string) []printedRow {
 }
 
 // tableLines returns the header and the object rows that WriteRows prints for
-// the width. It leaves out the command rows and the colors.
+// the width. It leaves out the command rows, the colors and the whole ticket ID
+// at the end of a row.
 func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 	t.Helper()
 	header, rows := printTable(t, list, shown, width)
 	lines := []string{header.text}
 	for _, row := range rows {
 		text := withoutColors(row.text)
+		kind, value, err := parseRowID(row.id)
+		require.NoError(t, err)
+		if kind == ticketRow && utf8.RuneCountInString(value) > ticketWidth {
+			require.True(t, strings.HasSuffix(text, columnGap+value), "%q", text)
+			text = strings.TrimSuffix(text, columnGap+value)
+		}
 		if !strings.HasPrefix(text, commandMark) {
 			lines = append(lines, text)
 		}
@@ -931,7 +938,21 @@ func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
 	ticket := f.store.tickets[long]
 	_, narrow := printTable(t, f.list, ticketsMenu, 0)
 	text := withoutColors(findRow(t, narrow, ticketRowID(long)).text)
-	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minNameWidth)), "%q", text)
+	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minNameWidth)+columnGap+string(long)), "%q", text)
+}
+
+func TestTicketRowHoldsTheWholeTicketID(t *testing.T) {
+	t.Parallel()
+	fitting, long := model.TicketID("PROJECT-1234"), model.TicketID("group/project#1234")
+	require.Len(t, fitting, ticketWidth)
+	f := newFixture(t, []model.Ticket{{ID: fitting, Title: "T"}, {ID: long, Title: "T"}}, nil)
+	for _, width := range []int{0, testWidth} {
+		_, rows := printTable(t, f.list, ticketsMenu, width)
+		for _, id := range []model.TicketID{fitting, long} {
+			text := withoutColors(findRow(t, rows, ticketRowID(id)).text)
+			require.Equal(t, 1, strings.Count(text, string(id)), "%q", text)
+		}
+	}
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {

@@ -148,6 +148,14 @@ func (l *List) sessionCommandPreview(value string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	message := strings.Split(cleanText(command.promptFor(ticketID)), "\n")
+	if ticketID == model.NoTicket && command.needsTicket() {
+		return append([]string{
+			"Choose a ticket. Then choose a directory.",
+			"A new session starts there with this first message:",
+			"",
+		}, message...), nil
+	}
 	target := "a new session"
 	if ticketID != model.NoTicket {
 		target += " for the ticket " + cleanLine(string(ticketID))
@@ -156,5 +164,5 @@ func (l *List) sessionCommandPreview(value string) ([]string, error) {
 		fmt.Sprintf("Choose a directory. Then start %s there with this first message:", target),
 		"",
 	}
-	return append(lines, strings.Split(cleanText(command.promptFor(ticketID)), "\n")...), nil
+	return append(lines, message...), nil
 }
