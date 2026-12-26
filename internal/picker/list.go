@@ -118,9 +118,10 @@ var stateStyles = map[model.SessionState]stateStyle{
 	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
 }
 
-// The sort groups of the rows, from the top of the list. Inside each
-// group except pendingGroup the newest row comes first. This keeps the
-// user on the task that changed last.
+// The sort groups of the rows, from the top of the list. The sessions of
+// needsActionGroup and readyGroup wait for the user. The oldest row comes
+// first there, so no session waits forever behind newer ones. In busyGroup
+// and pastGroup the newest row comes first.
 const (
 	// needsActionGroup holds the asking sessions and the unread sessions.
 	// An asking session blocks its agent. A look at it does not clear
@@ -571,8 +572,16 @@ func sortRows(rows []row) {
 		if isSortedByPriority(a.group) {
 			byPriority = model.ComparePriorities(b.priority, a.priority)
 		}
-		return cmp.Or(cmp.Compare(a.group, b.group), byPriority, b.activity.Compare(a.activity))
+		byActivity := b.activity.Compare(a.activity)
+		if isOldestFirst(a.group) {
+			byActivity = a.activity.Compare(b.activity)
+		}
+		return cmp.Or(cmp.Compare(a.group, b.group), byPriority, byActivity)
 	})
+}
+
+func isOldestFirst(group int) bool {
+	return group == needsActionGroup || group == readyGroup
 }
 
 // isSortedByPriority returns false for the past group, because it is a log
