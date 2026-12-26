@@ -42,9 +42,10 @@ const (
 		"labels":[]}}`
 )
 
-// newSearchClient returns a client of a server that answers each search
-// with the body of its page token. The first page has the token "".
-func newSearchClient(t *testing.T, bodies map[string]string) (*Client, <-chan url.Values) {
+// newSearchServer returns a server that answers each search with the body of
+// its page token. The first page has the token "". The server answers 401 to
+// a request with other credentials.
+func newSearchServer(t *testing.T, bodies map[string]string) (*httptest.Server, <-chan url.Values) {
 	t.Helper()
 	queries := make(chan url.Values, 10)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +63,14 @@ func newSearchClient(t *testing.T, bodies map[string]string) (*Client, <-chan ur
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
-	return newTestClient(t, server, basePath, testToken), queries
+	return server, queries
+}
+
+// newSearchClient returns a client of a new search server.
+func newSearchClient(t *testing.T, bodies map[string]string) (*Client, <-chan url.Values) {
+	t.Helper()
+	server, queries := newSearchServer(t, bodies)
+	return newTestClient(t, server, testToken), queries
 }
 
 func lastPage(issues ...string) map[string]string {
@@ -148,6 +156,7 @@ func TestASearchRejectsAnIssueWithoutTheNeededFields(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{
 		`"summary":"Fix typo"`,
+		`"issuetype":{"name":"Task"}`,
 		`"created":"2026-01-31T09:18:00.000+0000"`,
 		`"updated":"2026-02-01T10:00:00.000+0000"`,
 		`"assignee":{"accountId":"user"}`,
@@ -161,11 +170,37 @@ func TestASearchRejectsAnIssueWithoutTheNeededFields(t *testing.T) {
 	}
 }
 
+func TestASearchRejectsAnIssueWithABadKeyOrABadUpdateTime(t *testing.T) {
+	t.Parallel()
+	for field, bad := range map[string]string{
+		`"key":"PROJ-5678"`:                        `"key":"PROJ-5678\u001b[2J"`,
+		`"updated":"2026-02-01T10:00:00.000+0000"`: `"updated":"yesterday"`,
+	} {
+		require.Contains(t, bareIssue, field)
+		client, _ := newSearchClient(t, lastPage(strings.Replace(bareIssue, field, bad, 1)))
+		_, err := client.UpdatedSince(context.Background(), time.Now())
+		require.ErrorIs(t, err, errBadResponse, bad)
+	}
+}
+
+func TestAnUnknownOrMissingPriorityGivesNoPriority(t *testing.T) {
+	t.Parallel()
+	const field = `"priority":null`
+	require.Contains(t, bareIssue, field)
+	for _, priority := range []string{`"other":null`, field, `"priority":{"name":"HIGH (migrated)"}`, `"priority":{}`} {
+		client, _ := newSearchClient(t, lastPage(strings.Replace(bareIssue, field, priority, 1)))
+		issues, err := client.UpdatedSince(context.Background(), time.Now())
+		require.NoError(t, err, priority)
+		require.Len(t, issues, 1)
+		require.Equal(t, model.NoPriority, issues[0].Ticket.Priority, priority)
+	}
+}
+
 func TestASearchWithAWrongTokenFailsWithoutTheToken(t *testing.T) {
 	t.Parallel()
-	server := newJiraServer(t)
+	server, _ := newSearchServer(t, lastPage())
 	wrongToken := "wrong-token-55c2e0"
-	client := newTestClient(t, server, basePath, wrongToken)
+	client := newTestClient(t, server, wrongToken)
 
 	_, err := client.UpdatedSince(context.Background(), time.Now())
 	require.ErrorIs(t, err, errRejected)
@@ -203,6 +238,8 @@ func TestFindAssignedAsksForTheOneTicketOfTheUser(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	_, _, err = client.FindAssigned(context.Background(), `PROJ-1" OR key = "PROJ-2`)
-	require.ErrorIs(t, err, errBadTicketID)
+	for _, id := range []model.TicketID{"", "proj-1234", `PROJ-1" OR key = "PROJ-2`} {
+		_, _, err = client.FindAssigned(context.Background(), id)
+		require.ErrorIs(t, err, errBadTicketID, "%q", id)
+	}
 }

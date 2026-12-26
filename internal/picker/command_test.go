@@ -150,7 +150,6 @@ func TestSessionCommandRowsPrecedeTheCreateCommandInTheirOrder(t *testing.T) {
 		sessionCommandRowID(commandTicket.ID, "develop"),
 		sessionCommandRowID(commandTicket.ID, "explore"),
 		startTicketSessionRowID(commandTicket.ID),
-		updateTicketRowID(commandTicket.ID),
 		forgetTicketRowID(commandTicket.ID),
 	}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, sessionCommandRowID(commandTicket.ID, "explore")).text, "explore")
@@ -192,7 +191,6 @@ func TestEachListShowsTheCommandsOfItsPlaceInTheirOrder(t *testing.T) {
 		sessionCommandRowID(commandTicket.ID, "c"),
 		sessionCommandRowID(commandTicket.ID, "a"),
 		startTicketSessionRowID(commandTicket.ID),
-		updateTicketRowID(commandTicket.ID),
 		forgetTicketRowID(commandTicket.ID),
 	}, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))))
 }
@@ -289,7 +287,6 @@ func TestUnknownTicketStartsAFreeSessionWithTheTypedTextInTheMessage(t *testing.
 			require.Equal(t, model.NoTicket, run.menu.TicketID)
 		}
 		require.Equal(t, []model.Ticket{commandTicket}, f.store.allTickets(), "%q", query)
-		require.Empty(t, f.tickets.fetched, "%q", query)
 	}
 }
 

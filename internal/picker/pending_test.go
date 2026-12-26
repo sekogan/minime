@@ -77,7 +77,7 @@ func TestPreviewOfAPendingSessionShowsTheDirectoryAndTheCleanPrompt(t *testing.T
 	require.Contains(t, lines[1], withoutPrompt.WorkDir)
 }
 
-func TestEnterOnAPendingSessionStartsAndShowsItWithoutJira(t *testing.T) {
+func TestEnterOnAPendingSessionStartsAndShowsIt(t *testing.T) {
 	t.Parallel()
 	for name, opening := range map[string][]Choice{
 		"sessions view": nil,
@@ -91,7 +91,6 @@ func TestEnterOnAPendingSessionStartsAndShowsItWithoutJira(t *testing.T) {
 		started := f.session(t, pending.ID)
 		require.True(t, started.IsLive(), name)
 		require.Equal(t, []model.InstanceID{started.InstanceID}, f.screen.shown, name)
-		require.Empty(t, f.tickets.fetched, name)
 	}
 }
 
@@ -131,13 +130,12 @@ func TestCtrlXOnALiveSessionOrAnotherRowChangesNothing(t *testing.T) {
 	live := session("live", model.NoTicket, model.StateReady, time.Hour, true)
 	for _, row := range []RowID{
 		"", sessionRowID(live.ID), sessionRowID("gone"), startFreeSessionRowID(),
-		startTicketSessionRowID(pendingTicket), forgetTicketRowID(pendingTicket), updateTicketRowID(pendingTicket),
+		startTicketSessionRowID(pendingTicket), forgetTicketRowID(pendingTicket),
 	} {
 		f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{live})
 		require.NoError(t, f.open(switchMode, accept("", ticketRowID(pendingTicket)), forget("", row), quit), "%q", row)
 		require.Zero(t, f.store.writes, "%q", row)
 		require.Equal(t, ticketList(pendingTicket, TicketsView), f.chooser.runs[3].menu, "%q", row)
-		require.Empty(t, f.tickets.fetched, "%q", row)
 	}
 }
 

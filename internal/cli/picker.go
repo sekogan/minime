@@ -11,7 +11,6 @@ import (
 
 	"github.com/sekogan/minime/internal/dirs"
 	"github.com/sekogan/minime/internal/fzf"
-	"github.com/sekogan/minime/internal/jira"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
@@ -267,19 +266,10 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 	if err != nil {
 		return nil, err
 	}
-	tickets, err := jira.New(jira.Config{
-		URL:       settings.jira.URL,
-		User:      settings.jira.User,
-		TokenPath: settings.jira.TokenPath,
-	})
-	if err != nil {
-		return nil, err
-	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:           modelStore,
 		Refresher:       deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
 		Launcher:        deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
-		Tickets:         tickets,
 		Screen:          server,
 		Directories:     fileDirectories{},
 		Chooser:         fzfChooser{runner: runner},

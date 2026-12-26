@@ -1,12 +1,10 @@
-// Package jira looks up and searches tickets in Jira Cloud.
+// Package jira searches tickets in Jira Cloud.
 //
-// A lookup calls "GET <base address>/rest/api/3/issue/<ID>". A search
-// calls "GET <base address>/rest/api/3/search/jql". The client signs in
-// with HTTP Basic auth. The user name is the account email and the
-// password is the API token. A scoped token needs the base address
+// A search calls "GET <base address>/rest/api/3/search/jql". The client
+// signs in with HTTP Basic auth. The user name is the account email and
+// the password is the API token. A scoped token needs the base address
 // "https://api.atlassian.com/ex/jira/<cloud ID>" and the scope
-// "read:jira-work". Jira answers 404 for an ID that does not exist and
-// for a ticket that the account may not see.
+// "read:jira-work".
 package jira
 
 import (
@@ -29,8 +27,6 @@ import (
 const RequestTimeout = 10 * time.Second
 
 const (
-	issuePath        = "/rest/api/3/issue/"
-	issueFields      = "summary,issuetype,priority,updated"
 	maxResponseBytes = 1 << 20
 	httpsScheme      = "https"
 	maxRedirects     = 10
@@ -63,7 +59,7 @@ type Config struct {
 	Transport http.RoundTripper
 }
 
-// Client looks up and searches tickets in Jira.
+// Client searches tickets in Jira.
 type Client struct {
 	baseURL   *url.URL
 	user      string
@@ -187,37 +183,6 @@ type keyed struct {
 
 type account struct {
 	ID string `json:"accountId"`
-}
-
-// Fetch returns the ticket without its creation time. The ID is the key as
-// Jira returns it. The error wraps model.ErrNotFound if Jira does not show
-// the ticket.
-func (c *Client) Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error) {
-	if !ticketIDPattern.MatchString(string(id)) {
-		return model.Ticket{}, fmt.Errorf("%w: %q", errBadTicketID, id)
-	}
-	token, err := c.readToken()
-	if err != nil {
-		return model.Ticket{}, err
-	}
-	response, err := c.get(ctx, token, issuePath+string(id), url.Values{"fields": {issueFields}})
-	if err != nil {
-		return model.Ticket{}, fmt.Errorf("look up %s in Jira: %w", id, err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode == http.StatusNotFound {
-		return model.Ticket{}, fmt.Errorf("ticket %q: %w. It does not exist in Jira, or the account may not see it", id, model.ErrNotFound)
-	}
-	var decoded issue
-	err = decodeResponse(response, &decoded)
-	if err != nil {
-		return model.Ticket{}, fmt.Errorf("look up %s: %w", id, err)
-	}
-	ticket, err := ticketFromIssue(decoded)
-	if err != nil {
-		return model.Ticket{}, fmt.Errorf("look up %s: %w", id, err)
-	}
-	return ticket, nil
 }
 
 func (c *Client) get(ctx context.Context, token, path string, query url.Values) (*http.Response, error) {

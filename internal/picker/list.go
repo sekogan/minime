@@ -439,7 +439,6 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 	shape := ticketListTable(names.projects, width)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
 	rows = append(rows, createCommandRows(l.commands, ticketID)...)
-	rows = append(rows, commandRow(updateTicketRowID(ticketID), "update from Jira"))
 	if len(sessions) == 0 {
 		rows = append(rows, commandRow(forgetTicketRowID(ticketID), "forget this ticket"))
 	}

@@ -101,23 +101,6 @@ func (l *fakeLauncher) StartPending(_ context.Context, id model.SessionID, now t
 	return instanceID, err
 }
 
-type fakeTickets struct {
-	t       *testing.T
-	store   *fakeStore
-	known   map[model.TicketID]model.Ticket
-	fetched []model.TicketID
-}
-
-func (f *fakeTickets) Fetch(_ context.Context, id model.TicketID) (model.Ticket, error) {
-	require.False(f.t, f.store.isUpdating, "Fetch runs inside an update of the store")
-	f.fetched = append(f.fetched, id)
-	ticket, ok := f.known[id]
-	if !ok {
-		return model.Ticket{}, fmt.Errorf("ticket %q: %w", id, model.ErrNotFound)
-	}
-	return ticket, nil
-}
-
 // fakeScreen fails to show a window with showErr if it is set.
 type fakeScreen struct {
 	t       *testing.T
@@ -260,7 +243,6 @@ type fixture struct {
 	store       *fakeStore
 	refresher   *fakeRefresher
 	launcher    *fakeLauncher
-	tickets     *fakeTickets
 	screen      *fakeScreen
 	directories *fakeDirectories
 	chooser     *fakeChooser
@@ -275,7 +257,6 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		store:       store,
 		refresher:   &fakeRefresher{},
 		launcher:    &fakeLauncher{store: store},
-		tickets:     &fakeTickets{t: t, store: store, known: map[model.TicketID]model.Ticket{}},
 		screen:      &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
 		directories: &fakeDirectories{missing: map[string]bool{}, failing: map[string]bool{}, links: map[string]string{}},
 		chooser:     &fakeChooser{t: t},
@@ -292,7 +273,6 @@ func (f fixture) parts() Parts {
 		Store:       f.store,
 		Refresher:   f.refresher,
 		Launcher:    f.launcher,
-		Tickets:     f.tickets,
 		Screen:      f.screen,
 		Directories: f.directories,
 		Chooser:     f.chooser,
@@ -773,7 +753,6 @@ func TestEnterOnATypedPathThatIsNotAnAbsoluteDirectoryIsAnError(t *testing.T) {
 		shown := f.openWithFailure(t, accept("", startFreeSessionRowID()), accept(query, ""))
 		require.Contains(t, shown, errBadDirectory.Error(), "%q", query)
 		require.Empty(t, f.launcher.starts, "%q", query)
-		require.Empty(t, f.tickets.fetched, "%q", query)
 	}
 }
 
@@ -910,49 +889,6 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 	require.True(t, ok)
 }
 
-func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task", Kind: model.TicketKindTask}
-	linked := session("linked", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
-	fresh := model.Ticket{ID: ticket.ID, Title: "Add export to JSON", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
-	f.tickets.known[ticket.ID] = fresh
-
-	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)), quit))
-	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-	stored, ok := f.store.tickets[ticket.ID]
-	require.True(t, ok)
-	require.Equal(t, fresh, stored)
-	require.Equal(t, ticket.ID, f.session(t, linked.ID).TicketID)
-	require.Len(t, f.laterRuns(), 3)
-	require.Equal(t, ticketList(ticket.ID, TicketsView), f.laterRuns()[2].menu)
-	require.Equal(t, ticketHeader(fresh), f.laterRuns()[2].header, "the header shows the new data")
-}
-
-func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-
-	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
-	require.Contains(t, shown, model.ErrNotFound.Error())
-	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-	require.Equal(t, ticket, f.store.tickets[ticket.ID])
-	require.Zero(t, f.store.writes)
-}
-
-func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	other := model.Ticket{ID: "PROJ-1189", Title: "Other", Type: "Bug"}
-	f := newFixture(t, []model.Ticket{ticket, other}, nil)
-	f.tickets.known[ticket.ID] = model.Ticket{ID: other.ID, Title: "Fresh other", Type: "Bug"}
-
-	require.Contains(t, f.openWithFailure(t, accept("update", updateTicketRowID(ticket.ID))), errUnexpectedTicket.Error())
-	require.Equal(t, []model.Ticket{ticket, other}, f.store.allTickets())
-	require.Zero(t, f.store.writes)
-}
-
 func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
@@ -960,7 +896,6 @@ func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 		for _, opening := range [][]Choice{nil, {switchMode}, {switchMode, accept("", ticketRowID(ticket.ID))}} {
 			f := newFixture(t, []model.Ticket{ticket}, nil)
 			require.Equal(t, "No row matches.", f.openWithFailure(t, append(slices.Clone(opening), accept(query, ""))...), "%q", query)
-			require.Empty(t, f.tickets.fetched, "%q", query)
 			require.Empty(t, f.launcher.starts, "%q", query)
 			require.Zero(t, f.store.writes, "%q", query)
 		}
@@ -969,7 +904,7 @@ func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-session:"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "directory:", "new-session:"} {
 		f := newFixture(t, nil, nil)
 		require.Contains(t, f.openWithFailure(t, accept("", row)), errBadRow.Error(), "%q", row)
 	}
@@ -1045,7 +980,6 @@ func TestEachLineOfThePreviewOfACommandIsWholeSentences(t *testing.T) {
 		startFreeSessionRowID():            "Choose a directory",
 		startTicketSessionRowID(ticket.ID): "Choose a directory",
 		forgetTicketRowID(ticket.ID):       string(ticket.ID),
-		updateTicketRowID(ticket.ID):       string(ticket.ID),
 	} {
 		lines := previewOf(t, f, row, testWidth)
 		require.Contains(t, lines[0], wanted, "%q", row)

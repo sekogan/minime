@@ -24,7 +24,6 @@ const (
 	startTicketSessionRow rowKind = "new-session"
 	sessionCommandRow     rowKind = "session-command"
 	forgetTicketRow       rowKind = "forget-ticket"
-	updateTicketRow       rowKind = "update-ticket"
 	directoryRow          rowKind = "directory"
 	kindSeparator                 = ":"
 	partSeparator                 = "/"
@@ -46,7 +45,7 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, updateTicketRow, directoryRow:
+	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, directoryRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
@@ -78,10 +77,6 @@ func startTicketSessionRowID(ticketID model.TicketID) RowID {
 
 func forgetTicketRowID(ticketID model.TicketID) RowID {
 	return newRowID(forgetTicketRow, string(ticketID))
-}
-
-func updateTicketRowID(ticketID model.TicketID) RowID {
-	return newRowID(updateTicketRow, string(ticketID))
 }
 
 func directoryRowID(dir string) RowID {

@@ -37,8 +37,6 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 			"The Jira watcher can add it again too, with a new session.",
 			"Keep the ticket to prevent this.",
 		}
-	case updateTicketRow:
-		lines = []string{fmt.Sprintf("Fetch the ticket %s from Jira again. Replace its title, type and priority in mm.", cleanLine(value))}
 	}
 	if err != nil {
 		return err

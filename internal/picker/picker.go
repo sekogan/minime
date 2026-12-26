@@ -45,14 +45,13 @@ const homePrefix = "~/"
 var ErrNotDirectory = errors.New("not a directory")
 
 var (
-	errNoRow            = errors.New("no row matches")
-	errBadChoice        = errors.New("bad choice from the menu")
-	errMissingPart      = errors.New("missing part of the picker")
-	ticketIDPattern     = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
-	errUnexpectedTicket = errors.New("unexpected ticket from the lookup")
-	errRelativeHome     = errors.New("the home directory is not an absolute path")
-	errBadDirectory     = errors.New("the text is not an absolute path or a path under ~/")
-	errBadMode          = errors.New("bad mode of the menu")
+	errNoRow        = errors.New("no row matches")
+	errBadChoice    = errors.New("bad choice from the menu")
+	errMissingPart  = errors.New("missing part of the picker")
+	ticketIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
+	errRelativeHome = errors.New("the home directory is not an absolute path")
+	errBadDirectory = errors.New("the text is not an absolute path or a path under ~/")
+	errBadMode      = errors.New("bad mode of the menu")
 )
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
@@ -80,9 +79,6 @@ type Store interface {
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
-	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
-	// not an error.
-	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	// RemoveTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
@@ -107,13 +103,6 @@ type Launcher interface {
 	// it. No limit of live sessions stops the start. For a session that
 	// has an instance it returns that instance.
 	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
-}
-
-// Tickets looks up tickets in Jira.
-type Tickets interface {
-	// Fetch returns the ticket. It returns an error that wraps
-	// model.ErrNotFound for an ID that Jira does not show.
-	Fetch(ctx context.Context, id model.TicketID) (model.Ticket, error)
 }
 
 // Key is a key that closes a menu.
@@ -340,7 +329,6 @@ type Picker struct {
 	store       Store
 	refresher   Refresher
 	launcher    Launcher
-	tickets     Tickets
 	screen      Screen
 	directories Directories
 	chooser     Chooser
@@ -352,7 +340,6 @@ type Parts struct {
 	Store       Store
 	Refresher   Refresher
 	Launcher    Launcher
-	Tickets     Tickets
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
@@ -371,7 +358,7 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		return nil, fmt.Errorf("%w: %q", errRelativeHome, homeDir)
 	}
 	if parts.Store == nil || parts.Refresher == nil || parts.Launcher == nil ||
-		parts.Tickets == nil || parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil {
+		parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil {
 		return nil, errMissingPart
 	}
 	return &Picker{
@@ -379,7 +366,6 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		store:       parts.Store,
 		refresher:   parts.Refresher,
 		launcher:    parts.Launcher,
-		tickets:     parts.Tickets,
 		screen:      parts.Screen,
 		directories: parts.Directories,
 		chooser:     parts.Chooser,
@@ -656,13 +642,6 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 			return Menu{}, false, err
 		}
 		return newListMenu(model.NoTicket, menu.Mode), false, nil
-	case updateTicketRow:
-		id := model.TicketID(value)
-		err = p.updateTicket(ctx, id)
-		if err != nil {
-			return Menu{}, false, err
-		}
-		return newListMenu(id, menu.Mode), false, nil
 	}
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
 }
@@ -749,15 +728,4 @@ func (p *Picker) typedDirectory(query string) (string, error) {
 		return p.directories.Resolve(filepath.Clean(query))
 	}
 	return "", fmt.Errorf("%w: %q", errBadDirectory, query)
-}
-
-func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
-	ticket, err := p.tickets.Fetch(ctx, id)
-	if err != nil {
-		return fmt.Errorf("look up the ticket %s: %w", id, err)
-	}
-	if ticket.ID != id {
-		return fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
-	}
-	return p.store.UpdateTicket(ctx, ticket)
 }

@@ -786,18 +786,17 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsCommands(t *testing.T) {
 	rows := printRows(t, f.list, ticketListOf(unreadTicket))
 	require.Equal(t, []RowID{
 		sessionRowID("asking-read"), sessionRowID("linked-unread"),
-		startTicketSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
+		startTicketSessionRowID(unreadTicket),
 	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
 	require.Contains(t, askingText, "prompt of asking-read")
 	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, ticketListOf(emptyTicket))
-	require.Equal(t, []RowID{startTicketSessionRowID(emptyTicket), updateTicketRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
+	require.Equal(t, []RowID{startTicketSessionRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
 		"only a ticket without sessions can be forgotten")
 
 	rows = printRows(t, f.list, ticketListOf(stoppedTicket))
-	require.Contains(t, rowIDs(rows), updateTicketRowID(stoppedTicket))
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
 	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testWidth, testNow)

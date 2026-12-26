@@ -197,16 +197,6 @@ func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
 	return nil
 }
 
-func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
-	stored, err := lookUp(s.tickets, ticket.ID)
-	if err != nil {
-		return err
-	}
-	s.writes++
-	s.tickets[ticket.ID] = stored.Update(ticket)
-	return s.check()
-}
-
 func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
 	_, err := lookUp(s.tickets, id)
 	if err != nil {
