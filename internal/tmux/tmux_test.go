@@ -229,6 +229,16 @@ func TestCommandArgumentsReachTheProgramUnchanged(t *testing.T) {
 	server.requireArgumentsArrive(testInstance, model.NoTicket, arguments)
 }
 
+func TestLongestInitialPromptReachesTheProgramUnchanged(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	line := "it's \"long\" $HOME `id` #S;\n"
+	prompt := strings.Repeat(line, model.MaxInitialPromptBytes/len(line)+1)[:model.MaxInitialPromptBytes]
+	for index, ticketID := range []model.TicketID{model.NoTicket, testTicket, testTicket} {
+		server.requireArgumentsArrive(model.InstanceID(fmt.Sprintf("long-%d", index)), ticketID, []string{prompt})
+	}
+}
+
 func TestCommandArgumentThatEndsInASeparatorReachesTheProgramUnchanged(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)

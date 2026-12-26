@@ -83,6 +83,14 @@ var commandTable = []command{
 		run:       runSessionPriority,
 	},
 	{
+		topic:      "session",
+		word:       "add",
+		arguments:  "FLAGS",
+		summary:    "Request a pending session. The flag --directory is required. The first message is required too. --prompt TEXT gives it, or --prompt-file PATH names a file with it. The path \"-\" is the standard input. The flags --key and --ticket are optional. Works inside the container of an instance.",
+		isPlumbing: true,
+		run:        runSessionAdd,
+	},
+	{
 		topic:      "ticket",
 		word:       "sync",
 		arguments:  "TICKET FLAGS",
