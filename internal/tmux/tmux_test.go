@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1475,4 +1477,20 @@ func TestRefreshStatusWithoutClientOrServerDoesNothing(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, startServer(t).RefreshStatus(testContext(t)))
 	require.NoError(t, newStoppedServer(t).RefreshStatus(testContext(t)))
+}
+
+func TestDeadlineEndsACallToAServerThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	serverPID, err := strconv.Atoi(server.tmux("display-message", "-p", "#{pid}"))
+	require.NoError(t, err)
+	require.NoError(t, syscall.Kill(serverPID, syscall.SIGSTOP))
+	defer func() { require.NoError(t, syscall.Kill(serverPID, syscall.SIGCONT)) }()
+	ctx, cancel := context.WithTimeout(testContext(t), 100*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	_, err = server.LiveInstances(ctx)
+	require.Error(t, err)
+	require.Less(t, time.Since(started), waitTimeout)
 }

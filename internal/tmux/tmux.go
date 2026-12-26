@@ -25,9 +25,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sekogan/minime/internal/model"
 )
+
+const killedClientOutputTimeout = 100 * time.Millisecond
 
 const (
 	tmuxProgram  = "tmux"
@@ -643,6 +646,7 @@ func (s *Server) runEscaped(ctx context.Context, args []string) (string, error) 
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
+	command.WaitDelay = killedClientOutputTimeout
 	err := command.Run()
 	if err != nil {
 		message := strings.TrimSpace(stderr.String())
