@@ -144,9 +144,9 @@ A session can be tied to a Jira ticket.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.
-- Inside a session, "/mm:ticket PROJ-1234" ties the session to
+- Inside a session, "/mm:link-ticket PROJ-1234" ties the session to
   the ticket.
-- Inside a session, "/mm:unticket" unties the session from its
+- Inside a session, "/mm:unlink-ticket" unties the session from its
   ticket.
 
 ## Watchers

@@ -6,11 +6,11 @@
 //   - ".claude-plugin/plugin.json", the manifest with the plugin name.
 //   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
 //     with the bridge directory inside the container.
-//   - "skills/ticket/SKILL.md", the skill "/mm:ticket". It runs
+//   - "skills/link-ticket/SKILL.md", the skill "/mm:link-ticket". It runs
 //     "mm session tie" with the ticket ID that the user typed.
-//   - "skills/unticket/SKILL.md", the skill "/mm:unticket". It runs
+//   - "skills/unlink-ticket/SKILL.md", the skill "/mm:unlink-ticket". It runs
 //     "mm session untie".
-//   - "skills/priority/SKILL.md", the skill "/mm:priority". It runs
+//   - "skills/set-priority/SKILL.md", the skill "/mm:set-priority". It runs
 //     "mm session priority" with the priority that the user typed.
 package plugin
 
