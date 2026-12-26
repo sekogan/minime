@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"flag"
 	"io/fs"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/launch"
+	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -43,5 +45,31 @@ func TestEveryPluginHookReportsToTheBridgeDirectoryOfTheContainer(t *testing.T) 
 				require.Equal(t, want, strings.Fields(hook.Command), event)
 			}
 		}
+	}
+}
+
+func TestSyncTicketSkillNamesEveryFlagAndEverySupportedValue(t *testing.T) {
+	t.Parallel()
+	content, err := fs.ReadFile(plugin.Files(), "skills/sync-ticket/SKILL.md")
+	require.NoError(t, err)
+	text := string(content)
+	require.Contains(t, text, "allowed-tools: Bash("+launch.ContainerBinaryPath+" ticket sync *)\n")
+	rows := map[string]string{}
+	for line := range strings.Lines(text) {
+		if name, ok := strings.CutPrefix(line, "| `--"); ok {
+			name, row, _ := strings.Cut(name, "`")
+			rows[name] = row
+		}
+	}
+	newTicketFlags().VisitAll(func(option *flag.Flag) {
+		require.Contains(t, rows, option.Name)
+		require.Contains(t, text, " --"+option.Name+" '", "the example has the flag")
+	})
+	require.Len(t, rows, len(requiredTicketFlags)+1)
+	for _, kind := range model.TicketKinds {
+		require.Contains(t, rows[kindFlag], `"`+string(kind)+`"`)
+	}
+	for _, priority := range model.Priorities {
+		require.Contains(t, rows[priorityFlag], `"`+string(priority)+`"`)
 	}
 }

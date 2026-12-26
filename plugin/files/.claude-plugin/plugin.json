@@ -1,5 +1,5 @@
 {
   "name": "mm",
   "displayName": "minime",
-  "description": "Reports the state of each session to minime. Links a session to a Jira ticket."
+  "description": "Connects Claude Code sessions to minime."
 }

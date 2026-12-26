@@ -140,12 +140,13 @@ func TestManifestNamesThePluginAfterTheCommand(t *testing.T) {
 	require.Equal(t, "minime", manifest["displayName"])
 }
 
-func TestEachSkillRunsItsSessionCommand(t *testing.T) {
+func TestEachSkillRunsItsCommand(t *testing.T) {
 	t.Parallel()
 	skills := map[string]string{
 		"link-ticket":   " session link-ticket $ARGUMENTS\n",
 		"unlink-ticket": " session unlink-ticket\n",
 		"set-priority":  " session priority $ARGUMENTS\n",
+		"sync-ticket":   "\n/usr/local/bin/mm ticket sync 'PROJ-1234' --title ",
 	}
 	for name, command := range skills {
 		content, err := fs.ReadFile(Files(), "skills/"+name+"/SKILL.md")

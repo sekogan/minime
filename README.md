@@ -148,6 +148,12 @@ A session can be linked to a Jira ticket.
   to the ticket.
 - Inside a session, "/mm:unlink-ticket" unlinks the session
   from its ticket.
+- Inside a session, "/mm:sync-ticket PROJ-1234" gives minime the current data
+  of the ticket. The agent fetches it with its own tools. So this works for
+  any tracker that the agent can read. minime adds the ticket or updates it
+  at its next refresh. It never replaces newer data with older data. The
+  skill does not link the session. The Jira watcher starts no session for a
+  ticket that you added this way.
 
 ## Watchers
 
