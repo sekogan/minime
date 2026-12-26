@@ -188,7 +188,7 @@ func TestRefreshAppliesEachNewLineOnce(t *testing.T) {
 	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
 	require.Equal(t, firstInstance, f.store.session(t, clearedSession).InstanceID)
 
-	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(5, clearedSession), PromptHead: "fix it"})
+	f.logs.append(firstInstance, model.PromptSubmittedEvent{EventHeader: header(5, clearedSession), PromptHead: "fix it"})
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
 	cleared := f.store.session(t, clearedSession)
 	require.Equal(t, model.StateWorking, cleared.State)
@@ -202,7 +202,7 @@ func TestLogOfAnInstanceThatLostItsSessionChangesNoLiveSession(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
 	f.logs.append(firstInstance, model.SessionStartedEvent{EventHeader: header(1, secondSession), Source: model.StartSourceResume})
-	f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(2, secondSession), PromptHead: "not applied"})
+	f.logs.append(secondInstance, model.PromptSubmittedEvent{EventHeader: header(2, secondSession), PromptHead: "not applied"})
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
 	require.Equal(t, model.Instance{ID: secondInstance, LogOffset: 1}, f.store.instance(t, secondInstance))
@@ -216,7 +216,7 @@ func TestSessionWithoutLiveInstanceBecomesStopped(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(1, secondSession), PromptHead: "last words"})
+	f.logs.append(secondInstance, model.PromptSubmittedEvent{EventHeader: header(1, secondSession), PromptHead: "last words"})
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	stopped := f.store.session(t, secondSession)
@@ -332,7 +332,7 @@ func TestBridgeWithoutLiveInstanceIsRemoved(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(orphanInstance, model.WorkStartedEvent{EventHeader: header(1, secondSession)})
+	f.logs.append(orphanInstance, model.PromptSubmittedEvent{EventHeader: header(1, secondSession)})
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.ElementsMatch(t, []model.InstanceID{secondInstance, orphanInstance}, f.logs.removed)
@@ -490,7 +490,7 @@ func TestUnreadableLogWithoutPaneFailsOnlyOnce(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
 	f.logs.badLog[firstInstance] = true
-	f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(1, secondSession), PromptHead: "fix it"})
+	f.logs.append(secondInstance, model.PromptSubmittedEvent{EventHeader: header(1, secondSession), PromptHead: "fix it"})
 
 	err := f.tracker.Refresh(context.Background(), at(2))
 	require.ErrorIs(t, err, errInjected)
@@ -522,11 +522,11 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 				f.startSession(t, firstSession, firstInstance)
 				f.startSession(t, secondSession, secondInstance)
 				f.logs.append(firstInstance,
-					model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "before"},
+					model.PromptSubmittedEvent{EventHeader: header(1, firstSession), PromptHead: "before"},
 					test.line,
-					model.WorkStartedEvent{EventHeader: header(3, firstSession), SessionName: "after"},
+					model.PromptSubmittedEvent{EventHeader: header(3, firstSession), SessionName: "after"},
 				)
-				f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(4, secondSession), PromptHead: "other log"})
+				f.logs.append(secondInstance, model.PromptSubmittedEvent{EventHeader: header(4, secondSession), PromptHead: "other log"})
 
 				require.NoError(t, f.tracker.Refresh(context.Background(), at(5)))
 				require.Equal(t, "before", f.store.session(t, firstSession).PromptHead)
@@ -565,7 +565,7 @@ func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.logs.append(firstInstance,
-		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
+		model.PromptSubmittedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
 		model.SessionStartedEvent{EventHeader: header(2, clearedSession), Source: model.StartSourceClear},
 	)
 	f.store.sessionErr = errInjected
@@ -677,7 +677,7 @@ func TestMarkSeenReportsWhetherTheSessionWasUnread(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.panes.visible[firstInstance] = true
 	f.logs.append(firstInstance,
-		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
+		model.PromptSubmittedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
 		model.TurnEndedEvent{EventHeader: header(2, firstSession), ResponseTail: "Done."},
 	)
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
@@ -717,7 +717,7 @@ func TestPendingInstancesNameTheLogsThatTheNextRefreshReads(t *testing.T) {
 	f.startSession(t, secondSession, secondInstance)
 	f.logs.logless[secondInstance] = true
 	f.logs.bridges[orphanInstance] = []model.SessionEvent{
-		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "not read"},
+		model.PromptSubmittedEvent{EventHeader: header(1, firstSession), PromptHead: "not read"},
 	}
 	ctx := context.Background()
 
@@ -725,7 +725,7 @@ func TestPendingInstancesNameTheLogsThatTheNextRefreshReads(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, pending, "a log without new lines, a missing log and a bridge without a session")
 
-	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(2, firstSession), PromptHead: "fix it"})
+	f.logs.append(firstInstance, model.PromptSubmittedEvent{EventHeader: header(2, firstSession), PromptHead: "fix it"})
 	pending, err = f.tracker.PendingInstances(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []model.InstanceID{firstInstance}, pending)

@@ -10,7 +10,9 @@
 //   - Every line has "time" (RFC 3339), "session" (the session ID) and
 //     "event" (the kind of the line).
 //   - "start" has "source" as Claude Code names it, and "name" if set.
-//   - "working" has "prompt" and "name", each only if set.
+//   - "prompt" says that the main agent got a prompt. It has "prompt" if
+//     set. This is the start of the prompt. It has "name" if set. An old
+//     line has the event "working" instead.
 //   - "dialog" has "tool", the tool that opened the dialog. It has
 //     "agent", the ID of the subagent that asked, if a subagent asked.
 //   - "dialog-end" says that the user answered a dialog. It has "agent"
@@ -65,7 +67,8 @@ import (
 
 const (
 	eventStart           = "start"
-	eventWorking         = "working"
+	eventPrompt          = "prompt"
+	oldEventPrompt       = "working"
 	eventDialog          = "dialog"
 	eventDialogEnd       = "dialog-end"
 	eventTurnEnd         = "turn-end"
@@ -134,8 +137,8 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Source = typed.Source
 			encoded.Name = typed.SessionName
 		})
-	case model.WorkStartedEvent:
-		return newLine(typed.EventHeader, eventWorking, func(encoded *line) {
+	case model.PromptSubmittedEvent:
+		return newLine(typed.EventHeader, eventPrompt, func(encoded *line) {
 			encoded.Name = typed.SessionName
 			encoded.Prompt = typed.PromptHead
 		})
@@ -245,8 +248,8 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: no source in a %q line", errBadLine, decoded.Event)
 		}
 		return model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}, nil
-	case eventWorking:
-		return model.WorkStartedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
+	case eventPrompt, oldEventPrompt:
+		return model.PromptSubmittedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
 	case eventDialog:
 		if decoded.Tool == "" {
 			return nil, fmt.Errorf("%w: no tool in a %q line", errBadLine, decoded.Event)

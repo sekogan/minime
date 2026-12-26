@@ -140,7 +140,7 @@ func checkEvent(event SessionEvent, now time.Time) error {
 		return fmt.Errorf("%w: %w: session ID", ErrInvalidEvent, ErrMissingInput)
 	}
 	switch typed := event.(type) {
-	case SessionStartedEvent, WorkStartedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
+	case SessionStartedEvent, PromptSubmittedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
 	case TicketLinkedEvent:
 		return checkTicket(typed.Ticket, typed.Ticket.Validate, now)
@@ -173,7 +173,7 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 	switch typed := event.(type) {
 	case SessionStartedEvent:
 		session.setNameIfSet(typed.SessionName)
-	case WorkStartedEvent:
+	case PromptSubmittedEvent:
 		session.setNameIfSet(typed.SessionName)
 		if session.PromptHead == "" && !isClaudeCodePrompt(typed.PromptHead) {
 			session.PromptHead = typed.PromptHead
@@ -225,7 +225,7 @@ func returningSession(instanceID InstanceID, event SessionEvent, sessionByID fun
 
 func (s *Session) applyState(event SessionEvent) {
 	switch typed := event.(type) {
-	case WorkStartedEvent:
+	case PromptSubmittedEvent:
 		s.setState(StateWorking, typed.Time)
 	case DialogOpenedEvent:
 		s.openDialog(typed.Time)

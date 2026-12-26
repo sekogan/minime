@@ -141,7 +141,7 @@ func TestStartLineCarriesTheSessionTitle(t *testing.T) {
 	require.Equal(t, hookField(t, readHookInput(t, "session-start-named"), "session_title"), line["name"])
 }
 
-func TestWorkingLineForEveryPrompt(t *testing.T) {
+func TestPromptLineForEveryPrompt(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
 		"user-prompt-submit-typed",
@@ -152,7 +152,7 @@ func TestWorkingLineForEveryPrompt(t *testing.T) {
 		log := newReportedLog(t)
 		log.report(t, name, 1)
 		prompt := hookField(t, readHookInput(t, name), "prompt").(string)
-		line, _ := log.onlyLine(t, eventWorking)
+		line, _ := log.onlyLine(t, eventPrompt)
 		head, ok := line["prompt"].(string)
 		require.True(t, ok, name)
 		require.NotEmpty(t, head, name)
@@ -166,8 +166,8 @@ func TestPromptHeadIsTheFirstLineCutShort(t *testing.T) {
 	log := newReportedLog(t)
 	log.report(t, "user-prompt-submit-long", 1)
 	prompt := hookField(t, readHookInput(t, "user-prompt-submit-long"), "prompt").(string)
-	_, event := log.onlyLine(t, eventWorking)
-	head := event.(model.WorkStartedEvent).PromptHead
+	_, event := log.onlyLine(t, eventPrompt)
+	head := event.(model.PromptSubmittedEvent).PromptHead
 	require.NotContains(t, head, "\n")
 	require.LessOrEqual(t, utf8.RuneCountInString(head), maxPromptHeadRunes)
 	require.NotEmpty(t, head)
@@ -183,11 +183,11 @@ func TestPromptHeadCutsWholeCharacters(t *testing.T) {
 	require.Equal(t, maxPromptHeadRunes, utf8.RuneCountInString(head))
 }
 
-func TestWorkingLineCarriesTheSessionTitle(t *testing.T) {
+func TestPromptLineCarriesTheSessionTitle(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
 	log.report(t, "user-prompt-submit-named", 1)
-	line, _ := log.onlyLine(t, eventWorking)
+	line, _ := log.onlyLine(t, eventPrompt)
 	require.Equal(t, hookField(t, readHookInput(t, "user-prompt-submit-named"), "session_title"), line["name"])
 }
 

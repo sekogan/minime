@@ -36,10 +36,9 @@ type SessionStartedEvent struct {
 	SessionName string
 }
 
-// WorkStartedEvent says that the agent works. Either the user sent a
-// prompt, or a turn goes on after a dialog. PromptHead is empty in the
-// second case.
-type WorkStartedEvent struct {
+// PromptSubmittedEvent says that the main agent got a prompt and works on
+// it. The user or Claude Code sent the prompt.
+type PromptSubmittedEvent struct {
 	EventHeader
 	SessionName string
 	PromptHead  string

@@ -31,7 +31,7 @@ func header(minute int) model.EventHeader {
 func oneEventOfEachType() []model.SessionEvent {
 	return []model.SessionEvent{
 		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
-		model.WorkStartedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
+		model.PromptSubmittedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
 		model.DialogOpenedEvent{EventHeader: header(3), Tool: "AskUserQuestion"},
 		model.DialogOpenedEvent{EventHeader: header(3), Tool: "Bash", AgentID: "a297f25adbc9bb043"},
 		model.DialogClosedEvent{EventHeader: header(3), AgentID: "a297f25adbc9bb043"},
@@ -188,6 +188,14 @@ func TestOldEventNamesLinkAndUnlinkATicket(t *testing.T) {
 	unlinked, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"untie"}`))
 	require.NoError(t, err)
 	require.IsType(t, model.TicketUnlinkedEvent{}, unlinked)
+}
+
+func TestOldWorkingLineIsAPrompt(t *testing.T) {
+	t.Parallel()
+	prompt, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"working","name":"a name","prompt":"fix it"}`))
+	require.NoError(t, err)
+	require.Equal(t, "fix it", prompt.(model.PromptSubmittedEvent).PromptHead)
+	require.Equal(t, "a name", prompt.(model.PromptSubmittedEvent).SessionName)
 }
 
 func TestLinkTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {

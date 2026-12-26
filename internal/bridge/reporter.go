@@ -148,7 +148,7 @@ func (r *Reporter) eventFromHook(input hookInput, header model.EventHeader) (mod
 		if input.Prompt == nil {
 			return nil, false, fmt.Errorf("%w: no prompt", errBadHookInput)
 		}
-		return model.WorkStartedEvent{
+		return model.PromptSubmittedEvent{
 			EventHeader: header,
 			SessionName: input.SessionTitle,
 			PromptHead:  promptHead(*input.Prompt),
