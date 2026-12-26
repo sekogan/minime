@@ -293,13 +293,13 @@ type List struct {
 	directories Directories
 	homeDir     string
 	masks       []ProjectMask
-	prompts     []SessionPrompt
+	commands    []SessionCommand
 }
 
 // NewList returns a list. The first mask that matches a work directory
-// gives the project name. Each session prompt adds a row to a ticket list.
-func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, prompts []SessionPrompt) *List {
-	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, prompts: prompts}
+// gives the project name. Each session command adds a row to a ticket list.
+func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, commands []SessionCommand) *List {
+	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, commands: commands}
 }
 
 // row is one line of a list before it is sorted.
@@ -430,8 +430,8 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 	}
 	shape := ticketListTable(names.projects, width)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
-	for _, prompt := range l.prompts {
-		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, prompt.name), "create a new session: "+cleanLine(prompt.name)+"..."))
+	for _, command := range l.commands {
+		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
 	}
 	rows = append(rows, actionRow(startTicketSessionRowID(ticketID), "create a new session..."))
 	rows = append(rows, actionRow(updateTicketRowID(ticketID), "update from Jira"))

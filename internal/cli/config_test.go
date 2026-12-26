@@ -120,15 +120,15 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 	want, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
-	require.Empty(t, parsed.sessionPrompts)
+	require.Empty(t, parsed.sessionCommands)
 	require.Nil(t, parsed.watchers)
 }
 
-func TestExampleConfigSamplePromptsAreValid(t *testing.T) {
+func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	t.Parallel()
 	text := uncommentBlock(t, string(exampleConfig), "jira")
 	text = uncommentBlock(t, text, ticketSessionPromptKey)
-	require.Equal(t, []string{"develop", "review"}, promptNames(mustParseConfig(t, text).sessionPrompts))
+	require.Equal(t, []string{"develop", "review"}, commandNames(mustParseConfig(t, text).sessionCommands))
 }
 
 func TestExampleConfigSampleWatchersAreValid(t *testing.T) {

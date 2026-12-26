@@ -58,13 +58,13 @@ type pickerSettings struct {
 	pluginVersionsDir string
 	launch            launch.Config
 	tmuxServer        tmux.ServerName
-	prompts           []picker.SessionPrompt
+	sessionCommands   []picker.SessionCommand
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
 }
 
 // readPickerSettings also checks the project masks and the session
-// prompts. The rows command needs them, but fzf hides the error text of
+// commands. The rows command needs them, but fzf hides the error text of
 // that command. So a bad value stops the picker before its first menu.
 // programPath is the path of the running "mm".
 func readPickerSettings(lookupEnv func(string) (string, bool), programPath string) (pickerSettings, error) {
@@ -91,9 +91,9 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 			JiraURL:         settings.jira.URL,
 			JiraUser:        settings.jira.User,
 		},
-		tmuxServer: settings.tmuxServer,
-		prompts:    settings.sessionPrompts,
-		watchers:   settings.watchers,
+		tmuxServer:      settings.tmuxServer,
+		sessionCommands: settings.sessionCommands,
+		watchers:        settings.watchers,
 	}, nil
 }
 
@@ -227,7 +227,7 @@ func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
 	server := tmux.New(settings.tmuxServer)
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}
-	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionPrompts))
+	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionCommands))
 }
 
 // fileDirectories looks at the directories of the file system.
@@ -277,14 +277,14 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 		return nil, err
 	}
 	return picker.New(settings.homeDir, picker.Parts{
-		Store:          modelStore,
-		Refresher:      deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
-		Launcher:       deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
-		Tickets:        tickets,
-		Screen:         server,
-		Directories:    fileDirectories{},
-		Chooser:        fzfChooser{runner: runner},
-		SessionPrompts: settings.prompts,
+		Store:           modelStore,
+		Refresher:       deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
+		Launcher:        deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
+		Tickets:         tickets,
+		Screen:          server,
+		Directories:     fileDirectories{},
+		Chooser:         fzfChooser{runner: runner},
+		SessionCommands: settings.sessionCommands,
 	})
 }
 

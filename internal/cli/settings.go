@@ -69,10 +69,10 @@ var (
 
 // config holds the checked settings of the config file.
 type config struct {
-	jira           jiraConfig
-	tmuxServer     tmux.ServerName
-	projectMasks   []picker.ProjectMask
-	sessionPrompts []picker.SessionPrompt
+	jira            jiraConfig
+	tmuxServer      tmux.ServerName
+	projectMasks    []picker.ProjectMask
+	sessionCommands []picker.SessionCommand
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
 }
@@ -83,8 +83,8 @@ type configDocument struct {
 	Jira jiraConfig `yaml:"jira"`
 	Tmux tmuxConfig `yaml:"tmux"`
 	// ProjectMasks is nil if the key is absent or null.
-	ProjectMasks         *[]string             `yaml:"project-masks"`
-	TicketSessionPrompts []sessionPromptConfig `yaml:"ticket-session-prompts"`
+	ProjectMasks         *[]string              `yaml:"project-masks"`
+	TicketSessionPrompts []sessionCommandConfig `yaml:"ticket-session-prompts"`
 	// Watchers is nil if the key is absent or null.
 	Watchers *watchersConfig `yaml:"watchers"`
 }
@@ -102,8 +102,8 @@ type tmuxConfig struct {
 	Server *string `yaml:"server"`
 }
 
-// sessionPromptConfig is one session prompt of the config file.
-type sessionPromptConfig struct {
+// sessionCommandConfig is one session command of the config file.
+type sessionCommandConfig struct {
 	Name   string `yaml:"name"`
 	Prompt string `yaml:"prompt"`
 }
@@ -240,7 +240,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	prompts, err := parseSessionPrompts(document.TicketSessionPrompts)
+	commands, err := parseSessionCommands(document.TicketSessionPrompts)
 	if err != nil {
 		return config{}, err
 	}
@@ -248,7 +248,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	return config{jira: jira, tmuxServer: tmuxServer, projectMasks: masks, sessionPrompts: prompts, watchers: watchers}, nil
+	return config{jira: jira, tmuxServer: tmuxServer, projectMasks: masks, sessionCommands: commands, watchers: watchers}, nil
 }
 
 func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {
@@ -262,15 +262,15 @@ func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {
 	return masks, nil
 }
 
-func parseSessionPrompts(entries []sessionPromptConfig) ([]picker.SessionPrompt, error) {
-	pairs := make([]picker.SessionPromptEntry, 0, len(entries))
+func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionCommand, error) {
+	commandEntries := make([]picker.SessionCommandEntry, 0, len(entries))
 	for _, entry := range entries {
-		pairs = append(pairs, picker.SessionPromptEntry{Name: entry.Name, Text: entry.Prompt})
+		commandEntries = append(commandEntries, picker.SessionCommandEntry(entry))
 	}
-	prompts, err := picker.NewSessionPrompts(pairs)
-	var bad *picker.BadSessionPromptError
+	commands, err := picker.NewSessionCommands(commandEntries)
+	var bad *picker.BadSessionCommandError
 	if errors.As(err, &bad) {
 		return nil, fmt.Errorf("%s[%d]: %w", ticketSessionPromptKey, bad.Index, bad.Err)
 	}
-	return prompts, err
+	return commands, err
 }

@@ -302,7 +302,7 @@ type Picker struct {
 	screen      Screen
 	directories Directories
 	chooser     Chooser
-	prompts     []SessionPrompt
+	commands    []SessionCommand
 }
 
 // Parts are the parts that a picker works with.
@@ -314,13 +314,13 @@ type Parts struct {
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
-	// SessionPrompts are the session prompts of the ticket lists. The
+	// SessionCommands are the session commands of the ticket lists. The
 	// list can be empty.
-	SessionPrompts []SessionPrompt
+	SessionCommands []SessionCommand
 }
 
 // New returns a picker. homeDir must be absolute. All parts except the
-// session prompts are required.
+// session commands are required.
 func New(homeDir string, parts Parts) (*Picker, error) {
 	if homeDir == "" {
 		return nil, fmt.Errorf("%w: home directory", model.ErrMissingInput)
@@ -341,7 +341,7 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		screen:      parts.Screen,
 		directories: parts.Directories,
 		chooser:     parts.Chooser,
-		prompts:     parts.SessionPrompts,
+		commands:    parts.SessionCommands,
 	}, nil
 }
 
@@ -512,11 +512,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	case startFreeSessionRow, startTicketSessionRow:
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case startPromptedSessionRow:
-		ticketID, prompt, err := findPrompt(p.prompts, value)
+		ticketID, command, err := findCommand(p.commands, value)
 		if err != nil {
 			return Menu{}, false, err
 		}
-		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: prompt.textFor(ticketID)}, false, nil
+		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID)}, false, nil
 	case directoryRow:
 		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
 	case forgetTicketRow:

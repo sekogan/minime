@@ -144,7 +144,7 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 }
 
 func (l *List) promptedPreview(value string) ([]string, error) {
-	ticketID, prompt, err := findPrompt(l.prompts, value)
+	ticketID, command, err := findCommand(l.commands, value)
 	if err != nil {
 		return nil, err
 	}
@@ -152,5 +152,5 @@ func (l *List) promptedPreview(value string) ([]string, error) {
 		fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there with this first message:", cleanLine(string(ticketID))),
 		"",
 	}
-	return append(lines, strings.Split(cleanText(prompt.textFor(ticketID)), "\n")...), nil
+	return append(lines, strings.Split(cleanText(command.promptFor(ticketID)), "\n")...), nil
 }

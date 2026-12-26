@@ -90,16 +90,16 @@ func directoryRowID(dir string) RowID {
 
 // A ticket ID never holds partSeparator. So the first one in the value
 // ends the ticket ID.
-func startPromptedSessionRowID(ticketID model.TicketID, prompt string) RowID {
-	return newRowID(startPromptedSessionRow, string(ticketID)+partSeparator+prompt)
+func startPromptedSessionRowID(ticketID model.TicketID, name string) RowID {
+	return newRowID(startPromptedSessionRow, string(ticketID)+partSeparator+name)
 }
 
 // parsePromptedValue takes the value of a row of the kind
 // startPromptedSessionRow.
 func parsePromptedValue(value string) (model.TicketID, string, error) {
-	ticket, prompt, found := strings.Cut(value, partSeparator)
-	if !found || !ticketIDPattern.MatchString(ticket) || prompt == "" {
-		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID, %q and a prompt name", errBadRow, value, partSeparator)
+	ticket, name, found := strings.Cut(value, partSeparator)
+	if !found || !ticketIDPattern.MatchString(ticket) || name == "" {
+		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID, %q and a command name", errBadRow, value, partSeparator)
 	}
-	return model.TicketID(ticket), prompt, nil
+	return model.TicketID(ticket), name, nil
 }

@@ -59,10 +59,10 @@ func mustParseConfig(t *testing.T, text string) config {
 	return parsed
 }
 
-func promptNames(prompts []picker.SessionPrompt) []string {
-	names := make([]string, 0, len(prompts))
-	for _, prompt := range prompts {
-		names = append(names, prompt.Name())
+func commandNames(commands []picker.SessionCommand) []string {
+	names := make([]string, 0, len(commands))
+	for _, command := range commands {
+		names = append(names, command.Name())
 	}
 	return names
 }
@@ -147,12 +147,12 @@ ticket-session-prompts:
 	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
 	require.NoError(t, err)
 	require.Equal(t, masks, parsed.projectMasks)
-	prompts, err := picker.NewSessionPrompts([]picker.SessionPromptEntry{
-		{Name: "review", Text: "Review {ticket}.\n"},
-		{Name: "develop", Text: "/start-ticket-dev {ticket};"},
+	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
+		{Name: "review", Prompt: "Review {ticket}.\n"},
+		{Name: "develop", Prompt: "/start-ticket-dev {ticket};"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, prompts, parsed.sessionPrompts, "the list order is the order of the prompts")
+	require.Equal(t, commands, parsed.sessionCommands, "the list order is the order of the commands")
 }
 
 func TestTokenPathExpandsOnlyTheHomePrefix(t *testing.T) {
@@ -232,7 +232,7 @@ func TestOptionalKeysHaveTheirDefaults(t *testing.T) {
 	for _, content := range []string{jiraConfigText, jiraConfigText + "project-masks:\n"} {
 		parsed := mustParseConfig(t, content)
 		require.Equal(t, defaults, parsed.projectMasks, "%q", content)
-		require.Empty(t, parsed.sessionPrompts, "%q", content)
+		require.Empty(t, parsed.sessionCommands, "%q", content)
 	}
 	require.Empty(t, mustParseConfig(t, jiraConfigText+"project-masks: []\n").projectMasks, "an empty list gives no masks")
 }
@@ -253,7 +253,7 @@ func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
 	}
 }
 
-func TestBadSessionPromptNamesItsItem(t *testing.T) {
+func TestBadSessionCommandNamesItsItem(t *testing.T) {
 	t.Parallel()
 	for _, item := range []string{
 		"  - name: develop\n",
@@ -279,7 +279,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
-	require.Equal(t, []string{"develop"}, promptNames(settings.prompts))
+	require.Equal(t, []string{"develop"}, commandNames(settings.sessionCommands))
 }
 
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {
