@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // SessionID is the ID of a Claude Code session.
@@ -16,6 +17,25 @@ type SessionID string
 
 // TicketID is the ID of a ticket in its tracker.
 type TicketID string
+
+// ParseTicketID returns the ID that a user or an agent wrote. It removes the
+// spaces at both ends. Blank text is an error that wraps ErrMissingInput. An
+// invisible character is an error that wraps ErrInvalidTicketID. The Unicode
+// classes Cc, Cf, Zl and Zp hold the invisible characters.
+func ParseTicketID(text string) (TicketID, error) {
+	id := strings.TrimSpace(text)
+	if id == "" {
+		return NoTicket, fmt.Errorf("%w: ticket ID", ErrMissingInput)
+	}
+	if strings.ContainsFunc(id, isInvisible) {
+		return NoTicket, fmt.Errorf("%w %q: it holds an invisible character", ErrInvalidTicketID, id)
+	}
+	return TicketID(id), nil
+}
+
+func isInvisible(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
 
 // InstanceID names one running Claude Code and its window.
 type InstanceID string
@@ -286,12 +306,15 @@ var (
 	ErrMissingInput      = errors.New("missing input")
 	ErrInvalidInstance   = errors.New("invalid instance")
 	ErrInvalidSession    = errors.New("invalid session")
+	ErrInvalidTicketID   = errors.New("invalid ticket ID")
 	ErrUnknownTicketKind = errors.New("unknown ticket kind")
 	ErrUnknownPriority   = errors.New("unknown priority")
 	ErrFutureTime        = errors.New("the time is in the future")
 	ErrSessionLimit      = errors.New("session limit reached")
 )
 
+// Validate also accepts an ID that ParseTicketID refuses or changes. An older
+// version could store such an ID.
 func (t Ticket) Validate() error {
 	if t.ID == NoTicket {
 		return fmt.Errorf("%w: ticket ID", ErrMissingInput)

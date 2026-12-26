@@ -512,3 +512,41 @@ func TestOnlyThePriorityOfACompleteTicketCanBeMissing(t *testing.T) {
 		require.ErrorIs(t, ticket.ValidateComplete(), test.want, name)
 	}
 }
+
+func TestParseTicketIDRemovesOuterSpacesAndKeepsAnyOtherText(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]TicketID{
+		"PROJ-1234":          "PROJ-1234",
+		" \tPROJ-1234\r\n":   "PROJ-1234",
+		"PROJ-1234\u2028":    "PROJ-1234",
+		"proj-1234":          "proj-1234",
+		"group/project#5":    "group/project#5",
+		" a  b ":             "a  b",
+		"a{b}":               "a{b}",
+		"\u00a0\u0451\u3000": "\u0451",
+	} {
+		id, err := ParseTicketID(text)
+		require.NoError(t, err, "%q", text)
+		require.Equal(t, want, id, "%q", text)
+	}
+}
+
+func TestParseTicketIDRefusesBlankTextAndInvisibleCharacters(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"", " ", "\t\n"} {
+		_, err := ParseTicketID(text)
+		require.ErrorIs(t, err, ErrMissingInput, "%q", text)
+	}
+	for _, text := range []string{
+		"PROJ-1\nPROJ-2", "a\tb", "PROJ-1\x1b[31m", "\x00", "a\x7f", "a\u0085b",
+		"PROJ-1\u200b", "\ufeffPROJ-1", "PROJ\u2028-1", "PROJ\u2029-1",
+	} {
+		_, err := ParseTicketID(text)
+		require.ErrorIs(t, err, ErrInvalidTicketID, "%q", text)
+	}
+}
+
+func TestStoredTicketWithAnIDThatParseTicketIDRefusesStaysValid(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, Ticket{ID: "a\nb"}.Validate())
+}

@@ -335,7 +335,7 @@ func TestHookWithoutEventWritesNoLine(t *testing.T) {
 
 func TestLinkTicketWritesOnlyTheTicketID(t *testing.T) {
 	t.Parallel()
-	for _, ticketID := range []model.TicketID{"PROJ-1234", "group/project#5", " a b\n", `it's "x"`} {
+	for _, ticketID := range []model.TicketID{"PROJ-1234", "group/project#5", "a b", `it's "x"`} {
 		log := newReportedLog(t)
 		require.NoError(t, log.reporter.LinkTicket(testSession, ticketID, at(1)))
 		line, event := log.onlyLine(t, eventLinkTicket)

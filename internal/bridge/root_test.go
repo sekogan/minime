@@ -188,6 +188,38 @@ func TestSyncTicketLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testin
 	}
 }
 
+func TestTicketIDOfALineIsCheckedOnTheHost(t *testing.T) {
+	t.Parallel()
+	const link = `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"ID"}`
+	const sync = `{"time":"2026-12-10T10:31:07Z","session":"s","event":"sync-ticket","ticket":"ID","title":"t","type":"Bug","kind":"bug","created":"2026-12-01T00:00:00Z","updated":"2026-12-02T00:00:00Z"}`
+	for _, text := range []string{link, sync} {
+		root, path := newBridgeDir(t)
+		for _, id := range []string{` `, `PROJ-1\nPROJ-2`, `PROJ-1\u001b[31m`, ` PROJ-1\t`} {
+			appendText(t, path, []byte(strings.Replace(text, `"ID"`, `"`+id+`"`, 1)+"\n"))
+		}
+		events, badLines, next, err := root.Events(testInstance, 0)
+		require.NoError(t, err)
+		require.Equal(t, logSize(t, path), next)
+		require.Len(t, badLines, 3)
+		require.ErrorIs(t, badLines[0], model.ErrMissingInput)
+		for _, badLine := range badLines {
+			require.ErrorIs(t, badLine, errBadLine)
+		}
+		for _, badLine := range badLines[1:] {
+			require.ErrorIs(t, badLine, model.ErrInvalidTicketID)
+		}
+		require.Len(t, events, 1, "a bad line does not hide the lines after it")
+		switch event := events[0].(type) {
+		case model.TicketLinkedEvent:
+			require.Equal(t, model.TicketID("PROJ-1"), event.TicketID)
+		case model.TicketSyncedEvent:
+			require.Equal(t, model.TicketID("PROJ-1"), event.Ticket.ID)
+		default:
+			require.Fail(t, "unexpected event", "%T", event)
+		}
+	}
+}
+
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {
 	t.Parallel()
 	root, path := newBridgeDir(t)

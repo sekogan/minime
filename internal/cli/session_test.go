@@ -63,7 +63,7 @@ func (f linkFixture) events(t *testing.T) []model.SessionEvent {
 
 func TestLinkTicketRecordsEachCharacterOfTheID(t *testing.T) {
 	t.Parallel()
-	for _, id := range []string{linkKey, "proj-1234", "group/project#5", " a b ", "50%", "-7", "--title", "\u0451"} {
+	for _, id := range []string{linkKey, "proj-1234", "group/project#5", "a b", "50%", "-7", "--title", "\u0451"} {
 		f := newLinkFixture(t)
 		var output bytes.Buffer
 		require.NoError(t, linkTicket(&output, linkSessionID, f.bridgeDir, id, time.Now()))
@@ -77,6 +77,15 @@ func TestLinkTicketRecordsEachCharacterOfTheID(t *testing.T) {
 		require.Equal(t, linkSessionID, linked.SessionID)
 		require.Equal(t, model.TicketID(id), linked.TicketID)
 	}
+}
+
+func TestLinkTicketChecksTheTicketID(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	require.ErrorIs(t, linkTicket(&bytes.Buffer{}, linkSessionID, f.bridgeDir, "PROJ-1\x1b[31m", time.Now()), model.ErrInvalidTicketID)
+	require.Len(t, f.events(t), 1)
+	require.NoError(t, linkTicket(&bytes.Buffer{}, linkSessionID, f.bridgeDir, " PROJ-1\n", time.Now()))
+	require.Equal(t, model.TicketID("PROJ-1"), f.events(t)[1].(model.TicketLinkedEvent).TicketID)
 }
 
 func TestLinkTicketNeedsOneTicketID(t *testing.T) {

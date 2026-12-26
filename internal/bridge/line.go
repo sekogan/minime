@@ -22,6 +22,9 @@
 //     first. Each message has "role" and "text". "role" is "user" or
 //     "assistant". The text of all messages is at most 4 KiB of UTF-8. The
 //     oldest message can miss its start.
+//   - A ticket ID is any text that is not blank. The host removes the
+//     spaces at both ends. The ID has no invisible character. The Unicode
+//     classes Cc, Cf, Zl and Zp hold the invisible characters.
 //   - "link-ticket" links the session to a ticket. It has "ticket", the
 //     ticket ID. The host skips the line if it does not hold the ticket.
 //   - "sync-ticket" carries the data of any ticket. It does not link the
@@ -258,13 +261,18 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		}
 		return model.TurnEndedEvent{EventHeader: header, TranscriptTail: transcriptTail}, nil
 	case eventLinkTicket:
-		if decoded.Ticket == model.NoTicket {
-			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
+		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
 		}
-		return model.TicketLinkedEvent{EventHeader: header, TicketID: decoded.Ticket}, nil
+		return model.TicketLinkedEvent{EventHeader: header, TicketID: ticketID}, nil
 	case eventSyncTicket:
+		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
+		}
 		ticket := model.Ticket{
-			ID:        decoded.Ticket,
+			ID:        ticketID,
 			Title:     decoded.Title,
 			Type:      decoded.Type,
 			Kind:      decoded.Kind,

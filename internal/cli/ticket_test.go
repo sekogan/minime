@@ -69,6 +69,15 @@ func TestSyncKeepsAnyTicketID(t *testing.T) {
 	}
 }
 
+func TestSyncChecksTheTicketID(t *testing.T) {
+	t.Parallel()
+	ticket, err := parseTicket(syncArguments(" PROJ-1\n", nil), syncNow)
+	require.NoError(t, err)
+	require.Equal(t, model.TicketID("PROJ-1"), ticket.ID)
+	_, err = parseTicket(syncArguments("PROJ-1\nPROJ-2", nil), syncNow)
+	require.ErrorIs(t, err, model.ErrInvalidTicketID)
+}
+
 func TestSyncNeedsTheTicketIDFirst(t *testing.T) {
 	t.Parallel()
 	_, err := parseTicket(nil, syncNow)

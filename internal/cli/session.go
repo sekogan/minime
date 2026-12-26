@@ -37,18 +37,18 @@ func runSessionLinkTicket(_ context.Context, args []string) error {
 	return linkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
 }
 
-// linkTicket keeps the ID as it is typed. It cannot know whether minime
-// holds the ticket.
+// linkTicket cannot know whether minime holds the ticket.
 func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID string, now time.Time) error {
-	if isBlank(typedID) {
-		return fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
-	}
-	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
-	err := reporter.LinkTicket(sessionID, model.TicketID(typedID), now)
+	ticketID, err := model.ParseTicketID(typedID)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The link to ticket %q is recorded. minime applies it at its next refresh, if it holds the ticket.\n", typedID)
+	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
+	err = reporter.LinkTicket(sessionID, ticketID, now)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "The link to ticket %q is recorded. minime applies it at its next refresh, if it holds the ticket.\n", ticketID)
 	return err
 }
 

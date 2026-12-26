@@ -67,24 +67,27 @@ func syncTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, t
 }
 
 // parseTicket returns the ticket that the arguments of "mm ticket sync"
-// describe. It keeps the ID and the texts as they are typed.
+// describe. It keeps the texts as they are typed.
 func parseTicket(args []string, now time.Time) (model.Ticket, error) {
 	if len(args) == 0 {
 		return model.Ticket{}, fmt.Errorf("%w: want a ticket ID and its flags", errWrongArgumentCount)
 	}
-	id := args[0]
 	flags := newTicketFlags()
-	if isBlank(id) || isKnownFlag(flags, id) {
+	if isKnownFlag(flags, args[0]) {
 		return model.Ticket{}, fmt.Errorf("%w: ticket ID. It is the first argument", model.ErrMissingInput)
 	}
-	err := flags.Parse(args[1:])
+	id, err := model.ParseTicketID(args[0])
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("%w. It is the first argument", err)
+	}
+	err = flags.Parse(args[1:])
 	if err != nil {
 		return model.Ticket{}, fmt.Errorf("%w: %w", errBadFlag, err)
 	}
 	if flags.NArg() > 0 {
 		return model.Ticket{}, fmt.Errorf("%w %q", errUnexpectedArguments, flags.Args())
 	}
-	return ticketFromFlags(model.TicketID(id), flags, now)
+	return ticketFromFlags(id, flags, now)
 }
 
 // isKnownFlag reports whether the argument is one of the flags, with or
