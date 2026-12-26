@@ -30,10 +30,13 @@ const RequestTimeout = 10 * time.Second
 
 const (
 	issuePath        = "/rest/api/3/issue/"
-	issueFields      = "summary,issuetype,priority"
+	issueFields      = "summary,issuetype,priority,updated"
 	maxResponseBytes = 1 << 20
 	httpsScheme      = "https"
 	maxRedirects     = 10
+	// timeLayout is the format of a time in Jira, for example
+	// "2026-01-31T09:18:00.000+0100".
+	timeLayout = "2006-01-02T15:04:05.000Z0700"
 )
 
 var (
@@ -160,6 +163,7 @@ type issue struct {
 		IssueType  named    `json:"issuetype"`
 		Priority   named    `json:"priority"`
 		Created    string   `json:"created"`
+		Updated    string   `json:"updated"`
 		Creator    account  `json:"creator"`
 		Assignee   account  `json:"assignee"`
 		Project    keyed    `json:"project"`
@@ -279,5 +283,10 @@ func ticketFromIssue(decoded issue) (model.Ticket, error) {
 	case ticket.Type == "":
 		return model.Ticket{}, fmt.Errorf("%w: %s has no issue type", errBadResponse, ticket.ID)
 	}
+	updatedAt, err := time.Parse(timeLayout, decoded.Fields.Updated)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("%w: the update time of %s: %w", errBadResponse, ticket.ID, err)
+	}
+	ticket.UpdatedAt = updatedAt
 	return ticket, nil
 }

@@ -28,6 +28,7 @@ const newIssue = `{"isLast":true,"issues":[{"key":"PROJ-1234","fields":{
 	"issuetype":{"name":"Bug"},
 	"status":{"name":"Open","statusCategory":{"key":"new"}},
 	"created":"2026-01-31T09:18:00.000+0000",
+	"updated":"2026-02-01T10:00:00.000+0000",
 	"creator":{"accountId":"other"},
 	"assignee":{"accountId":"user"},
 	"project":{"key":"PROJ"}}}]}`
@@ -236,6 +237,7 @@ func TestNewTicketBecomesOneRunningWindow(t *testing.T) {
 	ticket, sessions, err := f.store.TicketWithSessions(ctx, "PROJ-1234")
 	require.NoError(t, err)
 	require.Equal(t, time.Date(2026, 1, 31, 9, 18, 0, 0, time.UTC), ticket.CreatedAt)
+	require.Equal(t, time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC), ticket.UpdatedAt)
 	require.Len(t, sessions, 1)
 	require.Equal(t, workDir, sessions[0].WorkDir)
 	require.Equal(t, ticket.Title, sessions[0].Name)

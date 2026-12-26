@@ -13,16 +13,13 @@ import (
 
 const (
 	searchPath     = "/rest/api/3/search/jql"
-	searchFields   = "summary,issuetype,priority,status,created,creator,assignee,project,components,labels,parent"
+	searchFields   = "summary,issuetype,priority,status,created,updated,creator,assignee,project,components,labels,parent"
 	searchPageSize = 50
 	pageTokenParam = "nextPageToken"
 	assignedToUser = "assignee = currentUser()"
 	// searchOrder keeps an issue on its page when somebody updates it
 	// during the search.
-	searchOrder = " ORDER BY created ASC"
-	// timeLayout is the format of a time in Jira, for example
-	// "2026-01-31T09:18:00.000+0100".
-	timeLayout      = "2006-01-02T15:04:05.000Z0700"
+	searchOrder     = " ORDER BY created ASC"
 	doneCategoryKey = "done"
 )
 

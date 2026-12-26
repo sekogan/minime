@@ -25,10 +25,13 @@
 //     The text of all messages is at most 4 KiB of UTF-8. The oldest
 //     message can miss its start.
 //   - "link-ticket" links the session to a ticket. It has "ticket",
-//     "title" and "type" as Jira names them. It has "priority" if Jira
-//     gave a priority with a mapping. It is one of "minor", "major",
-//     "critical" and "blocker". An old line has the event "ticket"
-//     instead.
+//     "title" and "type" as Jira names them. It has "kind", one of "bug",
+//     "task", "story", "epic", "sub-task" and "other". A line without it
+//     means "other". It has "priority" if Jira gave a priority with a
+//     mapping. It is one of "minor", "major", "critical" and "blocker". It
+//     has "updated" (RFC 3339, in UTC) if the time of the last update in
+//     the tracker is known. An old line has no "updated". An old line can
+//     have the event "ticket" instead.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket. An old line has the event "untie" instead.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -91,6 +94,7 @@ type line struct {
 	Type           model.TicketType    `json:"type,omitempty"`
 	Kind           model.TicketKind    `json:"kind,omitempty"`
 	Priority       model.Priority      `json:"priority,omitempty"`
+	Updated        time.Time           `json:"updated,omitzero"`
 	NoTranscript   bool                `json:"no-transcript,omitempty"`
 	TranscriptTail []transcriptMessage `json:"transcript-tail,omitempty"`
 }
@@ -159,6 +163,7 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Type = typed.Ticket.Type
 			encoded.Kind = typed.Ticket.Kind
 			encoded.Priority = typed.Ticket.Priority
+			encoded.Updated = typed.Ticket.UpdatedAt.UTC()
 		})
 	case model.TicketUnlinkedEvent:
 		return newLine(typed.EventHeader, eventUnlinkTicket, func(*line) {})
@@ -260,7 +265,14 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		if err := decoded.Priority.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
-		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind, Priority: decoded.Priority}
+		ticket := model.Ticket{
+			ID:        decoded.Ticket,
+			Title:     decoded.Title,
+			Type:      decoded.Type,
+			Kind:      kind,
+			Priority:  decoded.Priority,
+			UpdatedAt: decoded.Updated,
+		}
 		return model.TicketLinkedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUnlinkTicket, oldEventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil

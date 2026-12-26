@@ -42,6 +42,7 @@ func oneEventOfEachType() []model.SessionEvent {
 			{Role: model.MessageRoleAssistant, Text: "Done."},
 		}},
 		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
+		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, UpdatedAt: at(5)}},
 		model.TicketUnlinkedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
@@ -139,6 +140,8 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
 		"link-ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","title":"t","type":"Bug"}`,
 		"link-ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","kind":"chore"}`,
+		"link-ticket, odd time":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"yesterday"}`,
+		"link-ticket, no zone":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"2026-12-10T10:31:07"}`,
 		"link-ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","priority":"urgent"}`,
 	} {
 		_, err := decodeLine([]byte(text))
@@ -188,6 +191,22 @@ func TestLinkTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
 	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
 	require.NoError(t, err)
 	require.Equal(t, model.TicketKindOther, decoded.(model.TicketLinkedEvent).Ticket.Kind)
+}
+
+func TestLinkTicketLineHasTheUpdateTimeInUTCOnlyIfItIsKnown(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1", Kind: model.TicketKindBug}
+	text, err := encodeLine(model.TicketLinkedEvent{EventHeader: header(1), Ticket: ticket})
+	require.NoError(t, err)
+	require.NotContains(t, string(text), "updated")
+	decoded, err := decodeLine(text)
+	require.NoError(t, err)
+	require.True(t, decoded.(model.TicketLinkedEvent).Ticket.UpdatedAt.IsZero())
+
+	ticket.UpdatedAt = time.Date(2026, 12, 10, 12, 30, 0, 0, time.FixedZone("", 2*60*60))
+	text, err = encodeLine(model.TicketLinkedEvent{EventHeader: header(1), Ticket: ticket})
+	require.NoError(t, err)
+	require.Contains(t, string(text), `"updated":"2026-12-10T10:30:00Z"`)
 }
 
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {

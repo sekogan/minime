@@ -106,7 +106,7 @@ func newLinkJiraServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		_, _ = w.Write([]byte(`{"key":"` + linkKey + `","fields":{"summary":"` + linkTitle + `","issuetype":{"name":"Bug"}}}`))
+		_, _ = w.Write([]byte(`{"key":"` + linkKey + `","fields":{"summary":"` + linkTitle + `","issuetype":{"name":"Bug"},"updated":"2026-02-01T10:00:00.500+0100"}}`))
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -124,7 +124,7 @@ func TestLinkTicketAppendsTheLinkTicketLineOfTheSession(t *testing.T) {
 	linked, ok := events[1].(model.TicketLinkedEvent)
 	require.True(t, ok, "%T", events[1])
 	require.Equal(t, linkSessionID, linked.SessionID)
-	require.Equal(t, model.Ticket{ID: linkKey, Title: linkTitle, Type: "Bug", Kind: model.TicketKindBug}, linked.Ticket)
+	require.Equal(t, model.Ticket{ID: linkKey, Title: linkTitle, Type: "Bug", Kind: model.TicketKindBug, UpdatedAt: time.Date(2026, 2, 1, 9, 0, 0, 500_000_000, time.UTC)}, linked.Ticket)
 }
 
 func TestLinkToAnUnknownTicketFailsAndAppendsNothing(t *testing.T) {

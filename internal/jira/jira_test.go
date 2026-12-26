@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -48,7 +49,7 @@ func newJiraServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"id":"10001","key":"PROJ-1234","fields":{"summary":"Login timeout on retry","issuetype":{"id":"1","name":"Bug"},"priority":{"id":"2","name":"Critical"}}}`))
+		_, _ = w.Write([]byte(`{"id":"10001","key":"PROJ-1234","fields":{"summary":"Login timeout on retry","issuetype":{"id":"1","name":"Bug"},"priority":{"id":"2","name":"Critical"},"updated":"2026-02-01T10:00:00.500+0100"}}`))
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -68,13 +69,15 @@ func newTestClient(t *testing.T, server *httptest.Server, path, token string) *C
 	return client
 }
 
-func TestFetchReturnsTheTitleTheTypeAndThePriorityOfAFoundTicket(t *testing.T) {
+func TestFetchReturnsTheFieldsOfAFoundTicket(t *testing.T) {
 	t.Parallel()
 	server := newJiraServer(t)
 	client := newTestClient(t, server, basePath+"/", testToken+"\n")
 
 	ticket, err := client.Fetch(context.Background(), "PROJ-1234")
 	require.NoError(t, err)
+	require.True(t, ticket.UpdatedAt.Equal(time.Date(2026, 2, 1, 9, 0, 0, 500_000_000, time.UTC)))
+	ticket.UpdatedAt = time.Time{}
 	require.Equal(t, model.Ticket{
 		ID:       "PROJ-1234",
 		Title:    "Login timeout on retry",
@@ -147,10 +150,13 @@ func TestFetchFromAServerThatCannotBeReachedFails(t *testing.T) {
 func TestFetchRejectsAnAnswerWithoutTheNeededFields(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{
-		`{"key":"PROJ-1234","fields":{"issuetype":{"name":"Bug"}}}`,
-		`{"key":"PROJ-1234","fields":{"summary":"Fix timeout"}}`,
-		`{"fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"}}}`,
-		`{"key":"PROJ-1234\u001b[2J","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"}}}`,
+		`{"key":"PROJ-1234","fields":{"issuetype":{"name":"Bug"},"updated":"2026-02-01T10:00:00.500+0100"}}`,
+		`{"key":"PROJ-1234","fields":{"summary":"Fix timeout","updated":"2026-02-01T10:00:00.500+0100"}}`,
+		`{"fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"},"updated":"2026-02-01T10:00:00.500+0100"}}`,
+		`{"key":"PROJ-1234\u001b[2J","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"},"updated":"2026-02-01T10:00:00.500+0100"}}`,
+		`{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"}}}`,
+		`{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"},"updated":null}}`,
+		`{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"},"updated":"yesterday"}}`,
 		`not JSON`,
 	} {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -254,7 +260,7 @@ func TestPriorityNameMatchesInAnyCase(t *testing.T) {
 func TestUnknownOrMissingPriorityGivesNoPriority(t *testing.T) {
 	t.Parallel()
 	for _, priority := range []string{``, `,"priority":null`, `,"priority":{"name":"HIGH (migrated)"}`, `,"priority":{}`} {
-		body := `{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"}` + priority + `}}`
+		body := `{"key":"PROJ-1234","fields":{"summary":"Fix timeout","issuetype":{"name":"Bug"},"updated":"2026-02-01T10:00:00.500+0100"` + priority + `}}`
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))

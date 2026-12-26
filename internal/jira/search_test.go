@@ -21,6 +21,7 @@ const (
 		"priority":{"name":"High"},
 		"status":{"name":"In Review","statusCategory":{"key":"indeterminate"}},
 		"created":"2026-01-31T09:18:00.250+0100",
+		"updated":"2026-02-01T10:00:00.500+0100",
 		"creator":{"accountId":"other"},
 		"assignee":{"accountId":"user"},
 		"project":{"key":"PROJ"},
@@ -33,6 +34,7 @@ const (
 		"priority":null,
 		"status":{"name":"Closed","statusCategory":{"key":"done"}},
 		"created":"2026-01-31T09:18:00.000+0000",
+		"updated":"2026-02-01T10:00:00.000+0000",
 		"creator":{"accountId":"user"},
 		"assignee":{"accountId":"user"},
 		"project":{"key":"PROJ"},
@@ -75,7 +77,8 @@ func TestASearchReturnsTheFieldsOfEachIssue(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, issues, 2)
 	require.True(t, issues[0].Ticket.CreatedAt.Equal(time.Date(2026, 1, 31, 8, 18, 0, 250_000_000, time.UTC)))
-	issues[0].Ticket.CreatedAt = time.Time{}
+	require.True(t, issues[0].Ticket.UpdatedAt.Equal(time.Date(2026, 2, 1, 9, 0, 0, 500_000_000, time.UTC)))
+	issues[0].Ticket.CreatedAt, issues[0].Ticket.UpdatedAt = time.Time{}, time.Time{}
 	require.Equal(t, Issue{
 		Ticket: model.Ticket{
 			ID:       "PROJ-1234",
@@ -146,6 +149,7 @@ func TestASearchRejectsAnIssueWithoutTheNeededFields(t *testing.T) {
 	for _, field := range []string{
 		`"summary":"Fix typo"`,
 		`"created":"2026-01-31T09:18:00.000+0000"`,
+		`"updated":"2026-02-01T10:00:00.000+0000"`,
 		`"assignee":{"accountId":"user"}`,
 		`"statusCategory":{"key":"done"}`,
 	} {
