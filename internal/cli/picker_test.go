@@ -337,6 +337,14 @@ func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instan
 	return pane.SessionName
 }
 
+// addPendingSession stores a free pending session in a new directory.
+func (f pickerFixture) addPendingSession(t *testing.T, ctx context.Context, id model.SessionID, name, prompt string, createdAt time.Time) {
+	t.Helper()
+	pending, err := model.NewPendingSession(id, t.TempDir(), model.NoTicket, name, prompt, createdAt)
+	require.NoError(t, err)
+	require.NoError(t, f.store.AddSession(ctx, pending))
+}
+
 func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	t.Helper()
 	runTmux(t, f.outerSocketPath, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
@@ -471,11 +479,8 @@ func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	workDir := t.TempDir()
 	for _, id := range []model.SessionID{"11111111-forgotten", "22222222-started"} {
-		pending, err := model.NewPendingSession(id, workDir, model.NoTicket, string(id), "do it", time.Now())
-		require.NoError(t, err)
-		require.NoError(t, f.store.AddSession(ctx, pending))
+		f.addPendingSession(t, ctx, id, string(id), "do it", time.Now())
 	}
 	f.openPopup(t)
 
@@ -508,12 +513,9 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	workDir := t.TempDir()
 	start := time.Now().Add(-time.Hour)
 	for i, id := range []model.SessionID{"11111111-first", "22222222-second", "33333333-third"} {
-		pending, err := model.NewPendingSession(id, workDir, model.NoTicket, string(id), "prompt of "+string(id), start.Add(time.Duration(i)*time.Minute))
-		require.NoError(t, err)
-		require.NoError(t, f.store.AddSession(ctx, pending))
+		f.addPendingSession(t, ctx, id, string(id), "prompt of "+string(id), start.Add(time.Duration(i)*time.Minute))
 	}
 	waitForPreview := func(id string) {
 		f.waitFor(t, "the preview of "+id, func() bool { return strings.Contains(f.terminal(t), "prompt of "+id) })
@@ -541,9 +543,7 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for _, id := range []model.SessionID{"11111111-new", "22222222-new"} {
-		pending, err := model.NewPendingSession(id, t.TempDir(), model.NoTicket, string(id), "do it", time.Now())
-		require.NoError(t, err)
-		require.NoError(t, f.store.AddSession(ctx, pending))
+		f.addPendingSession(t, ctx, id, string(id), "do it", time.Now())
 	}
 	waitForCommand := func() {
 		f.waitFor(t, "the cursor is on the command", func() bool {
@@ -624,9 +624,7 @@ func TestPickerInANarrowTerminalShowsAWholeErrorNextToThePreview(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	goneID := model.SessionID("11111111-" + strings.Repeat("0123456789", 6))
-	gone, err := model.NewPendingSession(goneID, t.TempDir(), model.NoTicket, "forgotten", "do it", time.Now())
-	require.NoError(t, err)
-	require.NoError(t, f.store.AddSession(ctx, gone))
+	f.addPendingSession(t, ctx, goneID, "forgotten", "do it", time.Now())
 	f.startTerminal(t, f.pickerOutsideTmux(t))
 	runTmux(t, f.outerSocketPath, "resize-window", "-t", f.commandTarget, "-x", narrowWindowWidth, "-y", outerWindowHeight)
 	f.waitFor(t, "the picker shows its rows", func() bool {
