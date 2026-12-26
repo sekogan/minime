@@ -77,12 +77,11 @@ project-masks:
 #  - ~/src/inbox
 #  - /srv/work
 
-# Optional. The watchers. "mm watcher install" installs a timer that runs
-# them every 5 minutes. Without this key the timer only refreshes the
-# sessions. Remove the "#" at the start of each line below to use the
-# sample.
+# Optional. The watchers. The background watcher runs them at its start and
+# every 5 minutes. Without this key it only refreshes the sessions. Remove
+# the "#" at the start of each line below to use the sample.
 #
-# "max-live-sessions" is required. The timer starts no session while this
+# "max-live-sessions" is required. No session starts by itself while this
 # many sessions run. Sessions that you start count too. The limit never
 # blocks a start by you.
 #

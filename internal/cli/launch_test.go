@@ -44,10 +44,15 @@ var (
 )
 
 // TestMain runs the test binary as the stand-in for the program that
-// starts an instance when its first argument is the stand-in marker.
+// starts an instance when its first argument is the stand-in marker. It
+// runs no test for any other command. Otherwise a tmux server that takes the
+// test binary for "mm" would start all tests again.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == standInMarker {
 		os.Exit(runStandIn(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		os.Exit(2)
 	}
 	os.Exit(m.Run())
 }

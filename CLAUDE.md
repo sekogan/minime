@@ -18,7 +18,7 @@ in every container.
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
-| "internal/watch" | the watchers, their run loop and the starter of pending sessions |
+| "internal/watch" | the watchers, the loop of the background watcher and the starter of pending sessions |
 | "internal/match" | a generic matcher that picks an action by ordered rules |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
@@ -26,7 +26,6 @@ in every container.
 | "internal/dirs" | finds directories in the file system |
 | "internal/notify" | reports changes of files |
 | "internal/process" | lock file, end of another process and restart of the own program |
-| "internal/systemd" | installs and removes the timer that runs the watchers |
 | "internal/cli" | the command table, the settings, the wiring of all parts |
 | "plugin" | the Claude Code plugin, embedded into "mm" |
 | "docs" | the architecture and the coding style |
@@ -43,7 +42,7 @@ in every container.
 | "watch" | "model", "match" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf", "jira" | "model" |
-| "dirs", "match", "notify", "process", "systemd" | nothing |
+| "dirs", "match", "notify", "process" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
@@ -100,7 +99,7 @@ Tests may also import testify.
 - A test that needs tmux or fzf starts a private tmux server on a
   socket in its own temporary directory. It fails if the program is
   missing. It does not skip.
-- No test needs podman, curb, systemd or a container.
+- No test needs podman, curb or a container.
 
 ## Docs
 

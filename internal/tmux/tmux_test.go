@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -122,7 +123,10 @@ func newStoppedServer(t *testing.T) testServer {
 	_, err := exec.LookPath(tmuxProgram)
 	require.NoError(t, err, "the tests need tmux")
 	socketPath := filepath.Join(t.TempDir(), "tmux")
-	t.Cleanup(func() { stopServer(socketPath) })
+	t.Cleanup(func() {
+		stopServer(socketPath)
+		waitForNoProcess(t, socketPath)
+	})
 	server, err := NewOnSocket(socketPath)
 	require.NoError(t, err)
 	return testServer{Server: server, t: t, testSocketPath: socketPath}
@@ -132,6 +136,34 @@ func stopServer(socketPath string) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 	_ = exec.CommandContext(ctx, tmuxProgram, "-S", socketPath, "kill-server").Run()
+}
+
+// waitForNoProcess waits until the tmux server on the socket and all that it
+// started end. tmux does not stop the command of a hook when it ends. So such
+// a command may still write into the directory of a test. The wait reads
+// "/proc" and works on Linux only.
+func waitForNoProcess(t *testing.T, socketPath string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		paths, err := filepath.Glob("/proc/[0-9]*")
+		require.NoError(t, err)
+		return !slices.ContainsFunc(paths, func(path string) bool {
+			commandLine, _ := os.ReadFile(filepath.Join(path, "cmdline"))
+			environment, _ := os.ReadFile(filepath.Join(path, "environ"))
+			return bytes.Contains(commandLine, []byte(socketPath+"\x00")) ||
+				bytes.Contains(environment, []byte(insideTmuxVariable+"="+socketPath+","))
+		})
+	}, commandTimeout, waitInterval, "the processes of the tmux server end")
+}
+
+// writeProgram writes an executable file. No other test starts a process
+// meanwhile. Such a process would hold the file open for a moment, and Linux
+// does not run a file that is open for writing.
+func writeProgram(t *testing.T, path, content string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o700))
 }
 
 func (s testServer) tmux(args ...string) string {
@@ -799,7 +831,7 @@ func TestMoveToTicketDoesNotWaitForAHookJob(t *testing.T) {
 	releasePath := filepath.Join(dir, "release")
 	jobPath := filepath.Join(dir, "job")
 	script := fmt.Sprintf("#!/bin/sh\necho $$ >> '%s'\nwhile [ ! -e '%s' ]; do sleep 0.05; done\necho $$ >> '%s'\n", startedPath, releasePath, endedPath)
-	require.NoError(t, os.WriteFile(jobPath, []byte(script), 0o755))
+	writeProgram(t, jobPath, script)
 	server.tmux("set-hook", "-g", "session-window-changed", "run-shell "+jobPath)
 	t.Cleanup(func() {
 		server.tmux("set-hook", "-g", "-u", "session-window-changed")
@@ -1083,9 +1115,20 @@ func setupScriptProgram(t *testing.T, server testServer, body string) string {
 	reportPath := filepath.Join(dir, "report")
 	programPath := filepath.Join(dir, "mm")
 	script := fmt.Sprintf("#!/bin/sh\nreport='%s'\n%s", reportPath, body)
-	require.NoError(t, os.WriteFile(programPath, []byte(script), 0o755))
+	writeProgram(t, programPath, script)
 	require.NoError(t, server.Setup(testContext(t), programPath))
 	return reportPath
+}
+
+func TestSetupStartsTheBackgroundWatcher(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	dir := t.TempDir()
+	reportPath, programPath := filepath.Join(dir, "report"), filepath.Join(dir, "mm")
+	writeProgram(t, programPath, "#!/bin/sh\n[ \"$1\" = watcher ] && echo \"$2\" >> '"+reportPath+"'\n")
+	require.NoError(t, server.Setup(testContext(t), programPath))
+	requireReportEndsWith(t, reportPath, "loop\n")
+	require.Contains(t, server.tmux("show-hooks", "-g"), programPath+" watcher wake")
 }
 
 func requireReportEndsWith(t *testing.T, reportPath string, want string) {

@@ -88,16 +88,10 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 		_, err := f.store.SessionByID(ctx, launch.SessionIDFromKey(key+" outside"))
 		require.ErrorIs(t, err, model.ErrNotFound, key)
 	}
-	for _, args := range [][]string{
-		{"tmux", "status"},
-		{"watcher", "run"},
-	} {
-		key := args[0] + " " + args[1]
-		request(key)
-		_, errorText, err := f.runMM(t, ctx, args...)
-		require.NoError(t, err, "%q: %s", args, errorText)
-		requireAdded(key)
-	}
+	request("status")
+	_, errorText, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err, errorText)
+	requireAdded("status")
 
 	for _, key := range []string{"first list", "open list"} {
 		request(key)

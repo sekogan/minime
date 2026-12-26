@@ -50,18 +50,6 @@ var commandTable = []command{
 		run:     runConfigInit,
 	},
 	{
-		topic:   "watcher",
-		word:    "install",
-		summary: "Install a systemd user timer that runs the watchers every 5 minutes.",
-		run:     runWatcherInstall,
-	},
-	{
-		topic:   "watcher",
-		word:    "uninstall",
-		summary: "Remove the timer of the watchers.",
-		run:     runWatcherUninstall,
-	},
-	{
 		topic:     "session",
 		word:      "link-ticket",
 		arguments: "TICKET",
@@ -116,7 +104,7 @@ var commandTable = []command{
 	{
 		topic:      "tmux",
 		word:       "setup",
-		summary:    "Set the popup key, the chooser keys, the hooks and the status counter of tmux.",
+		summary:    "Set the popup key, the chooser keys, the hooks and the status counter of tmux. Start the background watcher.",
 		isPlumbing: true,
 		run:        runTmuxSetup,
 	},
@@ -154,10 +142,17 @@ var commandTable = []command{
 	},
 	{
 		topic:      "watcher",
-		word:       "run",
-		summary:    "Refresh the sessions, run the watchers and start the pending sessions. The timer calls it.",
+		word:       "loop",
+		summary:    "Run the background watcher until the tmux server ends. It refreshes the sessions, runs the watchers and starts the pending sessions. A second copy ends at once.",
 		isPlumbing: true,
-		run:        runWatcherRun,
+		run:        runWatcherLoop,
+	},
+	{
+		topic:      "watcher",
+		word:       "wake",
+		summary:    "Tell the background watcher that a pane ended.",
+		isPlumbing: true,
+		run:        runWatcherWake,
 	},
 }
 

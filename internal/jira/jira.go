@@ -185,6 +185,8 @@ type account struct {
 	ID string `json:"accountId"`
 }
 
+// get leaves the query out of the text of an error. So equal errors have
+// equal texts.
 func (c *Client) get(ctx context.Context, token, path string, query url.Values) (*http.Response, error) {
 	address := *c.baseURL
 	address.Path = c.baseURL.Path + path
@@ -195,7 +197,12 @@ func (c *Client) get(ctx context.Context, token, path string, query url.Values) 
 	}
 	request.SetBasicAuth(c.user, token)
 	request.Header.Set("Accept", "application/json")
-	return c.http.Do(request)
+	response, err := c.http.Do(request)
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		urlErr.URL, _, _ = strings.Cut(urlErr.URL, "?")
+	}
+	return response, err
 }
 
 func decodeResponse(response *http.Response, target any) error {

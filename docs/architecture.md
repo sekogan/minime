@@ -26,25 +26,27 @@ Terms:
 - watcher: a part that watches one data source and brings the model up
   to date
 - starter: the part that starts pending sessions without the user
+- background watcher: the "mm" process that runs the refresh, the watchers
+  and the starter
 - bridge directory: a directory on the host, mounted read-write into
   the container of one instance
 - store: the SQLite database on the host that keeps the model
 - refresh: the step that applies new log lines and tmux to the model
 - plumbing command: an "mm" command that only other programs call
 
-"mm" has no daemon. Each command starts, does its work and ends. A
-systemd user timer regularly starts one such command. This command runs
-the watchers and then the starter.
+minime has no service that the user manages. Most commands do their work
+and end. One background watcher runs for each tmux server. "mm" starts it
+when it sets up the server. It ends with the server.
 
-Reason: a daemon would be one more process to start and to watch. It
-would also have to match tmux. The model needs to be current only when
-a command reads it. So a command brings it up to date when it needs
-to. New work can arrive while the user runs no command. The timer
-covers this case, and systemd already watches the timer.
+No command needs the background watcher. A command that reads the model
+brings it up to date itself. Reason: the background watcher can crash. It
+only covers the time in which the user runs no command.
 
 This breaks the shape:
 
-- a process that stays in the background
+- a second process that stays in the background
+- a command that works only while the background watcher runs
+- a command that asks the background watcher for data
 - derived state of the host kept outside the store between commands
 - an own window list, menu or terminal handling in place of tmux or fzf
 
@@ -114,7 +116,6 @@ have these roles:
 - the adapter "dirs" for the directories of the user
 - the adapter "notify" for changes of files
 - the adapter "process" for locks and other processes
-- the adapter "systemd" for the timer
 - "plugin" with the Claude Code plugin
 - the composition root "cli" that builds every part and connects them
 - "cmd/mm" that only calls "cli"
@@ -193,11 +194,10 @@ watcher lives in the application layer. An adapter only gives access to
 the data source. The refresh is a watcher too.
 
 Only the starter and the user start a pending session. The starter keeps
-to a limit of live sessions. The limit never blocks the user. The picker
-never runs the starter.
+to a limit of live sessions. The limit never blocks the user. Only the
+background watcher runs the starter.
 
 Reason: one place then decides how many sessions start without the user.
-A user who opens a menu does not expect new windows.
 
 This breaks the shape:
 
@@ -274,8 +274,7 @@ This breaks the shape:
 ## tmux knows what runs
 
 tmux is the source of truth for which instances run. The model follows
-tmux and the bridge logs at each refresh. No process watches tmux
-between the refreshes.
+tmux and the bridge logs at each refresh.
 
 Reason: a hook can be missing. A killed instance fires no hook at all.
 tmux always knows which panes exist.
@@ -297,9 +296,9 @@ copy of the layout could differ from tmux. An ID that tmux assigns is not
 stable across a restart of the tmux server.
 
 A command that starts, resumes or shows an instance refreshes the
-model first. The timer does not replace this refresh. Reason: the stored
-model can be old. "mm" never starts a second instance for a session. It
-must also not show a window that is gone.
+model first. The background watcher does not replace this refresh.
+Reason: the stored model can be old. "mm" never starts a second instance
+for a session. It must also not show a window that is gone.
 
 This breaks the shape:
 
@@ -317,10 +316,10 @@ the write lock of the database. No two changes run at once. Each change
 sees the result of the change before it. A read does not wait for a
 running change. It sees the last commit.
 
-Reason: many short "mm" processes run at the same time. They are the
-picker, the commands that fzf calls back, the tmux hooks and the command
-of the timer. A crash inside a change must not leave half of it. SQLite
-needs no server. A server would be the daemon that "mm" avoids.
+Reason: many "mm" processes run at the same time. They are the picker,
+the commands that fzf calls back, the tmux hooks and the background
+watcher. A crash inside a change must not leave half of it. SQLite needs
+no server. A server would be a service that the user must manage.
 
 Some changes may change the same object more than once. Such a change
 collects its writes in "writeback". Every other change calls the store
@@ -428,10 +427,10 @@ that prints outside text without the cleaning breaks this.
 
 ## Tests
 
-No test needs a container, systemd, the network or the tmux server of
-the user. A test that needs tmux starts a private tmux server. The
-application layer gets the command that starts an instance as a value.
-So a test can replace it with a stand-in program. Reason: the development
-container has no container runtime. A test must never disturb the real
-sessions of the user. A test that needs podman, curb, systemd or a real
-Claude Code breaks this.
+No test needs a container, the network or the tmux server of the user. A
+test that needs tmux starts a private tmux server. The application layer
+gets the command that starts an instance as a value. So a test can
+replace it with a stand-in program. Reason: the development container
+has no container runtime. A test must never disturb the real sessions of
+the user. A test that needs podman, curb or a real Claude Code breaks
+this.

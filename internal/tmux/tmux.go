@@ -78,6 +78,9 @@ const (
 	statusCounterTrailing = " "
 )
 
+// paneEndHookNames are the hooks that tmux runs after the end of a pane.
+var paneEndHookNames = []string{"pane-exited", "pane-died", "after-kill-pane", "window-unlinked"}
+
 var chooserKeys = map[string]string{"w": "-Zw", "s": "-Zs"}
 
 // chooserFormat is the line format of "choose-tree" in tmux 3.8. One
@@ -422,12 +425,12 @@ func (s *Server) CheckTerminal(ctx context.Context) error {
 	if s.callerTerminal == "" {
 		return nil
 	}
-	output, err := s.run(ctx, "display-message", "-p", "#{pid}")
-	if err != nil && !errors.Is(err, errNoServer) {
+	pid, found, err := s.PID(ctx)
+	if err != nil {
 		return err
 	}
 	fields := strings.Split(s.callerTerminal, ",")
-	if err != nil || len(fields) < 3 || fields[len(fields)-2] != strings.TrimSpace(output) {
+	if !found || len(fields) < 3 || fields[len(fields)-2] != strconv.Itoa(pid) {
 		return fmt.Errorf("%w, not to %q. Run \"mm\" in a terminal outside tmux", ErrOtherServer, s.name)
 	}
 	return nil
@@ -553,10 +556,10 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 }
 
 // Setup sets the popup key and the chooser keys. It also sets the hooks
-// and the status counter. programPath is the path of "mm". The picker in
-// the popup acts on the terminal that shows the popup, not on the one used
-// last. Setup keeps the hooks and the status-right of the user. It is safe
-// to repeat.
+// and the status counter. It starts "mm watcher loop" in the background.
+// programPath is the path of "mm". The picker in the popup acts on the
+// terminal that shows the popup, not on the one used last. Setup keeps the
+// hooks and the status-right of the user. It is safe to repeat.
 func (s *Server) Setup(ctx context.Context, programPath string) error {
 	if !programPattern.MatchString(programPath) {
 		return fmt.Errorf("%w %q", errBadProgram, programPath)
@@ -583,7 +586,30 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 	if !strings.Contains(statusRight, statusCounter) {
 		commands = append(commands, []string{"set-option", "-g", "status-right", statusCounter + statusRight})
 	}
+	wakeLoop := fmt.Sprintf(`run-shell -b "%s watcher wake >/dev/null 2>&1 || true"`, programPath)
+	for _, hook := range paneEndHookNames {
+		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop})
+	}
+	startLoop := fmt.Sprintf("%s watcher loop </dev/null >/dev/null 2>&1 &", programPath)
+	commands = append(commands, []string{"run-shell", "-b", startLoop})
 	return s.runSequence(ctx, commands)
+}
+
+// PID returns the process ID of the tmux server. It returns false if no
+// tmux server runs.
+func (s *Server) PID(ctx context.Context) (int, bool, error) {
+	output, err := s.run(ctx, "display-message", "-p", "#{pid}")
+	if errors.Is(err, errNoServer) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(output))
+	if err != nil {
+		return 0, false, fmt.Errorf("%w: %q", errBadOutput, output)
+	}
+	return pid, true, nil
 }
 
 // targetSession returns the name of the tmux session for a window of the

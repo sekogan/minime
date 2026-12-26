@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -78,6 +79,12 @@ func TestASearchFromAServerThatCannotBeReachedFails(t *testing.T) {
 	_, err = client.UpdatedSince(context.Background(), time.Now())
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), testToken)
+
+	_, first := client.UpdatedSince(context.Background(), time.Now().Add(-time.Minute))
+	_, second := client.UpdatedSince(context.Background(), time.Now().Add(-time.Hour))
+	require.EqualError(t, second, first.Error(), "the text does not depend on the query")
+	require.ErrorContains(t, first, listener.Addr().String())
+	require.ErrorIs(t, first, syscall.ECONNREFUSED)
 }
 
 func TestASearchFailsWithoutAToken(t *testing.T) {

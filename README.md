@@ -66,7 +66,7 @@ A session can be linked to a ticket of any tracker.
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
-   | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
+   | "watchers.max-live-sessions" | required in the section "watchers". No session starts by itself while this many run |
    | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
    Each "mm" reads the file when it needs it. A change takes effect
@@ -108,13 +108,6 @@ A session can be linked to a ticket of any tracker.
 6. Run "mm" in a terminal outside tmux. The start of the first session
    creates the tmux server. If the server of "tmux.server" runs already,
    restart it first.
-
-7. Optional. Install the timer of the watchers. The section "Watchers"
-   explains it.
-
-   ```
-   mm watcher install
-   ```
 
 ## Use
 
@@ -200,9 +193,9 @@ allowed-directories:
 Without this key minime drops every request. A directory below a listed one is
 allowed too. minime follows all symbolic links before it checks the list.
 
-- minime applies the request at its next refresh. The timer of the watchers
-  then starts the session within "watchers.max-live-sessions". You can also
-  start it in the picker.
+- minime applies the request at its next refresh. The background watcher
+  refreshes soon after the request. It then starts the session within
+  "watchers.max-live-sessions". You can also start it in the picker.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold. Neither you nor the agent
   gets a message.
@@ -243,18 +236,21 @@ Warning: such a session starts without you. Its first message comes from an
 agent, and that agent can have read text of other people. So list only
 directories where this is safe.
 
-## Watchers
+## Background watcher
 
-"mm watcher install" installs a systemd user timer. It runs every 5
-minutes and does this:
+The background watcher is one "mm" process. It starts with the picker or
+with "mm tmux setup". It ends with the tmux server, so there is nothing
+to install. It works on Linux only.
 
-1. It refreshes the sessions. The picker then opens faster.
-2. It adds new Jira tickets that are assigned to you. Your rules decide
-   which tickets it adds and which of them get a pending session. It skips
-   a ticket that matches no rule. It ignores tickets that you created and
-   done tickets. It removes a pending session when its ticket
-   is done or no longer assigned to you. The ticket goes away too if it has
-   no other session.
+It works after each event of a session and does this:
+
+1. It refreshes the sessions.
+2. At its start and every 5 minutes it adds new Jira tickets that are
+   assigned to you. Your rules decide which tickets it adds and which of
+   them get a pending session. It skips a ticket that matches no rule.
+   It ignores tickets that you created and done tickets. It removes a
+   pending session when its ticket is done or no longer assigned to you.
+   The ticket goes away too if it has no other session.
 3. It starts the pending sessions until the session limit is reached.
    Tickets with a higher priority come first, then older tickets.
 
@@ -263,41 +259,50 @@ after any update, such as a comment or a bulk edit. Add rules with the
 action "skip" for the tickets that a later rule must not add.
 
 The section "watchers" of the config file holds the limit and the rules.
-Without the section the timer only refreshes the sessions. The comments
+Without the section the process only refreshes the sessions. The comments
 in the example config explain the keys. "mm config init" writes that
 example, but it leaves an existing file as it is. The example is also in
 "internal/cli/config.example.yaml".
 
 Warning: other people can write the title and the labels of a ticket. A
-session of the timer starts without you, and a rule can put such text into
+pending session starts without you, and a rule can put such text into
 its prompt or its directory. So use only "{ticket}" in a prompt. Use a
 strict pattern for a part of a directory, such as "[a-z0-9-]+". "mm" does
 not check the text.
 
-While the tmux server of "mm" does not run, the timer does not refresh or
-start sessions. It still reads Jira. So it still adds and removes pending
-sessions.
+While the tmux server of "mm" does not run, no new ticket arrives. The
+next start of the process finds the missed tickets.
 
-systemd does not know the environment of your shell. So the installation
-copies "XDG_CONFIG_HOME", "XDG_DATA_HOME", "TMUX_TMPDIR", "PATH" and
-"SSH_AUTH_SOCK" into the service. tmux gives a new window the "PATH" of the
-program that opens it, and the window needs it to find "curb". Run
-"mm watcher install" again after a change of one of these variables.
+The process gets its environment from the tmux server. A session that
+starts by itself needs the "PATH" there to find "curb". "SSH_AUTH_SOCK"
+is the path of the socket of your SSH agent. Such a session gets the
+value from the start of the process. Some systems change this path at
+each login. Restart the tmux server then.
 
-"SSH_AUTH_SOCK" is the path of the socket of your SSH agent. With it a
-session that the timer starts can use your SSH keys without you. Some
-systems change this path at each login. Run "mm watcher install" again then.
+After a crash the next opening of the picker starts the process again.
+So does "mm tmux setup".
 
-Errors go only to the journal:
-
-```
-journalctl --user -u minime-watcher.service
-```
+Errors go to the file "watcher.log" in the data directory.
 
 If the rules fail for a ticket, "mm" adds the ticket without a session.
-The journal shows this error once. Start the session by hand then.
+The log shows this error once. Start the session by hand then.
 
-"mm watcher uninstall" removes the timer. Use it to pause the watchers.
+### Remove an old timer
+
+Version 0.15.0 and older ran the watchers from a systemd user timer. If
+you installed it, "mm watcher uninstall" of the old version removes it.
+The new version does not have this command. The old timer then fails
+every 5 minutes. Remove it by hand:
+
+```
+systemctl --user stop minime-watcher.timer minime-watcher.service
+systemctl --user disable minime-watcher.timer minime-watcher.service
+rm ~/.config/systemd/user/minime-watcher.timer
+rm ~/.config/systemd/user/minime-watcher.service
+systemctl --user daemon-reload
+```
+
+If "XDG_CONFIG_HOME" is set, the two files are in "systemd/user" there.
 
 ## Update
 
@@ -306,7 +311,8 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. Run "mm watcher uninstall" if the timer is installed.
+3. If your old version is 0.15.0 or older, run "mm watcher uninstall"
+   if its timer is installed.
 4. End all sessions. A running container keeps the older "mm" and its
    plugin. You can resume all sessions after the update.
 5. Run the installed "mm" once in a terminal outside tmux. It reads the last
@@ -315,7 +321,6 @@ Leave out steps 1 and 2 if you checked out a tag.
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
-8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -371,8 +376,8 @@ Look for these signs:
   database. Move it away with the steps below. Then go on with v0.9.1 of
   the list.
 
-1. Run "mm watcher uninstall" if the timer is installed. Close every
-   open picker and end all sessions.
+1. Remove the systemd timer as described in "Remove an old timer". Close
+   every open picker and end all sessions.
 2. Run "tmux kill-server" and "tmux -L minime kill-server". Use your name
    in place of "minime" if you set "tmux.server". Otherwise the status
    line of tmux makes a new empty database.
@@ -386,9 +391,13 @@ Look for these signs:
 
 ## Uninstall
 
-Run "make uninstall" with the same "PREFIX". It removes the timer of the
-watchers and the binary.
-The data directory stays. Remove the line from "~/.tmux.conf" by hand.
+1. End all sessions. The background watcher ends with the tmux server.
+2. Run "make uninstall" with the same "PREFIX". It removes the binary.
+3. Remove the line from "~/.tmux.conf" by hand.
+4. Remove the systemd timer if an old version installed it. See "Remove an old
+   timer".
+
+The data directory stays.
 
 ## License
 

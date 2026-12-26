@@ -817,6 +817,23 @@ func TestWriteAfterAnUpgradeByANewerProgramChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestStoreKnowsWhenItsFileIsReplaced(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store := newStore(t, dir)
+	requireReplaced := func(want bool) {
+		isReplaced, err := store.IsReplaced()
+		require.NoError(t, err)
+		require.Equal(t, want, isReplaced)
+	}
+	requireReplaced(false)
+	path := filepath.Join(dir, databaseFileName)
+	require.NoError(t, os.Rename(path, path+".old"))
+	requireReplaced(true)
+	require.NoError(t, os.WriteFile(path, nil, databasePerm))
+	requireReplaced(true)
+}
+
 func TestVersionChangesOnlyAfterACommitOfAnotherStore(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

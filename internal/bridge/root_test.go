@@ -338,6 +338,18 @@ func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
 	}
 }
 
+func TestErrorOfATruncatedLogStaysTheSameWhileTheLogGrows(t *testing.T) {
+	t.Parallel()
+	root, path := newBridgeDir(t)
+	appendEvents(t, path, oneEventOfEachType()[0])
+	const offset = model.LogOffset(1 << 20)
+	_, _, _, before := root.Events(testInstance, offset)
+	require.ErrorIs(t, before, errBadOffset)
+	appendEvents(t, path, oneEventOfEachType()[0])
+	_, _, _, after := root.Events(testInstance, offset)
+	require.EqualError(t, after, before.Error())
+}
+
 func TestEventsFailsWithoutALog(t *testing.T) {
 	t.Parallel()
 	root, _ := newBridgeDir(t)

@@ -37,7 +37,8 @@ func NewRoot(dir string) *Root {
 // Events returns the events of the log from the offset on, and the offset
 // after the last complete line. badLines holds one error for each line
 // that is not a valid event. The error names the line. A log that cannot
-// be read is an error and returns no events.
+// be read is an error and returns no events. The text of this error stays
+// the same while the log grows and still cannot be read.
 func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
 	path, err := r.logPath(instanceID)
 	if err != nil {
@@ -150,7 +151,7 @@ func readFrom(path string, from model.LogOffset) ([]byte, error) {
 		return nil, err
 	}
 	if from < 0 || int64(from) > info.Size() {
-		return nil, fmt.Errorf("%s: %w %d. The log has %d bytes", path, errBadOffset, from, info.Size())
+		return nil, fmt.Errorf("%s: %w %d", path, errBadOffset, from)
 	}
 	return io.ReadAll(io.NewSectionReader(file, int64(from), info.Size()-int64(from)))
 }

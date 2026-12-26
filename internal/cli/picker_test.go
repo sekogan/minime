@@ -265,8 +265,18 @@ func installStandInAsCurb(t *testing.T, standIn []string) string {
 		quoted = append(quoted, shellQuote(t, argument))
 	}
 	script := "#!/bin/sh\nexec " + strings.Join(quoted, " ") + " \"$@\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, instanceProgram), []byte(script), 0o700))
+	writeProgram(t, filepath.Join(dir, instanceProgram), script)
 	return dir
+}
+
+// writeProgram writes an executable file. No other test starts a process
+// meanwhile. Such a process would hold the file open for a moment, and Linux
+// does not run a file that is open for writing.
+func writeProgram(t *testing.T, path, content string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o700))
 }
 
 func shellQuote(t *testing.T, value string) string {

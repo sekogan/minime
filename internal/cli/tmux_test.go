@@ -125,34 +125,38 @@ func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	return server, socketPath, dataHomeDir
 }
 
-// tmux does not stop the command of a hook when it ends. So an "mm" of a
-// hook may still write into the data home. stopTmuxServer waits for its
-// end. The wait reads "/proc" and works on Linux only.
 func stopTmuxServer(t *testing.T, socketPath string, dataHomeDir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	_ = exec.CommandContext(ctx, "tmux", "-S", socketPath, "kill-server").Run()
-	entry := []byte(dataHomeVariable + "=" + dataHomeDir + "\x00")
-	for hasProcessWithEnvironmentEntry(t, entry) {
-		require.NoError(t, ctx.Err(), "the processes of the tmux server end")
-		time.Sleep(recordWaitPeriod)
-	}
+	waitForNoProcess(t, dataHomeDir)
 }
 
-// hasProcessWithEnvironmentEntry reports whether the environment of a
-// process holds the entry. The entry ends with a zero byte.
-func hasProcessWithEnvironmentEntry(t *testing.T, entry []byte) bool {
+// waitForNoProcess waits until no process has the data home. tmux does not
+// stop the command of a hook when it ends. So an "mm" of a hook may still
+// write into the data home. The wait reads "/proc" and works on Linux only.
+func waitForNoProcess(t *testing.T, dataHomeDir string) {
 	t.Helper()
+	require.Eventually(t, func() bool { return len(processDirs(t, dataHomeDir)) == 0 },
+		tmuxTimeout, recordWaitPeriod, "the processes of the tmux server end")
+}
+
+// processDirs returns the directory in "/proc" of each process with the data
+// home.
+func processDirs(t *testing.T, dataHomeDir string) []string {
+	t.Helper()
+	entry := []byte(dataHomeVariable + "=" + dataHomeDir + "\x00")
 	paths, err := filepath.Glob("/proc/[0-9]*/environ")
 	require.NoError(t, err)
+	var dirs []string
 	for _, path := range paths {
 		environment, err := os.ReadFile(path)
 		if err == nil && bytes.Contains(environment, entry) {
-			return true
+			dirs = append(dirs, filepath.Dir(path))
 		}
 	}
-	return false
+	return dirs
 }
 
 func TestTmuxSetupPutsTheFullPathOfTheProgramIntoTheHooks(t *testing.T) {

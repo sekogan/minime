@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	markSeenCommand = "tmux mark-seen"
-	otherServerName = "other"
+	markSeenCommand    = "tmux mark-seen"
+	otherServerName    = "other"
+	tmuxTmpDirVariable = "TMUX_TMPDIR"
 )
 
 func tmuxServerConfig(name string) string {
@@ -41,22 +42,24 @@ func TestTmuxServerComesFromTheConfig(t *testing.T) {
 // serverHost is an environment in which several tmux servers with names can
 // run. HOME holds a "~/.tmux.conf" that runs "mm tmux setup".
 type serverHost struct {
-	programPath string
-	dataHomeDir string
-	environment []string
+	programPath   string
+	homeDir       string
+	configHomeDir string
+	dataHomeDir   string
+	environment   []string
 }
 
 func newServerHost(t *testing.T, config string) serverHost {
 	t.Helper()
-	h := serverHost{programPath: buildProgram(t), dataHomeDir: t.TempDir()}
-	homeDir := t.TempDir()
+	h := serverHost{programPath: buildProgram(t), homeDir: t.TempDir(), configHomeDir: writeConfig(t, config), dataHomeDir: t.TempDir()}
+	t.Cleanup(func() { waitForNoProcess(t, h.dataHomeDir) })
 	line := "run-shell \"" + h.programPath + " tmux setup\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(homeDir, ".tmux.conf"), []byte(line), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(h.homeDir, ".tmux.conf"), []byte(line), 0o600))
 	h.environment = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"TERM=xterm-256color",
-		homeVariable + "=" + homeDir,
-		configHomeVariable + "=" + writeConfig(t, config),
+		homeVariable + "=" + h.homeDir,
+		configHomeVariable + "=" + h.configHomeDir,
 		dataHomeVariable + "=" + h.dataHomeDir,
 		tmuxTmpDirVariable + "=" + t.TempDir(),
 	}
@@ -136,8 +139,8 @@ func TestPickerInsideAnotherServerStopsBeforeItChangesAnything(t *testing.T) {
 	}
 	requireError()
 
+	h.removeTmuxConf(t)
 	h.startServer(t, defaultTmuxServer)
-	h.tmux(t, defaultTmuxServer, "set-hook", "-gu", "session-window-changed")
 	requireError()
 	require.NotContains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
 }
@@ -155,7 +158,6 @@ func TestCommandsInsideAnotherServerUseTheServerOfTheConfig(t *testing.T) {
 	for _, args := range [][]string{
 		{"tmux", "status"},
 		{"tmux", "mark-seen", string(f.instanceID)},
-		{"watcher", "run"},
 	} {
 		_, errorText, err := f.runMMInTerminal(t, ctx, otherTerminal, args...)
 		require.NoError(t, err, "%q: %s", args, errorText)

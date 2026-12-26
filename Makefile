@@ -50,12 +50,11 @@ install: check-prefix build
 	@echo '3. Run "$(PREFIX)/bin/mm" in a terminal outside tmux. It opens the picker.'
 	@echo '   The sessions run in the tmux server "minime". The key tmux.server in the config file changes the name.'
 	@echo
-	@echo '4. Optional. Fill in the watchers keys in the config file. Then run "$(PREFIX)/bin/mm watcher install".'
-	@echo '   It installs a systemd user timer that adds new Jira tickets and starts sessions for them.'
+	@echo '4. Optional. Fill in the watchers keys in the config file.'
+	@echo '   minime then adds new Jira tickets and starts sessions for them.'
 
 .PHONY: uninstall
 uninstall: check-prefix
-	if $(PREFIX)/bin/mm --help 2>/dev/null | grep -q 'mm watcher uninstall'; then $(PREFIX)/bin/mm watcher uninstall; fi
 	rm -f $(PREFIX)/bin/mm
 
 .PHONY: clean

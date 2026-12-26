@@ -182,36 +182,28 @@ func parseRuleDirectory(lookupEnv func(string) (string, bool), dir string) (stri
 	return expandedDir, nil
 }
 
-func runWatcherRun(ctx context.Context, args []string) (err error) {
-	if len(args) > 0 {
-		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
-	}
-	_, settings, err := programAndSettings()
-	if err != nil {
-		return err
-	}
-	modelStore, err := store.Open(ctx, settings.dataDir)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	return runWatchers(ctx, modelStore, settings, tmux.New(settings.tmuxServer), http.DefaultTransport)
+// watcherSet holds the parts of the background watcher that do its work.
+type watcherSet struct {
+	refresher watch.Watcher
+	// others run only in a full pass.
+	others []watch.Watcher
+	// starter is nil without watcher settings.
+	starter *watch.Starter
 }
 
-// runWatchers runs the watchers and the starter once. Without watcher
-// settings it runs only the refresher.
-func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSettings, server *tmux.Server, transport http.RoundTripper) error {
-	refresher := deadlineWatcher{Watcher: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server), timeout: lockedTmuxTimeout}
+// newWatcherSet returns only the refresher if there are no watcher settings.
+func newWatcherSet(modelStore *store.Store, settings pickerSettings, server *tmux.Server, transport http.RoundTripper) (watcherSet, error) {
+	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)
+	set := watcherSet{refresher: deadlineWatcher{Watcher: tracker, timeout: lockedTmuxTimeout}}
 	watchers := settings.watchers
 	if watchers == nil {
-		return watch.Run(ctx, refresher, nil, nil, time.Now)
+		return set, nil
 	}
 	launcher, err := newLauncher(modelStore, settings, server)
 	if err != nil {
-		return err
+		return watcherSet{}, err
 	}
-	starter := watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions}, server)
-	var others []watch.Watcher
+	set.starter = watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions}, server)
 	if watchers.ticketMatcher != nil {
 		client, err := jira.New(jira.Config{
 			URL:       settings.jira.URL,
@@ -220,7 +212,7 @@ func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSe
 			Transport: transport,
 		})
 		if err != nil {
-			return err
+			return watcherSet{}, err
 		}
 		ticketWatcher := watch.NewTicketWatcher(watch.TicketWatcherParts{
 			Store:       modelStore,
@@ -229,9 +221,17 @@ func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSe
 			Directories: fileDirectories{},
 			NewSession:  launch.NewPendingSession,
 		})
-		others = append(others, deadlineWatcher{Watcher: ticketWatcher, timeout: ticketWatcherTimeout})
+		set.others = append(set.others, deadlineWatcher{Watcher: ticketWatcher, timeout: ticketWatcherTimeout})
 	}
-	return watch.Run(ctx, refresher, others, starter, time.Now)
+	return set, nil
+}
+
+func (s watcherSet) run(ctx context.Context, isFull bool) error {
+	var others []watch.Watcher
+	if isFull {
+		others = s.others
+	}
+	return watch.Run(ctx, s.refresher, others, s.starter, time.Now)
 }
 
 type deadlineWatcher struct {

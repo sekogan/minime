@@ -1,13 +1,10 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -215,6 +212,15 @@ func TestSubjectHoldsTheFieldsThatAreNotEmpty(t *testing.T) {
 	require.Equal(t, match.Subject{"ticket": "PROJ-1234"}, subjectFromIssue(jira.Issue{Ticket: model.Ticket{ID: "PROJ-1234"}}))
 }
 
+func runWatchers(ctx context.Context, f launchFixture, watchers *watcherSettings, server *tmux.Server, jiraBody string) error {
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
+	set, err := newWatcherSet(f.store, settings, server, fakeJira{body: jiraBody})
+	if err != nil {
+		return err
+	}
+	return set.run(ctx, true)
+}
+
 func TestNewTicketBecomesOneRunningWindow(t *testing.T) {
 	t.Parallel()
 	f := newLaunchFixture(t)
@@ -225,9 +231,8 @@ func TestNewTicketBecomesOneRunningWindow(t *testing.T) {
 	watchers := mustParseConfig(t, rulesConfig(
 		fmt.Sprintf("{action: start, directory: %q, prompt: %q}", workDir, "do {ticket}"),
 	)).watchers
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
 	run := func() error {
-		return runWatchers(ctx, f.store, settings, f.server, fakeJira{body: newIssue})
+		return runWatchers(ctx, f, watchers, f.server, newIssue)
 	}
 
 	require.NoError(t, run())
@@ -267,13 +272,12 @@ func TestMovedTicketKeepsOnePendingSession(t *testing.T) {
 	server, err := tmux.NewOnSocket(filepath.Join(t.TempDir(), "no-server"))
 	require.NoError(t, err)
 	watchers := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", t.TempDir()))).watchers
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
 	movedIssue := strings.ReplaceAll(newIssue, "PROJ-1234", "OTHER-55")
 	for _, answer := range []struct {
 		body     string
 		ticketID model.TicketID
 	}{{newIssue, "PROJ-1234"}, {movedIssue, "OTHER-55"}} {
-		require.NoError(t, runWatchers(ctx, f.store, settings, server, fakeJira{body: answer.body}))
+		require.NoError(t, runWatchers(ctx, f, watchers, server, answer.body))
 		sessions, err := f.store.SessionSummaries(ctx)
 		require.NoError(t, err)
 		require.Len(t, sessions, 1)
@@ -300,44 +304,4 @@ func TestWatcherEndsAtItsDeadline(t *testing.T) {
 	watcher := deadlineWatcher{Watcher: silentWatcher{}, timeout: time.Millisecond}
 	require.ErrorIs(t, watcher.Watch(ctx, time.Now()), context.DeadlineExceeded)
 	require.NoError(t, ctx.Err())
-}
-
-// runWatcherProgram runs "mm watcher run". No tmux server is visible to
-// it.
-func runWatcherProgram(t *testing.T, programPath, config string) (string, error) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
-	defer cancel()
-	command := exec.CommandContext(ctx, programPath, "watcher", "run")
-	command.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		homeVariable + "=" + t.TempDir(),
-		configHomeVariable + "=" + writeConfig(t, config),
-		dataHomeVariable + "=" + t.TempDir(),
-		"TMUX_TMPDIR=" + t.TempDir(),
-	}
-	output, err := command.CombinedOutput()
-	return string(output), err
-}
-
-func TestWatcherRunExitsWithAnErrorOnlyAfterAFailure(t *testing.T) {
-	t.Parallel()
-	programPath := buildProgram(t)
-	output, err := runWatcherProgram(t, programPath, jiraConfigText)
-	require.NoError(t, err, "a config without the section \"watchers\" is valid: %s", output)
-
-	missingTokenPath := filepath.Join(t.TempDir(), "missing-token")
-	config := strings.Replace(rulesConfig("{action: skip}"), testJiraTokenPath, missingTokenPath, 1)
-	output, err = runWatcherProgram(t, programPath, config)
-	var exitErr *exec.ExitError
-	require.ErrorAs(t, err, &exitErr)
-	require.Contains(t, output, missingTokenPath)
-}
-
-func TestWatcherRunIsPlumbingWithoutArguments(t *testing.T) {
-	t.Parallel()
-	require.ErrorIs(t, Run(context.Background(), []string{"watcher", "run", "extra"}, &bytes.Buffer{}), errUnexpectedArguments)
-	found, _, err := findCommand([]string{"watcher", "run"})
-	require.NoError(t, err)
-	require.True(t, found.isPlumbing)
 }

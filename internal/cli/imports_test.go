@@ -39,7 +39,6 @@ var allowedImports = map[string][]string{
 	"internal/match":     {},
 	"internal/notify":    {},
 	"internal/process":   {},
-	"internal/systemd":   {},
 	"plugin":             {},
 	"internal/cli": {
 		"internal/model",
@@ -56,7 +55,6 @@ var allowedImports = map[string][]string{
 		"internal/match",
 		"internal/notify",
 		"internal/process",
-		"internal/systemd",
 		"plugin",
 	},
 	"cmd/mm": {"internal/cli"},

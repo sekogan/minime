@@ -59,6 +59,7 @@ var (
 // before it. A write outside Update is an Update of its own.
 type Store struct {
 	path       string
+	fileInfo   os.FileInfo
 	db         *sql.DB
 	conn       *sql.Conn
 	isUpdating bool
@@ -105,6 +106,20 @@ func (s *Store) Version(ctx context.Context) (int64, error) {
 // after 60 seconds, or when its context ends.
 func (s *Store) Clone(ctx context.Context) (*Store, error) {
 	return connect(ctx, s.path)
+}
+
+// IsReplaced reports whether another file is now at the path of the
+// database. The store then reads and writes a file that no other process
+// sees. A missing database counts as replaced.
+func (s *Store) IsReplaced() (bool, error) {
+	fileInfo, err := os.Stat(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !os.SameFile(s.fileInfo, fileInfo), nil
 }
 
 // Close closes the connection of the store.
@@ -170,7 +185,13 @@ func (s *Store) rollBack(ctx context.Context) {
 	}
 }
 
+// connect opens an existing database. IsReplaced of the returned store also
+// notices a replacement of the file during the opening.
 func connect(ctx context.Context, path string) (*Store, error) {
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
 	db, err := openDatabase(path)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -183,7 +204,7 @@ func connect(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
 	}
-	return &Store{path: path, db: db, conn: conn}, nil
+	return &Store{path: path, fileInfo: fileInfo, db: db, conn: conn}, nil
 }
 
 // withPath adds the path of the database to the error. sql.ErrConnDone
