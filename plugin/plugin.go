@@ -32,6 +32,10 @@ import (
 // HooksPath is the path of the hooks file inside the plugin directory.
 const HooksPath = "hooks/hooks.json"
 
+// LinkTicketSkill is the name of the skill that syncs a ticket and links the
+// session to it. A prompt runs it with the ticket ID as its argument.
+const LinkTicketSkill = "/mm:link-ticket"
+
 const (
 	filesDir         = "files"
 	versionHexLength = 16

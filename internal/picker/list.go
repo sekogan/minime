@@ -455,7 +455,7 @@ func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row
 		if !command.isShownFor(ticketID) {
 			continue
 		}
-		rows = append(rows, commandRow(sessionCommandRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
+		rows = append(rows, commandRow(sessionCommandRowID(ticketID, command.name), command.rowText()))
 	}
 	plainRowID := startTicketSessionRowID(ticketID)
 	if ticketID == model.NoTicket {

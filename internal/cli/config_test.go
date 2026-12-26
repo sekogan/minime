@@ -120,7 +120,7 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 	want, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
-	require.Empty(t, parsed.sessionCommands)
+	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
 	require.Nil(t, parsed.watchers)
 }
 
@@ -133,7 +133,7 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 		{Name: "review", Prompt: "Review the last commit.\n", ShowIn: new("sessions")},
 	})
 	require.NoError(t, err)
-	require.Equal(t, commands, mustParseConfig(t, text).sessionCommands)
+	require.Equal(t, append(commands, ticketCommand), mustParseConfig(t, text).sessionCommands)
 }
 
 func TestExampleConfigSampleWatchersAreValid(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/plugin"
 )
 
 // The variables that place the data directory and the config file. The
@@ -70,9 +71,10 @@ var (
 
 // config holds the checked settings of the config file.
 type config struct {
-	jira            jiraConfig
-	tmuxServer      tmux.ServerName
-	projectMasks    []picker.ProjectMask
+	jira         jiraConfig
+	tmuxServer   tmux.ServerName
+	projectMasks []picker.ProjectMask
+	// sessionCommands ends with the built-in command for a ticket.
 	sessionCommands []picker.SessionCommand
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
@@ -278,5 +280,8 @@ func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionComma
 	if errors.As(err, &bad) {
 		return nil, fmt.Errorf("%s[%d]: %w", newSessionCommandsKey, bad.Index, bad.Err)
 	}
-	return commands, err
+	if err != nil {
+		return nil, err
+	}
+	return append(commands, picker.NewTicketCommand(plugin.LinkTicketSkill)), nil
 }

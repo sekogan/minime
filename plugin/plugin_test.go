@@ -158,6 +158,14 @@ func TestEachSkillRunsItsCommand(t *testing.T) {
 	}
 }
 
+func TestLinkTicketSkillNamesASkillOfThePlugin(t *testing.T) {
+	t.Parallel()
+	name, found := strings.CutPrefix(LinkTicketSkill, "/mm:")
+	require.True(t, found)
+	_, err := fs.Stat(Files(), "skills/"+name+"/SKILL.md")
+	require.NoError(t, err)
+}
+
 func TestLinkTicketSkillMayRunTheSyncSkillAndItsOwnCommand(t *testing.T) {
 	t.Parallel()
 	content, err := fs.ReadFile(Files(), "skills/link-ticket/SKILL.md")

@@ -51,8 +51,8 @@ project-masks:
 # "ticket" for the list of each ticket and "sessions" for the session list.
 # Without it both lists show the command.
 #
-# Without this key there are no commands. Remove the "#" at the start of
-# each line below to use the samples.
+# Without this key there are only the built-in commands. Remove the "#" at
+# the start of each line below to use the samples.
 #new-session-commands:
 #  - name: triage
 #    prompt: |

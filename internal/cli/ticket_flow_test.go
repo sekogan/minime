@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/plugin"
 )
 
 const (
@@ -108,6 +109,23 @@ func TestCommandForAStoredTicketStartsALinkedSession(t *testing.T) {
 	started, message := f.startedSession(t, ctx)
 	require.Equal(t, storedTicketID, started.TicketID)
 	require.Equal(t, "look at PROJ-123 now", message)
+}
+
+func TestBuiltInCommandForATicketRunsTheLinkSkill(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f := openTicketFlow(t, ctx)
+
+	f.pasteAndPress(t, "+ for a ticket", "Enter")
+	f.waitForTexts(t, ticketMenuText, string(storedTicketID))
+	f.pasteAndPress(t, "NEW-7", "Enter")
+	f.waitForTexts(t, "NEW-7 "+directoryMenuText, recentHeaderText)
+	f.sendKeys(t, "Enter")
+
+	started, message := f.startedSession(t, ctx)
+	require.True(t, started.IsFree())
+	require.Equal(t, plugin.LinkTicketSkill+" NEW-7", message)
 }
 
 func TestEscGoesBackThroughBothSelectorsWithTheTypedText(t *testing.T) {

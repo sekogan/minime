@@ -129,6 +129,10 @@ A session can be linked to a ticket of any tracker.
   every terminal, or set it in none.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
+- "create a new session for a ticket" in the session list asks for the ticket
+  and then for the directory. The new session first runs "/mm:link-ticket".
+  This brings the current data of the ticket into minime and links the
+  session.
 - The key "new-session-commands" in the config file adds your own commands to
   the lists. In the session list a command with "{ticket}" asks for the ticket
   and then for the directory. Choose a ticket or type one. The session is

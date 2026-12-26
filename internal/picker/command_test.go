@@ -136,7 +136,7 @@ func TestSessionCommandRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 			require.Equal(t, name, parsed)
 		}
 	}
-	for _, value := range []string{"", "/", "PROJ-1188", "PROJ-1188/", "proj/develop", "PROJ-1188x/develop"} {
+	for _, value := range []string{"", "PROJ-1188", "proj/develop", "PROJ-1188x/develop"} {
 		_, _, err := parseSessionCommandValue(value)
 		require.ErrorIs(t, err, errBadRow, "%q", value)
 	}
@@ -312,6 +312,29 @@ func TestEscGoesBackThroughTheDirectoryMenuAndTheTicketMenu(t *testing.T) {
 		first := withQuery(sessionsMenu, "tri")
 		first.Position = 2
 		require.Equal(t, []Menu{reopenedMenu(ticketMenu("look at {ticket}"), choice), first}, menus[len(menus)-2:])
+	}
+}
+
+func TestBuiltInCommandForATicketShowsOnlyInTheSessionsViewAfterTheOtherCommands(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "explore=look around")
+	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
+	rows := printRows(t, f.list, sessionsMenu)
+	builtInRow := sessionCommandRowID(model.NoTicket, ticketCommandName)
+	require.Equal(t, []RowID{sessionCommandRowID(model.NoTicket, "explore"), builtInRow, startFreeSessionRowID()}, rowIDs(rows))
+	require.Contains(t, findRow(t, rows, builtInRow).text, "+ create a new session for a ticket...")
+	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandName))
+	lines := previewOf(t, f, builtInRow, testWidth)
+	require.Equal(t, "/link {ticket}", lines[len(lines)-1])
+}
+
+func TestBuiltInCommandSendsTheSameMessageForAStoredAndAnUnknownTicket(t *testing.T) {
+	t.Parallel()
+	for typed, linkedID := range map[string]model.TicketID{string(commandTicket.ID): commandTicket.ID, "PROJ-9": model.NoTicket} {
+		f := commandFixture(t)
+		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
+		require.NoError(t, f.open(accept("", sessionCommandRowID(model.NoTicket, ticketCommandName)), accept(typed, ""), accept("/src", "")))
+		require.Equal(t, []startCall{{workDir: "/src", ticketID: linkedID, prompt: "/link " + typed}}, f.launcher.starts)
 	}
 }
 

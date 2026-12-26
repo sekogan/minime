@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/picker"
+	"github.com/sekogan/minime/plugin"
 )
 
 const (
@@ -18,6 +19,10 @@ const (
 	testJiraUser      = "user@example.com"
 	testJiraTokenPath = "/secrets/jira-token"
 )
+
+// ticketCommand is the built-in command that ends every list of session
+// commands.
+var ticketCommand = picker.NewTicketCommand(plugin.LinkTicketSkill)
 
 // jiraConfigText is a "jira" section with every required key.
 var jiraConfigText = jiraConfigFor(testJiraURL, testJiraUser, testJiraTokenPath)
@@ -161,7 +166,7 @@ new-session-commands:
 		{Name: "null", Prompt: "go"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, commands, parsed.sessionCommands, "the list order is the order of the commands")
+	require.Equal(t, append(commands, ticketCommand), parsed.sessionCommands, "the list order is the order of the commands")
 }
 
 func TestTokenPathExpandsOnlyTheHomePrefix(t *testing.T) {
@@ -257,7 +262,7 @@ func TestOptionalKeysHaveTheirDefaults(t *testing.T) {
 	for _, content := range []string{jiraConfigText, jiraConfigText + "project-masks:\n"} {
 		parsed := mustParseConfig(t, content)
 		require.Equal(t, defaults, parsed.projectMasks, "%q", content)
-		require.Empty(t, parsed.sessionCommands, "%q", content)
+		require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands, "%q", content)
 	}
 	require.Empty(t, mustParseConfig(t, jiraConfigText+"project-masks: []\n").projectMasks, "an empty list gives no masks")
 }
@@ -304,7 +309,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
-	require.Equal(t, []string{"develop"}, commandNames(settings.sessionCommands))
+	require.Equal(t, []string{"develop", ticketCommand.Name()}, commandNames(settings.sessionCommands))
 }
 
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {

@@ -13,6 +13,10 @@ import (
 // command.
 const ticketPlaceholder = "{ticket}"
 
+// ticketCommandName is the name of the command of NewTicketCommand. No other
+// command can have it, because NewSessionCommands refuses it.
+const ticketCommandName = ""
+
 var (
 	errBadSessionCommand     = errors.New("bad session command")
 	errRepeatedCommandName   = errors.New("repeated name of a session command")
@@ -86,6 +90,13 @@ func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error)
 	return commands, nil
 }
 
+// NewTicketCommand returns the built-in command that starts a session for a
+// ticket. Only the sessions view shows it. The prompt of the session is the
+// skill with the ticket ID.
+func NewTicketCommand(skill string) SessionCommand {
+	return SessionCommand{name: ticketCommandName, prompt: skill + " " + ticketPlaceholder, place: sessionsPlace}
+}
+
 func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {
 	switch {
 	case entry.Name == "":
@@ -110,6 +121,13 @@ func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {
 
 func (c SessionCommand) Name() string {
 	return c.name
+}
+
+func (c SessionCommand) rowText() string {
+	if c.name == ticketCommandName {
+		return "create a new session for a ticket..."
+	}
+	return "create a new session: " + cleanLine(c.name) + "..."
 }
 
 // isShownFor reports whether the ticket list of the ticket shows the

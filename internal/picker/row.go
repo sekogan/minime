@@ -100,7 +100,7 @@ func sessionCommandRowID(ticketID model.TicketID, name string) RowID {
 func parseSessionCommandValue(value string) (model.TicketID, string, error) {
 	ticket, name, found := strings.Cut(value, partSeparator)
 	isTicketValid := ticket == string(model.NoTicket) || ticketIDPattern.MatchString(ticket)
-	if !found || !isTicketValid || name == "" {
+	if !found || !isTicketValid {
 		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID or nothing, %q and a command name", errBadRow, value, partSeparator)
 	}
 	return model.TicketID(ticket), name, nil

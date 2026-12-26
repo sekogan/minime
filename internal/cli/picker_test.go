@@ -347,7 +347,7 @@ func (f pickerFixture) chooseBuildSession(t *testing.T) {
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, createCommandText)
+		return strings.Contains(screen, "1/3") && !strings.Contains(screen, createCommandText)
 	})
 	f.sendKeys(t, "Enter")
 }
@@ -431,10 +431,10 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	recentDir := f.loadSession(t, ctx, f.sessionID).WorkDir
 	f.openPopup(t)
 
-	f.sendKeys(t, "-l", "new session")
+	f.sendKeys(t, "-l", "new session...")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, standInPaneTitle)
+		return strings.Contains(screen, "1/3") && !strings.Contains(screen, standInPaneTitle)
 	})
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the directory menu shows the recent directory", func() bool {
@@ -481,12 +481,12 @@ func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {
 
 	f.sendKeys(t, "-l", "forgotten")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/4")
+		return strings.Contains(f.terminal(t), "1/5")
 	})
 	f.sendKeys(t, "C-x")
 	f.waitFor(t, "the same list opens again without the session", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "sessions > forgotten") && strings.Contains(screen, "0/3")
+		return strings.Contains(screen, "sessions > forgotten") && strings.Contains(screen, "0/4")
 	})
 	_, err := f.store.SessionByID(ctx, "11111111-forgotten")
 	require.ErrorIs(t, err, model.ErrNotFound)
@@ -494,7 +494,7 @@ func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {
 	f.sendKeys(t, "C-u")
 	f.sendKeys(t, "-l", "started")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/3")
+		return strings.Contains(f.terminal(t), "1/4")
 	})
 	f.sendKeys(t, "Enter")
 	f.waitForClosedPopup(t)
@@ -526,7 +526,7 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	waitForPreview("33333333-third")
 	f.sendKeys(t, "C-x")
 	f.waitFor(t, "the list without both sessions", func() bool {
-		return strings.Contains(f.terminal(t), "3/3")
+		return strings.Contains(f.terminal(t), "4/4")
 	})
 	summaries, err := f.store.SessionSummaries(ctx)
 	require.NoError(t, err)
@@ -548,14 +548,14 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 	waitForCommand := func() {
 		f.waitFor(t, "the cursor is on the command", func() bool {
 			screen := f.terminal(t)
-			return strings.Contains(screen, "sessions > new") && strings.Contains(screen, "3/4") && strings.Contains(screen, "Choose a directory")
+			return strings.Contains(screen, "sessions > new") && strings.Contains(screen, "4/5") && strings.Contains(screen, "Choose a directory")
 		})
 	}
 	f.openPopup(t)
 
 	f.sendKeys(t, "-l", "new")
-	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "3/4") })
-	f.sendKeys(t, "Down", "Down")
+	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "4/5") })
+	f.sendKeys(t, "Down", "Down", "Down")
 	waitForCommand()
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the recent directories", func() bool { return strings.Contains(f.terminal(t), "RECENT") })
@@ -604,13 +604,13 @@ func TestPickerInAPopupShowsTheErrorOfAChoiceAndKeepsTheTypedText(t *testing.T) 
 
 	f.sendKeys(t, "-l", "nothing-matches-this")
 	f.waitFor(t, "no row matches the typed text", func() bool {
-		return strings.Contains(f.terminal(t), "0/2")
+		return strings.Contains(f.terminal(t), "0/3")
 	})
 	f.sendKeys(t, "Enter")
 
 	f.waitFor(t, "the same list opens again with the error", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, noActionText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/2")
+		return strings.Contains(screen, noActionText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/3")
 	})
 	f.sendKeys(t, "C-u")
 	f.waitForRows(t)
@@ -635,7 +635,7 @@ func TestPickerInANarrowTerminalShowsAWholeErrorNextToThePreview(t *testing.T) {
 
 	f.sendKeys(t, "-l", "forgotten")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/3")
+		return strings.Contains(f.terminal(t), "1/4")
 	})
 	require.NoError(t, f.store.RemoveSession(ctx, goneID))
 	f.sendKeys(t, "Enter")
