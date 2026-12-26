@@ -31,6 +31,9 @@ const maxPromptTicketWidth = 40
 // store does not hold.
 const unknownTicketText = "Unknown ticket."
 
+// noRowText is the header of a list after Enter on text that matches no row.
+const noRowText = "No row matches."
+
 // errorWidth is the width of an error above a list in characters. A chooser
 // can cut a longer line. The picker does not know the width of the list. This
 // width fits half of a terminal with 80 columns. The preview has the other half.
@@ -42,7 +45,7 @@ const homePrefix = "~/"
 var ErrNotDirectory = errors.New("not a directory")
 
 var (
-	errNoAction         = errors.New("no row matches and the text is not a ticket ID")
+	errNoRow            = errors.New("no row matches")
 	errBadChoice        = errors.New("bad choice from the menu")
 	errMissingPart      = errors.New("missing part of the picker")
 	ticketIDPattern     = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
@@ -77,9 +80,6 @@ type Store interface {
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
-	// AddTicket returns an error that wraps model.ErrAlreadyExists for a
-	// stored ID.
-	AddTicket(ctx context.Context, ticket model.Ticket) error
 	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
 	// not an error.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
@@ -140,7 +140,8 @@ type KeyHint struct {
 type action int
 
 const (
-	// acceptAction acts on the chosen row or on the typed text.
+	// acceptAction acts on the chosen row. The ticket menu and the directory
+	// menu take the typed text if no row matches it.
 	acceptAction action = iota + 1
 	// acceptTextAction acts on the typed text, also if a row matches it.
 	acceptTextAction
@@ -510,8 +511,11 @@ func reopenedMenu(menu Menu, choice Choice) Menu {
 }
 
 func errorHeader(err error) []string {
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
+	case errors.Is(err, errNoRow):
+		return []string{paint(errorColor, noRowText)}
 	}
 	var header []string
 	for _, line := range wrap(cleanLine(err.Error()), errorWidth) {
@@ -594,10 +598,13 @@ func ticketPrompt(ticketID model.TicketID, prompt string) string {
 }
 
 // accept acts on the row that the user chose in the menu. Without a row it
-// acts on the typed text.
+// acts on the typed text. A main list and a ticket list need a row.
 // next is the menu to open. It is empty if accept is done or fails. done
 // reports whether accept called the launcher or Screen.Show.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, done bool, err error) {
+	if row == "" && (menu.Kind == MainList || menu.Kind == TicketList) {
+		return Menu{}, false, errNoRow
+	}
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
 		return Menu{}, false, err
@@ -606,19 +613,12 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		next, err = p.acceptTicket(ctx, menu, query, row)
 		return next, false, err
 	}
-	if row == "" && menu.Kind == DirectoryMenu {
+	if row == "" {
 		dir, err := p.typedDirectory(query)
 		if err != nil {
 			return Menu{}, false, err
 		}
 		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
-	}
-	if row == "" {
-		ticketID, err := p.acceptText(ctx, query)
-		if err != nil {
-			return Menu{}, false, err
-		}
-		return newListMenu(ticketID, menu.Mode), false, nil
 	}
 	kind, value, err := parseRowID(row)
 	if err != nil {
@@ -760,47 +760,4 @@ func (p *Picker) updateTicket(ctx context.Context, id model.TicketID) error {
 		return fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
 	}
 	return p.store.UpdateTicket(ctx, ticket)
-}
-
-// acceptText acts on typed text that matches no row. It returns the ticket
-// that the text names.
-func (p *Picker) acceptText(ctx context.Context, query string) (model.TicketID, error) {
-	id, ok := parseTicketID(query)
-	if !ok {
-		return model.NoTicket, fmt.Errorf("%w: %q", errNoAction, query)
-	}
-	ticket, err := p.store.TicketByID(ctx, id)
-	if err == nil {
-		return ticket.ID, nil
-	}
-	if !errors.Is(err, model.ErrNotFound) {
-		return model.NoTicket, err
-	}
-	ticket, err = p.tickets.Fetch(ctx, id)
-	if err != nil {
-		return model.NoTicket, fmt.Errorf("look up the ticket %s: %w", id, err)
-	}
-	if _, ok := parseTicketID(string(ticket.ID)); !ok {
-		return model.NoTicket, fmt.Errorf("%w: %q for %s", errUnexpectedTicket, ticket.ID, id)
-	}
-	err = p.store.Update(ctx, func() error {
-		err := p.store.AddTicket(ctx, ticket)
-		if errors.Is(err, model.ErrAlreadyExists) {
-			return p.store.UpdateTicket(ctx, ticket)
-		}
-		return err
-	})
-	if err != nil {
-		return model.NoTicket, err
-	}
-	return ticket.ID, nil
-}
-
-// parseTicketID allows spaces around the ID and lower case letters.
-func parseTicketID(text string) (model.TicketID, bool) {
-	id := strings.ToUpper(strings.TrimSpace(text))
-	if !ticketIDPattern.MatchString(id) {
-		return model.NoTicket, false
-	}
-	return model.TicketID(id), true
 }

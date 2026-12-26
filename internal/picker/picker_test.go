@@ -498,13 +498,6 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, TicketsView)},
 		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
 	}, f.chooser.runs)
-
-	for _, opening := range [][]Choice{{}, {switchMode}} {
-		f = newFixture(t, []model.Ticket{ticket}, nil)
-		require.NoError(t, f.open(append(opening, accept(string(ticket.ID), ""), back, quit)...))
-		view := f.chooser.runs[len(opening)].menu
-		require.Equal(t, []Menu{ticketList(ticket.ID, view.Mode), withQuery(view, string(ticket.ID))}, menusOf(f.chooser.runs[len(opening)+1:]))
-	}
 }
 
 func TestTabSwitchesTheViewOfTheMainListAndKeepsTheTypedText(t *testing.T) {
@@ -899,20 +892,10 @@ func TestErrorAboveAListIsCleanAndWhole(t *testing.T) {
 func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	for _, opening := range [][]Choice{{switchMode, accept("", ticketRowID(ticket.ID))}, {accept(string(ticket.ID), "")}} {
-		f := newFixture(t, []model.Ticket{ticket}, nil)
-		require.NoError(t, f.open(append(opening, accept("forget", forgetTicketRowID(ticket.ID)), quit)...))
-		_, ok := f.store.tickets[ticket.ID]
-		require.False(t, ok)
-		runs := f.chooser.runs
-		require.Len(t, runs, len(opening)+2)
-		require.Equal(t, MainList, runs[len(runs)-1].menu.Kind)
-		require.Equal(t, runs[len(runs)-2].menu.Mode, runs[len(runs)-1].menu.Mode)
-		require.Empty(t, runs[len(runs)-1].menu.Query)
-
-		f = newFixture(t, []model.Ticket{ticket}, nil)
-		require.NoError(t, f.open(append(opening, accept("forget", forgetTicketRowID(ticket.ID)), back)...), "Esc then closes the picker")
-	}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	require.NoError(t, f.open(switchMode, accept("1188", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)), back), "Esc then closes the picker")
+	require.NotContains(t, f.store.tickets, ticket.ID)
+	require.Equal(t, []Menu{ticketsMenu, ticketList(ticket.ID, TicketsView), ticketsMenu}, menusOf(f.laterRuns()))
 }
 
 func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
@@ -970,63 +953,17 @@ func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
 	require.Zero(t, f.store.writes)
 }
 
-func TestEnterOnATypedTicketIDAddsTheTicketAndOpensItsListInBothViews(t *testing.T) {
+func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1310", Title: "Update docs", Type: "Bug"}
-	for _, query := range []string{"PROJ-1310", " proj-1310 "} {
-		for view, opening := range map[Mode][]Choice{SessionsView: nil, TicketsView: {switchMode}} {
-			f := newFixture(t, nil, nil)
-			f.tickets.known[ticket.ID] = ticket
-
-			require.NoError(t, f.open(append(opening, accept(query, ""), quit)...))
-			require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
-			stored, ok := f.store.tickets[ticket.ID]
-			require.True(t, ok)
-			require.Equal(t, ticket, stored)
-			runs := f.chooser.runs
-			require.Len(t, runs, len(opening)+2)
-			require.Equal(t, ticketList(ticket.ID, view), runs[len(runs)-1].menu)
-			require.Contains(t, runs[len(runs)-1].prompt, string(ticket.ID))
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	for _, query := range []string{"", "build logs", "PROJ-9999", string(ticket.ID)} {
+		for _, opening := range [][]Choice{nil, {switchMode}, {switchMode, accept("", ticketRowID(ticket.ID))}} {
+			f := newFixture(t, []model.Ticket{ticket}, nil)
+			require.Equal(t, "No row matches.", f.openWithFailure(t, append(slices.Clone(opening), accept(query, ""))...), "%q", query)
+			require.Empty(t, f.tickets.fetched, "%q", query)
+			require.Empty(t, f.launcher.starts, "%q", query)
+			require.Zero(t, f.store.writes, "%q", query)
 		}
-	}
-}
-
-func TestEnterOnATypedTicketIDOfTheModelAsksNoLookup(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1310", Title: "Update docs", Type: "Bug"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-
-	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
-	require.Empty(t, f.tickets.fetched)
-	require.Equal(t, []chooserRun{{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, SessionsView)}}, f.laterRuns())
-}
-
-func TestTypedTicketIDOfARenamedTicketUpdatesTheStoredTicket(t *testing.T) {
-	t.Parallel()
-	renamed := model.Ticket{ID: "PROJ-7", Title: "new title"}
-	f := newFixture(t, []model.Ticket{{ID: renamed.ID, Title: "old title"}}, nil)
-	f.tickets.known["PROJ-1310"] = renamed
-
-	require.NoError(t, f.open(accept("PROJ-1310", ""), quit))
-	require.Equal(t, []model.Ticket{renamed}, f.store.allTickets())
-}
-
-func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil, nil)
-
-	require.Contains(t, f.openWithFailure(t, accept("PROJ-9999", "")), model.ErrNotFound.Error())
-	require.Empty(t, f.store.tickets)
-}
-
-func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
-	t.Parallel()
-	for _, query := range []string{"", "build logs", "PROJ-", "PROJ 12", "1234-PROJ", "PROJ-12;rm"} {
-		f := newFixture(t, nil, nil)
-		require.Contains(t, f.openWithFailure(t, accept(query, "")), errNoAction.Error(), "%q", query)
-		require.Empty(t, f.tickets.fetched, "%q", query)
-		require.Empty(t, f.launcher.starts, "%q", query)
-		require.Zero(t, f.store.writes, "%q", query)
 	}
 }
 

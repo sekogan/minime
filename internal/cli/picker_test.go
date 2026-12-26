@@ -24,7 +24,7 @@ const (
 	attachedSession   = "0"
 	createCommandText = "create a new session"
 	popupBorderCorner = "┌"
-	noActionText      = "no row matches"
+	noRowText         = "No row matches."
 	prefixKey         = "C-b"
 	popupKey          = "j"
 	outerWindowWidth  = "200"
@@ -610,7 +610,7 @@ func TestPickerInAPopupShowsTheErrorOfAChoiceAndKeepsTheTypedText(t *testing.T) 
 
 	f.waitFor(t, "the same list opens again with the error", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, noActionText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/3")
+		return strings.Contains(screen, noRowText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/3")
 	})
 	f.sendKeys(t, "C-u")
 	f.waitForRows(t)

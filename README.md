@@ -138,9 +138,10 @@ A session can be linked to a ticket of any tracker.
   and then for the directory. Choose a ticket or type one. The session is
   linked if minime holds the ticket. Otherwise it starts without a link. The
   prompt can then ask the agent to run "/mm:link-ticket".
-- Enter takes the chosen row. The menus "ticket?" and "directory?" also take
-  typed text that matches no row. Alt-Enter takes exactly the typed text there,
-  even if a longer row matches it. An example is "PROJ-12" next to "PROJ-123".
+- Enter takes the chosen row. If no row matches the typed text, a list stays
+  open and says so. The menus "ticket?" and "directory?" then take the typed
+  text. Alt-Enter takes exactly the typed text there, even if a longer row
+  matches it. An example is "PROJ-12" next to "PROJ-123".
 - Esc goes back to the previous menu. That menu keeps its text and its
   cursor. In the first list Esc closes the picker. Ctrl-C closes it from any
   menu.

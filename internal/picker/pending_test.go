@@ -134,9 +134,9 @@ func TestCtrlXOnALiveSessionOrAnotherRowChangesNothing(t *testing.T) {
 		startTicketSessionRowID(pendingTicket), forgetTicketRowID(pendingTicket), updateTicketRowID(pendingTicket),
 	} {
 		f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{live})
-		require.NoError(t, f.open(accept(string(pendingTicket), ""), forget("", row), quit), "%q", row)
+		require.NoError(t, f.open(switchMode, accept("", ticketRowID(pendingTicket)), forget("", row), quit), "%q", row)
 		require.Zero(t, f.store.writes, "%q", row)
-		require.Equal(t, ticketList(pendingTicket, SessionsView), f.chooser.runs[2].menu, "%q", row)
+		require.Equal(t, ticketList(pendingTicket, TicketsView), f.chooser.runs[3].menu, "%q", row)
 		require.Empty(t, f.tickets.fetched, "%q", row)
 	}
 }
