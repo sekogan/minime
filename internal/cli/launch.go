@@ -56,10 +56,9 @@ func newLauncher(modelStore *store.Store, settings pickerSettings, windows *tmux
 // setupLauncher sets up the tmux server after a start that created it.
 type setupLauncher struct {
 	deadlineLauncher
-	server                *tmux.Server
-	programPath           string
-	isBackgroundWatcherOn bool
-	logPath               string
+	server  *tmux.Server
+	setup   tmux.SetupConfig
+	logPath string
 	// timeout is the deadline of the check and of the setup, each.
 	timeout time.Duration
 }
@@ -91,7 +90,7 @@ func (l setupLauncher) withSetup(ctx context.Context, start func() (model.Instan
 	if err != nil || wasRunning {
 		return instanceID, err
 	}
-	l.log(errors.Join(checkErr, l.setup(ctx)))
+	l.log(errors.Join(checkErr, l.runSetup(ctx)))
 	return instanceID, nil
 }
 
@@ -101,10 +100,10 @@ func (l setupLauncher) isRunning(ctx context.Context) (bool, error) {
 	return l.server.IsRunning(ctx)
 }
 
-func (l setupLauncher) setup(ctx context.Context) error {
+func (l setupLauncher) runSetup(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
-	return l.server.Setup(ctx, l.programPath, l.isBackgroundWatcherOn)
+	return l.server.Setup(ctx, l.setup)
 }
 
 func (l setupLauncher) log(err error) {

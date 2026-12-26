@@ -426,7 +426,7 @@ func TestFailedSetupNeverMakesAStartFail(t *testing.T) {
 	} {
 		server, err := tmux.NewOnSocket(test.socketPath)
 		require.NoError(t, err)
-		launcher := setupLauncher{server: server, programPath: "/bin/mm", logPath: test.logPath, timeout: test.timeout}
+		launcher := setupLauncher{server: server, setup: tmux.SetupConfig{ProgramPath: "/bin/mm"}, logPath: test.logPath, timeout: test.timeout}
 		starts := 0
 		instanceID, err := launcher.withSetup(t.Context(), func() (model.InstanceID, error) {
 			starts++

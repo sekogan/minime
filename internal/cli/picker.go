@@ -56,6 +56,7 @@ type pickerSettings struct {
 	jira                  jiraConfig
 	tmuxServer            tmux.ServerName
 	isBackgroundWatcherOn bool
+	configModTime         time.Time
 	projectMasks          []picker.ProjectMask
 	sessionCommands       []picker.SessionCommand
 	allowedDirs           []string
@@ -91,6 +92,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		jira:                  settings.jira,
 		tmuxServer:            settings.tmuxServer,
 		isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
+		configModTime:         settings.modTime,
 		projectMasks:          settings.projectMasks,
 		sessionCommands:       settings.sessionCommands,
 		allowedDirs:           settings.allowedDirs,
@@ -113,22 +115,20 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	isRunning, err := server.IsRunning(ctx)
+	setup, err := newSetupConfig(programPath, settings.isBackgroundWatcherOn, settings.configModTime)
 	if err != nil {
 		return err
 	}
-	if isRunning {
-		err = server.Setup(ctx, programPath, settings.isBackgroundWatcherOn)
-		if err != nil {
-			return err
-		}
+	err = server.SetupUnlessDone(ctx, setup)
+	if err != nil {
+		return err
 	}
 	modelStore, err := store.Open(ctx, settings.dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	p, err := newPicker(modelStore, settings, programPath, server)
+	p, err := newPicker(modelStore, settings, setup, server)
 	if err != nil {
 		return err
 	}
@@ -233,15 +233,15 @@ func (fileDirectories) Walk(ctx context.Context, rootDir string, visit func(dir 
 	return dirs.Walk(ctx, rootDir, visit)
 }
 
-func newPicker(modelStore *store.Store, settings pickerSettings, programPath string, server *tmux.Server) (*picker.Picker, error) {
+func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.SetupConfig, server *tmux.Server) (*picker.Picker, error) {
 	launcher, err := newLauncher(modelStore, settings, server)
 	if err != nil {
 		return nil, err
 	}
 	runner, err := fzf.New(fzf.Config{
 		Commands: fzf.Commands{
-			Preview:     []string{programPath, "picker", "preview"},
-			Directories: []string{programPath, "picker", "directories"},
+			Preview:     []string{setup.ProgramPath, "picker", "preview"},
+			Directories: []string{setup.ProgramPath, "picker", "directories"},
 		},
 		FieldSeparator: picker.FieldSeparator,
 	})
@@ -252,12 +252,11 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 		Store:     modelStore,
 		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
 		Launcher: setupLauncher{
-			deadlineLauncher:      deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
-			server:                server,
-			programPath:           programPath,
-			isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
-			logPath:               filepath.Join(settings.dataDir, loopLogFileName),
-			timeout:               lockedTmuxTimeout,
+			deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
+			server:           server,
+			setup:            setup,
+			logPath:          filepath.Join(settings.dataDir, loopLogFileName),
+			timeout:          lockedTmuxTimeout,
 		},
 		Screen:          server,
 		Directories:     fileDirectories{},

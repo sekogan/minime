@@ -18,6 +18,7 @@ import (
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
+	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -212,7 +213,7 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	defer cancel()
 	f.attachTerminal(t)
 	f.homePane = f.clientPane(t)
-	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath, true))
+	require.NoError(t, f.server.Setup(ctx, tmux.SetupConfig{ProgramPath: f.config.BinaryPath, IsBackgroundWatcherOn: true}))
 	return f
 }
 

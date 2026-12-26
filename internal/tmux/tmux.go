@@ -16,8 +16,11 @@ package tmux
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -77,6 +80,8 @@ const (
 	statusInterval        = "10"
 	statusCounterGap      = " · "
 	statusCounterTrailing = " "
+	// setupMarkOption holds the mark of the last complete setup.
+	setupMarkOption = "@minime-setup"
 )
 
 // paneEndHookNames are the hooks that tmux runs after the end of a pane.
@@ -559,50 +564,94 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 	return s.runSequence(ctx, commands)
 }
 
+// SetupConfig describes a setup of the tmux server.
+type SetupConfig struct {
+	// ProgramPath is the path of "mm".
+	ProgramPath string
+	// IsBackgroundWatcherOn makes the setup start "mm watcher loop" in the
+	// background. Otherwise the setup removes the hooks that wake the loop.
+	IsBackgroundWatcherOn bool
+	// Version is any text. After a change of it SetupUnlessDone runs the
+	// setup again.
+	Version string
+}
+
+// SetupUnlessDone runs Setup unless the last Setup of the running server
+// succeeded with an equal config. It does not notice a later change of the
+// settings in tmux or the end of the loop. It does nothing if no tmux server
+// runs.
+func (s *Server) SetupUnlessDone(ctx context.Context, config SetupConfig) error {
+	output, err := s.run(ctx, "list-sessions", "-F", "#{"+setupMarkOption+"}")
+	if errors.Is(err, errNoServer) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if strings.Contains(output, setupMark(config)) {
+		return nil
+	}
+	return s.Setup(ctx, config)
+}
+
 // Setup sets the popup key and the chooser keys. It also sets the hooks
-// and the status counter. If isBackgroundWatcherOn is true, it also starts
-// "mm watcher loop" in the background. Otherwise it removes the hooks that
-// wake the loop. programPath is the path of "mm". The picker in the popup
-// acts on the terminal that shows the popup, not on the one used last. Setup
-// keeps the hooks and the status-right of the user. It is safe to repeat.
-func (s *Server) Setup(ctx context.Context, programPath string, isBackgroundWatcherOn bool) error {
-	if !programPattern.MatchString(programPath) {
-		return fmt.Errorf("%w %q", errBadProgram, programPath)
+// and the status counter. The picker in the popup acts on the terminal that
+// shows the popup, not on the one used last. Setup keeps the hooks and the
+// status-right of the user. It is safe to repeat.
+func (s *Server) Setup(ctx context.Context, config SetupConfig) error {
+	if !programPattern.MatchString(config.ProgramPath) {
+		return fmt.Errorf("%w %q", errBadProgram, config.ProgramPath)
 	}
 	statusRight, wakeHooks, err := s.readSetupState(ctx)
 	if err != nil {
 		return err
 	}
-	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, programPath)
-	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
-	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)
-	for _, hook := range hookNames {
-		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen})
-	}
-	commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle})
-	for key, flags := range chooserKeys {
-		commands = append(commands, []string{"bind-key", key, "choose-tree", flags, "-F", chooserFormat})
-	}
-	commands = append(commands,
-		[]string{"set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", programPath, tagArgument)},
-		[]string{"set-option", "-g", "status-interval", statusInterval},
-	)
+	commands := append([][]string{{"set-option", "-g", "-u", setupMarkOption}}, setupCommands(config)...)
 	if !strings.Contains(statusRight, statusCounter) {
 		commands = append(commands, []string{"set-option", "-g", "status-right", statusCounter + statusRight})
 	}
-	if isBackgroundWatcherOn {
-		wakeLoop := fmt.Sprintf(wakeLoopFormat, programPath)
-		for _, hook := range paneEndHookNames {
-			commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop})
-		}
-		startLoop := fmt.Sprintf("%s watcher loop </dev/null >/dev/null 2>&1 &", programPath)
-		commands = append(commands, []string{"run-shell", "-b", startLoop})
-	} else {
+	if !config.IsBackgroundWatcherOn {
 		for _, hook := range wakeHooks {
 			commands = append(commands, []string{"set-hook", "-g", "-u", hook})
 		}
 	}
+	commands = append(commands, []string{"set-option", "-g", setupMarkOption, setupMark(config)})
 	return s.runSequence(ctx, commands)
+}
+
+// setupMark returns a text without spaces that identifies the config and all
+// that Setup sets for it.
+func setupMark(config SetupConfig) string {
+	hash := sha256.Sum256(fmt.Appendf(nil, "%q", append(setupCommands(config), []string{statusCounter, config.Version})))
+	return hex.EncodeToString(hash[:])
+}
+
+// setupCommands returns the commands of a setup that do not depend on the
+// state of the server. Equal configs give equal commands in the same order.
+func setupCommands(config SetupConfig) [][]string {
+	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, config.ProgramPath)
+	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
+	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, config.ProgramPath, tagArgument)
+	for _, hook := range hookNames {
+		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen})
+	}
+	commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", titleHookName, hookSlot), repairTitle})
+	for _, key := range slices.Sorted(maps.Keys(chooserKeys)) {
+		commands = append(commands, []string{"bind-key", key, "choose-tree", chooserKeys[key], "-F", chooserFormat})
+	}
+	commands = append(commands,
+		[]string{"set-option", "-g", statusOption, fmt.Sprintf("#(%s tmux status %s)", config.ProgramPath, tagArgument)},
+		[]string{"set-option", "-g", "status-interval", statusInterval},
+	)
+	if config.IsBackgroundWatcherOn {
+		wakeLoop := fmt.Sprintf(wakeLoopFormat, config.ProgramPath)
+		for _, hook := range paneEndHookNames {
+			commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop})
+		}
+		startLoop := fmt.Sprintf("%s watcher loop </dev/null >/dev/null 2>&1 &", config.ProgramPath)
+		commands = append(commands, []string{"run-shell", "-b", startLoop})
+	}
+	return commands
 }
 
 // readSetupState returns the status-right of the user. It also returns the

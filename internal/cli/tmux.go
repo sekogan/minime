@@ -33,12 +33,12 @@ func runTmuxSetup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return setupTmux(ctx, tmux.New(settings.tmuxServer), os.Executable, settings.isBackgroundWatcherOn)
+	return setupTmux(ctx, tmux.New(settings.tmuxServer), os.Executable, settings)
 }
 
 // setupTmux sets up the server. It does nothing in a terminal or a
 // "run-shell" of another tmux server.
-func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error), isBackgroundWatcherOn bool) error {
+func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error), settings config) error {
 	err := server.CheckTerminal(ctx)
 	if errors.Is(err, tmux.ErrOtherServer) {
 		return nil
@@ -50,7 +50,26 @@ func setupTmux(ctx context.Context, server *tmux.Server, executable func() (stri
 	if err != nil {
 		return fmt.Errorf("path of %q: %w", programName, err)
 	}
-	return server.Setup(ctx, programPath, isBackgroundWatcherOn)
+	setup, err := newSetupConfig(programPath, settings.isBackgroundWatcherOn, settings.modTime)
+	if err != nil {
+		return err
+	}
+	return server.Setup(ctx, setup)
+}
+
+// newSetupConfig returns the config of the tmux setup. Its version changes
+// with each edit of the config file and with each installation of the
+// program.
+func newSetupConfig(programPath string, isBackgroundWatcherOn bool, configModTime time.Time) (tmux.SetupConfig, error) {
+	info, err := os.Stat(programPath)
+	if err != nil {
+		return tmux.SetupConfig{}, err
+	}
+	return tmux.SetupConfig{
+		ProgramPath:           programPath,
+		IsBackgroundWatcherOn: isBackgroundWatcherOn,
+		Version:               fmt.Sprintf("%d %d", configModTime.UnixNano(), info.ModTime().UnixNano()),
+	}, nil
 }
 
 func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {

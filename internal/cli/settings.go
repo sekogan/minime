@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -84,6 +85,8 @@ type config struct {
 	allowedDirs []string
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
+	// modTime is the modification time of the file from before the read.
+	modTime time.Time
 }
 
 // configDocument is the content of the config file. Its format is YAML.
@@ -201,6 +204,10 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return config{}, fmt.Errorf("read the config file: %w", err)
+	}
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return config{}, fmt.Errorf("read the config file: %w", err)
@@ -209,6 +216,7 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("config file %s: %w", path, err)
 	}
+	parsed.modTime = info.ModTime()
 	return parsed, nil
 }
 

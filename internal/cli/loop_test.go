@@ -194,18 +194,14 @@ func TestSetupStartsTheLoopOnlyIfTheConfigWantsIt(t *testing.T) {
 	t.Parallel()
 	h := newServerHost(t, backgroundWatcherOffConfig)
 	h.startServer(t, defaultTmuxServer)
-	setup := func() {
-		output, err := h.run(t, nil, h.programPath, "tmux", "setup")
-		require.NoError(t, err, output)
-	}
-	setup()
+	h.setupTmux(t)
 	output, err := h.run(t, nil, h.programPath, "watcher", "loop")
 	require.NoError(t, err, output)
 	require.NoFileExists(t, filepath.Join(h.dataHomeDir, dataDirName, loopLockFileName))
 	require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
 
 	h.replaceConfig(t, jiraConfigText)
-	setup()
+	h.setupTmux(t)
 	h.waitForLoops(t, 1)
 }
 
@@ -315,6 +311,94 @@ func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
 
 	h.waitForLoops(t, 1)
 	require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+	h.requireNextPickerSkipsSetup(t)
+}
+
+// openPicker runs "mm" with a program in place of fzf that fails. So the
+// picker ends as soon as it shows its first menu.
+func (h serverHost) openPicker(t *testing.T) {
+	t.Helper()
+	binDir := t.TempDir()
+	writeProgram(t, filepath.Join(binDir, "fzf"), "#!/bin/sh\nexit 2\n")
+	output, err := h.run(t, []string{"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH")}, h.programPath)
+	require.Error(t, err)
+	require.Contains(t, output, "fzf: exit status 2")
+}
+
+func (h serverHost) setupTmux(t *testing.T) {
+	t.Helper()
+	output, err := h.run(t, nil, h.programPath, "tmux", "setup")
+	require.NoError(t, err, output)
+}
+
+// requireNextPickerSkipsSetup leaves the server without a hook of the setup.
+func (h serverHost) requireNextPickerSkipsSetup(t *testing.T) {
+	t.Helper()
+	h.tmux(t, defaultTmuxServer, "set-hook", "-g", "-u", "session-window-changed")
+	h.openPicker(t)
+	require.NotContains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+}
+
+func TestPickerSetsUpEachServerOnce(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, jiraConfigText)
+	h.removeTmuxConf(t)
+	for range 2 {
+		h.startServer(t, defaultTmuxServer)
+		h.openPicker(t)
+		require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+		h.waitForLoops(t, 1)
+		h.requireNextPickerSkipsSetup(t)
+		h.tmux(t, defaultTmuxServer, "kill-server")
+		h.waitForLoops(t, 0)
+	}
+}
+
+func TestTmuxSetupAlwaysRunsAndCountsForThePicker(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, jiraConfigText)
+	h.removeTmuxConf(t)
+	h.startServer(t, defaultTmuxServer)
+	for range 2 {
+		h.setupTmux(t)
+		require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+		h.requireNextPickerSkipsSetup(t)
+	}
+}
+
+func TestPickerStartsTheLoopAfterTwoEditsOfTheConfig(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, jiraConfigText)
+	h.removeTmuxConf(t)
+	h.startServer(t, defaultTmuxServer)
+	h.openPicker(t)
+	h.waitForLoops(t, 1)
+	h.waitForLock(t)
+	h.replaceConfig(t, backgroundWatcherOffConfig)
+	h.waitForLoops(t, 0)
+	h.replaceConfig(t, jiraConfigText)
+
+	h.openPicker(t)
+	h.waitForLoops(t, 1)
+}
+
+func TestPickerStartsTheLoopAfterANewInstallationOfTheSameProgram(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, jiraConfigText)
+	h.removeTmuxConf(t)
+	h.startServer(t, defaultTmuxServer)
+	h.openPicker(t)
+	h.waitForLoops(t, 1)
+	h.waitForLock(t)
+	content, err := os.ReadFile(h.programPath)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(h.programPath))
+	require.NoError(t, process.Touch(h.lockPath(), time.Now()))
+	h.waitForLoops(t, 0)
+	writeProgram(t, h.programPath, string(content))
+
+	h.openPicker(t)
+	h.waitForLoops(t, 1)
 }
 
 func (h serverHost) sessionState(t *testing.T, modelStore *store.Store, id model.SessionID) model.SessionState {

@@ -25,9 +25,9 @@ tmux:
   server: minime
 
 # Optional. Turns the background watcher on or off. This process refreshes
-# the sessions, runs the watchers and starts the pending sessions. It starts
-# with the picker or with "mm tmux setup" and ends with the tmux server.
-# Without this key the value is "true".
+# the sessions, runs the watchers and starts the pending sessions. The first
+# opening of the picker or "mm tmux setup" starts it. It ends with the tmux
+# server. Without this key the value is "true".
 #
 # "false" ends the process at once. After a change back to "true" the next
 # opening of the picker starts it again. So does "mm tmux setup".

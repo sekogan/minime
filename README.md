@@ -97,8 +97,14 @@ A session can be linked to a ticket of any tracker.
    ```
 
    The first line sets up the keys, the status line and the background
-   watcher when the tmux server starts. Without it the picker does this when
-   it opens or starts the first session.
+   watcher when the tmux server starts. Without it the picker does this once
+   for each tmux server. It does so again after each edit of the config file
+   and after each installation of "mm".
+
+   The first line also repairs the settings of "mm" after a reload of
+   "~/.tmux.conf". Without it a reload can remove the counter, the key of the
+   picker or a hook. The picker does not notice this. Run "mm tmux setup" by
+   hand then.
 
    Every tmux server reads this file. "mm tmux setup" does nothing in a
    server other than the one in the config file.
@@ -244,9 +250,10 @@ directories where this is safe.
 
 ## Background watcher
 
-The background watcher is one "mm" process. It starts with the picker or
-with "mm tmux setup". It ends with the tmux server, so there is nothing
-to install. It works on Linux only.
+The background watcher is one "mm" process. The setup of the tmux server
+starts it. The picker runs this setup if the server does not have it yet.
+"mm tmux setup" always runs it. The process ends with the tmux server, so
+there is nothing to install. It works on Linux only.
 
 It works after each event of a session and does this:
 
@@ -285,8 +292,8 @@ is the path of the socket of your SSH agent. Such a session gets the
 value from the start of the process. Some systems change this path at
 each login. Restart the tmux server then.
 
-After a crash the next opening of the picker starts the process again.
-So does "mm tmux setup".
+After a crash nothing starts the process again by itself. The picker does
+not check for a crash. Run "mm tmux setup" to start it.
 
 Errors go to the file "watcher.log" in the data directory.
 
