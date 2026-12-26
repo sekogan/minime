@@ -45,7 +45,7 @@ covers this case, and systemd already watches the timer.
 This breaks the shape:
 
 - a process that stays in the background
-- derived state kept outside the store between commands
+- derived state of the host kept outside the store between commands
 - an own window list, menu or terminal handling in place of tmux or fzf
 
 ## One static binary
@@ -70,7 +70,8 @@ a build with cgo. So would a plugin that the user installs apart from
 "internal/model" holds the sessions, the tickets and the instances. It
 also holds the rules about their states and the "unread" flag. Every
 change of a session or an instance is a method or a function of it. The
-model does no I/O and no formatting.
+model does no I/O and no formatting. The model does not find the state of
+a running session. The container does this.
 
 Several parts update a ticket, and their data can arrive late. The update
 time of the tracker decides which data is newer, not the order of the
@@ -93,7 +94,8 @@ hand adds work instead.
 This breaks the shape:
 
 - code outside "model" that sets a field of a stored session or instance
-- a rule about states in the picker or in the hook code
+- a rule about states in the picker
+- an agent or a dialog in the model
 - a write of a stored ticket that skips the rule about its update time
 - a model object whose life cycle the user must manage by hand
 
@@ -208,15 +210,24 @@ The container sees no other data of minime. The container side
 appends lines to one log there. The host side only reads the log.
 Only "mm" on the host reads and writes the store.
 
-A line states a fact, for example "the turn ended with this message".
-The host decides what the fact changes in the model. The host knows
-the instance from the directory, not from the line.
+The log is the public interface of the container. It says which state the
+session has and whether a turn runs. How the container finds this is
+private to the container. The host decides what a line changes in the
+model. It checks the state in a line but does not compute it. The host
+knows the instance from the directory, not from the line.
 
 Reason: the store is shared by all instances. A container that wrote
 it could change the sessions of other instances. It would also need the
 lock of the database across the container boundary. An append to a file
-of its own needs neither. The rules stay on the host. So a rule can
-change without a change of the plugin or of a running container.
+of its own needs neither.
+
+Reason for the state in the line: only the hooks of Claude Code show what
+its agents do. The rules about them change with Claude Code. Such a change
+must not need a new log field or a change on the host. The container side
+may keep short-lived data in the bridge directory for these rules. Such
+data belongs to a running instance and not to the store. A loss of it may
+harm only the shown state of that instance. The container side never reads
+the log back.
 
 The container reports facts about its own instance. It can also report the
 data of any ticket. Reason: a ticket belongs to no instance, and an agent
@@ -240,7 +251,9 @@ per session, but two windows can run the same session.
 This breaks the shape:
 
 - a hook that reads or writes the store
-- a hook that computes a state instead of reporting a fact
+- a rule of the host about agents or dialogs
+- a use of private data of the container on the host
+- a container side that reads the log
 - a line whose content decides which instance it belongs to
 - an offset kept outside the model
 - a refresh that fails on a bad line

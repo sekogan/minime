@@ -11,6 +11,12 @@ type SessionEvent interface {
 type EventHeader struct {
 	Time      time.Time
 	SessionID SessionID
+	// State is the state of the session after the event. It is one of
+	// LiveStates. It is empty if the event does not say it.
+	State SessionState
+	// IsInTurn is true if a turn runs after the event. An asking session
+	// can be in a turn too. IsInTurn has a meaning only with a State.
+	IsInTurn bool
 }
 
 func (h EventHeader) header() EventHeader {
@@ -36,31 +42,17 @@ type SessionStartedEvent struct {
 	SessionName string
 }
 
-// PromptSubmittedEvent says that the main agent got a prompt and works on
-// it. The user or Claude Code sent the prompt.
+// PromptSubmittedEvent says that the session got a prompt. The user or
+// Claude Code sent the prompt.
 type PromptSubmittedEvent struct {
 	EventHeader
 	SessionName string
 	PromptHead  string
 }
 
-// DialogOpenedEvent says that the agent opened a dialog for the user.
-type DialogOpenedEvent struct {
+// StateChangedEvent says only that the session has another state.
+type StateChangedEvent struct {
 	EventHeader
-	// Tool is the tool that opened the dialog, as Claude Code names it.
-	Tool string
-	// AgentID names the subagent that asked, as Claude Code names it.
-	// It is empty for the main agent.
-	AgentID string
-}
-
-// DialogClosedEvent says that the user answered a dialog. The answer can
-// be a yes or a no.
-type DialogClosedEvent struct {
-	EventHeader
-	// AgentID names the subagent that asked, as Claude Code names it.
-	// It is empty for the main agent.
-	AgentID string
 }
 
 // MessageRole is the author of a transcript message.
@@ -81,13 +73,9 @@ type TranscriptMessage struct {
 	Text string
 }
 
-// TurnEndedEvent says that the turn of the agent ended.
+// TurnEndedEvent says that a turn ended.
 type TurnEndedEvent struct {
 	EventHeader
-	// ResponseTail holds the last characters of the last response.
-	ResponseTail string
-	// IsWaiting is true when something is set to wake the agent.
-	IsWaiting bool
 	// TranscriptTail holds the last messages of the transcript, oldest
 	// first. The oldest message can miss its start. It can be empty.
 	TranscriptTail []TranscriptMessage

@@ -57,7 +57,7 @@ func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
 	m := newSharedInstance(t)
 	foreground := requireSession(t, m, sessionA)
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceResume, SessionName: "a name"})
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
+	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionB, 2)})
 	apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionB, 3)})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
 	background := requireSession(t, m, sessionB)
@@ -192,7 +192,7 @@ func TestEndOfABackgroundSessionKeepsTheForegroundSession(t *testing.T) {
 func TestSessionsOfASharedInstanceStopWithItsWindow(t *testing.T) {
 	t.Parallel()
 	m := newSharedInstance(t)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionB, 1)})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)})
 	m.StopSessionsNotIn(nil, at(2))
 	require.Empty(t, m.LiveSessions())
 	require.Empty(t, m.Instances())
@@ -203,8 +203,8 @@ func TestSessionsOfASharedInstanceStopWithItsWindow(t *testing.T) {
 func TestAttentionCountsKeepTheBackgroundSessionsOfExcludedInstances(t *testing.T) {
 	t.Parallel()
 	m := newSharedInstance(t)
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 1)})
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 1)})
+	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)})
+	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionB, 1)})
 	require.Equal(t, AttentionCounts{Asking: 2}, m.AttentionCounts())
 	require.Equal(t, AttentionCounts{Asking: 1}, m.AttentionCounts(instanceA))
 }
@@ -228,14 +228,13 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 		want       SessionState
 		wantUnread bool
 	}{
-		"prompt":        {event: PromptSubmittedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
-		"dialog":        {event: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: StateAsking, wantUnread: true},
-		"closed dialog": {event: DialogClosedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
-		"turn end":      {event: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Done."}, want: StateReady, wantUnread: true},
-		"priority":      {event: PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, want: StateWorking},
-		"clear":         {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceClear}, want: StateReady},
-		"resume":        {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
-		"branch":        {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceFork}, want: StateReady},
+		"prompt":   {event: PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}, want: StateWorking},
+		"state":    {event: StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
+		"turn end": {event: TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)}, want: StateReady, wantUnread: true},
+		"priority": {event: PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, want: StateWorking},
+		"clear":    {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceClear}, want: StateReady},
+		"resume":   {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
+		"branch":   {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceFork}, want: StateReady},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -255,7 +254,7 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 func TestEventThatNamesAPendingSessionMakesItLive(t *testing.T) {
 	t.Parallel()
 	pending := newPendingSession(t, NoTicket)
-	event := PromptSubmittedEvent{EventHeader: header(sessionA, 2)}
+	event := PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 2)}
 	resume := SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume}
 	for name, test := range map[string]struct {
 		instanceID InstanceID
@@ -300,7 +299,7 @@ func TestInstanceWithoutASessionTakesNoLiveSession(t *testing.T) {
 	t.Parallel()
 	m := newInstanceWithoutASession(t)
 	before := m.Sessions()
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionB, 1)})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)})
 	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, StartSourceFork} {
 		apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: source})
 	}
@@ -311,7 +310,7 @@ func TestInstanceWithASessionTakesNoStoppedSessionBack(t *testing.T) {
 	t.Parallel()
 	m := newInstanceWithoutASession(t)
 	before := m.Sessions()
-	apply(t, m, instanceB, PromptSubmittedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceB, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)})
 	require.Equal(t, before, m.Sessions())
 }
 
@@ -323,10 +322,10 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 		wantUnread bool
 	}{
 		"start":    {last: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
-		"prompt":   {last: PromptSubmittedEvent{EventHeader: header(sessionA, 1)}, want: StateWorking},
-		"dialog":   {last: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: StateAsking, wantUnread: true},
-		"question": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Shall I go on?"}, want: StateAsking, wantUnread: true},
-		"turn end": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Done."}, want: StateReady, wantUnread: true},
+		"prompt":   {last: PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}, want: StateWorking},
+		"state":    {last: StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
+		"question": {last: TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
+		"turn end": {last: TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)}, want: StateReady, wantUnread: true},
 		"link":     {last: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA}}, want: StateWorking},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -350,8 +349,8 @@ func TestLastSessionDoesNotComeBack(t *testing.T) {
 	t.Parallel()
 	for name, last := range map[string]SessionEvent{
 		"ended":               SessionEndedEvent{EventHeader: header(sessionA, 1)},
-		"live somewhere else": PromptSubmittedEvent{EventHeader: header(sessionB, 1)},
-		"unknown":             PromptSubmittedEvent{EventHeader: header(sessionC, 1)},
+		"live somewhere else": PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)},
+		"unknown":             PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionC, 1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -369,6 +368,6 @@ func TestLastSessionDoesNotComeBackToAnInstanceWithASession(t *testing.T) {
 	m := newSharedInstance(t)
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
 	before := m.Sessions()
-	require.NoError(t, m.returnLastSession(instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 0)}))
+	require.NoError(t, m.returnLastSession(instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 0)}))
 	require.Equal(t, before, m.Sessions())
 }

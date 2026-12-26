@@ -180,11 +180,10 @@ func TestTurnEndLineIsWrittenWithoutAReadableTranscript(t *testing.T) {
 		"directory":    t.TempDir(),
 		"not JSON":     writeTranscript(t, "not JSON\n", "{\n"),
 	} {
-		line, ended := reportTurnEnd(t, transcriptPath, "Done.")
-		require.Equal(t, "Done.", line["message"], name)
+		_, ended := reportTurnEnd(t, transcriptPath, "Done.")
 		require.Equal(t, []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Done."}}, ended.TranscriptTail, name)
 
-		line, ended = reportTurnEnd(t, transcriptPath, "")
+		line, ended := reportTurnEnd(t, transcriptPath, "")
 		require.NotContains(t, line, "transcript-tail", name)
 		require.Empty(t, ended.TranscriptTail, name)
 	}

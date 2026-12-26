@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // ErrInvalidEvent is the error for an event that the model cannot apply.
@@ -139,8 +138,14 @@ func checkEvent(event SessionEvent, now time.Time) error {
 	if event.header().SessionID == "" {
 		return fmt.Errorf("%w: %w: session ID", ErrInvalidEvent, ErrMissingInput)
 	}
+	if state := event.header().State; state != "" && !slices.Contains(LiveStates, state) {
+		return fmt.Errorf("%w: state %q", ErrInvalidEvent, state)
+	}
+	if event.header().State != "" && !canHaveState(event) {
+		return fmt.Errorf("%w: a state in %T", ErrInvalidEvent, event)
+	}
 	switch typed := event.(type) {
-	case SessionStartedEvent, PromptSubmittedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
+	case SessionStartedEvent, PromptSubmittedEvent, StateChangedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
 	case TicketLinkedEvent:
 		return checkTicket(typed.Ticket, typed.Ticket.Validate, now)
@@ -153,6 +158,15 @@ func checkEvent(event SessionEvent, now time.Time) error {
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown type %T", ErrInvalidEvent, event)
+	}
+}
+
+func canHaveState(event SessionEvent) bool {
+	switch event.(type) {
+	case SessionStartedEvent, PromptSubmittedEvent, StateChangedEvent, TurnEndedEvent:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -223,16 +237,16 @@ func returningSession(instanceID InstanceID, event SessionEvent, sessionByID fun
 	return session, true, nil
 }
 
+// applyState changes nothing if the event has no state. A start that changes
+// the state also marks the session as seen.
 func (s *Session) applyState(event SessionEvent) {
-	switch typed := event.(type) {
-	case PromptSubmittedEvent:
-		s.setState(StateWorking, typed.Time)
-	case DialogOpenedEvent:
-		s.openDialog(typed.Time)
-	case DialogClosedEvent:
-		s.closeDialog(typed.Time)
-	case TurnEndedEvent:
-		s.setState(stateAtEndOfTurn(typed), typed.Time)
+	header := event.header()
+	if header.State == "" || header.State == s.State {
+		return
+	}
+	s.setState(header.State, header.Time)
+	if _, isStart := event.(SessionStartedEvent); isStart {
+		s.MarkSeen(header.Time)
 	}
 }
 
@@ -283,6 +297,7 @@ func switchSession(
 	next.MarkSeen(event.Time)
 	next.setNameIfSet(event.SessionName)
 	next.setState(initialState(), event.Time)
+	next.applyState(event)
 	changes.setForeground(instance, next.ID)
 	changes.Sessions = []Session{next}
 	if hasForeground {
@@ -314,14 +329,4 @@ func isClaudeCodePrompt(prompt string) bool {
 		}
 	}
 	return false
-}
-
-func stateAtEndOfTurn(event TurnEndedEvent) SessionState {
-	if strings.HasSuffix(strings.TrimRightFunc(event.ResponseTail, unicode.IsSpace), "?") {
-		return StateAsking
-	}
-	if event.IsWaiting {
-		return StateWaiting
-	}
-	return StateReady
 }

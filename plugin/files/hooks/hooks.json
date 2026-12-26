@@ -9,9 +9,6 @@
     "PermissionRequest": [
       {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
     ],
-    "PostToolUse": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
-    ],
     "PostToolBatch": [
       {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
     ],

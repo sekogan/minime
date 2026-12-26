@@ -108,22 +108,6 @@ func (s *Session) setState(state SessionState, now time.Time) {
 	s.StateSince = now
 }
 
-func (s *Session) openDialog(now time.Time) {
-	before := s.State
-	if before == StateAsking {
-		before = s.StateBeforeDialog
-	}
-	s.setState(StateAsking, now)
-	s.StateBeforeDialog = before
-}
-
-func (s *Session) closeDialog(now time.Time) {
-	if s.StateBeforeDialog == "" {
-		return
-	}
-	s.setState(s.StateBeforeDialog, now)
-}
-
 func (s *Session) attach(instanceID InstanceID) {
 	s.InstanceID = instanceID
 	s.HasStoppedDuringTurn = false

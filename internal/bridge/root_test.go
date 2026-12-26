@@ -28,17 +28,21 @@ func header(minute int) model.EventHeader {
 	return model.EventHeader{Time: at(minute), SessionID: testSession}
 }
 
+func headerWithState(minute int, state model.SessionState, isInTurn bool) model.EventHeader {
+	stated := header(minute)
+	stated.State, stated.IsInTurn = state, isInTurn
+	return stated
+}
+
 func oneEventOfEachType() []model.SessionEvent {
 	return []model.SessionEvent{
 		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
-		model.PromptSubmittedEvent{EventHeader: header(2), SessionName: "build logs", PromptHead: "triage the build logs"},
-		model.DialogOpenedEvent{EventHeader: header(3), Tool: "AskUserQuestion"},
-		model.DialogOpenedEvent{EventHeader: header(3), Tool: "Bash", AgentID: "a297f25adbc9bb043"},
-		model.DialogClosedEvent{EventHeader: header(3), AgentID: "a297f25adbc9bb043"},
-		model.DialogClosedEvent{EventHeader: header(3)},
-		model.TurnEndedEvent{EventHeader: header(4), ResponseTail: "Should I file it?", IsWaiting: true},
-		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: ""},
-		model.TurnEndedEvent{EventHeader: header(5), ResponseTail: "Done.", TranscriptTail: []model.TranscriptMessage{
+		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: "compact"},
+		model.PromptSubmittedEvent{EventHeader: headerWithState(2, model.StateWorking, true), SessionName: "build logs", PromptHead: "triage the build logs"},
+		model.StateChangedEvent{EventHeader: headerWithState(3, model.StateAsking, true)},
+		model.StateChangedEvent{EventHeader: headerWithState(3, model.StateAsking, false)},
+		model.TurnEndedEvent{EventHeader: headerWithState(4, model.StateWaiting, false)},
+		model.TurnEndedEvent{EventHeader: headerWithState(5, model.StateReady, false), TranscriptTail: []model.TranscriptMessage{
 			{Role: model.MessageRoleUser, Text: "fix it\nnow"},
 			{Role: model.MessageRoleAssistant, Text: "Done."},
 		}},
@@ -113,7 +117,7 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 		"no time":    model.SessionEndedEvent{EventHeader: model.EventHeader{SessionID: testSession}},
 		"no session": model.SessionEndedEvent{EventHeader: model.EventHeader{Time: at(1)}},
 		"no source":  model.SessionStartedEvent{EventHeader: header(1)},
-		"no tool":    model.DialogOpenedEvent{EventHeader: header(1)},
+		"no state":   model.StateChangedEvent{EventHeader: header(1)},
 		"no ticket":  model.TicketLinkedEvent{EventHeader: header(1)},
 		"no kind":    model.TicketSyncedEvent{EventHeader: header(1), Ticket: model.Ticket{ID: "PROJ-1", Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}},
 	} {
@@ -134,14 +138,20 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"unknown event":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
 		"unknown field":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
 		"start, no source":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
-		"dialog, no tool":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog"}`,
-		"turn-end, no flag":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
-		"turn-end, no text":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waiting":false}`,
-		"turn-end, both":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":true,"waits-for":["command"]}`,
-		"turn-end, odd old":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":"command"}`,
-		"turn-end, odd new":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":"yes"}`,
-		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
-		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
+		"state, no state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state"}`,
+		"state, stopped":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state","state":"stopped","in-turn":false}`,
+		"prompt, pending":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","state":"pending","in-turn":false}`,
+		"turn-end, unknown":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"sleeping","in-turn":false}`,
+		"turn-end, no in-turn":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready"}`,
+		"turn-end, no state":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","in-turn":true}`,
+		"turn-end, odd in-turn":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":"yes"}`,
+		"end, state":             `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","state":"ready","in-turn":false}`,
+		"priority, state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"priority","priority":"minor","state":"ready","in-turn":false}`,
+		"link-ticket, state":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","state":"ready","in-turn":false}`,
+		"unlink-ticket, state":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"unlink-ticket","state":"ready","in-turn":false}`,
+		"old dialog":             `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog","tool":"Bash"}`,
+		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","transcript-tail":[{"role":"user","color":"red"}]}`,
 		"link-ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","title":"t","type":"Bug"}`,
 		"link-ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","kind":"chore"}`,
 		"link-ticket, odd time":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"yesterday"}`,
@@ -153,31 +163,15 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 	}
 }
 
-func TestTurnEndLineWithoutATranscriptTailGivesAnEmptyTail(t *testing.T) {
+func TestOldTurnEndLineGivesItsTranscriptTailAndNoState(t *testing.T) {
 	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waiting":false}`))
-	require.NoError(t, err)
-	require.Empty(t, decoded.(model.TurnEndedEvent).TranscriptTail)
-}
-
-func TestOldTurnEndLineWaitsWhenItsListIsNotEmpty(t *testing.T) {
-	t.Parallel()
-	for list, wantIsWaiting := range map[string]bool{
-		`[]`:                         false,
-		`[{"type":"remote"},7,null]`: true,
-	} {
-		text := `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Done.","waits-for":` + list + `}`
-		decoded, err := decodeLine([]byte(text))
-		require.NoError(t, err, list)
-		require.Equal(t, wantIsWaiting, decoded.(model.TurnEndedEvent).IsWaiting, list)
+	for _, oldField := range []string{`"waiting":true`, `"waits-for":[{"type":"remote"},7,null]`} {
+		decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Go on?",` + oldField + `,"transcript-tail":[{"role":"assistant","text":"Go on?"}]}`))
+		require.NoError(t, err, oldField)
+		ended := decoded.(model.TurnEndedEvent)
+		require.Empty(t, ended.State, oldField)
+		require.Equal(t, []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Go on?"}}, ended.TranscriptTail, oldField)
 	}
-}
-
-func TestTurnEndLineHasOnlyTheNewFlag(t *testing.T) {
-	t.Parallel()
-	text, err := encodeLine(model.TurnEndedEvent{EventHeader: header(1), IsWaiting: true})
-	require.NoError(t, err)
-	require.NotContains(t, string(text), "waits-for")
 }
 
 func TestOldEventNamesLinkAndUnlinkATicket(t *testing.T) {

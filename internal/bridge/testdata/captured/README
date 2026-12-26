@@ -1,0 +1,19 @@
+The files in this directory are captures of Claude Code 2.1.358. Each file
+holds the hook inputs of one session, one JSON object per line. The files
+hold only the hooks that the plugin registers.
+
+The captures are shortened. "tool_calls", "permission_suggestions" and the
+scratchpad directory are missing. A prompt is cut after 100 characters.
+Local paths are replaced.
+
+- "two-subagent-dialogs.jsonl": two background subagents ask at once. A
+  third one ends meanwhile and wakes the main agent. The user says yes to
+  the first dialog and no to the second.
+- "stopped-subagent.jsonl": the main agent stops a subagent that asks. No
+  hook of the subagent runs after that.
+- "denied-main-dialog.jsonl": the main agent and a subagent ask. The user
+  says no to the main agent first.
+- "monitor.jsonl": a foreground subagent asks while a monitor runs. The
+  user says no. No hook of the subagent runs after that.
+- "workflow.jsonl": an agent of a workflow asks. "background_tasks" names
+  the workflow and not its agent.

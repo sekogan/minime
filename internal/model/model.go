@@ -71,6 +71,9 @@ const (
 	StatePending SessionState = "pending"
 )
 
+// LiveStates holds each state that a session can have in an instance.
+var LiveStates = []SessionState{StateWorking, StateWaiting, StateReady, StateAsking}
+
 // Session is one Claude Code session.
 //
 // Code outside this package reads the fields and does not set them. These

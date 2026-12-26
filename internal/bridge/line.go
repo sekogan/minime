@@ -9,23 +9,24 @@
 //   - Each line is one JSON object and ends with a newline.
 //   - Every line has "time" (RFC 3339), "session" (the session ID) and
 //     "event" (the kind of the line).
+//   - The lines "start" and "prompt" have "state" and "in-turn". So do the
+//     lines "state" and "turn-end". No other line has them. "state" is the
+//     state of the session after the line. It is one of "working",
+//     "waiting", "ready" and "asking". "in-turn" is true while a turn runs.
+//     An asking session can be in a turn too. An old line has neither of
+//     them.
 //   - "start" has "source" as Claude Code names it, and "name" if set.
-//   - "prompt" says that the main agent got a prompt. It has "prompt" if
-//     set. This is the start of the prompt. It has "name" if set. An old
-//     line has the event "working" instead.
-//   - "dialog" has "tool", the tool that opened the dialog. It has
-//     "agent", the ID of the subagent that asked, if a subagent asked.
-//   - "dialog-end" says that the user answered a dialog. It has "agent"
-//     as the "dialog" line has it.
-//   - "turn-end" has "message", the end of the last message of the
-//     agent. It also has "waiting", true when something is set to wake
-//     the agent. An old line has "waits-for" instead. It is a list of
-//     any values. A list that is not empty means "waiting" is true.
-//     A line with both fields is bad. It has "transcript-tail" when the
+//   - "prompt" says that the session got a prompt. It has "prompt" if set.
+//     This is the start of the prompt. It has "name" if set. An old line
+//     has the event "working" instead.
+//   - "state" says only that the session has another state. The old events
+//     "dialog" and "dialog-end" are not valid any more.
+//   - "turn-end" says that a turn ended. It has "transcript-tail" when the
 //     tail holds a message. It is a list of the last messages, oldest
-//     first. Each message has "role", "user" or "assistant", and "text".
-//     The text of all messages is at most 4 KiB of UTF-8. The oldest
-//     message can miss its start.
+//     first. Each message has "role" and "text". "role" is "user" or
+//     "assistant". The text of all messages is at most 4 KiB of UTF-8. The
+//     oldest message can miss its start. An old line can also have
+//     "message", "waiting" and "waits-for". They have no effect.
 //   - "link-ticket" links the session to a ticket. It has "ticket",
 //     "title" and "type" as Jira names them. It has "kind", one of "bug",
 //     "task", "story", "epic", "sub-task" and "other". A line without it
@@ -49,8 +50,9 @@
 //
 // Example:
 //
-//	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","source":"startup"}
-//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","message":"Should I file it?","waiting":false,"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Should I file it?"}]}
+//	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","state":"ready","in-turn":false,"source":"startup"}
+//	{"time":"2026-12-10T10:38:41Z","session":"2ab00538-…","event":"state","state":"asking","in-turn":true}
+//	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","state":"waiting","in-turn":false,"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Started."}]}
 package bridge
 
 import (
@@ -69,8 +71,7 @@ const (
 	eventStart           = "start"
 	eventPrompt          = "prompt"
 	oldEventPrompt       = "working"
-	eventDialog          = "dialog"
-	eventDialogEnd       = "dialog-end"
+	eventState           = "state"
 	eventTurnEnd         = "turn-end"
 	eventLinkTicket      = "link-ticket"
 	oldEventLinkTicket   = "ticket"
@@ -91,14 +92,14 @@ type line struct {
 	Time           time.Time           `json:"time"`
 	Session        model.SessionID     `json:"session"`
 	Event          string              `json:"event"`
+	State          model.SessionState  `json:"state,omitempty"`
+	InTurn         *bool               `json:"in-turn,omitempty"`
 	Source         model.StartSource   `json:"source,omitempty"`
 	Name           string              `json:"name,omitempty"`
 	Prompt         string              `json:"prompt,omitempty"`
-	Tool           string              `json:"tool,omitempty"`
-	Agent          string              `json:"agent,omitempty"`
-	Message        *string             `json:"message,omitempty"`
-	Waiting        *bool               `json:"waiting,omitempty"`
-	OldWaitsFor    *[]json.RawMessage  `json:"waits-for,omitempty"`
+	OldMessage     json.RawMessage     `json:"message,omitempty"`
+	OldWaiting     json.RawMessage     `json:"waiting,omitempty"`
+	OldWaitsFor    json.RawMessage     `json:"waits-for,omitempty"`
 	Ticket         model.TicketID      `json:"ticket,omitempty"`
 	Title          string              `json:"title,omitempty"`
 	Type           model.TicketType    `json:"type,omitempty"`
@@ -142,24 +143,13 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Name = typed.SessionName
 			encoded.Prompt = typed.PromptHead
 		})
-	case model.DialogOpenedEvent:
-		if typed.Tool == "" {
-			return line{}, fmt.Errorf("%w: dialog tool", model.ErrMissingInput)
+	case model.StateChangedEvent:
+		if typed.State == "" {
+			return line{}, fmt.Errorf("%w: state", model.ErrMissingInput)
 		}
-		return newLine(typed.EventHeader, eventDialog, func(encoded *line) {
-			encoded.Tool = typed.Tool
-			encoded.Agent = typed.AgentID
-		})
-	case model.DialogClosedEvent:
-		return newLine(typed.EventHeader, eventDialogEnd, func(encoded *line) {
-			encoded.Agent = typed.AgentID
-		})
+		return newLine(typed.EventHeader, eventState, func(*line) {})
 	case model.TurnEndedEvent:
 		return newLine(typed.EventHeader, eventTurnEnd, func(encoded *line) {
-			message := typed.ResponseTail
-			isWaiting := typed.IsWaiting
-			encoded.Message = &message
-			encoded.Waiting = &isWaiting
 			for _, tailMessage := range typed.TranscriptTail {
 				encoded.TranscriptTail = append(encoded.TranscriptTail, transcriptMessage(tailMessage))
 			}
@@ -216,9 +206,15 @@ func newLine(header model.EventHeader, event string, setFields func(*line)) (lin
 		return line{}, fmt.Errorf("%w: session ID", model.ErrMissingInput)
 	}
 	encoded := line{Time: header.Time.UTC(), Session: header.SessionID, Event: event}
+	if header.State != "" {
+		encoded.State = header.State
+		encoded.InTurn = &header.IsInTurn
+	}
 	setFields(&encoded)
 	return encoded, nil
 }
+
+var eventsWithState = []string{eventStart, eventPrompt, eventState, eventTurnEnd}
 
 func decodeLine(text []byte) (model.SessionEvent, error) {
 	decoder := json.NewDecoder(bytes.NewReader(text))
@@ -237,11 +233,21 @@ func decodeLine(text []byte) (model.SessionEvent, error) {
 	if decoded.Session == "" {
 		return nil, fmt.Errorf("%w: no session", errBadLine)
 	}
+	if (decoded.State == "") != (decoded.InTurn == nil) {
+		return nil, fmt.Errorf("%w: only one of state and in-turn", errBadLine)
+	}
+	if decoded.State != "" && !slices.Contains(model.LiveStates, decoded.State) {
+		return nil, fmt.Errorf("%w: state %q", errBadLine, decoded.State)
+	}
+	if decoded.State != "" && !slices.Contains(eventsWithState, decoded.Event) {
+		return nil, fmt.Errorf("%w: a state in a %q line", errBadLine, decoded.Event)
+	}
 	return eventFromLine(decoded)
 }
 
 func eventFromLine(decoded line) (model.SessionEvent, error) {
-	header := model.EventHeader{Time: decoded.Time, SessionID: decoded.Session}
+	header := model.EventHeader{Time: decoded.Time, SessionID: decoded.Session, State: decoded.State}
+	header.IsInTurn = decoded.InTurn != nil && *decoded.InTurn
 	switch decoded.Event {
 	case eventStart:
 		if decoded.Source == "" {
@@ -250,21 +256,12 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		return model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}, nil
 	case eventPrompt, oldEventPrompt:
 		return model.PromptSubmittedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
-	case eventDialog:
-		if decoded.Tool == "" {
-			return nil, fmt.Errorf("%w: no tool in a %q line", errBadLine, decoded.Event)
+	case eventState:
+		if decoded.State == "" {
+			return nil, fmt.Errorf("%w: no state in a %q line", errBadLine, decoded.Event)
 		}
-		return model.DialogOpenedEvent{EventHeader: header, Tool: decoded.Tool, AgentID: decoded.Agent}, nil
-	case eventDialogEnd:
-		return model.DialogClosedEvent{EventHeader: header, AgentID: decoded.Agent}, nil
+		return model.StateChangedEvent{EventHeader: header}, nil
 	case eventTurnEnd:
-		if decoded.Message == nil {
-			return nil, fmt.Errorf("%w: no message in a %q line", errBadLine, decoded.Event)
-		}
-		isWaiting, err := waitingFromLine(decoded)
-		if err != nil {
-			return nil, err
-		}
 		var transcriptTail []model.TranscriptMessage
 		for _, tailMessage := range decoded.TranscriptTail {
 			if !slices.Contains(model.MessageRoles, tailMessage.Role) {
@@ -272,12 +269,7 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			}
 			transcriptTail = append(transcriptTail, model.TranscriptMessage(tailMessage))
 		}
-		return model.TurnEndedEvent{
-			EventHeader:    header,
-			ResponseTail:   *decoded.Message,
-			IsWaiting:      isWaiting,
-			TranscriptTail: transcriptTail,
-		}, nil
+		return model.TurnEndedEvent{EventHeader: header, TranscriptTail: transcriptTail}, nil
 	case eventLinkTicket, oldEventLinkTicket:
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
@@ -326,18 +318,5 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:
 		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
-	}
-}
-
-func waitingFromLine(decoded line) (bool, error) {
-	switch {
-	case decoded.Waiting != nil && decoded.OldWaitsFor != nil:
-		return false, fmt.Errorf("%w: both waiting and waits-for in a %q line", errBadLine, decoded.Event)
-	case decoded.Waiting != nil:
-		return *decoded.Waiting, nil
-	case decoded.OldWaitsFor != nil:
-		return len(*decoded.OldWaitsFor) > 0, nil
-	default:
-		return false, fmt.Errorf("%w: no waiting in a %q line", errBadLine, decoded.Event)
 	}
 }

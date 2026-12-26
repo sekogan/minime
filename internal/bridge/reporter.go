@@ -9,9 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/sekogan/minime/internal/model"
 )
@@ -20,19 +21,18 @@ const (
 	hookSessionStart      = "SessionStart"
 	hookUserPromptSubmit  = "UserPromptSubmit"
 	hookPermissionRequest = "PermissionRequest"
-	hookPostToolUse       = "PostToolUse"
 	hookPostToolBatch     = "PostToolBatch"
 	hookStop              = "Stop"
 	hookInterrupt         = "Interrupt"
 	hookSessionEnd        = "SessionEnd"
 
+	startSourceCompact = "compact"
+
 	endReasonClear  = "clear"
 	endReasonResume = "resume"
 
-	maxPromptHeadRunes   = 80
-	maxResponseTailRunes = 200
+	maxPromptHeadRunes = 80
 
-	lastLineReadSize = 4096
 	logFilePerm      = 0o644
 	logFileOpenFlags = os.O_WRONLY | os.O_APPEND | os.O_CREATE
 
@@ -63,7 +63,6 @@ type hookInput struct {
 	TranscriptPath       string            `json:"transcript_path"`
 	Source               string            `json:"source"`
 	Prompt               *string           `json:"prompt"`
-	ToolName             string            `json:"tool_name"`
 	LastAssistantMessage string            `json:"last_assistant_message"`
 	BackgroundTasks      []json.RawMessage `json:"background_tasks"`
 	SessionCrons         []json.RawMessage `json:"session_crons"`
@@ -71,8 +70,22 @@ type hookInput struct {
 	AgentID              string            `json:"agent_id"`
 }
 
-// Report reads one hook input of Claude Code and appends its event to the
-// log. A hook without an event appends nothing.
+// hookEffect is what one hook does to the state of the session and to the
+// log.
+type hookEffect struct {
+	// change is nil if the line of the hook has no state.
+	change func(*reporterState)
+	// newEvent is nil if the hook reports nothing but the state. It then
+	// writes a line only if the state changed.
+	newEvent func(model.EventHeader) model.SessionEvent
+	// isOfWindow is true if only the session in the window runs this hook.
+	isOfWindow bool
+}
+
+// Report reads one hook input of Claude Code. It appends a line to the log
+// if the hook has an event or changes the state of the session. A problem
+// with the private file of the reporter is not an error. The state in the
+// line can then be wrong.
 func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if r.logPath == "" {
 		return fmt.Errorf("%w: bridge log", errMissingPath)
@@ -88,17 +101,68 @@ func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	if input.SessionID == "" {
 		return fmt.Errorf("%w: no session_id in %s", errBadHookInput, input.HookEventName)
 	}
-	event, ok, hookErr := r.eventFromHook(input, model.EventHeader{Time: now, SessionID: input.SessionID})
-	if ok {
-		err = r.appendEvent(event)
-		if err != nil {
-			return err
-		}
+	effect, err := effectOfHook(input)
+	if err != nil {
+		return fmt.Errorf("%s: %w", input.HookEventName, err)
 	}
-	if hookErr != nil {
-		return fmt.Errorf("%s: %w", input.HookEventName, hookErr)
+	if effect.change == nil && effect.newEvent == nil {
+		return nil
 	}
-	return nil
+	return r.reportEffect(effect, model.EventHeader{Time: now, SessionID: input.SessionID})
+}
+
+func (r *Reporter) reportEffect(effect hookEffect, header model.EventHeader) error {
+	log, err := r.openLog()
+	if err != nil {
+		return err
+	}
+	return errors.Join(r.writeEffect(log, effect, header), log.Close())
+}
+
+// writeEffect can leave a lock on the log. The caller must close the log to
+// release it.
+func (r *Reporter) writeEffect(log *os.File, effect hookEffect, header model.EventHeader) error {
+	hasNewState := false
+	if effect.change != nil {
+		_ = lockFile(log)
+		before, after := r.changeState(effect, header.SessionID)
+		header.State, header.IsInTurn = after.sessionState(), after.isInTurn()
+		hasNewState = before.sessionState() != after.sessionState()
+	}
+	switch {
+	case effect.newEvent != nil:
+		return writeEvent(log, effect.newEvent(header))
+	case hasNewState:
+		return writeEvent(log, model.StateChangedEvent{EventHeader: header})
+	default:
+		return nil
+	}
+}
+
+// changeState returns the states before and after the effect. It also saves
+// the state after the effect in the private file. It does not report a
+// failed save. The caller should hold the lock on the log. Without the lock
+// a change by another hook can get lost.
+//
+// A late hook of another session does not change the file. The returned
+// states of such a hook come from this hook alone.
+func (r *Reporter) changeState(effect hookEffect, sessionID model.SessionID) (before, after reporterState) {
+	dir := filepath.Dir(r.logPath)
+	path := filepath.Join(dir, stateFileName)
+	stored := readReporterState(path)
+	before = stored
+	if stored.SessionID != sessionID {
+		before = newReporterState(sessionID)
+	}
+	after = before.clone()
+	effect.change(&after)
+	if effect.isOfWindow && stored.SessionID != sessionID {
+		after.DialogAgentIDs = stored.backgroundDialogs()
+	}
+	if effect.isOfWindow || stored.SessionID == "" || stored.SessionID == sessionID {
+		_ = after.write(path, filepath.Join(dir, temporaryStateFileName))
+	}
+	return before, after
 }
 
 // LinkTicket appends the "link-ticket" line of the session.
@@ -133,55 +197,61 @@ func (r *Reporter) SetPriority(sessionID model.SessionID, priority model.Priorit
 	})
 }
 
-func (r *Reporter) eventFromHook(input hookInput, header model.EventHeader) (model.SessionEvent, bool, error) {
+// effectOfHook returns an empty effect for a hook that the bridge does not
+// use.
+func effectOfHook(input hookInput) (hookEffect, error) {
 	switch input.HookEventName {
 	case hookSessionStart:
 		if input.Source == "" {
-			return nil, false, fmt.Errorf("%w: no source", errBadHookInput)
+			return hookEffect{}, fmt.Errorf("%w: no source", errBadHookInput)
 		}
-		return model.SessionStartedEvent{
-			EventHeader: header,
-			Source:      model.StartSource(input.Source),
-			SessionName: input.SessionTitle,
-		}, true, nil
+		effect := hookEffect{change: (*reporterState).startSession, isOfWindow: true}
+		if input.Source == startSourceCompact {
+			effect = hookEffect{change: func(*reporterState) {}}
+		}
+		effect.newEvent = func(header model.EventHeader) model.SessionEvent {
+			return model.SessionStartedEvent{EventHeader: header, Source: model.StartSource(input.Source), SessionName: input.SessionTitle}
+		}
+		return effect, nil
 	case hookUserPromptSubmit:
 		if input.Prompt == nil {
-			return nil, false, fmt.Errorf("%w: no prompt", errBadHookInput)
+			return hookEffect{}, fmt.Errorf("%w: no prompt", errBadHookInput)
 		}
-		return model.PromptSubmittedEvent{
-			EventHeader: header,
-			SessionName: input.SessionTitle,
-			PromptHead:  promptHead(*input.Prompt),
-		}, true, nil
+		return hookEffect{
+			change:     (*reporterState).startTurn,
+			isOfWindow: true,
+			newEvent: func(header model.EventHeader) model.SessionEvent {
+				return model.PromptSubmittedEvent{EventHeader: header, SessionName: input.SessionTitle, PromptHead: promptHead(*input.Prompt)}
+			},
+		}, nil
 	case hookPermissionRequest:
-		if input.ToolName == "" {
-			return nil, false, fmt.Errorf("%w: no tool_name", errBadHookInput)
-		}
-		return model.DialogOpenedEvent{EventHeader: header, Tool: input.ToolName, AgentID: input.AgentID}, true, nil
-	case hookPostToolUse, hookPostToolBatch:
-		isAfterDialog, err := r.isAfterDialog(input.SessionID, input.AgentID)
-		if err != nil || !isAfterDialog {
-			return nil, false, err
-		}
-		return model.DialogClosedEvent{EventHeader: header, AgentID: input.AgentID}, true, nil
+		return hookEffect{change: func(state *reporterState) { state.openDialog(input.AgentID) }}, nil
+	case hookPostToolBatch:
+		return hookEffect{change: func(state *reporterState) { state.closeDialogs(input.AgentID) }}, nil
 	case hookStop, hookInterrupt:
-		return model.TurnEndedEvent{
-			EventHeader:    header,
-			ResponseTail:   responseTail(input.LastAssistantMessage),
-			IsWaiting:      len(input.BackgroundTasks) > 0 || len(input.SessionCrons) > 0,
-			TranscriptTail: transcriptTail(input.TranscriptPath, input.LastAssistantMessage),
-		}, true, nil
+		isWaiting := len(input.BackgroundTasks) > 0 || len(input.SessionCrons) > 0
+		mainAgent := stateAtEndOfTurn(input.LastAssistantMessage, isWaiting)
+		subagentIDs := runningSubagentIDs(input.BackgroundTasks)
+		tail := transcriptTail(input.TranscriptPath, input.LastAssistantMessage)
+		return hookEffect{
+			change: func(state *reporterState) { state.endTurn(mainAgent, subagentIDs) },
+			newEvent: func(header model.EventHeader) model.SessionEvent {
+				return model.TurnEndedEvent{EventHeader: header, TranscriptTail: tail}
+			},
+		}, nil
 	case hookSessionEnd:
 		if input.Reason == "" {
-			return nil, false, fmt.Errorf("%w: no reason", errBadHookInput)
+			return hookEffect{}, fmt.Errorf("%w: no reason", errBadHookInput)
 		}
 		if input.Reason == endReasonClear || input.Reason == endReasonResume {
-			return nil, false, nil
+			return hookEffect{}, nil
 		}
 		name, transcriptMissing := readSessionName(input.TranscriptPath)
-		return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: transcriptMissing}, true, nil
+		return hookEffect{newEvent: func(header model.EventHeader) model.SessionEvent {
+			return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: transcriptMissing}
+		}}, nil
 	default:
-		return nil, false, nil
+		return hookEffect{}, nil
 	}
 }
 
@@ -243,10 +313,6 @@ func promptHead(prompt string) string {
 	return ""
 }
 
-func responseTail(message string) string {
-	return lastRunes(strings.TrimRightFunc(message, unicode.IsSpace), maxResponseTailRunes)
-}
-
 func firstRunes(text string, count int) string {
 	runes := []rune(text)
 	if len(runes) <= count {
@@ -255,85 +321,38 @@ func firstRunes(text string, count int) string {
 	return string(runes[:count])
 }
 
-func lastRunes(text string, count int) string {
-	runes := []rune(text)
-	if len(runes) <= count {
-		return text
-	}
-	return string(runes[len(runes)-count:])
-}
-
-// isAfterDialog tells the answer to a dialog from any other use of a tool.
-// Claude Code runs PostToolBatch of a subagent after a yes and after a no.
-func (r *Reporter) isAfterDialog(sessionID model.SessionID, agent string) (bool, error) {
-	last, err := readLastLine(r.logPath)
-	if err != nil || last == nil {
-		return false, err
-	}
-	event, err := decodeLine(last)
-	if err != nil {
-		return false, fmt.Errorf("%s: last line %q: %w", r.logPath, last, err)
-	}
-	dialog, ok := event.(model.DialogOpenedEvent)
-	return ok && dialog.SessionID == sessionID && dialog.AgentID == agent, nil
-}
-
 func (r *Reporter) appendEvent(event model.SessionEvent) error {
-	if r.logPath == "" {
-		return fmt.Errorf("%w: bridge log", errMissingPath)
+	log, err := r.openLog()
+	if err != nil {
+		return err
 	}
+	return errors.Join(writeEvent(log, event), log.Close())
+}
+
+func (r *Reporter) openLog() (*os.File, error) {
+	if r.logPath == "" {
+		return nil, fmt.Errorf("%w: bridge log", errMissingPath)
+	}
+	return os.OpenFile(r.logPath, logFileOpenFlags, logFilePerm)
+}
+
+// writeEvent appends the event as one line. The line stays in one piece
+// without a lock on the log.
+func writeEvent(log io.Writer, event model.SessionEvent) error {
 	text, err := encodeLine(event)
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(r.logPath, logFileOpenFlags, logFilePerm)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(text)
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	_, err = log.Write(text)
+	return err
 }
 
-// readLastLine returns the last complete line of the log without its
-// newline. It returns nil if the log is missing or holds no complete line.
-func readLastLine(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	var tail []byte
-	for start := info.Size(); start > 0; {
-		chunkStart := max(start-lastLineReadSize, 0)
-		chunk := make([]byte, start-chunkStart)
-		_, err = file.ReadAt(chunk, chunkStart)
-		if err != nil {
-			return nil, err
-		}
-		tail = append(chunk, tail...)
-		start = chunkStart
-		lastEnd := bytes.LastIndexByte(tail, lineSeparator)
-		if lastEnd < 0 {
-			continue
-		}
-		lastStart := bytes.LastIndexByte(tail[:lastEnd], lineSeparator)
-		if lastStart >= 0 {
-			return tail[lastStart+1 : lastEnd], nil
-		}
-		if start == 0 {
-			return tail[:lastEnd], nil
+// lockFile waits for the lock. The lock ends when the file is closed.
+func lockFile(file *os.File) error {
+	for {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
 		}
 	}
-	return nil, nil
 }

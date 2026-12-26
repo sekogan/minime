@@ -191,177 +191,27 @@ func TestPromptLineCarriesTheSessionTitle(t *testing.T) {
 	require.Equal(t, hookField(t, readHookInput(t, "user-prompt-submit-named"), "session_title"), line["name"])
 }
 
-func TestDialogLineNamesTheTool(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{
-		"permission-request-ask-user-question", "permission-request-exit-plan-mode", "permission-request-bash",
-	} {
-		log := newReportedLog(t)
-		log.report(t, name, 1)
-		line, _ := log.onlyLine(t, eventDialog)
-		require.Equal(t, hookField(t, readHookInput(t, name), "tool_name"), line["tool"], name)
-	}
-}
-
-func TestToolHookRightAfterADialogOfItsAgentWritesDialogEnd(t *testing.T) {
-	t.Parallel()
-	for name, dialog := range map[string]string{
-		"post-tool-use":                   "permission-request-bash",
-		"post-tool-batch":                 "permission-request-bash",
-		"post-tool-use-subagent":          "permission-request-bash-subagent",
-		"post-tool-batch-subagent":        "permission-request-bash-subagent",
-		"post-tool-batch-subagent-denied": "permission-request-bash-subagent",
-	} {
-		log := newReportedLog(t)
-		log.report(t, dialog, 1)
-		log.report(t, name, 2)
-		lines := log.rawLines(t)
-		require.Len(t, lines, 2, name)
-		require.Equal(t, eventDialogEnd, lines[1]["event"], name)
-		require.Equal(t, lines[0]["agent"], lines[1]["agent"], name)
-
-		log.report(t, name, 3)
-		require.Len(t, log.rawLines(t), 2, name)
-	}
-}
-
-func TestToolHookWithoutADialogWritesNoLine(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"post-tool-use", "post-tool-batch"} {
-		log := newReportedLog(t)
-		log.report(t, name, 1)
-		require.Empty(t, log.rawLines(t), name)
-
-		log.report(t, "user-prompt-submit-typed", 2)
-		log.report(t, name, 3)
-		require.Len(t, log.rawLines(t), 1, name)
-	}
-}
-
-func TestDialogLineOfASubagentNamesTheAgent(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	log.report(t, "permission-request-bash-subagent", 1)
-	line, _ := log.onlyLine(t, eventDialog)
-	require.Equal(t, hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id"), line["agent"])
-}
-
-func TestDialogLineOfTheMainAgentNamesNoAgent(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	log.report(t, "permission-request-bash", 1)
-	line, _ := log.onlyLine(t, eventDialog)
-	require.NotContains(t, line, "agent")
-}
-
-func TestToolHookAfterTheDialogOfAnotherAgentWritesNoLine(t *testing.T) {
-	t.Parallel()
-	subagent, ok := hookField(t, readHookInput(t, "permission-request-bash-subagent"), "agent_id").(string)
-	require.True(t, ok)
-	for _, testCase := range []struct{ hook, dialogAgent string }{
-		{hook: "post-tool-use", dialogAgent: subagent},
-		{hook: "post-tool-batch", dialogAgent: subagent},
-		{hook: "post-tool-use-subagent", dialogAgent: ""},
-		{hook: "post-tool-batch-subagent", dialogAgent: ""},
-		{hook: "post-tool-use-subagent", dialogAgent: "another-agent"},
-		{hook: "post-tool-batch-subagent", dialogAgent: "another-agent"},
-	} {
-		session, ok := hookField(t, readHookInput(t, testCase.hook), "session_id").(string)
-		require.True(t, ok, testCase.hook)
-		log := newReportedLog(t)
-		appendEvents(t, log.path, model.DialogOpenedEvent{
-			EventHeader: model.EventHeader{Time: at(1), SessionID: model.SessionID(session)}, Tool: "Bash", AgentID: testCase.dialogAgent,
-		})
-		log.report(t, testCase.hook, 2)
-		require.Len(t, log.rawLines(t), 1, testCase)
-	}
-}
-
-func TestToolHookAfterTheDialogOfAnotherSessionWritesNoLine(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	log.report(t, "session-start-clear", 1)
-	appendEvents(t, log.path, model.DialogOpenedEvent{
-		EventHeader: model.EventHeader{Time: at(2), SessionID: "another"}, Tool: "Bash",
-	})
-	log.report(t, "post-tool-use", 3)
-	require.Len(t, log.rawLines(t), 2)
-}
-
-func TestToolHookFindsADialogAfterALongLine(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	appendEvents(t, log.path, model.TicketLinkedEvent{
-		EventHeader: header(1),
-		Ticket:      model.Ticket{ID: "PROJ-1", Title: strings.Repeat("long title ", 2*lastLineReadSize)},
-	})
-	log.report(t, "permission-request-bash", 2)
-	log.report(t, "post-tool-use", 3)
-	events := log.events(t)
-	require.Len(t, events, 3)
-	require.IsType(t, model.DialogClosedEvent{}, events[2])
-}
-
-func TestReadLastLineSkipsALineWithoutNewline(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	log.report(t, "permission-request-bash", 1)
-	appendText(t, log.path, []byte(strings.Repeat("x", 3*lastLineReadSize)))
-	last, err := readLastLine(log.path)
-	require.NoError(t, err)
-	event, err := decodeLine(last)
-	require.NoError(t, err)
-	require.IsType(t, model.DialogOpenedEvent{}, event)
-}
-
 func TestTurnEndLineForStopAndInterrupt(t *testing.T) {
 	t.Parallel()
-	for name, wantIsWaiting := range map[string]bool{
-		"stop-plain":                  false,
-		"stop-question":               false,
-		"stop-background-shell":       true,
-		"stop-background-subagent":    true,
-		"stop-session-cron":           true,
-		"stop-question-and-shell":     true,
-		"interrupt-stop":              false,
-		"interrupt-permission-denied": false,
+	for name, want := range map[string]model.SessionState{
+		"stop-plain":                  model.StateReady,
+		"stop-question":               model.StateAsking,
+		"stop-background-shell":       model.StateWaiting,
+		"stop-background-subagent":    model.StateWaiting,
+		"stop-session-cron":           model.StateWaiting,
+		"stop-question-and-shell":     model.StateAsking,
+		"interrupt-stop":              model.StateReady,
+		"interrupt-permission-denied": model.StateReady,
 	} {
 		log := newReportedLog(t)
 		log.report(t, name, 1)
 		line, event := log.onlyLine(t, eventTurnEnd)
-		require.Contains(t, line, "message", name)
-		require.Contains(t, line, "waiting", name)
-		ended := event.(model.TurnEndedEvent)
-		require.Equal(t, wantIsWaiting, ended.IsWaiting, name)
+		require.Equal(t, string(want), line["state"], name)
+		require.Equal(t, false, line["in-turn"], name)
 		message, _ := hookField(t, readHookInput(t, name), "last_assistant_message").(string)
-		require.True(t, strings.HasSuffix(strings.TrimSpace(message), ended.ResponseTail), name)
-		require.LessOrEqual(t, utf8.RuneCountInString(ended.ResponseTail), maxResponseTailRunes, name)
-	}
-}
-
-func TestResponseTailOfALongResponseKeepsTheQuestionMark(t *testing.T) {
-	t.Parallel()
-	log := newReportedLog(t)
-	log.report(t, "stop-question", 1)
-	message := hookField(t, readHookInput(t, "stop-question"), "last_assistant_message").(string)
-	require.Greater(t, utf8.RuneCountInString(message), maxResponseTailRunes)
-	require.False(t, strings.HasSuffix(message, "?"))
-	_, event := log.onlyLine(t, eventTurnEnd)
-	require.True(t, strings.HasSuffix(event.(model.TurnEndedEvent).ResponseTail, "?"))
-}
-
-func TestTurnEndWaitsWhenAnyTaskOrCronIsSet(t *testing.T) {
-	t.Parallel()
-	for lists, wantIsWaiting := range map[string]bool{
-		`"background_tasks":[],"session_crons":[]`:                             false,
-		`"background_tasks":[{"id":"m1","type":"monitor","status":"running"}]`: true,
-		`"session_crons":[]`: false,
-	} {
-		input := `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"ok",` + lists + `}`
-		log := newReportedLog(t)
-		require.NoError(t, log.reporter.Report(strings.NewReader(input), at(1)), lists)
-		_, event := log.onlyLine(t, eventTurnEnd)
-		require.Equal(t, wantIsWaiting, event.(model.TurnEndedEvent).IsWaiting, lists)
+		if message != "" {
+			require.Equal(t, message, event.(model.TurnEndedEvent).TranscriptTail[0].Text, name)
+		}
 	}
 }
 
@@ -476,7 +326,7 @@ func TestEndLineIsWrittenWithoutATranscript(t *testing.T) {
 
 func TestHookWithoutEventWritesNoLine(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pre-tool-use", "notification", "subagent-stop"} {
+	for _, name := range []string{"pre-tool-use", "post-tool-use", "notification", "subagent-stop"} {
 		log := newReportedLog(t)
 		log.report(t, name, 1)
 		require.Empty(t, log.rawLines(t), name)
@@ -573,13 +423,12 @@ func TestLinkTicketNeedsATicket(t *testing.T) {
 func TestBadHookInputIsAnErrorAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	for name, input := range map[string]string{
-		"not JSON":                `SessionStart`,
-		"no hook name":            `{"session_id":"s","source":"startup"}`,
-		"no session":              `{"hook_event_name":"SessionStart","source":"startup"}`,
-		"start without source":    `{"hook_event_name":"SessionStart","session_id":"s"}`,
-		"prompt without prompt":   `{"hook_event_name":"UserPromptSubmit","session_id":"s"}`,
-		"permission without tool": `{"hook_event_name":"PermissionRequest","session_id":"s"}`,
-		"end without reason":      `{"hook_event_name":"SessionEnd","session_id":"s"}`,
+		"not JSON":              `SessionStart`,
+		"no hook name":          `{"session_id":"s","source":"startup"}`,
+		"no session":            `{"hook_event_name":"SessionStart","source":"startup"}`,
+		"start without source":  `{"hook_event_name":"SessionStart","session_id":"s"}`,
+		"prompt without prompt": `{"hook_event_name":"UserPromptSubmit","session_id":"s"}`,
+		"end without reason":    `{"hook_event_name":"SessionEnd","session_id":"s"}`,
 	} {
 		log := newReportedLog(t)
 		err := log.reporter.Report(strings.NewReader(input), at(1))

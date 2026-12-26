@@ -4,15 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/store"
+	"github.com/sekogan/minime/internal/track"
 )
 
 func TestBridgeReportTakesExactlyOneDirectory(t *testing.T) {
@@ -63,5 +70,73 @@ func TestBridgeReportPrintsNothing(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, stdout)
 		})
+	}
+}
+
+func TestEndLineWithAStateDoesNotStopTheRefreshOfOtherInstances(t *testing.T) {
+	t.Parallel()
+	const badInstance, goodInstance = model.InstanceID("k3f9"), model.InstanceID("m2x7")
+	ctx := context.Background()
+	start := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	modelStore, err := store.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = modelStore.Close() })
+	require.NoError(t, modelStore.AddInstance(ctx, model.Instance{ID: badInstance}))
+	require.NoError(t, modelStore.AddSession(ctx, model.Session{ID: "stopped", State: model.StateStopped, StateSince: start}))
+	session, instance, err := model.NewSession("other", "/work", model.NoTicket, "", goodInstance, start)
+	require.NoError(t, err)
+	require.NoError(t, modelStore.Update(ctx, func() error {
+		return errors.Join(modelStore.AddInstance(ctx, instance), modelStore.AddSession(ctx, session))
+	}))
+	root := bridge.NewRoot(filepath.Join(dir, bridgesDirName))
+	for instanceID, text := range map[model.InstanceID]string{
+		badInstance:  `{"time":"2026-12-10T10:01:00Z","session":"stopped","event":"end","state":"ready","in-turn":false}`,
+		goodInstance: `{"time":"2026-12-10T10:01:00Z","session":"other","event":"prompt","state":"working","in-turn":true}`,
+	} {
+		bridgeDir, err := root.CreateBridge(instanceID)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(bridgeDir, bridge.LogFileName), []byte(text+"\n"), 0o600))
+	}
+	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{badInstance: model.NoTicket, goodInstance: model.NoTicket}}
+	require.NoError(t, track.New(modelStore, root, windows, discardingSink{}).Refresh(ctx, start.Add(time.Hour)))
+	for id, want := range map[model.SessionID]model.SessionState{"stopped": model.StateStopped, "other": model.StateWorking} {
+		stored, err := modelStore.SessionByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, want, stored.State, id)
+	}
+}
+
+func TestHookProcessesThatRunAtOnceLoseNoDialog(t *testing.T) {
+	t.Parallel()
+	const agents = 12
+	programPath := buildProgram(t)
+	dir := t.TempDir()
+	report := func(fields string) error {
+		command := exec.CommandContext(context.Background(), programPath, "bridge", "report", dir)
+		command.Stdin = strings.NewReader(`{"session_id":"2ab00538",` + fields + `}`)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%s: %w: %s", fields, err, output)
+		}
+		return nil
+	}
+	require.NoError(t, report(`"hook_event_name":"UserPromptSubmit","prompt":"go on"`))
+	for _, step := range []struct{ hook, want string }{{"PermissionRequest", "asking"}, {"PostToolBatch", "working"}} {
+		errs := make([]error, agents)
+		var group sync.WaitGroup
+		for i := range agents {
+			group.Go(func() { errs[i] = report(fmt.Sprintf(`"hook_event_name":%q,"agent_id":"agent-%d"`, step.hook, i)) })
+		}
+		group.Wait()
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		text, err := os.ReadFile(filepath.Join(dir, bridge.LogFileName))
+		require.NoError(t, err)
+		lines := strings.Split(strings.TrimSpace(string(text)), "\n")
+		var last map[string]any
+		require.NoError(t, json.Unmarshal([]byte(lines[len(lines)-1]), &last))
+		require.Equal(t, step.want, last["state"])
 	}
 }

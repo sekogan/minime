@@ -7,169 +7,101 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPromptMakesTheSessionWorking(t *testing.T) {
+func TestEventGivesTheSessionTheStateThatItSays(t *testing.T) {
 	t.Parallel()
-	for _, before := range []SessionState{StateReady, StateAsking, StateWaiting} {
-		t.Run(string(before), func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, NoTicket)
-			moveToState(t, m, before, 1)
-			require.Equal(t, before, requireSession(t, m, sessionA).State)
-			apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2), PromptHead: "go on"})
-			require.Equal(t, StateWorking, requireSession(t, m, sessionA).State)
-		})
+	for _, before := range LiveStates {
+		for _, state := range LiveStates {
+			said := headerWithState(state, sessionA, 2)
+			for _, event := range []SessionEvent{
+				SessionStartedEvent{EventHeader: said, Source: "compact"},
+				PromptSubmittedEvent{EventHeader: said, PromptHead: "go on"},
+				StateChangedEvent{EventHeader: said},
+				TurnEndedEvent{EventHeader: said},
+			} {
+				m := newModelWithLiveSession(t, NoTicket)
+				moveToState(t, m, before, 1)
+				since := requireSession(t, m, sessionA).StateSince
+				if state != before {
+					since = at(2)
+				}
+				apply(t, m, instanceA, event)
+				session := requireSession(t, m, sessionA)
+				require.Equal(t, state, session.State, "%T after %s", event, before)
+				require.Equal(t, since, session.StateSince, "%T after %s", event, before)
+			}
+		}
 	}
+}
+
+func TestEventWithoutAStateKeepsTheState(t *testing.T) {
+	t.Parallel()
+	for _, state := range LiveStates {
+		m := newModelWithLiveSession(t, NoTicket)
+		moveToState(t, m, state, 1)
+		want := requireSession(t, m, sessionA)
+		apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2)})
+		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 3)})
+		apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionA, 4)})
+		require.Equal(t, want, requireSession(t, m, sessionA))
+	}
+}
+
+func TestApplyRejectsAStateThatNoLiveSessionHas(t *testing.T) {
+	t.Parallel()
+	for _, state := range []SessionState{StateStopped, StatePending, "sleeping"} {
+		m := newModelWithLiveSession(t, NoTicket)
+		before := m.Sessions()
+		require.ErrorIs(t, m.Apply(instanceA, StateChangedEvent{EventHeader: headerWithState(state, sessionA, 1)}), ErrInvalidEvent, state)
+		require.Equal(t, before, m.Sessions())
+	}
+}
+
+func TestApplyRejectsAStateInAnEventThatCannotHaveOne(t *testing.T) {
+	t.Parallel()
+	stated := headerWithState(StateReady, sessionA, 1)
+	for _, event := range []SessionEvent{
+		SessionEndedEvent{EventHeader: stated},
+		PrioritySetEvent{EventHeader: stated, Priority: PriorityMinor},
+		TicketLinkedEvent{EventHeader: stated, Ticket: Ticket{ID: ticketA}},
+		TicketUnlinkedEvent{EventHeader: stated},
+		TicketSyncedEvent{EventHeader: stated, Ticket: syncedTicket(1)},
+	} {
+		m := newModelWithLiveSession(t, NoTicket)
+		before := m.Sessions()
+		require.ErrorIs(t, m.Apply(instanceA, event), ErrInvalidEvent, "%T", event)
+		require.Equal(t, before, m.Sessions())
+	}
+}
+
+func TestSessionThatTheUserStartsAgainIsRead(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateWaiting, 1)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), Source: StartSourceResume})
+	session := requireSession(t, m, sessionA)
+	require.Equal(t, StateReady, session.State)
+	require.False(t, session.IsUnread())
+}
+
+func TestStartWithTheSameStateKeepsTheSessionUnread(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	moveToState(t, m, StateAsking, 1)
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateAsking, sessionA, 2), Source: "compact"})
+	require.True(t, requireSession(t, m, sessionA).IsUnread())
+}
+
+func headerWithState(state SessionState, sessionID SessionID, minutes int) EventHeader {
+	stated := header(sessionID, minutes)
+	stated.State, stated.IsInTurn = state, state == StateWorking
+	return stated
 }
 
 func moveToState(t *testing.T, m *memory, state SessionState, minutes int) {
 	t.Helper()
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, minutes)})
-	switch state {
-	case StateWorking:
-	case StateAsking:
-		apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, minutes)})
-	case StateWaiting:
-		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), IsWaiting: true})
-	case StateReady:
-		apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, minutes), ResponseTail: "Done."})
-	default:
-		require.FailNow(t, "no way to reach state", state)
+	for _, next := range []SessionState{StateWorking, state} {
+		apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(next, sessionA, minutes)})
 	}
-}
-
-func TestDialogMakesTheSessionAskingWhateverRuns(t *testing.T) {
-	t.Parallel()
-	for _, before := range []SessionState{StateWorking, StateWaiting} {
-		t.Run(string(before), func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, NoTicket)
-			moveToState(t, m, before, 1)
-			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2)})
-			require.Equal(t, StateAsking, requireSession(t, m, sessionA).State)
-		})
-	}
-}
-
-func TestClosedDialogRestoresTheStateBeforeIt(t *testing.T) {
-	t.Parallel()
-	for name, testCase := range map[string]struct {
-		before SessionState
-		agent  string
-	}{
-		"main agent":        {before: StateWorking},
-		"subagent, working": {before: StateWorking, agent: "agent-1"},
-		"subagent, waiting": {before: StateWaiting, agent: "agent-1"},
-		"subagent, ready":   {before: StateReady, agent: "agent-1"},
-	} {
-		before := testCase.before
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, NoTicket)
-			moveToState(t, m, before, 1)
-			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: testCase.agent})
-			require.Equal(t, StateAsking, requireSession(t, m, sessionA).State)
-			apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 3), AgentID: testCase.agent})
-			session := requireSession(t, m, sessionA)
-			require.Equal(t, before, session.State)
-			require.Equal(t, at(3), session.StateSince)
-			require.Empty(t, session.StateBeforeDialog)
-		})
-	}
-}
-
-func TestSecondDialogKeepsTheStateBeforeTheFirst(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	moveToState(t, m, StateWaiting, 1)
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 3), Tool: "Bash", AgentID: "agent-2"})
-	apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-2"})
-	require.Equal(t, StateWaiting, requireSession(t, m, sessionA).State)
-}
-
-func TestClosedDialogKeepsAQuestionAsking(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 1)})
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), ResponseTail: "Shall I go on?", IsWaiting: true})
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 3), Tool: "Bash", AgentID: "agent-1"})
-	apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-1"})
-	session := requireSession(t, m, sessionA)
-	require.Equal(t, StateAsking, session.State)
-	require.Equal(t, at(2), session.StateSince)
-}
-
-func TestClosedDialogChangesNothingAfterAnotherEventChangedTheState(t *testing.T) {
-	t.Parallel()
-	cases := map[string]SessionEvent{
-		"prompt":   PromptSubmittedEvent{EventHeader: header(sessionA, 3), PromptHead: "go on"},
-		"turn end": TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "Done."},
-		"question": TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "Shall I go on?"},
-	}
-	for name, event := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, NoTicket)
-			moveToState(t, m, StateWorking, 1)
-			apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
-			apply(t, m, instanceA, event)
-			want := requireSession(t, m, sessionA)
-			require.Empty(t, want.StateBeforeDialog)
-			apply(t, m, instanceA, DialogClosedEvent{EventHeader: header(sessionA, 4), AgentID: "agent-1"})
-			session := requireSession(t, m, sessionA)
-			require.Equal(t, want.State, session.State)
-			require.Equal(t, want.StateSince, session.StateSince)
-		})
-	}
-}
-
-func TestStopForgetsTheStateBeforeADialog(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	moveToState(t, m, StateWaiting, 1)
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 2), Tool: "Bash", AgentID: "agent-1"})
-	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 3)})
-	session := requireSession(t, m, sessionA)
-	require.Equal(t, StateStopped, session.State)
-	require.Empty(t, session.StateBeforeDialog)
-}
-
-func TestTurnEndFollowsThePrecedence(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		tail      string
-		isWaiting bool
-		want      SessionState
-	}{
-		"question":                         {tail: "Shall I go on?", want: StateAsking},
-		"question with space after it":     {tail: "Shall I go on?\n", want: StateAsking},
-		"question while the agent waits":   {tail: "Shall I go on?", isWaiting: true, want: StateAsking},
-		"agent waits":                      {tail: "Started.", isWaiting: true, want: StateWaiting},
-		"no question and nothing to wake":  {tail: "Done.", want: StateReady},
-		"question mark inside the message": {tail: "Why? Because.", want: StateReady},
-		"empty response":                   {want: StateReady},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, NoTicket)
-			apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 1)})
-			apply(t, m, instanceA, TurnEndedEvent{
-				EventHeader:  header(sessionA, 2),
-				ResponseTail: testCase.tail,
-				IsWaiting:    testCase.isWaiting,
-			})
-			require.Equal(t, testCase.want, requireSession(t, m, sessionA).State)
-		})
-	}
-}
-
-func TestWaitingSessionWorksWhenTheAgentIsWoken(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	moveToState(t, m, StateWaiting, 1)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2)})
-	require.Equal(t, StateWorking, requireSession(t, m, sessionA).State)
 }
 
 func TestSessionWithoutInstanceIsStopped(t *testing.T) {
@@ -255,7 +187,7 @@ func TestSessionThatStaysAskingStaysRead(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	moveToState(t, m, StateAsking, 5)
 	require.NoError(t, m.MarkSeen(sessionA, at(6)))
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionA, 7)})
+	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 7)})
 	require.False(t, requireSession(t, m, sessionA).IsUnread())
 }
 
@@ -334,7 +266,7 @@ func TestEventsAfterAForkChangeOnlyTheNewSession(t *testing.T) {
 	m := newModelWithLiveSession(t, ticketA)
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceFork})
 	previous := requireSession(t, m, sessionA)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionB, 2), PromptHead: "try another way"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 2), PromptHead: "try another way"})
 	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 3), Ticket: Ticket{ID: ticketB}})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
 
@@ -432,9 +364,9 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 
 	before := m.Sessions()
 	for _, event := range []SessionEvent{
-		PromptSubmittedEvent{EventHeader: header(sessionA, 3), PromptHead: "x"},
-		DialogOpenedEvent{EventHeader: header(sessionA, 3)},
-		TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "?"},
+		PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), PromptHead: "x"},
+		StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
+		TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
 		TicketLinkedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
 		TicketUnlinkedEvent{EventHeader: header(sessionA, 3)},
 		PrioritySetEvent{EventHeader: header(sessionA, 3), Priority: PriorityBlocker},
@@ -454,7 +386,7 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	before := m.Sessions()
-	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
+	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionB, 2)})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceStartup})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: "compact"})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 2), Source: StartSourceStartup})
@@ -498,7 +430,7 @@ func TestEndWithoutTranscriptRemovesOnlyTheCurrentSession(t *testing.T) {
 	require.True(t, requireSession(t, m, sessionB).IsLive())
 	requireInvariants(t, m)
 
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 3), PromptHead: "late"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), PromptHead: "late"})
 	_, found = m.Session(sessionA)
 	require.False(t, found)
 }
@@ -621,11 +553,11 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		want       error
 	}{
 		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
-		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
+		"no session":       {instanceID: instanceA, event: StateChangedEvent{EventHeader: headerWithState(StateAsking, "", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"link, odd kind":   {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA, Kind: "chore"}}, want: ErrUnknownTicketKind},
 		"sync, no kind":    {instanceID: instanceA, event: TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}}, want: ErrMissingInput},
-		"pointer to event": {instanceID: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
+		"pointer to event": {instanceID: instanceA, event: &StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -645,14 +577,14 @@ func TestLastTurnEndGivesTheNewTranscriptTail(t *testing.T) {
 	m := newModelWithLiveSession(t, NoTicket)
 	require.Empty(t, m.tails)
 	first := []TranscriptMessage{{Role: MessageRoleUser, Text: "go"}, {Role: MessageRoleAssistant, Text: "Done."}}
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: first})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), TranscriptTail: first})
 	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: first}, m.tails)
 
 	second := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Next?"}}
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 2), TranscriptTail: second})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), TranscriptTail: second})
 	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: second}, m.tails)
 
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 3)})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 3)})
 	require.Empty(t, m.tails[sessionA])
 }
 
@@ -660,8 +592,8 @@ func TestOnlyATurnEndOfTheCurrentSessionGivesATranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 1)})
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionB, 2), TranscriptTail: tail})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionB, 2), TranscriptTail: tail})
 	m.StopSessionsNotIn(nil, at(3))
 	require.Empty(t, m.tails)
 }
@@ -670,8 +602,8 @@ func TestNewTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2)})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), TranscriptTail: tail})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 2)})
 	m.StopSessionsNotIn(nil, at(3))
 	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: tail}, m.tails)
 }
@@ -680,7 +612,7 @@ func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), TranscriptTail: tail})
 	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 2), HasNoTranscript: true})
 	require.Empty(t, m.tails[sessionA])
 }
@@ -689,7 +621,7 @@ func TestTranscriptTailIsACopyOfTheEvent(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}
-	apply(t, m, instanceA, TurnEndedEvent{EventHeader: header(sessionA, 1), TranscriptTail: tail})
+	apply(t, m, instanceA, TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), TranscriptTail: tail})
 	tail[0].Text = "changed"
 	require.Equal(t, "Done.", m.tails[sessionA][0].Text)
 }
