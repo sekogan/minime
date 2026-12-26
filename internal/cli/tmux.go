@@ -29,24 +29,16 @@ func runTmuxSetup(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("%w %q", errUnexpectedArguments, args)
 	}
-	server, err := readTmuxServer(os.LookupEnv)
+	settings, err := readConfig(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return setupTmux(ctx, server, os.Executable)
-}
-
-func readTmuxServer(lookupEnv func(string) (string, bool)) (*tmux.Server, error) {
-	settings, err := readConfig(lookupEnv)
-	if err != nil {
-		return nil, err
-	}
-	return tmux.New(settings.tmuxServer), nil
+	return setupTmux(ctx, tmux.New(settings.tmuxServer), os.Executable, settings.isBackgroundWatcherOn)
 }
 
 // setupTmux sets up the server. It does nothing in a terminal or a
 // "run-shell" of another tmux server.
-func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error)) error {
+func setupTmux(ctx context.Context, server *tmux.Server, executable func() (string, error), isBackgroundWatcherOn bool) error {
 	err := server.CheckTerminal(ctx)
 	if errors.Is(err, tmux.ErrOtherServer) {
 		return nil
@@ -58,7 +50,7 @@ func setupTmux(ctx context.Context, server *tmux.Server, executable func() (stri
 	if err != nil {
 		return fmt.Errorf("path of %q: %w", programName, err)
 	}
-	return server.Setup(ctx, programPath)
+	return server.Setup(ctx, programPath, isBackgroundWatcherOn)
 }
 
 func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {

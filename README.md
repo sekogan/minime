@@ -63,6 +63,7 @@ A session can be linked to a ticket of any tracker.
    | "jira.user" | required. The email of your Atlassian account |
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
+   | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
@@ -196,6 +197,8 @@ allowed too. minime follows all symbolic links before it checks the list.
 - minime applies the request at its next refresh. The background watcher
   refreshes soon after the request. It then starts the session within
   "watchers.max-live-sessions". You can also start it in the picker.
+- With "background-watcher: false" the next "mm" command applies the request.
+  Only you can then start the session.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold. Neither you nor the agent
   gets a message.
@@ -287,6 +290,10 @@ Errors go to the file "watcher.log" in the data directory.
 If the rules fail for a ticket, "mm" adds the ticket without a session.
 The log shows this error once. Start the session by hand then.
 
+To pause the background watcher, set "background-watcher: false" in the
+config file. The process ends at once. Set "true" and open the picker to
+start it again. The example config lists the effects.
+
 ### Remove an old timer
 
 Version 0.15.0 and older ran the watchers from a systemd user timer. If
@@ -311,8 +318,10 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. If your old version is 0.15.0 or older, run "mm watcher uninstall"
-   if its timer is installed.
+3. Stop the automatic starts. Otherwise a pending session starts when you
+   end another one. If your old version is 0.15.0 or older, run
+   "mm watcher uninstall" if its timer is installed. With a newer version
+   set "background-watcher: false" in the config file.
 4. End all sessions. A running container keeps the older "mm" and its
    plugin. You can resume all sessions after the update.
 5. Run the installed "mm" once in a terminal outside tmux. It reads the last
@@ -321,6 +330,8 @@ Leave out steps 1 and 2 if you checked out a tag.
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
+8. If step 3 turned the background watcher off, set
+   "background-watcher: true". Then open the picker.
 
 ### Update from a much older version
 
@@ -359,7 +370,8 @@ renamed the key, change it back before you go on with one of them. Remove
 "show-in" from its entries too.
 
 The versions before v0.15.0 do not know the key "allowed-directories".
-Remove it before you go on with one of them.
+Remove it before you go on with one of them. No version of the list knows
+the key "background-watcher". Remove it too.
 
 Look for these signs:
 
@@ -391,7 +403,8 @@ Look for these signs:
 
 ## Uninstall
 
-1. End all sessions. The background watcher ends with the tmux server.
+1. Set "background-watcher: false" in the config file. Otherwise a pending
+   session starts when you end another one. Then end all sessions.
 2. Run "make uninstall" with the same "PREFIX". It removes the binary.
 3. Remove the line from "~/.tmux.conf" by hand.
 4. Remove the systemd timer if an old version installed it. See "Remove an old

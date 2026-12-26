@@ -47,15 +47,16 @@ var (
 // instance and of the watchers. The plugin directory of the launch config
 // is empty. pluginVersionsDir holds one plugin directory per version.
 type pickerSettings struct {
-	dataDir           string
-	homeDir           string
-	pluginVersionsDir string
-	launch            launch.Config
-	jira              jiraConfig
-	tmuxServer        tmux.ServerName
-	projectMasks      []picker.ProjectMask
-	sessionCommands   []picker.SessionCommand
-	allowedDirs       []string
+	dataDir               string
+	homeDir               string
+	pluginVersionsDir     string
+	launch                launch.Config
+	jira                  jiraConfig
+	tmuxServer            tmux.ServerName
+	isBackgroundWatcherOn bool
+	projectMasks          []picker.ProjectMask
+	sessionCommands       []picker.SessionCommand
+	allowedDirs           []string
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
 }
@@ -85,12 +86,13 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      programPath,
 		},
-		jira:            settings.jira,
-		tmuxServer:      settings.tmuxServer,
-		projectMasks:    settings.projectMasks,
-		sessionCommands: settings.sessionCommands,
-		allowedDirs:     settings.allowedDirs,
-		watchers:        settings.watchers,
+		jira:                  settings.jira,
+		tmuxServer:            settings.tmuxServer,
+		isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
+		projectMasks:          settings.projectMasks,
+		sessionCommands:       settings.sessionCommands,
+		allowedDirs:           settings.allowedDirs,
+		watchers:              settings.watchers,
 	}, nil
 }
 
@@ -114,7 +116,7 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	if isRunning {
-		err = server.Setup(ctx, programPath)
+		err = server.Setup(ctx, programPath, settings.isBackgroundWatcherOn)
 		if err != nil {
 			return err
 		}

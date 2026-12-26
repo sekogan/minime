@@ -900,7 +900,7 @@ func TestBadInputIsAnError(t *testing.T) {
 	bad.Command = nil
 	require.ErrorIs(t, server.OpenWindow(ctx, bad), model.ErrMissingInput)
 	for _, programPath := range []string{"", "my mm", `mm"`, "mm;", "$HOME/mm"} {
-		require.ErrorIs(t, server.Setup(ctx, programPath), errBadProgram, "%q", programPath)
+		require.ErrorIs(t, server.Setup(ctx, programPath, true), errBadProgram, "%q", programPath)
 	}
 	_, err := NewOnSocket("")
 	require.ErrorIs(t, err, model.ErrMissingInput)
@@ -927,7 +927,7 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 
 	missingProgramPath := filepath.Join(t.TempDir(), "mm")
 	for range 2 {
-		require.NoError(t, server.Setup(testContext(t), missingProgramPath))
+		require.NoError(t, server.Setup(testContext(t), missingProgramPath, true))
 	}
 
 	for _, hook := range hookNames {
@@ -958,7 +958,7 @@ func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
 
 	missingProgramPath := filepath.Join(t.TempDir(), "mm")
 	for range 2 {
-		require.NoError(t, server.Setup(testContext(t), missingProgramPath))
+		require.NoError(t, server.Setup(testContext(t), missingProgramPath, true))
 	}
 
 	lines := hookLines(server, titleHookName)
@@ -970,7 +970,7 @@ func TestChooserShowsThePaneTitleOnlyForWindowsWithoutTag(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	missingProgramPath := filepath.Join(t.TempDir(), "mm")
-	require.NoError(t, server.Setup(testContext(t), missingProgramPath))
+	require.NoError(t, server.Setup(testContext(t), missingProgramPath, true))
 	printTitle := `printf '\033]2;%s\033\\' "$1"; exec sleep 300`
 	server.open(testInstance, model.NoTicket, "sh", "-c", printTitle, "sh", "tagged-title")
 	server.tmux("new-window", "-d", "-t", sessionTarget(freeSessionName), "-n", "untagged", "sh", "-c", printTitle, "sh", "untagged-title")
@@ -1062,7 +1062,7 @@ func (s testServer) paneTitle(paneID string) string {
 func TestTitleHookRestoresTheTitleThatTheKittyQueryReplaced(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm")))
+	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm"), true))
 	unsafeTitle := `a"b'c #{y} $HOME ; ls`
 
 	for index, check := range []struct {
@@ -1086,7 +1086,7 @@ func TestTitleHookRestoresTheTitleThatTheKittyQueryReplaced(t *testing.T) {
 func TestTitleHookRunsNoCommandFromTheTitle(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm")))
+	require.NoError(t, server.Setup(testContext(t), filepath.Join(t.TempDir(), "mm"), true))
 	resultPath := filepath.Join(t.TempDir(), "ran")
 	commandTitle := "#(touch " + resultPath + ") $(touch " + resultPath + ")"
 
@@ -1116,19 +1116,81 @@ func setupScriptProgram(t *testing.T, server testServer, body string) string {
 	programPath := filepath.Join(dir, "mm")
 	script := fmt.Sprintf("#!/bin/sh\nreport='%s'\n%s", reportPath, body)
 	writeProgram(t, programPath, script)
-	require.NoError(t, server.Setup(testContext(t), programPath))
+	require.NoError(t, server.Setup(testContext(t), programPath, true))
 	return reportPath
 }
 
-func TestSetupStartsTheBackgroundWatcher(t *testing.T) {
+func TestSetupStartsTheBackgroundWatcherOnlyIfItIsOn(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	dir := t.TempDir()
 	reportPath, programPath := filepath.Join(dir, "report"), filepath.Join(dir, "mm")
 	writeProgram(t, programPath, "#!/bin/sh\n[ \"$1\" = watcher ] && echo \"$2\" >> '"+reportPath+"'\n")
-	require.NoError(t, server.Setup(testContext(t), programPath))
+	require.NoError(t, server.Setup(testContext(t), programPath, false))
+	server.tmux("run-shell", "true")
+	require.NotContains(t, server.tmux("show-hooks", "-g"), "watcher")
+	require.NoFileExists(t, reportPath)
+
+	require.NoError(t, server.Setup(testContext(t), programPath, true))
 	requireReportEndsWith(t, reportPath, "loop\n")
 	require.Contains(t, server.tmux("show-hooks", "-g"), programPath+" watcher wake")
+}
+
+func TestSetupWithoutTheBackgroundWatcherRemovesOnlyTheHooksOfMM(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	programPath := filepath.Join(t.TempDir(), "mm")
+	userHooks := map[string][]string{}
+	for _, hook := range paneEndHookNames {
+		server.tmux("set-hook", "-g", hook+"[0]", "display-message user")
+		userHooks[hook] = hookLines(server, hook)
+	}
+	requireUserHooks := func() {
+		t.Helper()
+		for _, hook := range paneEndHookNames {
+			require.Equal(t, userHooks[hook], hookLines(server, hook))
+		}
+	}
+	require.NoError(t, server.Setup(testContext(t), programPath, false))
+	requireUserHooks()
+
+	require.NoError(t, server.Setup(testContext(t), programPath, true))
+	for _, hook := range paneEndHookNames {
+		require.Len(t, hookLines(server, hook), 2, hook)
+	}
+	for range 2 {
+		require.NoError(t, server.Setup(testContext(t), programPath, false))
+		requireUserHooks()
+	}
+
+	wakeLoop := fmt.Sprintf(wakeLoopFormat, "/old/mm")
+	statusRight := "first\n" + paneEndHookNames[0] + "[42] " + wakeLoop
+	server.tmux("set-option", "-g", "status-right", statusRight)
+	for _, command := range []string{
+		"display-message slot",
+		"display-message \"run mm watcher wake\"",
+		"display-message \"a\n" + paneEndHookNames[1] + "[42] b\"\ndisplay-message c",
+		wakeLoop + " ; display-message mine",
+		"display-message mine ; " + wakeLoop,
+	} {
+		for _, hook := range paneEndHookNames {
+			server.tmux("set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), command)
+			userHooks[hook] = hookLines(server, hook)
+			require.Len(t, userHooks[hook], 2, "%s: %q", hook, command)
+		}
+		require.NoError(t, server.Setup(testContext(t), programPath, false))
+		requireUserHooks()
+		require.Equal(t, statusCounter+statusRight, server.tmux("show-options", "-gv", "status-right"))
+	}
+
+	for _, hook := range paneEndHookNames[1:] {
+		server.tmux("set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop)
+	}
+	require.NoError(t, server.Setup(testContext(t), programPath, false))
+	require.Equal(t, userHooks[paneEndHookNames[0]], hookLines(server, paneEndHookNames[0]))
+	for _, hook := range paneEndHookNames[1:] {
+		require.Len(t, hookLines(server, hook), 1, hook)
+	}
 }
 
 func requireReportEndsWith(t *testing.T, reportPath string, want string) {
@@ -1464,7 +1526,7 @@ func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
 
 	for _, programPath := range []string{"/old/mm", "/new/mm"} {
 		for range 2 {
-			require.NoError(t, server.Setup(testContext(t), programPath))
+			require.NoError(t, server.Setup(testContext(t), programPath, true))
 		}
 	}
 

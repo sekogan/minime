@@ -25,6 +25,21 @@ import (
 
 const parallelStarts = 20
 
+var backgroundWatcherOffConfig = jiraConfigText + "background-watcher: false\n"
+
+func TestBackgroundWatcherIsOnUnlessTheConfigTurnsItOff(t *testing.T) {
+	t.Parallel()
+	require.True(t, mustParseConfig(t, jiraConfigText).isBackgroundWatcherOn)
+	require.True(t, mustParseConfig(t, jiraConfigText+"background-watcher: true\n").isBackgroundWatcherOn)
+	require.False(t, mustParseConfig(t, backgroundWatcherOffConfig).isBackgroundWatcherOn)
+	_, err := parseConfigText(jiraConfigText + "background-watcher:\n")
+	require.ErrorIs(t, err, errMissingConfigKey)
+	for _, value := range []string{"maybe", "1", "[true]"} {
+		_, err = parseConfigText(jiraConfigText + "background-watcher: " + value + "\n")
+		require.ErrorContains(t, err, "bool", value)
+	}
+}
+
 func (h serverHost) loopPIDs(t *testing.T) []int {
 	t.Helper()
 	var pids []int
@@ -165,7 +180,7 @@ func (h serverHost) waitForLog(t *testing.T, text string) {
 
 func TestLoopEndsAtOnceWhenTheConfigDoesNotWantItAnyMore(t *testing.T) {
 	t.Parallel()
-	for _, config := range []string{tmuxServerConfig(otherServerName)} {
+	for _, config := range []string{tmuxServerConfig(otherServerName), backgroundWatcherOffConfig} {
 		h := newServerHost(t, jiraConfigText)
 		h.startServer(t, defaultTmuxServer)
 		h.waitForLoops(t, 1)
@@ -173,6 +188,25 @@ func TestLoopEndsAtOnceWhenTheConfigDoesNotWantItAnyMore(t *testing.T) {
 		h.replaceConfig(t, config)
 		h.waitForLoops(t, 0)
 	}
+}
+
+func TestSetupStartsTheLoopOnlyIfTheConfigWantsIt(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, backgroundWatcherOffConfig)
+	h.startServer(t, defaultTmuxServer)
+	setup := func() {
+		output, err := h.run(t, nil, h.programPath, "tmux", "setup")
+		require.NoError(t, err, output)
+	}
+	setup()
+	output, err := h.run(t, nil, h.programPath, "watcher", "loop")
+	require.NoError(t, err, output)
+	require.NoFileExists(t, filepath.Join(h.dataHomeDir, dataDirName, loopLockFileName))
+	require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+
+	h.replaceConfig(t, jiraConfigText)
+	setup()
+	h.waitForLoops(t, 1)
 }
 
 func TestLoopGoesOnAfterTheRepairOfABrokenConfig(t *testing.T) {
@@ -184,7 +218,7 @@ func TestLoopGoesOnAfterTheRepairOfABrokenConfig(t *testing.T) {
 	h.replaceConfig(t, jiraConfigText+"no-such-key: 1\n")
 	h.waitForLog(t, "no-such-key")
 	require.Equal(t, pids, h.loopPIDs(t))
-	h.replaceConfig(t, tmuxServerConfig(otherServerName))
+	h.replaceConfig(t, backgroundWatcherOffConfig)
 	h.waitForLoops(t, 0)
 }
 

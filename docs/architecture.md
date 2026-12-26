@@ -39,8 +39,9 @@ and end. One background watcher runs for each tmux server. "mm" starts it
 when it sets up the server. It ends with the server.
 
 No command needs the background watcher. A command that reads the model
-brings it up to date itself. Reason: the background watcher can crash. It
-only covers the time in which the user runs no command.
+brings it up to date itself. Reason: the background watcher can crash. The
+user can also turn it off. It only covers the time in which the user runs
+no command.
 
 This breaks the shape:
 

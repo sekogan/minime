@@ -61,7 +61,7 @@ func runWatcherLoop(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	programPath, settings, err := programAndSettings()
-	if err != nil {
+	if err != nil || !settings.isBackgroundWatcherOn {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
@@ -169,7 +169,8 @@ func (l *loop) pass(ctx context.Context, isFull bool) error {
 }
 
 // reopen reads the config and opens the store if one of them changed since
-// the last pass. It ends the loop if the config names another tmux server.
+// the last pass. It ends the loop if the config turns the background watcher
+// off or names another tmux server.
 func (l *loop) reopen(ctx context.Context) error {
 	configInfo, err := os.Stat(l.configPath)
 	if err != nil {
@@ -192,7 +193,7 @@ func (l *loop) reopen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if settings.tmuxServer != l.serverName {
+	if !settings.isBackgroundWatcherOn || settings.tmuxServer != l.serverName {
 		l.end()
 		return nil
 	}

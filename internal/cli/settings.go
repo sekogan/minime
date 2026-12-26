@@ -53,6 +53,7 @@ const (
 	jiraUserKey           = "jira.user"
 	jiraTokenPathKey      = "jira.token-path"
 	tmuxServerKey         = "tmux.server"
+	backgroundWatcherKey  = "background-watcher"
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
 	allowedDirectoriesKey = "allowed-directories"
@@ -72,9 +73,10 @@ var (
 
 // config holds the checked settings of the config file.
 type config struct {
-	jira         jiraConfig
-	tmuxServer   tmux.ServerName
-	projectMasks []picker.ProjectMask
+	jira                  jiraConfig
+	tmuxServer            tmux.ServerName
+	isBackgroundWatcherOn bool
+	projectMasks          []picker.ProjectMask
 	// sessionCommands ends with the built-in command for a ticket.
 	sessionCommands []picker.SessionCommand
 	// allowedDirs holds absolute paths. An agent can add a session only in
@@ -89,6 +91,9 @@ type config struct {
 type configDocument struct {
 	Jira jiraConfig `yaml:"jira"`
 	Tmux tmuxConfig `yaml:"tmux"`
+	// BackgroundWatcher is nil if the key has no value. It points to true if
+	// the key is absent.
+	BackgroundWatcher *bool `yaml:"background-watcher"`
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks       *[]string              `yaml:"project-masks"`
 	NewSessionCommands []sessionCommandConfig `yaml:"new-session-commands"`
@@ -212,7 +217,7 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
-	document := configDocument{Tmux: tmuxConfig{Server: new(defaultTmuxServer)}}
+	document := configDocument{Tmux: tmuxConfig{Server: new(defaultTmuxServer)}, BackgroundWatcher: new(true)}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
 		return config{}, errEmptyConfig
@@ -251,6 +256,9 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, fmt.Errorf("%s: %w", tmuxServerKey, err)
 	}
+	if document.BackgroundWatcher == nil {
+		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, backgroundWatcherKey)
+	}
 	masks, err := parseProjectMasks(document.ProjectMasks)
 	if err != nil {
 		return config{}, err
@@ -268,12 +276,13 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		return config{}, err
 	}
 	return config{
-		jira:            jira,
-		tmuxServer:      tmuxServer,
-		projectMasks:    masks,
-		sessionCommands: commands,
-		allowedDirs:     allowedDirs,
-		watchers:        watchers,
+		jira:                  jira,
+		tmuxServer:            tmuxServer,
+		isBackgroundWatcherOn: *document.BackgroundWatcher,
+		projectMasks:          masks,
+		sessionCommands:       commands,
+		allowedDirs:           allowedDirs,
+		watchers:              watchers,
 	}, nil
 }
 

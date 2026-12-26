@@ -24,6 +24,25 @@
 tmux:
   server: minime
 
+# Optional. Turns the background watcher on or off. This process refreshes
+# the sessions, runs the watchers and starts the pending sessions. It starts
+# with the picker or with "mm tmux setup" and ends with the tmux server.
+# Without this key the value is "true".
+#
+# "false" ends the process at once. After a change back to "true" the next
+# opening of the picker starts it again. So does "mm tmux setup".
+#
+# The effects of "false":
+# - No pending session starts by itself. You can still start each one in the
+#   picker.
+# - The Jira watcher does not run. No new ticket arrives from it.
+# - A session that changes while no "mm" command runs is updated later. The
+#   next command does it. The same holds for a session that an agent
+#   requests.
+# - The picker, an open list and the counter in the status line work as
+#   before. They update the sessions themselves.
+background-watcher: true
+
 # Optional. The project masks, in order. The picker shows the project of
 # each session. The project comes from the last part of the session
 # directory. A mask holds exactly one "*". All other characters are

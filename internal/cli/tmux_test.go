@@ -168,7 +168,7 @@ func TestTmuxSetupPutsTheFullPathOfTheProgramIntoTheHooks(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	require.NoError(t, setupTmux(ctx, server, os.Executable))
+	require.NoError(t, setupTmux(ctx, server, os.Executable, false))
 	for _, query := range [][]string{
 		{"show-hooks", "-g", "session-window-changed"},
 		{"show-hooks", "-g", "client-session-changed"},
@@ -185,7 +185,7 @@ func TestTmuxSetupFailsWithoutThePathOfTheProgram(t *testing.T) {
 	server, err := tmux.NewOnSocket(filepath.Join(t.TempDir(), "tmux"))
 	require.NoError(t, err)
 	errLookup := errors.New("no path")
-	err = setupTmux(context.Background(), server, func() (string, error) { return "", errLookup })
+	err = setupTmux(context.Background(), server, func() (string, error) { return "", errLookup }, false)
 	require.ErrorIs(t, err, errLookup)
 }
 

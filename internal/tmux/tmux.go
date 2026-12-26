@@ -48,6 +48,7 @@ const (
 	windowNameFormat      = "#{pane_title}"
 	commandSeparator      = ";"
 	hookSlot              = 42
+	wakeLoopFormat        = `run-shell -b "%s watcher wake >/dev/null 2>&1 || true"`
 	fieldSeparator        = " "
 	flagTrue              = "1"
 	insideTmuxVariable    = "TMUX"
@@ -559,19 +560,19 @@ func (s *Server) RefreshStatus(ctx context.Context) error {
 }
 
 // Setup sets the popup key and the chooser keys. It also sets the hooks
-// and the status counter. It starts "mm watcher loop" in the background.
-// programPath is the path of "mm". The picker in the popup acts on the
-// terminal that shows the popup, not on the one used last. Setup keeps the
-// hooks and the status-right of the user. It is safe to repeat.
-func (s *Server) Setup(ctx context.Context, programPath string) error {
+// and the status counter. If isBackgroundWatcherOn is true, it also starts
+// "mm watcher loop" in the background. Otherwise it removes the hooks that
+// wake the loop. programPath is the path of "mm". The picker in the popup
+// acts on the terminal that shows the popup, not on the one used last. Setup
+// keeps the hooks and the status-right of the user. It is safe to repeat.
+func (s *Server) Setup(ctx context.Context, programPath string, isBackgroundWatcherOn bool) error {
 	if !programPattern.MatchString(programPath) {
 		return fmt.Errorf("%w %q", errBadProgram, programPath)
 	}
-	output, err := s.run(ctx, "show-options", "-gv", "status-right")
+	statusRight, wakeHooks, err := s.readSetupState(ctx)
 	if err != nil {
 		return err
 	}
-	statusRight := strings.TrimSuffix(output, "\n")
 	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, programPath)
 	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, programPath, tagArgument)
@@ -589,13 +590,59 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 	if !strings.Contains(statusRight, statusCounter) {
 		commands = append(commands, []string{"set-option", "-g", "status-right", statusCounter + statusRight})
 	}
-	wakeLoop := fmt.Sprintf(`run-shell -b "%s watcher wake >/dev/null 2>&1 || true"`, programPath)
-	for _, hook := range paneEndHookNames {
-		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop})
+	if isBackgroundWatcherOn {
+		wakeLoop := fmt.Sprintf(wakeLoopFormat, programPath)
+		for _, hook := range paneEndHookNames {
+			commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), wakeLoop})
+		}
+		startLoop := fmt.Sprintf("%s watcher loop </dev/null >/dev/null 2>&1 &", programPath)
+		commands = append(commands, []string{"run-shell", "-b", startLoop})
+	} else {
+		for _, hook := range wakeHooks {
+			commands = append(commands, []string{"set-hook", "-g", "-u", hook})
+		}
 	}
-	startLoop := fmt.Sprintf("%s watcher loop </dev/null >/dev/null 2>&1 &", programPath)
-	commands = append(commands, []string{"run-shell", "-b", startLoop})
 	return s.runSequence(ctx, commands)
+}
+
+// readSetupState returns the status-right of the user. It also returns the
+// hooks of an earlier Setup that wake the background watcher.
+//
+// tmux prints each hook on one line and escapes the line breaks in it. The
+// text of status-right can have several lines, so it comes last.
+func (s *Server) readSetupState(ctx context.Context) (statusRight string, wakeHooks []string, err error) {
+	var hooks []string
+	var commands [][]string
+	for _, name := range paneEndHookNames {
+		hook := fmt.Sprintf("%s[%d]", name, hookSlot)
+		hooks = append(hooks, hook)
+		commands = append(commands, []string{"show-hooks", "-g", hook})
+	}
+	commands = append(commands, []string{"show-options", "-gv", "status-right"})
+	output, err := s.runEscaped(ctx, joinCommands(commands))
+	if err != nil {
+		return "", nil, err
+	}
+	for _, hook := range hooks {
+		line, rest, _ := strings.Cut(output, "\n")
+		command, ok := strings.CutPrefix(line, hook+" ")
+		if !ok {
+			return "", nil, fmt.Errorf("%w: %q", errBadOutput, line)
+		}
+		if isWakeHook(command) {
+			wakeHooks = append(wakeHooks, hook)
+		}
+		output = rest
+	}
+	return strings.TrimSuffix(output, "\n"), wakeHooks, nil
+}
+
+// isWakeHook reports whether Setup made the hook, for any path of "mm".
+func isWakeHook(command string) bool {
+	start, end, _ := strings.Cut(wakeLoopFormat, "%s")
+	programPath, hasStart := strings.CutPrefix(command, start)
+	programPath, hasEnd := strings.CutSuffix(programPath, end)
+	return hasStart && hasEnd && programPattern.MatchString(programPath)
 }
 
 // PID returns the process ID of the tmux server. It returns false if no
@@ -642,6 +689,13 @@ func (s *Server) arguments(args ...string) []string {
 // runSequence runs the commands in one call of tmux. The commands after a
 // failed one do not run.
 func (s *Server) runSequence(ctx context.Context, commands [][]string) error {
+	_, err := s.runEscaped(ctx, joinCommands(commands))
+	return err
+}
+
+// joinCommands returns the arguments that make tmux run the commands in one
+// call.
+func joinCommands(commands [][]string) []string {
 	var args []string
 	for index, command := range commands {
 		if index > 0 {
@@ -649,8 +703,7 @@ func (s *Server) runSequence(ctx context.Context, commands [][]string) error {
 		}
 		args = append(args, escapeSeparators(command)...)
 	}
-	_, err := s.runEscaped(ctx, args)
-	return err
+	return args
 }
 
 func (s *Server) run(ctx context.Context, args ...string) (string, error) {

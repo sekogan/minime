@@ -212,7 +212,7 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	defer cancel()
 	f.attachTerminal(t)
 	f.homePane = f.clientPane(t)
-	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath))
+	require.NoError(t, f.server.Setup(ctx, f.config.BinaryPath, true))
 	return f
 }
 
