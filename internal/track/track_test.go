@@ -26,12 +26,19 @@ const (
 	workDir        = "/work"
 )
 
-var errInjected = errors.New("injected failure")
+var (
+	errInjected = errors.New("injected failure")
+	errBadLine  = errors.New("bad line")
+)
+
+// badLine stands for a line of a fake log that is not a valid event.
+var badLine model.SessionEvent
 
 func at(minute int) time.Time {
 	return time.Date(2026, 12, 11, 10, minute, 0, 0, time.UTC)
 }
 
+// fakeLogs keeps the lines of each log. The offset of a line is its index.
 type fakeLogs struct {
 	bridges   map[model.InstanceID][]model.SessionEvent
 	logless   map[model.InstanceID]bool
@@ -59,20 +66,27 @@ func (l *fakeLogs) Instances() ([]model.InstanceID, error) {
 	return slices.Sorted(maps.Keys(l.bridges)), nil
 }
 
-func (l *fakeLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
+func (l *fakeLogs) Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
 	l.reads[instanceID] = append(l.reads[instanceID], from)
-	events, ok := l.bridges[instanceID]
+	lines, ok := l.bridges[instanceID]
 	if !ok || l.logless[instanceID] {
-		return nil, from, fmt.Errorf("log of %q: %w", instanceID, fs.ErrNotExist)
+		return nil, nil, from, fmt.Errorf("log of %q: %w", instanceID, fs.ErrNotExist)
 	}
 	if l.badLog[instanceID] {
-		return nil, from, fmt.Errorf("line at offset %d: %w", from, errInjected)
+		return nil, nil, from, fmt.Errorf("log of %q: %w", instanceID, errInjected)
 	}
-	next, ok := l.next[instanceID]
+	next, ok = l.next[instanceID]
 	if !ok {
-		next = model.LogOffset(len(events))
+		next = model.LogOffset(len(lines))
 	}
-	return slices.Clone(events[from:]), next, nil
+	for i, line := range lines[from:] {
+		if line == badLine {
+			badLines = append(badLines, fmt.Errorf("log of %q: line %d: %w", instanceID, int(from)+i, errBadLine))
+			continue
+		}
+		events = append(events, line)
+	}
+	return events, badLines, next, nil
 }
 
 func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {
@@ -127,17 +141,26 @@ func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID,
 	return nil
 }
 
+type fakeErrorSink struct {
+	reported []error
+}
+
+func (s *fakeErrorSink) Report(err error) {
+	s.reported = append(s.reported, err)
+}
+
 type fixture struct {
-	store   *fakeStore
-	logs    *fakeLogs
-	panes   *fakePanes
-	tracker *Tracker
+	store     *fakeStore
+	logs      *fakeLogs
+	panes     *fakePanes
+	errorSink *fakeErrorSink
+	tracker   *Tracker
 }
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
-	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...)}
-	f.tracker = New(f.store, f.logs, f.panes)
+	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), errorSink: &fakeErrorSink{}}
+	f.tracker = New(f.store, f.logs, f.panes, f.errorSink)
 	return f
 }
 
@@ -426,16 +449,107 @@ func TestUnreadableLogWithoutPaneFailsOnlyOnce(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
 }
 
-func TestInvalidEventWithoutPaneWritesNothing(t *testing.T) {
+func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	for name, test := range map[string]struct {
+		line model.SessionEvent
+		want error
+	}{
+		"not an event":   {badLine, errBadLine},
+		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, model.ErrInvalidEvent},
+	} {
+		for _, isLive := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, live %t", name, isLive), func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t, secondInstance)
+				if isLive {
+					f.panes.ticketOf[firstInstance] = model.NoTicket
+				}
+				f.startSession(t, firstSession, firstInstance)
+				f.startSession(t, secondSession, secondInstance)
+				f.logs.append(firstInstance,
+					model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "before"},
+					test.line,
+					model.WorkStartedEvent{EventHeader: header(3, firstSession), SessionName: "after"},
+				)
+				f.logs.append(secondInstance, model.WorkStartedEvent{EventHeader: header(4, secondSession), PromptHead: "other log"})
+
+				require.NoError(t, f.tracker.Refresh(context.Background(), at(5)))
+				require.Equal(t, "before", f.store.session(t, firstSession).PromptHead)
+				require.Equal(t, "after", f.store.session(t, firstSession).Name)
+				require.Equal(t, "other log", f.store.session(t, secondSession).PromptHead)
+				require.Len(t, f.errorSink.reported, 1)
+				require.ErrorIs(t, f.errorSink.reported[0], test.want)
+				require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
+				if isLive {
+					require.Equal(t, model.LogOffset(3), f.store.instance(t, firstInstance).LogOffset)
+				}
+
+				require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
+				require.Len(t, f.errorSink.reported, 1)
+			})
+		}
+	}
+}
+
+func TestBadLineOfAnUndoneRefreshIsReportedOnlyByTheNextOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession)})
+	f.logs.append(firstInstance, badLine)
+	f.store.commitErr = errInjected
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected)
+	require.Empty(t, f.errorSink.reported)
+
+	f.store.commitErr = nil
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.Len(t, f.errorSink.reported, 1)
+}
+
+func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance,
+		model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"},
+		model.SessionStartedEvent{EventHeader: header(2, clearedSession), Source: model.StartSourceClear},
+	)
+	f.store.sessionErr = errInjected
 	before := maps.Clone(f.store.sessions)
 
-	require.Error(t, f.tracker.Refresh(context.Background(), at(2)))
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(3)), errInjected)
 	require.Equal(t, before, f.store.sessions)
-	require.Empty(t, f.logs.removed)
+	require.Zero(t, f.store.instance(t, firstInstance).LogOffset)
+	require.Empty(t, f.errorSink.reported)
+}
+
+func TestReturnOfTheLastSessionReportsNoBadLineAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.store.put(t, model.Instance{ID: firstInstance, LogOffset: 2}, newSession(firstSession, ""))
+	f.logs.append(firstInstance, model.TurnEndedEvent{EventHeader: header(1, firstSession), ResponseTail: "Done."}, badLine)
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, firstInstance, f.store.session(t, firstSession).InstanceID)
+	require.Contains(t, f.logs.reads[firstInstance], model.LogOffset(0))
+	require.Empty(t, f.errorSink.reported)
+}
+
+func TestBadLineIsWorkForTheNextRefresh(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	f.logs.append(firstInstance, badLine)
+
+	pending, err := f.tracker.PendingInstances(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []model.InstanceID{firstInstance}, pending)
+	require.Empty(t, f.errorSink.reported)
+
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
+	pending, err = f.tracker.PendingInstances(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, pending)
 }
 
 func TestMarkSeenRecordsTheTimeOnlyForAVisibleSession(t *testing.T) {

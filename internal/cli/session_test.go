@@ -87,8 +87,9 @@ func (f linkFixture) linkTicket(t *testing.T, typedID string) (string, error) {
 
 func (f linkFixture) events(t *testing.T) []model.SessionEvent {
 	t.Helper()
-	events, _, err := f.root.Events(linkInstance, 0)
+	events, badLines, _, err := f.root.Events(linkInstance, 0)
 	require.NoError(t, err)
+	require.Empty(t, badLines)
 	return events
 }
 

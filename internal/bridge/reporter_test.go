@@ -67,8 +67,9 @@ func (l reportedLog) rawLines(t *testing.T) []map[string]any {
 
 func (l reportedLog) events(t *testing.T) []model.SessionEvent {
 	t.Helper()
-	events, _, err := l.root.Events(testInstance, 0)
+	events, badLines, _, err := l.root.Events(testInstance, 0)
 	require.NoError(t, err)
+	require.Empty(t, badLines)
 	return events
 }
 
@@ -536,8 +537,10 @@ func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
 		_, err = file.WriteString(`{"time":"2026-12-10T10:31:07Z","session":"x","event":"priority"` + priority + "}\n")
 		require.NoError(t, err)
 		require.NoError(t, file.Close())
-		_, _, err = log.root.Events(testInstance, 0)
-		require.ErrorIs(t, err, errBadLine, "%q", priority)
+		_, badLines, _, err := log.root.Events(testInstance, 0)
+		require.NoError(t, err)
+		require.Len(t, badLines, 1, "%q", priority)
+		require.ErrorIs(t, badLines[0], errBadLine, "%q", priority)
 	}
 }
 
@@ -601,8 +604,9 @@ func TestConcurrentReportsLoseNoLine(t *testing.T) {
 	for err := range errs {
 		require.NoError(t, err)
 	}
-	events, next, err := log.root.Events(testInstance, 0)
+	events, badLines, next, err := log.root.Events(testInstance, 0)
 	require.NoError(t, err)
+	require.Empty(t, badLines)
 	require.Len(t, events, writers*linesPerWriter)
 	require.Equal(t, logSize(t, log.path), next)
 }

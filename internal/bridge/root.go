@@ -35,29 +35,30 @@ func NewRoot(dir string) *Root {
 }
 
 // Events returns the events of the log from the offset on, and the offset
-// after the last complete line. A bad line is an error that names the
-// line. The error returns no events.
-func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
+// after the last complete line. badLines holds one error for each line
+// that is not a valid event. The error names the line. A log that cannot
+// be read is an error and returns no events.
+func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
 	path, err := r.logPath(instanceID)
 	if err != nil {
-		return nil, from, err
+		return nil, nil, from, err
 	}
 	text, err := readFrom(path, from)
 	if err != nil {
-		return nil, from, err
+		return nil, nil, from, err
 	}
-	var events []model.SessionEvent
-	next := from
+	next = from
 	for {
 		end := bytes.IndexByte(text, lineSeparator)
 		if end < 0 {
-			return events, next, nil
+			return events, badLines, next, nil
 		}
 		event, err := decodeLine(text[:end])
 		if err != nil {
-			return nil, from, fmt.Errorf("%s: line at offset %d: %q: %w", path, next, text[:end], err)
+			badLines = append(badLines, fmt.Errorf("%s: line at offset %d: %q: %w", path, next, text[:end], err))
+		} else {
+			events = append(events, event)
 		}
-		events = append(events, event)
 		next += model.LogOffset(end + 1)
 		text = text[end+1:]
 	}

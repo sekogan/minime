@@ -50,9 +50,11 @@ type Logs interface {
 	// Instances lists the instances that have a bridge directory.
 	Instances() ([]model.InstanceID, error)
 	// Events returns the events of the log of the instance from the
-	// offset on, and the offset after them. A missing log in an existing
-	// bridge directory is an error that wraps fs.ErrNotExist.
-	Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error)
+	// offset on. badLines holds one error for each line that is not a valid
+	// event. next is the offset after the last line, valid or not. A missing
+	// log in an existing bridge directory is an error that wraps
+	// fs.ErrNotExist.
+	Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error)
 	// RemoveBridge removes the bridge directory of the instance.
 	RemoveBridge(instanceID model.InstanceID) error
 }
@@ -77,15 +79,21 @@ type Panes interface {
 	MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error
 }
 
-// Tracker brings the stored model up to date.
-type Tracker struct {
-	store Store
-	logs  Logs
-	panes Panes
+// ErrorSink takes the errors that do not stop a refresh.
+type ErrorSink interface {
+	Report(err error)
 }
 
-func New(store Store, logs Logs, panes Panes) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes}
+// Tracker brings the stored model up to date.
+type Tracker struct {
+	store     Store
+	logs      Logs
+	panes     Panes
+	errorSink ErrorSink
+}
+
+func New(store Store, logs Logs, panes Panes, errorSink ErrorSink) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, errorSink: errorSink}
 }
 
 func (t *Tracker) Name() string {
@@ -106,6 +114,10 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 // session changed. It removes the bridge directory of an instance without
 // a live pane.
 //
+// Refresh skips a line that is not a valid event and an event that the
+// model rejects. It reports each of them once to the error sink, after the
+// store wrote the model.
+//
 // A missing bridge directory or a log that cannot be read is an error if
 // the instance has a live pane. Refresh then writes nothing. Without a
 // live pane the session stops and the log loses its new events. Refresh
@@ -118,7 +130,7 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 // A failed move or removal does not undo the changes of the model. Refresh
 // returns the error and the next call tries again.
 func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
-	var skipped []error
+	var unreadable, badLines []error
 	var moveErr error
 	var unusedBridges []model.InstanceID
 	err := t.store.Update(ctx, func() error {
@@ -134,7 +146,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		skipped, err = t.applyLogs(ctx, work, bridges, live)
+		unreadable, badLines, err = t.applyLogs(ctx, work, bridges, live)
 		if err != nil {
 			return err
 		}
@@ -158,12 +170,16 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(errors.Join(skipped...), moveErr, t.removeBridges(ctx, unusedBridges))
+	for _, badLine := range badLines {
+		t.errorSink.Report(badLine)
+	}
+	return errors.Join(errors.Join(unreadable...), moveErr, t.removeBridges(ctx, unusedBridges))
 }
 
 // PendingInstances returns the instances that the next Refresh has work
-// for. An instance without a bridge directory is one of them.
-// PendingInstances changes nothing and does not look at tmux.
+// for. An instance without a bridge directory is one of them. So is an
+// instance whose only new line is bad. PendingInstances changes nothing,
+// reports no bad line and does not look at tmux.
 func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, error) {
 	instances, err := t.store.Instances(ctx)
 	if err != nil {
@@ -175,12 +191,12 @@ func (t *Tracker) PendingInstances(ctx context.Context) ([]model.InstanceID, err
 	}
 	var pending []model.InstanceID
 	for _, instance := range instances {
-		events, _, err := t.readNewEvents(instance, bridges)
+		_, _, next, err := t.readNewEvents(instance, bridges)
 		isBridgeMissing := errors.Is(err, errMissingBridge)
 		if err != nil && !isBridgeMissing {
 			return nil, err
 		}
-		if isBridgeMissing || len(events) > 0 {
+		if isBridgeMissing || next != instance.LogOffset {
 			pending = append(pending, instance.ID)
 		}
 	}
@@ -217,48 +233,55 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 	return wasUnread, nil
 }
 
-// applyLogs applies the new events of the logs to the model. skipped holds
-// the errors of the logs that it could not read. err must undo the whole
-// change.
-func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (skipped []error, err error) {
+// applyLogs applies the new events of the logs to the model. unreadable
+// holds the errors of the logs that it could not read. badLines holds the
+// errors of the lines that it skipped. err must undo the whole change.
+func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID) (unreadable, badLines []error, err error) {
 	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
-		events, next, err := t.readNewEvents(instance, bridges)
+		events, undecoded, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
 			if _, ok := live[instance.ID]; ok {
-				return nil, err
+				return nil, nil, err
 			}
 			if !errors.Is(err, errMissingBridge) {
-				skipped = append(skipped, err)
+				unreadable = append(unreadable, err)
 			}
 			continue
 		}
-		err = applyEvents(ctx, work, instance.ID, events, next)
+		rejected, err := applyEvents(ctx, work, instance.ID, events, next)
 		if err != nil {
-			return nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
+			return nil, nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
+		badLines = slices.Concat(badLines, undecoded, rejected)
 	}
-	return skipped, nil
+	return unreadable, badLines, nil
 }
 
-func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset) error {
+// applyEvents skips the events that the model rejects. rejected holds their
+// errors.
+func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset) (rejected []error, err error) {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
 	for _, event := range events {
 		instance, err := instanceByID(instanceID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID)
+		if errors.Is(err, model.ErrInvalidEvent) {
+			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, err))
+			continue
+		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		work.apply(changes)
 	}
 	instance, err := instanceByID(instanceID)
 	if err != nil || instance.LogOffset == next {
-		return err
+		return rejected, err
 	}
-	return work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
+	return rejected, work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
 }
 
 func stopInstancesWithoutPane(work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) {
@@ -273,12 +296,13 @@ func stopInstancesWithoutPane(work *unitOfWork, live map[model.InstanceID]model.
 
 // returnLastSessions skips a log with lines that are not applied yet,
 // because the next refresh applies them. It also skips a log that cannot
-// be read. The session then comes back with its next event.
+// be read. The session then comes back with its next event. It reports no
+// bad line, because the refresh that moved the offset did so.
 func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) error {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	hasNoForeground := func(instance model.Instance) bool { return instance.ForegroundSessionID == "" }
 	for _, instance := range work.sortedInstances(hasNoForeground) {
-		events, next, err := t.logs.Events(instance.ID, 0)
+		events, _, next, err := t.logs.Events(instance.ID, 0)
 		if err != nil || next != instance.LogOffset || len(events) == 0 {
 			continue
 		}
@@ -294,18 +318,18 @@ func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) erro
 // readNewEvents returns no events for a missing log, because Claude Code
 // has not run a hook there yet. A missing bridge directory is an error
 // that wraps errMissingBridge.
-func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.InstanceID) ([]model.SessionEvent, model.LogOffset, error) {
+func (t *Tracker) readNewEvents(instance model.Instance, bridges []model.InstanceID) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
 	if !slices.Contains(bridges, instance.ID) {
-		return nil, 0, fmt.Errorf("%w: %q", errMissingBridge, instance.ID)
+		return nil, nil, 0, fmt.Errorf("%w: %q", errMissingBridge, instance.ID)
 	}
-	events, next, err := t.logs.Events(instance.ID, instance.LogOffset)
+	events, badLines, next, err = t.logs.Events(instance.ID, instance.LogOffset)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, instance.LogOffset, nil
+		return nil, nil, instance.LogOffset, nil
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("log of instance %q: %w", instance.ID, err)
+		return nil, nil, 0, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 	}
-	return events, next, nil
+	return events, badLines, next, nil
 }
 
 // misplacedWindows returns the instances whose window was placed for another

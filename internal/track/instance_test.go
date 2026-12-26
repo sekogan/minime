@@ -124,10 +124,10 @@ type growingLogs struct {
 	late model.SessionEvent
 }
 
-func (l growingLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, model.LogOffset, error) {
-	events, next, err := l.fakeLogs.Events(instanceID, from)
+func (l growingLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, []error, model.LogOffset, error) {
+	events, badLines, next, err := l.fakeLogs.Events(instanceID, from)
 	l.append(instanceID, l.late)
-	return events, next, err
+	return events, badLines, next, err
 }
 
 func TestLineAfterTheOffsetIsLeftToTheNextRefresh(t *testing.T) {
@@ -139,7 +139,7 @@ func TestLineAfterTheOffsetIsLeftToTheNextRefresh(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixtureWithoutLiveSessions(t)
-			tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes)
+			tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes, f.errorSink)
 			require.NoError(t, tracker.Refresh(context.Background(), at(6)))
 			require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
 			require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)

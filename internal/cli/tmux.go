@@ -136,5 +136,9 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 
 func newTracker(modelStore *store.Store, dataDir string, panes *tmux.Server) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes)
+	return track.New(modelStore, logs, panes, discardingSink{})
 }
+
+type discardingSink struct{}
+
+func (discardingSink) Report(error) {}

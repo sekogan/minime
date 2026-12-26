@@ -220,6 +220,9 @@ model. It is written in the same locked change as the effects of the
 lines. Reason: many short "mm" processes refresh at the same time. Each
 of them must see where the last one stopped.
 
+One bad line does not stop the refresh. The refresh skips it and reports
+it. Reason: the log of one instance must not block the other instances.
+
 An applied line stays in the log. A refresh may read it again to find the
 session that an instance still runs. Reason: the model keeps one instance
 per session, but two windows can run the same session.
@@ -230,6 +233,7 @@ This breaks the shape:
 - a hook that computes a state instead of reporting a fact
 - a line whose content decides which instance it belongs to
 - an offset kept outside the model
+- a refresh that fails on a bad line
 - a change of the model by a log line that was read before that locked
   change
 

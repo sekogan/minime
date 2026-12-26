@@ -34,7 +34,8 @@ type SessionChanges struct {
 // ApplyEvent returns the changes by one event from the log of the
 // instance. sessions must hold all sessions of the instance. An event can
 // name a session that another instance took away by "/resume". It then
-// changes nothing.
+// changes nothing. An event that the model cannot apply is an error that
+// wraps ErrInvalidEvent.
 //
 // sessionByID and instanceByID must return an error that wraps ErrNotFound
 // for an unknown ID.
@@ -115,13 +116,16 @@ func checkEvent(event SessionEvent) error {
 		return fmt.Errorf("%w: no event", ErrInvalidEvent)
 	}
 	if event.header().SessionID == "" {
-		return fmt.Errorf("%w: session ID", ErrMissingInput)
+		return fmt.Errorf("%w: %w: session ID", ErrInvalidEvent, ErrMissingInput)
 	}
 	switch typed := event.(type) {
 	case SessionStartedEvent, WorkStartedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
 	case TicketLinkedEvent:
-		return typed.Ticket.Validate()
+		if err := typed.Ticket.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
+		}
+		return nil
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
@@ -219,7 +223,7 @@ func switchSession(
 		return SessionChanges{}, err
 	}
 	if event.Source == StartSourceClear && !isNew {
-		return SessionChanges{}, fmt.Errorf("session %q started by \"/clear\": %w", event.SessionID, ErrAlreadyExists)
+		return SessionChanges{}, fmt.Errorf("%w: session %q started by \"/clear\": %w", ErrInvalidEvent, event.SessionID, ErrAlreadyExists)
 	}
 	var changes SessionChanges
 	previous, hasForeground := findSession(sessions, instance.ForegroundSessionID)

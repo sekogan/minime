@@ -302,6 +302,7 @@ func TestClearRejectsASessionThatIsNotNew(t *testing.T) {
 	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	err := m.Apply(instanceA, SessionStartedEvent{EventHeader: header(sessionB, 2), Source: StartSourceClear})
 	require.ErrorIs(t, err, ErrAlreadyExists)
+	require.ErrorIs(t, err, ErrInvalidEvent)
 }
 
 func TestForkInheritsTheDataOfThePreviousSession(t *testing.T) {
@@ -582,6 +583,7 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
 		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
+		"link, odd kind":   {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA, Kind: "chore"}}, want: ErrUnknownTicketKind},
 		"pointer to event": {instanceID: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {
@@ -589,7 +591,9 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 			t.Parallel()
 			m := newModelWithLiveSession(t, NoTicket)
 			before := m.Sessions()
-			require.ErrorIs(t, m.Apply(testCase.instanceID, testCase.event), testCase.want)
+			err := m.Apply(testCase.instanceID, testCase.event)
+			require.ErrorIs(t, err, testCase.want)
+			require.ErrorIs(t, err, ErrInvalidEvent)
 			require.Equal(t, before, m.Sessions())
 		})
 	}

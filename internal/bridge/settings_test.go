@@ -23,8 +23,9 @@ func TestSettingsReadBackWhatTheHostWrote(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, testSettings, settings)
 
-	events, _, err := root.Events(testInstance, 0)
+	events, badLines, _, err := root.Events(testInstance, 0)
 	require.NoError(t, err)
+	require.Empty(t, badLines)
 	require.Empty(t, events)
 	instances, err := root.Instances()
 	require.NoError(t, err)

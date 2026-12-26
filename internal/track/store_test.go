@@ -27,7 +27,9 @@ type fakeStore struct {
 	updates   int
 	// writes names the object of each write.
 	writes []string
-	// writeErr fails each write. commitErr fails the end of an Update.
+	// sessionErr fails each read of one session. writeErr fails each write.
+	// commitErr fails the end of an Update.
+	sessionErr  error
 	writeErr    error
 	commitErr   error
 	isUpdating  bool
@@ -122,6 +124,9 @@ func (s *fakeStore) ForegroundSession(_ context.Context, id model.InstanceID) (m
 }
 
 func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {
+	if s.sessionErr != nil {
+		return model.Session{}, s.sessionErr
+	}
 	return lookUp(s.sessions, id)
 }
 
