@@ -61,6 +61,7 @@ var (
 	errNoValue      = errors.New("the condition has no value")
 	errBadLimit     = errors.New("the limit is not positive")
 	errBadDirectory = errors.New(`the directory starts with neither "/" nor "~/"`)
+	errNoAnswer     = errors.New("the tmux server does not answer on its socket")
 )
 
 type watchersConfig struct {
@@ -193,7 +194,7 @@ type watcherSet struct {
 
 // newWatcherSet returns only the refresher if there are no watcher settings.
 func newWatcherSet(modelStore *store.Store, settings pickerSettings, server *tmux.Server, transport http.RoundTripper) (watcherSet, error) {
-	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)
+	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})
 	set := watcherSet{refresher: deadlineWatcher{Watcher: tracker, timeout: lockedTmuxTimeout}}
 	watchers := settings.watchers
 	if watchers == nil {
@@ -203,7 +204,7 @@ func newWatcherSet(modelStore *store.Store, settings pickerSettings, server *tmu
 	if err != nil {
 		return watcherSet{}, err
 	}
-	set.starter = watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions}, server)
+	set.starter = watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions})
 	if watchers.ticketMatcher != nil {
 		client, err := jira.New(jira.Config{
 			URL:       settings.jira.URL,
@@ -232,6 +233,20 @@ func (s watcherSet) run(ctx context.Context, isFull bool) error {
 		others = s.others
 	}
 	return watch.Run(ctx, s.refresher, others, s.starter, time.Now)
+}
+
+// runningPanes are the panes of a tmux server that is known to run.
+type runningPanes struct {
+	*tmux.Server
+}
+
+// LiveInstances returns an error if the server does not answer.
+func (p runningPanes) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
+	live, err := p.Server.LiveInstances(ctx)
+	if err == nil && live == nil {
+		return nil, errNoAnswer
+	}
+	return live, err
 }
 
 type deadlineWatcher struct {

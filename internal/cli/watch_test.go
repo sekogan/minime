@@ -277,7 +277,7 @@ func TestMovedTicketKeepsOnePendingSession(t *testing.T) {
 		body     string
 		ticketID model.TicketID
 	}{{newIssue, "PROJ-1234"}, {movedIssue, "OTHER-55"}} {
-		require.NoError(t, runWatchers(ctx, f, watchers, server, answer.body))
+		require.ErrorIs(t, runWatchers(ctx, f, watchers, server, answer.body), errNoAnswer)
 		sessions, err := f.store.SessionSummaries(ctx)
 		require.NoError(t, err)
 		require.Len(t, sessions, 1)
@@ -286,6 +286,22 @@ func TestMovedTicketKeepsOnePendingSession(t *testing.T) {
 	}
 	_, _, err = f.store.TicketWithSessions(ctx, "PROJ-1234")
 	require.ErrorIs(t, err, model.ErrNotFound)
+}
+
+func TestWatchersStopNoSessionWhenTheServerDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newLaunchFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
+	defer cancel()
+	server, err := tmux.NewOnSocket(filepath.Join(t.TempDir(), "no-server"))
+	require.NoError(t, err)
+	const sessionID = model.SessionID("live")
+	require.NoError(t, f.store.Update(ctx, func() error {
+		require.NoError(t, f.store.AddInstance(ctx, model.Instance{ID: "k3f9", ForegroundSessionID: sessionID}))
+		return f.store.AddSession(ctx, model.Session{ID: sessionID, InstanceID: "k3f9", WorkDir: "/work", State: model.StateReady, StateSince: time.Now()})
+	}))
+	require.ErrorIs(t, runWatchers(ctx, f, nil, server, newIssue), errNoAnswer)
+	require.True(t, f.loadSession(t, ctx, sessionID).IsLive())
 }
 
 type silentWatcher struct{}

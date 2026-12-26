@@ -140,7 +140,7 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 
 // newTracker needs the allowed directories for every refresh. A refresh
 // reads each request of an agent only once.
-func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, panes *tmux.Server) *track.Tracker {
+func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, panes track.Panes) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
 	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs), discardingSink{})
 }

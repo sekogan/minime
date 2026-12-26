@@ -64,8 +64,6 @@ type Logs interface {
 
 // Panes reads and moves the tmux panes of the instances.
 type Panes interface {
-	// IsRunning reports whether the tmux server answers.
-	IsRunning(ctx context.Context) (bool, error)
 	// LiveInstances returns each instance that has a pane that is not
 	// dead. The value is the ticket for which the window was opened or last
 	// moved by MoveToTicket. It is NoTicket for a free session. A move by
@@ -104,12 +102,7 @@ func (t *Tracker) Name() string {
 	return watcherName
 }
 
-// Watch calls Refresh if a tmux server runs. Without one it does nothing.
 func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
-	isRunning, err := t.panes.IsRunning(ctx)
-	if err != nil || !isRunning {
-		return err
-	}
 	return t.Refresh(ctx, now)
 }
 

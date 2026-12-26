@@ -41,10 +41,6 @@ func (s fakeSessions) SessionSummaries(context.Context) ([]model.SessionSummary,
 	return s, nil
 }
 
-type fakeServer struct{ isRunning bool }
-
-func (s fakeServer) IsRunning(context.Context) (bool, error) { return s.isRunning, nil }
-
 type fakeLauncher struct {
 	maxLive int
 	failing model.SessionID
@@ -64,7 +60,7 @@ func (l *fakeLauncher) StartPending(_ context.Context, sessionID model.SessionID
 	return "k3f9", nil
 }
 
-func newFakeStarter(calls *[]string, maxLive int, isRunning bool) (*Starter, *fakeLauncher) {
+func newFakeStarter(calls *[]string, maxLive int) (*Starter, *fakeLauncher) {
 	launcher := &fakeLauncher{maxLive: maxLive, calls: calls}
 	sessions := fakeSessions{
 		{Session: pendingSession("young", "", 3)},
@@ -72,13 +68,13 @@ func newFakeStarter(calls *[]string, maxLive int, isRunning bool) (*Starter, *fa
 		{Session: pendingSession("urgent", "PROJ-1", 4), TicketPriority: model.PriorityBlocker},
 		{Session: model.Session{ID: "stopped", State: model.StateStopped}},
 	}
-	return NewStarter(sessions, launcher, fakeServer{isRunning: isRunning}), launcher
+	return NewStarter(sessions, launcher), launcher
 }
 
 func TestRunCallsTheRefresherThenTheWatchersThenTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
-	starter, _ := newFakeStarter(&calls, 9, true)
+	starter, _ := newFakeStarter(&calls, 9)
 	watchers := []Watcher{fakeWatcher{name: "one", calls: &calls}, fakeWatcher{name: "two", calls: &calls}}
 	err := Run(context.Background(), fakeWatcher{name: "refresh", calls: &calls}, watchers, starter, time.Now)
 	require.NoError(t, err)
@@ -88,7 +84,7 @@ func TestRunCallsTheRefresherThenTheWatchersThenTheStarter(t *testing.T) {
 func TestFailedWatcherStopsNeitherTheOthersNorTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
-	starter, launcher := newFakeStarter(&calls, 1, true)
+	starter, launcher := newFakeStarter(&calls, 1)
 	watchers := []Watcher{fakeWatcher{name: "one", err: errInjected, calls: &calls}, fakeWatcher{name: "two", calls: &calls}}
 	err := Run(context.Background(), fakeWatcher{name: "refresh", calls: &calls}, watchers, starter, time.Now)
 	require.ErrorIs(t, err, errInjected)
@@ -100,7 +96,7 @@ func TestFailedWatcherStopsNeitherTheOthersNorTheStarter(t *testing.T) {
 func TestFailedRefresherStopsOnlyTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
-	starter, _ := newFakeStarter(&calls, 9, true)
+	starter, _ := newFakeStarter(&calls, 9)
 	watchers := []Watcher{fakeWatcher{name: "one", calls: &calls}}
 	err := Run(context.Background(), fakeWatcher{name: "refresh", err: errInjected, calls: &calls}, watchers, starter, time.Now)
 	require.ErrorIs(t, err, errInjected)
@@ -117,7 +113,7 @@ func TestRefresherRunsWithoutOtherWatchers(t *testing.T) {
 func TestStarterStopsAtTheLimitWithoutAnError(t *testing.T) {
 	t.Parallel()
 	var calls []string
-	starter, launcher := newFakeStarter(&calls, 1, true)
+	starter, launcher := newFakeStarter(&calls, 1)
 	require.NoError(t, starter.Start(context.Background(), at(5)))
 	require.Equal(t, []model.SessionID{"urgent"}, launcher.started)
 	require.Equal(t, []string{"start urgent", "start old"}, calls)
@@ -126,16 +122,8 @@ func TestStarterStopsAtTheLimitWithoutAnError(t *testing.T) {
 func TestFailedStartDoesNotStopTheNextOne(t *testing.T) {
 	t.Parallel()
 	var calls []string
-	starter, launcher := newFakeStarter(&calls, 9, true)
+	starter, launcher := newFakeStarter(&calls, 9)
 	launcher.failing = "urgent"
 	require.ErrorIs(t, starter.Start(context.Background(), at(5)), errInjected)
 	require.Equal(t, []model.SessionID{"old", "young"}, launcher.started)
-}
-
-func TestStarterStartsNothingWithoutATmuxServer(t *testing.T) {
-	t.Parallel()
-	var calls []string
-	starter, _ := newFakeStarter(&calls, 9, false)
-	require.NoError(t, starter.Start(context.Background(), at(5)))
-	require.Empty(t, calls)
 }

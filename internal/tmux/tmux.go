@@ -289,11 +289,14 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 // LiveInstances returns the recorded ticket of each instance whose tagged
 // pane is not dead. The ticket does not depend on the tmux session that
 // holds the window. It is NoTicket if the record is not readable.
-// LiveInstances returns none if no tmux server runs.
+// LiveInstances returns a nil map if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
 	recordedTickets, err := s.livePaneValues(ctx, ticketFormat)
 	if err != nil {
 		return nil, err
+	}
+	if recordedTickets == nil {
+		return nil, nil
 	}
 	tickets := make(map[model.InstanceID]model.TicketID, len(recordedTickets))
 	for instanceID, encodedID := range recordedTickets {

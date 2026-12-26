@@ -20,29 +20,18 @@ type Launcher interface {
 	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 
-// Server is the tmux server.
-type Server interface {
-	IsRunning(ctx context.Context) (bool, error)
-}
-
 type Starter struct {
 	sessions SessionReader
 	launcher Launcher
-	server   Server
 }
 
-func NewStarter(sessions SessionReader, launcher Launcher, server Server) *Starter {
-	return &Starter{sessions: sessions, launcher: launcher, server: server}
+func NewStarter(sessions SessionReader, launcher Launcher) *Starter {
+	return &Starter{sessions: sessions, launcher: launcher}
 }
 
 // Start starts pending sessions until the limit allows no more. The limit
-// is no error. A failed start does not stop the next one. Without a tmux
-// server Start does nothing.
+// is no error. A failed start does not stop the next one.
 func (s *Starter) Start(ctx context.Context, now time.Time) error {
-	isRunning, err := s.server.IsRunning(ctx)
-	if err != nil || !isRunning {
-		return err
-	}
 	summaries, err := s.sessions.SessionSummaries(ctx)
 	if err != nil {
 		return err
