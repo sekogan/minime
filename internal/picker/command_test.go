@@ -3,6 +3,7 @@ package picker
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +81,9 @@ func TestBadSessionCommandIsAnErrorWithItsIndex(t *testing.T) {
 		{Name: "", Prompt: "prompt"},
 		{Name: "develop", Prompt: "a {title}"},
 		{Name: "develop", Prompt: "a {}"},
+		{Name: "develop", Prompt: "go", ShowIn: new("")},
+		{Name: "develop", Prompt: "go", ShowIn: new("both")},
+		{Name: "develop", Prompt: "go", ShowIn: new("Ticket")},
 	} {
 		_, err := NewSessionCommands([]SessionCommandEntry{good, entry})
 		require.ErrorIs(t, err, errBadSessionCommand, "%+v", entry)
@@ -87,6 +91,23 @@ func TestBadSessionCommandIsAnErrorWithItsIndex(t *testing.T) {
 		require.ErrorAs(t, err, &bad, "%+v", entry)
 		require.Equal(t, 1, bad.Index, "%+v", entry)
 	}
+}
+
+func TestUnknownPlaceOfACommandIsAnErrorWithTheAllowedValues(t *testing.T) {
+	t.Parallel()
+	_, err := NewSessionCommands([]SessionCommandEntry{{Name: "develop", Prompt: "go", ShowIn: new("both")}})
+	for _, text := range []string{"both", "develop", string(ticketPlace), string(sessionsPlace)} {
+		require.ErrorContains(t, err, strconv.Quote(text))
+	}
+}
+
+func TestCommandsOfDifferentListsMustNotShareAName(t *testing.T) {
+	t.Parallel()
+	_, err := NewSessionCommands([]SessionCommandEntry{
+		{Name: "a", Prompt: "b", ShowIn: new("ticket")},
+		{Name: "a", Prompt: "c", ShowIn: new("sessions")},
+	})
+	require.ErrorIs(t, err, errRepeatedCommandName)
 }
 
 func TestRepeatedSessionCommandNameIsAnError(t *testing.T) {
@@ -149,6 +170,33 @@ func TestCommandRowsStandBetweenTheSessionsAndTheCreateRowInTheSessionsView(t *t
 	}, rowIDs(rows))
 }
 
+func TestEachListShowsTheCommandsOfItsPlaceInTheirOrder(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t)
+	commands, err := NewSessionCommands([]SessionCommandEntry{
+		{Name: "d", Prompt: "go", ShowIn: new("ticket")},
+		{Name: "c", Prompt: "go"},
+		{Name: "b", Prompt: "go", ShowIn: new("sessions")},
+		{Name: "a", Prompt: "go"},
+	})
+	require.NoError(t, err)
+	f.list.commands = commands
+	require.Equal(t, []RowID{
+		startPromptedSessionRowID(model.NoTicket, "c"),
+		startPromptedSessionRowID(model.NoTicket, "b"),
+		startPromptedSessionRowID(model.NoTicket, "a"),
+		startFreeSessionRowID(),
+	}, rowIDs(printRows(t, f.list, sessionsMenu)))
+	require.Equal(t, []RowID{
+		startPromptedSessionRowID(commandTicket.ID, "d"),
+		startPromptedSessionRowID(commandTicket.ID, "c"),
+		startPromptedSessionRowID(commandTicket.ID, "a"),
+		startTicketSessionRowID(commandTicket.ID),
+		updateTicketRowID(commandTicket.ID),
+		forgetTicketRowID(commandTicket.ID),
+	}, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))))
+}
+
 func TestCreateRowsHaveTheSameTextInBothLists(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "develop=/start-ticket-dev {ticket}")
@@ -204,13 +252,18 @@ func TestCommandRowOfTheSessionsViewStartsAFreeSessionWithItsPrompt(t *testing.T
 
 func TestCommandThatNeedsATicketIsAnErrorInTheSessionsViewAndStartsNothing(t *testing.T) {
 	t.Parallel()
-	f := commandFixture(t, "triage=look at {ticket}")
-	err := f.open(accept("", startPromptedSessionRowID(model.NoTicket, "triage")))
-	require.ErrorIs(t, err, errBadSessionCommand)
-	require.ErrorContains(t, err, ticketPlaceholder)
-	require.ErrorContains(t, err, `"triage"`)
-	require.Empty(t, f.laterRuns(), "the directory menu does not open")
-	require.Empty(t, f.launcher.starts)
+	for _, showIn := range []*string{nil, new("sessions")} {
+		f := commandFixture(t)
+		commands, err := NewSessionCommands([]SessionCommandEntry{{Name: "triage", Prompt: "look at {ticket}", ShowIn: showIn}})
+		require.NoError(t, err)
+		f.picker.commands = commands
+		err = f.open(accept("", startPromptedSessionRowID(model.NoTicket, "triage")))
+		require.ErrorIs(t, err, errBadSessionCommand)
+		require.ErrorContains(t, err, ticketPlaceholder)
+		require.ErrorContains(t, err, `"triage"`)
+		require.Empty(t, f.laterRuns(), "the directory menu does not open")
+		require.Empty(t, f.launcher.starts)
+	}
 }
 
 func TestCommandRowStartsASessionWithItsPromptAfterTheDirectoryMenu(t *testing.T) {

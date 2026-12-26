@@ -128,7 +128,12 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	t.Parallel()
 	text := uncommentBlock(t, string(exampleConfig), "jira")
 	text = uncommentBlock(t, text, newSessionCommandsKey)
-	require.Equal(t, []string{"develop", "review"}, commandNames(mustParseConfig(t, text).sessionCommands))
+	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
+		{Name: "develop", Prompt: "/start-ticket-dev {ticket}", ShowIn: new("ticket")},
+		{Name: "review", Prompt: "Review the last commit.\n"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, commands, mustParseConfig(t, text).sessionCommands)
 }
 
 func TestExampleConfigSampleWatchersAreValid(t *testing.T) {

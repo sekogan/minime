@@ -64,7 +64,7 @@ A session can be linked to a Jira ticket.
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
-   | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them |
+   | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
    | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
@@ -258,8 +258,9 @@ help then, because it prints the new version. Run "mm" in a terminal
 outside tmux. If it reports the field "ticket-session-prompts", rename the
 key as in step 8 of "Update". Then run "mm" again.
 
-The versions of the list know only the old key. If you renamed it, change
-it back before you go on with one of them.
+The versions of the list know only the old key and no "show-in". If you
+renamed the key, change it back before you go on with one of them. Remove
+"show-in" from its entries too.
 
 Look for these signs:
 

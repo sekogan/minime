@@ -106,6 +106,8 @@ type tmuxConfig struct {
 type sessionCommandConfig struct {
 	Name   string `yaml:"name"`
 	Prompt string `yaml:"prompt"`
+	// ShowIn is nil if the key is absent or null.
+	ShowIn *string `yaml:"show-in"`
 }
 
 func requiredVariable(lookupEnv func(string) (string, bool), name string) (string, error) {

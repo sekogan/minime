@@ -20,19 +20,35 @@ var (
 	placeholderPattern       = regexp.MustCompile(`\{[^{}]*\}`)
 )
 
+// commandPlace tells which lists show a session command.
+type commandPlace string
+
+const (
+	// everyPlace is the sessions view and every ticket list.
+	everyPlace commandPlace = ""
+	// sessionsPlace is the sessions view.
+	sessionsPlace commandPlace = "sessions"
+	// ticketPlace is every ticket list.
+	ticketPlace commandPlace = "ticket"
+)
+
 // SessionCommand is a named first message of a new session. Each one adds
-// an action row to the sessions view and to every ticket list. A command
-// with "{ticket}" in its prompt cannot start a free session.
+// an action row to the lists of its place. A command with "{ticket}" in its
+// prompt cannot start a free session.
 type SessionCommand struct {
 	name   string
 	prompt string
+	place  commandPlace
 }
 
-// SessionCommandEntry is the name and the prompt of a session command
-// before the check.
+// SessionCommandEntry holds the values of a session command before the
+// check.
 type SessionCommandEntry struct {
 	Name   string
 	Prompt string
+	// ShowIn is "sessions" for the sessions view or "ticket" for the ticket
+	// lists. It is nil for both.
+	ShowIn *string
 }
 
 // BadSessionCommandError tells which entry of a list of session commands
@@ -57,7 +73,7 @@ func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error)
 	commands := make([]SessionCommand, 0, len(entries))
 	indexByName := map[string]int{}
 	for index, entry := range entries {
-		command, err := newSessionCommand(entry.Name, entry.Prompt)
+		command, err := newSessionCommand(entry)
 		if err != nil {
 			return nil, &BadSessionCommandError{Index: index, Err: err}
 		}
@@ -70,23 +86,43 @@ func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error)
 	return commands, nil
 }
 
-func newSessionCommand(name, prompt string) (SessionCommand, error) {
+func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {
 	switch {
-	case name == "":
+	case entry.Name == "":
 		return SessionCommand{}, fmt.Errorf("%w: empty name", errBadSessionCommand)
-	case prompt == "":
-		return SessionCommand{}, fmt.Errorf("%w: empty prompt of %q", errBadSessionCommand, name)
+	case entry.Prompt == "":
+		return SessionCommand{}, fmt.Errorf("%w: empty prompt of %q", errBadSessionCommand, entry.Name)
 	}
-	for _, placeholder := range placeholderPattern.FindAllString(prompt, -1) {
+	for _, placeholder := range placeholderPattern.FindAllString(entry.Prompt, -1) {
 		if placeholder != ticketPlaceholder {
-			return SessionCommand{}, fmt.Errorf("%w: unknown placeholder %s in %q", errBadSessionCommand, placeholder, name)
+			return SessionCommand{}, fmt.Errorf("%w: unknown placeholder %s in %q", errBadSessionCommand, placeholder, entry.Name)
 		}
 	}
-	return SessionCommand{name: name, prompt: prompt}, nil
+	place := everyPlace
+	if entry.ShowIn != nil {
+		place = commandPlace(*entry.ShowIn)
+		if place != sessionsPlace && place != ticketPlace {
+			return SessionCommand{}, fmt.Errorf("%w: unknown show-in %q of %q, want %q or %q", errBadSessionCommand, place, entry.Name, ticketPlace, sessionsPlace)
+		}
+	}
+	return SessionCommand{name: entry.Name, prompt: entry.Prompt, place: place}, nil
 }
 
 func (c SessionCommand) Name() string {
 	return c.name
+}
+
+// isShownFor reports whether the ticket list of the ticket shows the
+// command. NoTicket stands for the sessions view.
+func (c SessionCommand) isShownFor(ticketID model.TicketID) bool {
+	switch c.place {
+	case sessionsPlace:
+		return ticketID == model.NoTicket
+	case ticketPlace:
+		return ticketID != model.NoTicket
+	default:
+		return true
+	}
 }
 
 // validateFor returns an error if the prompt needs a ticket and ticketID is

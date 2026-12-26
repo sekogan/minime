@@ -298,7 +298,7 @@ type List struct {
 
 // NewList returns a list. The first mask that matches a work directory
 // gives the project name. Each session command adds a row to the sessions
-// view and to every ticket list.
+// view, to every ticket list or to both.
 func NewList(store Store, refresher Refresher, screen Screen, directories Directories, homeDir string, masks []ProjectMask, commands []SessionCommand) *List {
 	return &List{store: store, refresher: refresher, screen: screen, directories: directories, homeDir: homeDir, masks: masks, commands: commands}
 }
@@ -440,10 +440,14 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 }
 
 // createRows returns the rows that create a session of the ticket. For
-// NoTicket they create a free session.
+// NoTicket they create a free session. It leaves out the commands that the
+// list does not show.
 func createRows(commands []SessionCommand, ticketID model.TicketID) []row {
 	rows := make([]row, 0, len(commands)+1)
 	for _, command := range commands {
+		if !command.isShownFor(ticketID) {
+			continue
+		}
 		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
 	}
 	plainRowID := startTicketSessionRowID(ticketID)

@@ -41,14 +41,20 @@ project-masks:
 # message. Two commands must not have the same name. "{ticket}" stands for
 # the ticket ID. A command with "{ticket}" works only in the list of a
 # ticket. In the session list it is an error. No other "{...}" is allowed.
+#
+# "show-in" is optional. It limits a command to one of the two lists. Use
+# "ticket" for the list of each ticket and "sessions" for the session list.
+# Without it both lists show the command.
+#
 # Without this key there are no commands. Remove the "#" at the start of
 # each line below to use the samples.
 #new-session-commands:
 #  - name: develop
 #    prompt: /start-ticket-dev {ticket}
+#    show-in: ticket
 #  - name: review
 #    prompt: |
-#      Review {ticket}.
+#      Review the last commit.
 
 # Optional. The watchers. "mm watcher install" installs a timer that runs
 # them every 5 minutes. Without this key the timer only refreshes the

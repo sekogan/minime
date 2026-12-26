@@ -142,6 +142,13 @@ new-session-commands:
       Review {ticket}.
   - name: develop
     prompt: /start-ticket-dev {ticket};
+    show-in: ticket
+  - name: explore
+    prompt: look around
+    show-in: sessions
+  - name: "null"
+    prompt: go
+    show-in:
 `)
 	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, parsed.jira)
 	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
@@ -149,7 +156,9 @@ new-session-commands:
 	require.Equal(t, masks, parsed.projectMasks)
 	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
 		{Name: "review", Prompt: "Review {ticket}.\n"},
-		{Name: "develop", Prompt: "/start-ticket-dev {ticket};"},
+		{Name: "develop", Prompt: "/start-ticket-dev {ticket};", ShowIn: new("ticket")},
+		{Name: "explore", Prompt: "look around", ShowIn: new("sessions")},
+		{Name: "null", Prompt: "go"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, commands, parsed.sessionCommands, "the list order is the order of the commands")
@@ -270,6 +279,8 @@ func TestBadSessionCommandNamesItsItem(t *testing.T) {
 		"  - name: develop\n    prompt: \"\"\n",
 		"  - name: develop\n    prompt: go {title}\n",
 		"  - name: a\n    prompt: c\n",
+		"  - name: develop\n    prompt: go\n    show-in: both\n",
+		"  - name: develop\n    prompt: go\n    show-in: \"\"\n",
 	} {
 		_, err := parseConfigText(jiraConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n" + item)
 		require.ErrorContains(t, err, newSessionCommandsKey+"[1]:", "%q", item)
