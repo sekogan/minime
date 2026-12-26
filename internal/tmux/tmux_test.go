@@ -578,6 +578,75 @@ func TestFailedMoveRecordsNoTicket(t *testing.T) {
 	require.Equal(t, testSessionName, server.pane(testInstance).SessionName)
 }
 
+var oddTicketIDs = []model.TicketID{
+	"group/project#5", "a.b:c", "a b", "50%", "%2F", "/", "#{session_name}", "#S", "=x", "$1", "@1", "-x", "a;", `a\`,
+	"it's", `"q"`, "a,b}", "задача-1", "a\nb", "a\tb", "\xff", "proj-1", "PROJ-1",
+}
+
+func TestAnyTicketIDSurvivesAnOpenAMoveAndARead(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	client := attachClient(t, server, freeSessionName)
+	paneID := server.pane(testInstance).ID
+	sessionNames := map[string]bool{}
+	for index, ticketID := range oddTicketIDs {
+		openedID := model.InstanceID(fmt.Sprintf("opened-%d", index))
+		server.open(openedID, ticketID, longCommand...)
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, ticketID), "%q", ticketID)
+
+		opened, moved := server.pane(openedID), server.pane(testInstance)
+		require.Equal(t, ticketID, opened.TicketID)
+		require.Equal(t, ticketID, moved.TicketID)
+		require.Equal(t, opened.SessionName, moved.SessionName, "%q", ticketID)
+		require.Equal(t, paneID, server.shownPane(client), "%q", ticketID)
+		require.False(t, sessionNames[moved.SessionName], "%q shares its tmux session", ticketID)
+		sessionNames[moved.SessionName] = true
+
+		live, err := server.LiveInstances(testContext(t))
+		require.NoError(t, err)
+		require.Equal(t, ticketID, live[openedID])
+		require.Equal(t, ticketID, live[testInstance])
+	}
+}
+
+func TestMoveCreatesTheTmuxSessionOfAnyTicketID(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	for _, ticketID := range oddTicketIDs {
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, ticketID), "%q", ticketID)
+		pane := server.pane(testInstance)
+		require.Equal(t, ticketID, pane.TicketID)
+		require.Equal(t, 1, server.windowCount(pane.SessionName), "%q", ticketID)
+	}
+}
+
+func TestTmuxSessionNameEscapesTheTicketID(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, "group/project#5", longCommand...)
+	require.Equal(t, "mm-group%2Fproject%235", server.pane(testInstance).SessionName)
+}
+
+func TestBadRecordedTicketReadsAsNoTicketUntilTheNextMove(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	for _, recorded := range []string{"50%", "%zz", "a b", "a\nb", "group/project#5"} {
+		server.tmux("set-option", "-p", "-t", server.pane(testInstance).ID, ticketOption, recorded)
+		live, err := server.LiveInstances(testContext(t))
+		require.NoError(t, err, "%q", recorded)
+		require.Equal(t, map[model.InstanceID]model.TicketID{testInstance: model.NoTicket}, live, "%q", recorded)
+		pane := server.pane(testInstance)
+		require.Equal(t, model.NoTicket, pane.TicketID, "%q", recorded)
+		require.Equal(t, testSessionName, pane.SessionName, "%q", recorded)
+
+		require.NoError(t, server.MoveToTicket(testContext(t), testInstance, testTicket))
+		require.Equal(t, testTicket, server.pane(testInstance).TicketID, "%q", recorded)
+	}
+}
+
 func TestMoveToTicketOfAnInstanceWithoutPaneDoesNothing(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
@@ -781,10 +850,6 @@ func TestBadInputIsAnError(t *testing.T) {
 		require.ErrorIs(t, err, errBadInstance, "%q", instanceID)
 	}
 	bad := window
-	bad.TicketID = "PROJ 1"
-	require.ErrorIs(t, server.OpenWindow(ctx, bad), errBadTicket)
-	require.ErrorIs(t, server.MoveToTicket(ctx, testInstance, "a:b"), errBadTicket)
-	bad = window
 	bad.WorkDir = ""
 	require.ErrorIs(t, server.OpenWindow(ctx, bad), model.ErrMissingInput)
 	bad = window

@@ -6,6 +6,11 @@
 // window. It is empty for a free session. The windows of the ticket
 // PROJ-1234 go to the tmux session "mm-PROJ-1234". The window of a free
 // session goes to a new tmux session of its own, such as "mm-free-1".
+//
+// The option and the session name hold the ticket ID in an encoded form.
+// Each byte other than an ASCII letter, a digit, "_" and "-" is "%" and two
+// hex digits there. So the ticket group/project#5 has the tmux session
+// "mm-group%2Fproject%235".
 package tmux
 
 import (
@@ -13,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -24,11 +30,14 @@ import (
 )
 
 const (
-	tmuxProgram           = "tmux"
-	tagOption             = "@minime-instance"
-	tagArgument           = "'#{" + tagOption + "}'"
-	ticketOption          = "@minime-ticket"
-	ticketFormat          = "#{" + ticketOption + "}"
+	tmuxProgram  = "tmux"
+	tagOption    = "@minime-instance"
+	tagArgument  = "'#{" + tagOption + "}'"
+	ticketOption = "@minime-ticket"
+	// ticketFormat gives an empty text for an option with a character that
+	// an encoded ticket ID cannot hold. A space or a line break would
+	// break the output of tmux.
+	ticketFormat          = "#{?#{m/r:^[A-Za-z0-9_%-]*$,#{" + ticketOption + "}},#{" + ticketOption + "},}"
 	sessionNamePrefix     = "mm-"
 	freeSessionNamePrefix = sessionNamePrefix + "free-"
 	placeholderWindowName = "minime-placeholder"
@@ -88,7 +97,6 @@ var repairTitle = fmt.Sprintf(
 
 var (
 	errBadInstance  = errors.New("bad instance ID")
-	errBadTicket    = errors.New("bad ticket ID")
 	errBadProgram   = errors.New("bad program path")
 	errNoServer     = errors.New("no tmux server")
 	errSharedTag    = errors.New("several panes carry the tag")
@@ -168,7 +176,8 @@ type Pane struct {
 	// tmux server ends.
 	ID          string
 	SessionName string
-	// TicketID is the recorded ticket of the window.
+	// TicketID is the recorded ticket of the window. It is NoTicket if the
+	// record is not readable.
 	TicketID model.TicketID
 	// IsDead is true when the command of the pane ended with an error.
 	IsDead bool
@@ -226,7 +235,7 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	}
 	commands = append(commands,
 		[]string{"set-option", "-w", "-t", windowTarget, "remain-on-exit", "failed"},
-		[]string{"set-option", "-p", "-t", windowTarget, ticketOption, string(window.TicketID)},
+		[]string{"set-option", "-p", "-t", windowTarget, ticketOption, encodeTicketID(window.TicketID)},
 		[]string{"set-option", "-p", "-t", windowTarget, tagOption, string(window.InstanceID)},
 		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename-format", windowNameFormat},
 		[]string{"set-option", "-w", "-t", windowTarget, "automatic-rename", "on"},
@@ -266,22 +275,23 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 		ID:          fields[0],
 		IsDead:      fields[1] == flagTrue,
 		IsVisible:   fields[2] == flagTrue && fields[3] != "0",
-		TicketID:    model.TicketID(fields[4]),
+		TicketID:    decodeTicketID(fields[4]),
 		SessionName: fields[5],
 	}, true, nil
 }
 
 // LiveInstances returns the recorded ticket of each instance whose tagged
 // pane is not dead. The ticket does not depend on the tmux session that
-// holds the window. LiveInstances returns none if no tmux server runs.
+// holds the window. It is NoTicket if the record is not readable.
+// LiveInstances returns none if no tmux server runs.
 func (s *Server) LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error) {
 	recordedTickets, err := s.livePaneValues(ctx, ticketFormat)
 	if err != nil {
 		return nil, err
 	}
 	tickets := make(map[model.InstanceID]model.TicketID, len(recordedTickets))
-	for instanceID, ticketID := range recordedTickets {
-		tickets[instanceID] = model.TicketID(ticketID)
+	for instanceID, encodedID := range recordedTickets {
+		tickets[instanceID] = decodeTicketID(encodedID)
 	}
 	return tickets, nil
 }
@@ -350,7 +360,7 @@ func (s *Server) MoveToTicket(ctx context.Context, instanceID model.InstanceID, 
 	if err != nil || !found || pane.TicketID == ticketID {
 		return err
 	}
-	recordArgs := []string{"set-option", "-p", "-t", pane.ID, ticketOption, string(ticketID)}
+	recordArgs := []string{"set-option", "-p", "-t", pane.ID, ticketOption, encodeTicketID(ticketID)}
 	if pane.SessionName == sessionName {
 		_, err = s.run(ctx, recordArgs...)
 		return err
@@ -576,19 +586,13 @@ func (s *Server) Setup(ctx context.Context, programPath string) error {
 // targetSession returns the name of the tmux session for a window of the
 // ticket. For NoTicket the name is an unused one.
 func (s *Server) targetSession(ctx context.Context, ticketID model.TicketID) (name string, exists bool, err error) {
-	if ticketID != model.NoTicket {
-		err = checkName(ticketID, errBadTicket)
-		if err != nil {
-			return "", false, err
-		}
-	}
 	output, err := s.run(ctx, "list-sessions", "-F", "#{session_name}")
 	if err != nil && !errors.Is(err, errNoServer) {
 		return "", false, err
 	}
 	names := outputLines(output)
 	if ticketID != model.NoTicket {
-		name = sessionNamePrefix + string(ticketID)
+		name = sessionNamePrefix + encodeTicketID(ticketID)
 		return name, slices.Contains(names, name), nil
 	}
 	for number := 1; ; number++ {
@@ -663,6 +667,29 @@ func isNoServerMessage(message string) bool {
 	}
 	return strings.HasPrefix(message, "error connecting to ") &&
 		strings.HasSuffix(message, "(No such file or directory)")
+}
+
+// encodeTicketID returns the encoded form that the package comment
+// describes. decodeTicketID reverses it.
+func encodeTicketID(ticketID model.TicketID) string {
+	var encoded strings.Builder
+	for _, char := range []byte(ticketID) {
+		if namePattern.Match([]byte{char}) {
+			encoded.WriteByte(char)
+		} else {
+			fmt.Fprintf(&encoded, "%%%02X", char)
+		}
+	}
+	return encoded.String()
+}
+
+// decodeTicketID returns NoTicket for a text that is no encoded ticket ID.
+func decodeTicketID(encoded string) model.TicketID {
+	decoded, err := url.PathUnescape(encoded)
+	if err != nil {
+		return model.NoTicket
+	}
+	return model.TicketID(decoded)
 }
 
 func sessionTarget(name string) string {
