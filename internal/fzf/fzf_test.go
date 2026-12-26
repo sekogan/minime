@@ -54,6 +54,7 @@ const (
 	enterWords     = "TEST-ENTER-WORDS"
 	escWords       = "TEST-ESC-WORDS"
 	tabWords       = "TEST-TAB-WORDS"
+	testHint       = "TEST-HINT, + for more"
 	ctrlXWords     = "TEST-CTRL-X-WORDS"
 	altEnterWords  = "TEST-ALT-ENTER-WORDS"
 	// rowsFileVariable names the file of the rows that the rows helper
@@ -170,7 +171,7 @@ func runHelper(args []string) int {
 		if menu.Kind == DirectoryMenu {
 			keys = directoryKeys
 		}
-		result.Choice, err = runner.Run(context.Background(), testPrompt, header, keys, menu)
+		result.Choice, err = runner.Run(context.Background(), testPrompt, testHint, header, keys, menu)
 	}
 	if err != nil {
 		result.Error = err.Error()
@@ -763,6 +764,19 @@ func TestTabEndsTheDirectoryMenuWithTheTypedText(t *testing.T) {
 	require.Equal(t, Choice{Key: Tab, Query: "rec", RowID: "id-recent-two"}, m.waitForChoice())
 }
 
+func TestHintShowsOnlyWhileTheSearchLineIsEmpty(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, mainList, testHint)
+	m.typeText("beta")
+	m.waitFor("no hint next to typed text", func(screen string) bool {
+		return strings.Contains(screen, testPrompt+"beta") && !strings.Contains(screen, testHint)
+	})
+	m.pressKey("C-u")
+	m.waitForScreen(testPrompt + testHint)
+	m.pressKey("Enter")
+	require.Equal(t, Choice{Key: Enter, RowID: "id-alpha", Position: 1}, m.waitForChoice(), "the hint is no typed text")
+}
+
 func TestMenuStartsWithTheQuery(t *testing.T) {
 	t.Parallel()
 	shown := Menu{Kind: DirectoryMenu, Mode: allMode, Query: "two"}
@@ -935,12 +949,12 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
+	_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Mode: listMode})
+	_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Mode: listMode})
 	require.ErrorIs(t, err, errBadMenu)
 	for _, kind := range []MenuKind{MainList, TicketList, DirectoryMenu} {
-		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, TicketID: testTicket})
+		_, _, err = runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Kind: kind, TicketID: testTicket})
 		require.ErrorIs(t, err, model.ErrMissingInput, "kind %d", kind)
 	}
 }
@@ -949,7 +963,7 @@ func TestArgumentsRejectABadKey(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	_, _, err = runner.arguments(testPrompt, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, mainList)
+	_, _, err = runner.arguments(testPrompt, testHint, nil, []KeyHint{{Key: Enter, Words: "choose"}, {Key: Key(0), Words: "nothing"}}, mainList)
 	require.ErrorIs(t, err, errUnknownKey)
 }
 
@@ -1112,7 +1126,7 @@ func TestDirectoryMenuDoesNotRefresh(t *testing.T) {
 	t.Parallel()
 	runner, err := New(testConfig("/bin/mm"))
 	require.NoError(t, err)
-	args, _, err := runner.arguments(testPrompt, nil, directoryKeys, recentMenu(model.NoTicket))
+	args, _, err := runner.arguments(testPrompt, testHint, nil, directoryKeys, recentMenu(model.NoTicket))
 	require.NoError(t, err)
 	for _, argument := range args {
 		require.NotContains(t, argument, "every(")

@@ -30,6 +30,10 @@ const maxPromptTicketWidth = 40
 // store does not hold.
 const unknownTicketText = "Unknown ticket."
 
+// filterHint tells what to type in a list. The text of each command row
+// starts with "+".
+const filterHint = "type to filter, + for commands"
+
 // noRowText is the header of a list after Enter on text that matches no row.
 const noRowText = "No row matches."
 
@@ -315,10 +319,11 @@ func newListMenu(ticketID model.TicketID, view Mode) Menu {
 // Chooser shows one menu to the user.
 type Chooser interface {
 	// Run shows the menu and returns the choice of the user when a key
-	// closes it. The prompt stands before the typed text. The header lines
-	// stand above the column names. A key that Run cannot offer is an
+	// closes it. The prompt stands before the typed text. The hint stands in
+	// place of the typed text while there is none. It can be empty. The header
+	// lines stand above the column names. A key that Run cannot offer is an
 	// error.
-	Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error)
+	Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error)
 }
 
 // Picker opens the picker and acts on the choice of the user.
@@ -416,7 +421,7 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 			continue
 		}
 		bindings := menuBindings(menu)
-		choice, err := p.chooser.Run(ctx, prompt, append(errorHeader(choiceErr), header...), keyHints(bindings), menu)
+		choice, err := p.chooser.Run(ctx, prompt, menuHint(menu), append(errorHeader(choiceErr), header...), keyHints(bindings), menu)
 		if err != nil {
 			return err
 		}
@@ -538,6 +543,15 @@ func otherMode(menu Menu, query string) Menu {
 	menu.Mode = otherModes[menu.Mode]
 	menu.Query, menu.Position = query, 0
 	return menu
+}
+
+// menuHint returns filterHint for the lists that show command rows below the
+// sessions. It is empty for every other menu.
+func menuHint(menu Menu) string {
+	if menu.Kind == TicketList || (menu.Kind == MainList && menu.Mode == SessionsView) {
+		return filterHint
+	}
+	return ""
 }
 
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {

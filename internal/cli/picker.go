@@ -282,7 +282,7 @@ type fzfChooser struct {
 	runner *fzf.Runner
 }
 
-func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, keys []picker.KeyHint, menu picker.Menu) (picker.Choice, error) {
+func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []string, keys []picker.KeyHint, menu picker.Menu) (picker.Choice, error) {
 	kind, err := fzfMenuKind(menu.Kind)
 	if err != nil {
 		return picker.Choice{}, err
@@ -295,7 +295,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt string, header []string, key
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position})
+	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position})
 	if err != nil {
 		return picker.Choice{}, err
 	}

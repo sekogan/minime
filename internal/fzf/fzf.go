@@ -257,10 +257,11 @@ func New(config Config) (*Runner, error) {
 
 // Run shows the menu and returns the choice of the user when fzf ends. The
 // prompt and the header lines show as they are. An empty last header line
-// shows as a blank line. The keys close the menu. Any other key that
-// closes fzf makes Run fail. A key that fzf cannot offer is an error.
-func (r *Runner) Run(ctx context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
-	args, names, err := r.arguments(prompt, header, keys, menu)
+// shows as a blank line. The hint shows only while the search line is empty.
+// The keys close the menu. Any other key that closes fzf makes Run fail. A key
+// that fzf cannot offer is an error.
+func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
+	args, names, err := r.arguments(prompt, hint, header, keys, menu)
 	if err != nil {
 		return Choice{}, err
 	}
@@ -280,7 +281,7 @@ func (r *Runner) Run(ctx context.Context, prompt string, header []string, keys [
 	return r.parseOutput(output.String(), keys, names)
 }
 
-func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu Menu) (args, names []string, err error) {
+func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint, menu Menu) (args, names []string, err error) {
 	names, footer, err := keyArguments(keys)
 	if err != nil {
 		return nil, nil, err
@@ -326,6 +327,7 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 		"--no-separator",
 		"--prompt=" + prompt,
 		"--query=" + menu.Query,
+		"--ghost=" + hint,
 		"--print-query",
 		"--expect=" + strings.Join(expectedNames, ","),
 		"--footer=" + footer,

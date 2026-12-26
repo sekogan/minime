@@ -195,12 +195,14 @@ type fakeChooser struct {
 	choices []Choice
 	runs    []chooserRun
 	keys    [][]KeyHint
+	hints   []string
 	err     error
 }
 
-func (c *fakeChooser) Run(_ context.Context, prompt string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
+func (c *fakeChooser) Run(_ context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu) (Choice, error) {
 	c.runs = append(c.runs, chooserRun{prompt: prompt, header: header, menu: menu})
 	c.keys = append(c.keys, keys)
+	c.hints = append(c.hints, hint)
 	if c.err != nil {
 		return Choice{}, c.err
 	}
@@ -478,6 +480,23 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, TicketsView)},
 		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
 	}, f.chooser.runs)
+}
+
+func TestOnlyTheListsWithSessionsAndCommandsHaveAHint(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "triage=look at {ticket}")
+	require.NoError(t, f.open(
+		accept("", triageRow), accept("PROJ-9", ""), back, back,
+		switchMode, accept("", ticketRowID(commandTicket.ID)), quit,
+	))
+	kinds := map[MenuKind]bool{}
+	for i, run := range f.chooser.runs {
+		kinds[run.menu.Kind] = true
+		hasHint := run.menu.Kind == TicketList || run.menu.Mode == SessionsView
+		require.Equal(t, hasHint, f.chooser.hints[i] == "type to filter, + for commands", "%+v", run.menu)
+		require.Equal(t, hasHint, f.chooser.hints[i] != "", "%+v", run.menu)
+	}
+	require.Len(t, kinds, 4)
 }
 
 func TestTabSwitchesTheViewOfTheMainListAndKeepsTheTypedText(t *testing.T) {
