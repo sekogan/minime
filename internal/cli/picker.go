@@ -25,6 +25,8 @@ import (
 // resume of an instance. Each holds the store lock while it calls tmux.
 // A tmux server that does not answer then cannot block the changes of the
 // other "mm" commands for longer. A healthy tmux answers in milliseconds.
+// The setup of a new tmux server has the same deadline, but it holds no
+// lock.
 const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirName = "plugin"
@@ -247,9 +249,16 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 		return nil, err
 	}
 	return picker.New(settings.homeDir, picker.Parts{
-		Store:           modelStore,
-		Refresher:       deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
-		Launcher:        deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
+		Store:     modelStore,
+		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
+		Launcher: setupLauncher{
+			deadlineLauncher:      deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
+			server:                server,
+			programPath:           programPath,
+			isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
+			logPath:               filepath.Join(settings.dataDir, loopLogFileName),
+			timeout:               lockedTmuxTimeout,
+		},
 		Screen:          server,
 		Directories:     fileDirectories{},
 		Chooser:         fzfChooser{runner: runner},

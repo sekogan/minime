@@ -288,6 +288,35 @@ func TestCommandsOfTheOldTimerAreUnknown(t *testing.T) {
 	}
 }
 
+func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
+	t.Parallel()
+	h := newServerHost(t, jiraConfigText)
+	h.removeTmuxConf(t)
+	binDir := installStandInAsCurb(t, []string{"sh", "-c", "exec sleep 100"})
+	h.environment = append(h.environment, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := context.Background()
+	modelStore, err := store.Open(ctx, filepath.Join(h.dataHomeDir, dataDirName))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = modelStore.Close() })
+	session := model.Session{ID: "stopped", Name: "old topic", WorkDir: t.TempDir(), State: model.StateStopped, StateSince: time.Now(), LastSeenAt: time.Now()}
+	require.NoError(t, modelStore.AddSession(ctx, session))
+
+	t.Cleanup(func() { _, _ = h.run(t, nil, "tmux", "-L", defaultTmuxServer, "kill-server") })
+	outerSocketPath := filepath.Join(t.TempDir(), "outer")
+	t.Cleanup(func() { _, _ = h.run(t, nil, "tmux", "-S", outerSocketPath, "kill-server") })
+	output, err := h.run(t, nil, "tmux", "-S", outerSocketPath, "-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight, "env -u TMUX "+h.programPath+"; exec cat")
+	require.NoError(t, err, output)
+	require.Eventually(t, func() bool {
+		return strings.Contains(runTmux(t, outerSocketPath, "capture-pane", "-p"), session.Name)
+	}, popupWaitTimeout, recordWaitPeriod)
+	require.Empty(t, h.loopPIDs(t))
+	runTmux(t, outerSocketPath, "send-keys", "-l", session.Name)
+	runTmux(t, outerSocketPath, "send-keys", "Enter")
+
+	h.waitForLoops(t, 1)
+	require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
+}
+
 func (h serverHost) sessionState(t *testing.T, modelStore *store.Store, id model.SessionID) model.SessionState {
 	t.Helper()
 	session, err := modelStore.SessionByID(context.Background(), id)

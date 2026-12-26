@@ -44,7 +44,7 @@ install: check-prefix build
 	@echo '   That file is $$XDG_CONFIG_HOME/minime/config.yaml, or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
-	@echo '2. Add this line to ~/.tmux.conf:'
+	@echo '2. Optional. Add this line to ~/.tmux.conf. Without it the first "mm" does the same.'
 	@echo '   run-shell "$(PREFIX)/bin/mm tmux setup"'
 	@echo
 	@echo '3. Run "$(PREFIX)/bin/mm" in a terminal outside tmux. It opens the picker.'

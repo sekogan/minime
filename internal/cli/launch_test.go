@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -397,4 +398,48 @@ func TestResumedInstanceGetsItsMountsAndReportsItsState(t *testing.T) {
 	f.requireCommandLine(t, record, second, launch.ResumeFlag, session.ID)
 	f.requirePaneShows(t, ctx, second, "resuming session "+string(session.ID))
 	f.requireAskingAfterRefresh(t, ctx, second, session.ID)
+}
+
+func TestFailedSetupNeverMakesAStartFail(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	noServerPath := filepath.Join(dir, "no-server")
+	badSocketPath := filepath.Join(dir, strings.Repeat("s", 200))
+	silentPath := filepath.Join(t.TempDir(), "silent")
+	listener, err := net.Listen("unix", silentPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	logPath := filepath.Join(dir, loopLogFileName)
+	for name, test := range map[string]struct {
+		socketPath string
+		logPath    string
+		timeout    time.Duration
+		startErr   error
+		wantLog    string
+	}{
+		"failed setup":               {socketPath: noServerPath, logPath: logPath + "1", timeout: tmuxTimeout, wantLog: "no-server"},
+		"failed setup without a log": {socketPath: noServerPath, logPath: dir, timeout: tmuxTimeout},
+		"failed check":               {socketPath: badSocketPath, logPath: logPath + "2", timeout: tmuxTimeout, wantLog: "list-sessions"},
+		"failed check without a log": {socketPath: badSocketPath, logPath: dir, timeout: tmuxTimeout},
+		"server without an answer":   {socketPath: silentPath, logPath: logPath + "4", timeout: 100 * time.Millisecond, wantLog: "killed"},
+		"failed start":               {socketPath: noServerPath, logPath: logPath + "3", timeout: tmuxTimeout, startErr: errNoWindow},
+	} {
+		server, err := tmux.NewOnSocket(test.socketPath)
+		require.NoError(t, err)
+		launcher := setupLauncher{server: server, programPath: "/bin/mm", logPath: test.logPath, timeout: test.timeout}
+		starts := 0
+		instanceID, err := launcher.withSetup(t.Context(), func() (model.InstanceID, error) {
+			starts++
+			return "k3f9", test.startErr
+		})
+		require.ErrorIs(t, err, test.startErr, name)
+		require.Equal(t, model.InstanceID("k3f9"), instanceID, name)
+		require.Equal(t, 1, starts, name)
+		if test.wantLog != "" {
+			content, err := os.ReadFile(test.logPath)
+			require.NoError(t, err, name)
+			require.Contains(t, string(content), test.wantLog, name)
+		}
+	}
+	require.NoFileExists(t, logPath+"3")
 }

@@ -88,27 +88,30 @@ A session can be linked to a ticket of any tracker.
    database. They are a part of it. Never delete or copy one of the
    files alone.
 
-5. Add these lines to "~/.tmux.conf". Use the path that "make install"
-   printed if you set "PREFIX".
+5. Optional. Add these lines to "~/.tmux.conf". Use the path that "make
+   install" printed if you set "PREFIX".
 
    ```
    run-shell "$HOME/.local/bin/mm tmux setup"
    set -g status-left-length 40
    ```
 
+   The first line sets up the keys, the status line and the background
+   watcher when the tmux server starts. Without it the picker does this when
+   it opens or starts the first session.
+
    Every tmux server reads this file. "mm tmux setup" does nothing in a
    server other than the one in the config file.
 
-   The second line is optional. By default the tmux status bar cuts a
-   session name after 9 characters. A name such as "mm-PROJ-1234" is
-   longer.
+   The second line makes room for longer session names. By default the
+   tmux status bar cuts a session name after 9 characters. A name such as
+   "mm-PROJ-1234" is longer.
 
    "mm tmux setup" puts a counter in front of "status-right". Keep the
    line after any line that sets "status-right".
 
 6. Run "mm" in a terminal outside tmux. The start of the first session
-   creates the tmux server. If the server of "tmux.server" runs already,
-   restart it first.
+   creates the tmux server.
 
 ## Use
 
