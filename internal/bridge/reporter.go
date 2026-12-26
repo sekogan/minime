@@ -179,6 +179,15 @@ func (r *Reporter) SyncTicket(sessionID model.SessionID, ticket model.Ticket, no
 	})
 }
 
+// AddSession appends the "add-session" line of the session. A request that
+// is not valid is an error.
+func (r *Reporter) AddSession(creatorID model.SessionID, request model.SessionRequest, now time.Time) error {
+	return r.appendEvent(model.SessionRequestedEvent{
+		EventHeader: model.EventHeader{Time: now, SessionID: creatorID},
+		Request:     request,
+	})
+}
+
 // UnlinkTicket appends the "unlink-ticket" line of the session.
 func (r *Reporter) UnlinkTicket(sessionID model.SessionID, now time.Time) error {
 	return r.appendEvent(model.TicketUnlinkedEvent{

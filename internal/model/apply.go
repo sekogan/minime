@@ -38,8 +38,9 @@ type SessionChanges struct {
 // an instance without a session. A TicketSyncedEvent changes its ticket for any
 // session, also for one that the model does not know. An event that the
 // model cannot apply is an error that wraps ErrInvalidEvent. So is an event
-// whose ticket has a time that ValidateTicketTime rejects. So is a
-// TicketLinkedEvent that would link a session to an unknown ticket.
+// whose ticket has a time that ValidateReportedTime rejects. So is a
+// TicketLinkedEvent that would link a session to an unknown ticket. So is a
+// SessionRequestedEvent.
 //
 // sessionByID, instanceByID and ticketByID must return an error that wraps
 // ErrNotFound for an unknown ID. ApplyEvent returns any other error of them

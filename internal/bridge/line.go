@@ -34,6 +34,16 @@
 //     UTC), the times of the creation and of the last update in the tracker.
 //     All these fields are required. It has "priority" if the ticket has a
 //     priority. It is one of "minor", "major", "critical" and "blocker".
+//   - "add-session" asks for a new pending session. "session" is its
+//     creator. It has "key", at most 200 bytes. A second line with the same
+//     key adds no second session. It has "directory", an absolute path on
+//     the host. It has "prompt", the whole first message of the new session,
+//     at most 8 KiB. All these fields are required. A key has no control
+//     or other invisible character. A prompt can hold the newline, the tab
+//     and the joiners U+200C and U+200D. Some scripts and emoji need the
+//     joiners. The line has "ticket" if the new session is for a ticket. The
+//     host skips the line if it does not hold the ticket or does not allow
+//     the directory.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -67,6 +77,7 @@ const (
 	eventTurnEnd      = "turn-end"
 	eventLinkTicket   = "link-ticket"
 	eventSyncTicket   = "sync-ticket"
+	eventAddSession   = "add-session"
 	eventUnlinkTicket = "unlink-ticket"
 	eventPriority     = "priority"
 	eventEnd          = "end"
@@ -87,6 +98,8 @@ type line struct {
 	Source         model.StartSource   `json:"source,omitempty"`
 	Name           string              `json:"name,omitempty"`
 	Prompt         string              `json:"prompt,omitempty"`
+	Key            string              `json:"key,omitempty"`
+	Directory      string              `json:"directory,omitempty"`
 	Ticket         model.TicketID      `json:"ticket,omitempty"`
 	Title          string              `json:"title,omitempty"`
 	Type           model.TicketType    `json:"type,omitempty"`
@@ -157,6 +170,16 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Priority = typed.Ticket.Priority
 			encoded.Created = typed.Ticket.CreatedAt.UTC()
 			encoded.Updated = typed.Ticket.UpdatedAt.UTC()
+		})
+	case model.SessionRequestedEvent:
+		if err := typed.Request.Validate(); err != nil {
+			return line{}, err
+		}
+		return newLine(typed.EventHeader, eventAddSession, func(encoded *line) {
+			encoded.Key = typed.Request.Key
+			encoded.Directory = typed.Request.WorkDir
+			encoded.Prompt = typed.Request.InitialPrompt
+			encoded.Ticket = typed.Request.TicketID
 		})
 	case model.TicketUnlinkedEvent:
 		return newLine(typed.EventHeader, eventUnlinkTicket, func(*line) {})
@@ -284,6 +307,12 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
 		return model.TicketSyncedEvent{EventHeader: header, Ticket: ticket}, nil
+	case eventAddSession:
+		request, err := requestFromLine(decoded)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
+		}
+		return model.SessionRequestedEvent{EventHeader: header, Request: request}, nil
 	case eventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:
@@ -299,4 +328,16 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 	default:
 		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
 	}
+}
+
+func requestFromLine(decoded line) (model.SessionRequest, error) {
+	request := model.SessionRequest{Key: decoded.Key, WorkDir: decoded.Directory, InitialPrompt: decoded.Prompt}
+	if decoded.Ticket != model.NoTicket {
+		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
+		if err != nil {
+			return model.SessionRequest{}, err
+		}
+		request.TicketID = ticketID
+	}
+	return request, request.Validate()
 }

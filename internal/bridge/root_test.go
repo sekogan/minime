@@ -49,6 +49,8 @@ func oneEventOfEachType() []model.SessionEvent {
 		model.TicketLinkedEvent{EventHeader: header(6), TicketID: "group/project#5"},
 		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "any text", Title: "Fix timeout", Type: "Defect", Kind: model.TicketKindOther, CreatedAt: at(1), UpdatedAt: at(5)}},
 		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(1), UpdatedAt: at(5)}},
+		model.SessionRequestedEvent{EventHeader: header(6), Request: model.SessionRequest{Key: "PROJ-1234 fix", WorkDir: "/work/a", InitialPrompt: "fix it\n\n\t# now", TicketID: "PROJ-1234"}},
+		model.SessionRequestedEvent{EventHeader: header(6), Request: model.SessionRequest{Key: "logs", WorkDir: "/work/a", InitialPrompt: "read the logs"}},
 		model.TicketUnlinkedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
@@ -181,6 +183,31 @@ func TestSyncTicketLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testin
 		{`"2026-12-02T00:00:00Z"`, `"2026-12-02"`},
 		{`"2026-12-02T00:00:00Z"`, `"2026-12-02T00:00:00"`},
 		{`"2026-12-02T00:00:00Z"`, `"yesterday"`},
+	} {
+		require.Contains(t, text, change[0])
+		_, err := decodeLine([]byte(strings.Replace(text, change[0], change[1], 1)))
+		require.ErrorIs(t, err, errBadLine, "%q", change)
+	}
+}
+
+func TestAddSessionLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testing.T) {
+	t.Parallel()
+	const text = `{"time":"2026-12-10T10:31:07Z","session":"s","event":"add-session","key":"k","directory":"/a","prompt":"p","ticket":" X 1 "}`
+	event, err := decodeLine([]byte(text))
+	require.NoError(t, err)
+	require.Equal(t, model.SessionRequest{Key: "k", WorkDir: "/a", InitialPrompt: "p", TicketID: "X 1"}, event.(model.SessionRequestedEvent).Request)
+	for _, change := range [][2]string{
+		{`"key":"k",`, ``},
+		{`"key":"k"`, `"key":"k\u0007"`},
+		{`"key":"k"`, `"key":"` + strings.Repeat("k", model.MaxSessionKeyBytes+1) + `"`},
+		{`"directory":"/a",`, ``},
+		{`"directory":"/a"`, `"directory":"a"`},
+		{`"prompt":"p",`, ``},
+		{`"prompt":"p"`, `"prompt":"\u001b[31m"`},
+		{`"prompt":"p"`, `"prompt":"` + strings.Repeat("p", model.MaxInitialPromptBytes+1) + `"`},
+		{`" X 1 "`, `" "`},
+		{`" X 1 "`, `"X\n1"`},
+		{`"key":"k"`, `"key":"k","state":"ready","in-turn":false`},
 	} {
 		require.Contains(t, text, change[0])
 		_, err := decodeLine([]byte(strings.Replace(text, change[0], change[1], 1)))

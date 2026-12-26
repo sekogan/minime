@@ -369,6 +369,7 @@ func TestLastSessionKeepsItsStateBehindOtherEvents(t *testing.T) {
 			PrioritySetEvent{EventHeader: header(sessionA, 2), Priority: PriorityMinor},
 			TicketLinkedEvent{EventHeader: header(sessionA, 3), TicketID: ticketA},
 			TicketSyncedEvent{EventHeader: header(sessionC, 4), Ticket: syncedTicket(1)},
+			SessionRequestedEvent{EventHeader: header(sessionA, 5), Request: validRequest()},
 		}, StateAsking, 1},
 		"turn under a dialog": {[]SessionEvent{
 			PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)},

@@ -137,14 +137,14 @@ func ticketFromFlags(id model.TicketID, flags *flag.FlagSet, now time.Time) (mod
 	return ticket, nil
 }
 
-// parseTrackerTime reads an RFC 3339 time that model.ValidateTicketTime
+// parseTrackerTime reads an RFC 3339 time that model.ValidateReportedTime
 // accepts.
 func parseTrackerTime(text string, now time.Time) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339, text)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("%w %q: want RFC 3339, such as 2026-01-31T09:18:00.250+01:00", errBadTime, text)
 	}
-	return parsed, model.ValidateTicketTime(parsed, now)
+	return parsed, model.ValidateReportedTime(parsed, now)
 }
 
 func isBlank(text string) bool {

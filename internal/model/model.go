@@ -279,14 +279,14 @@ func (t Ticket) Update(next Ticket) Ticket {
 	return next
 }
 
-// maxClockSkew is how far a reported time of a ticket may lie after now. A
-// later time would block every real update of the ticket.
+// maxClockSkew is how far a reported time may lie after now. A later update
+// time would block every real update of a ticket.
 const maxClockSkew = 5 * time.Minute
 
-// ValidateTicketTime accepts a creation or update time of a ticket that is
-// not after now. It allows a small clock difference. A later time is an
-// error that wraps ErrFutureTime. A zero time is valid.
-func ValidateTicketTime(reported, now time.Time) error {
+// ValidateReportedTime accepts a time from outside that is not after now.
+// It allows a small clock difference. A later time is an error that wraps
+// ErrFutureTime. A zero time is valid.
+func ValidateReportedTime(reported, now time.Time) error {
 	if reported.After(now.Add(maxClockSkew)) {
 		return fmt.Errorf("%w: %s", ErrFutureTime, reported.Format(time.RFC3339Nano))
 	}
@@ -294,10 +294,10 @@ func ValidateTicketTime(reported, now time.Time) error {
 }
 
 func (t Ticket) validateTimes(now time.Time) error {
-	if err := ValidateTicketTime(t.CreatedAt, now); err != nil {
+	if err := ValidateReportedTime(t.CreatedAt, now); err != nil {
 		return fmt.Errorf("ticket %q: creation time: %w", t.ID, err)
 	}
-	if err := ValidateTicketTime(t.UpdatedAt, now); err != nil {
+	if err := ValidateReportedTime(t.UpdatedAt, now); err != nil {
 		return fmt.Errorf("ticket %q: update time: %w", t.ID, err)
 	}
 	return nil

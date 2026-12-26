@@ -367,6 +367,19 @@ func TestSyncTicketWritesTheTimesInUTCAndRefusesAnIncompleteTicket(t *testing.T)
 	require.Len(t, log.rawLines(t), 1)
 }
 
+func TestAddSessionWritesTheRequestAndRefusesABadOne(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	request := model.SessionRequest{Key: "PROJ-1234 fix", WorkDir: "/work/a", InitialPrompt: "fix it\nnow", TicketID: "PROJ-1234"}
+	require.NoError(t, log.reporter.AddSession(testSession, request, at(1)))
+	_, event := log.onlyLine(t, eventAddSession)
+	require.Equal(t, model.SessionRequestedEvent{EventHeader: header(1), Request: request}, event)
+
+	request.WorkDir = "work"
+	require.ErrorIs(t, log.reporter.AddSession(testSession, request, at(1)), model.ErrInvalidRequest)
+	require.Len(t, log.rawLines(t), 1)
+}
+
 func TestUnlinkTicketWritesTheUnlinkTicketLine(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)

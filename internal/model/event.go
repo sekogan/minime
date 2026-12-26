@@ -98,6 +98,14 @@ type TicketSyncedEvent struct {
 	Ticket Ticket
 }
 
+// SessionRequestedEvent asks for a new pending session. The session of the
+// header is its creator. ApplyEvent does not accept this event.
+// CheckSessionRequest checks it.
+type SessionRequestedEvent struct {
+	EventHeader
+	Request SessionRequest
+}
+
 // TicketUnlinkedEvent says that the session got unlinked from its ticket.
 type TicketUnlinkedEvent struct {
 	EventHeader

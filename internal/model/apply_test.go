@@ -622,6 +622,7 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		"no session":       {instanceID: instanceA, event: StateChangedEvent{EventHeader: headerWithState(StateAsking, "", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"sync, no kind":    {instanceID: instanceA, event: TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}}, want: ErrMissingInput},
+		"request":          {instanceID: instanceA, event: SessionRequestedEvent{EventHeader: header(sessionA, 1), Request: validRequest()}, want: ErrInvalidEvent},
 		"pointer to event": {instanceID: instanceA, event: &StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {
@@ -799,7 +800,7 @@ func TestTicketTimeMayLieAtMostFiveMinutesInTheFuture(t *testing.T) {
 
 func TestUnknownTicketTimeIsValid(t *testing.T) {
 	t.Parallel()
-	require.NoError(t, ValidateTicketTime(time.Time{}, at(1)))
+	require.NoError(t, ValidateReportedTime(time.Time{}, at(1)))
 }
 
 func applyAt(t *testing.T, event SessionEvent, now time.Time) (SessionChanges, error) {
