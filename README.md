@@ -238,46 +238,15 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Run "mm watcher uninstall" if the timer is installed.
-4. End all sessions. Do not skip this step. The new version cannot read
-   what a container with the older "mm" reports. Older versions also use
-   other names for the tmux sessions. The new version does not sort the old
-   windows into the new tmux sessions. Versions before 0.12.0 also started
-   the sessions in the default tmux server. The new version would mark those
-   as stopped while they still run. You can resume all sessions after the
-   update.
-5. Run the installed "mm" once in a terminal outside tmux, before step 7
-   replaces it. Do not skip this step. The old version reads the last events
-   of the ended sessions. The new version cannot read them, so they would be
-   lost. Then close every open picker.
-6. Run "mm --version". If it prints a version before 0.11.0, follow
+4. End all sessions. A running container keeps the older "mm" and its
+   plugin. You can resume all sessions after the update.
+5. Run the installed "mm" once in a terminal outside tmux. It reads the last
+   events of the ended sessions. Then close every open picker.
+6. Run "mm --version". If it prints a version before 0.14.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
-8. If your old version is 0.13.0 or older, look for the key
-   "ticket-session-prompts" in the config file. Rename it to
-   "new-session-commands". Its entries stay the same. With the old key
-   "mm" fails.
-9. If your old version is before 0.12.0, restart the default tmux server
-   now. Until then it keeps the popup key and the counter of "mm".
-10. Run "mm store upgrade" if "mm" reports the wrong schema version 3. It
-    keeps the old database as "model-v3.db" in the data directory. A second
-    upgrade replaces this copy. Move it to another place to keep it.
-
-    To go back to the older version:
-
-    - Repeat steps 3 to 5.
-    - Run "tmux -L minime kill-server". Use your name in place of "minime"
-      if you set "tmux.server". With the name "default" this also ends your
-      other tmux sessions. Without this step the status line of tmux can
-      make a new empty database.
-    - Move "model.db" away together with its "-wal" and "-shm" files. Then
-      rename "model-v3.db" to "model.db".
-    - Undo step 8 and remove "show-in" from the config file. The older
-      versions do not know these keys.
-    - Install the older version. Then do step 11 with it.
-
-    The changes since the upgrade are lost.
-11. Run "mm watcher install" if you use the timer.
+8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -290,11 +259,14 @@ help with such a change. So do not skip the versions of this list:
   database.
 - v0.10.2: the database gets schema version 2.
 - v0.11.0: the database gets schema version 3.
+- v0.14.0: the database gets schema version 4. The key
+  "ticket-session-prompts" of the config file becomes
+  "new-session-commands".
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.11.0" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.14.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -304,9 +276,10 @@ Then run "git switch master" and update as described above.
 Did you already install a version that is too new? "mm --version" does not
 help then, because it prints the new version. Run "mm" in a terminal
 outside tmux. If it reports the field "ticket-session-prompts", rename the
-key as in step 8 of "Update". Then run "mm" again.
+key to "new-session-commands". Its entries stay the same. Then run "mm"
+again.
 
-The versions of the list know only the old key and no "show-in". If you
+The versions before v0.14.0 know only the old key and no "show-in". If you
 renamed the key, change it back before you go on with one of them. Remove
 "show-in" from its entries too.
 
@@ -315,6 +288,8 @@ Look for these signs:
 - "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
   list.
 - "mm" reports the wrong schema version 2. Go on with v0.11.0 of the
+  list.
+- "mm" reports the wrong schema version 3. Go on with v0.14.0 of the
   list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
