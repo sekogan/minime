@@ -726,7 +726,7 @@ func TestTmuxStatusCountsTheSessionsAfterARefresh(t *testing.T) {
 	f.reportHook(t, "stop-plain.json")
 	status, _, err = f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err)
-	require.Contains(t, status, "1 "+string(model.StateReady))
+	require.Contains(t, status, "1 unread")
 	require.NotContains(t, status, string(model.StateAsking))
 }
 
@@ -775,11 +775,11 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	other.attachTerminal(t)
 	f.reportHook(t, "user-prompt-submit-typed.json")
 	f.reportHook(t, "stop-plain.json")
-	readyCounter := "1 " + string(model.StateReady)
+	unreadCounter := "1 unread"
 	require.NoError(t, f.server.RefreshStatus(ctx))
 	for _, terminal := range []pickerFixture{f, other} {
 		terminal.waitFor(t, "the status line counts the ready session", func() bool {
-			return strings.Contains(terminal.terminal(t), readyCounter)
+			return strings.Contains(terminal.terminal(t), unreadCounter)
 		})
 	}
 	pane, found, err := f.server.FindPane(ctx, f.instanceID)
@@ -790,7 +790,7 @@ func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {
 	switched := time.Now()
 
 	other.waitFor(t, "the status line of the other client drops the ready session", func() bool {
-		return !strings.Contains(other.terminal(t), readyCounter)
+		return !strings.Contains(other.terminal(t), unreadCounter)
 	})
 	require.Less(t, time.Since(switched), seenStatusDelay, "mark-seen redraws the status line of every client")
 	require.False(t, f.loadSession(t, ctx, f.sessionID).IsUnread())

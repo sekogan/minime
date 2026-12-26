@@ -1314,15 +1314,15 @@ func TestStatusTextHidesACountOfZero(t *testing.T) {
 
 	both := StatusText(model.AttentionCounts{Asking: 2, UnreadReady: 1})
 	require.Contains(t, both, "2 asking")
-	require.Contains(t, both, "1 ready")
+	require.Contains(t, both, "1 unread")
 
 	asking := StatusText(model.AttentionCounts{Asking: 3})
 	require.Contains(t, asking, "3 asking")
-	require.NotContains(t, asking, "ready")
+	require.NotContains(t, asking, "unread")
 
-	ready := StatusText(model.AttentionCounts{UnreadReady: 4})
-	require.Contains(t, ready, "4 ready")
-	require.NotContains(t, ready, "asking")
+	unread := StatusText(model.AttentionCounts{UnreadReady: 4})
+	require.Contains(t, unread, "4 unread")
+	require.NotContains(t, unread, "asking")
 }
 
 func TestStatusTextHoldsNoTmuxStyle(t *testing.T) {

@@ -510,7 +510,7 @@ func StatusText(counts model.AttentionCounts) string {
 		parts = append(parts, fmt.Sprintf("%d asking", counts.Asking))
 	}
 	if counts.UnreadReady > 0 {
-		parts = append(parts, fmt.Sprintf("%d ready", counts.UnreadReady))
+		parts = append(parts, fmt.Sprintf("%d unread", counts.UnreadReady))
 	}
 	if len(parts) == 0 {
 		return ""
