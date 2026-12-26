@@ -111,7 +111,7 @@ type Session struct {
 	Priority Priority
 }
 
-// IsFree reports whether the session is tied to no ticket.
+// IsFree reports whether the session is linked to no ticket.
 func (s Session) IsFree() bool {
 	return s.TicketID == NoTicket
 }

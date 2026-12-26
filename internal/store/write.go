@@ -125,7 +125,7 @@ func (s *Store) AddTicket(ctx context.Context, ticket model.Ticket) error {
 
 // UpdateTicket replaces the stored ticket with the same ID. A ticket
 // without a creation time keeps the stored one. The sessions of the ticket
-// stay tied to it. An unknown ID is an error that wraps
+// stay linked to it. An unknown ID is an error that wraps
 // model.ErrNotFound.
 func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	row, err := newTicketRow(ticket)

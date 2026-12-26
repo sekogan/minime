@@ -14,9 +14,9 @@ func TestSharedInstanceIsReadOnceAndItsWindowFollowsTheForegroundSession(t *test
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.store.tickets[testTicketID] = model.Ticket{ID: testTicketID}
-	tied := newSession(secondSession, firstInstance)
-	tied.TicketID = testTicketID
-	f.store.put(t, model.Instance{ID: firstInstance, ForegroundSessionID: secondSession}, newSession(firstSession, firstInstance), tied)
+	linked := newSession(secondSession, firstInstance)
+	linked.TicketID = testTicketID
+	f.store.put(t, model.Instance{ID: firstInstance, ForegroundSessionID: secondSession}, newSession(firstSession, firstInstance), linked)
 	f.logs.append(firstInstance, model.WorkStartedEvent{EventHeader: header(1, firstSession), PromptHead: "fix it"})
 	pending, err := f.tracker.PendingInstances(context.Background())
 	require.NoError(t, err)
@@ -341,7 +341,7 @@ func TestManyEventsWriteEachChangedObjectOnce(t *testing.T) {
 		f.logs.append(firstInstance,
 			model.WorkStartedEvent{EventHeader: header(i, firstSession), PromptHead: "first prompt"},
 			model.TurnEndedEvent{EventHeader: header(i, secondSession), TranscriptTail: tail},
-			model.TicketTiedEvent{EventHeader: header(i, secondSession), Ticket: model.Ticket{ID: testTicketID, Title: "Fix it"}},
+			model.TicketLinkedEvent{EventHeader: header(i, secondSession), Ticket: model.Ticket{ID: testTicketID, Title: "Fix it"}},
 			model.WorkStartedEvent{EventHeader: header(i, clearedSession)},
 		)
 	}

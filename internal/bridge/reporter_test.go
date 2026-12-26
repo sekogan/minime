@@ -289,7 +289,7 @@ func TestToolHookAfterTheDialogOfAnotherSessionWritesNoLine(t *testing.T) {
 func TestToolHookFindsADialogAfterALongLine(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
-	appendEvents(t, log.path, model.TicketTiedEvent{
+	appendEvents(t, log.path, model.TicketLinkedEvent{
 		EventHeader: header(1),
 		Ticket:      model.Ticket{ID: "PROJ-1", Title: strings.Repeat("long title ", 2*lastLineReadSize)},
 	})
@@ -481,31 +481,31 @@ func TestHookWithoutEventWritesNoLine(t *testing.T) {
 	}
 }
 
-func TestTieWritesTheTicketLine(t *testing.T) {
+func TestLinkTicketWritesTheLinkTicketLine(t *testing.T) {
 	t.Parallel()
 	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
 		log := newReportedLog(t)
 		ticket := model.Ticket{ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug, Priority: priority}
-		require.NoError(t, log.reporter.Tie(testSession, ticket, at(1)))
-		line, event := log.onlyLine(t, eventTicket)
+		require.NoError(t, log.reporter.LinkTicket(testSession, ticket, at(1)))
+		line, event := log.onlyLine(t, eventLinkTicket)
 		require.Equal(t, string(ticket.ID), line["ticket"])
-		require.Equal(t, ticket, event.(model.TicketTiedEvent).Ticket)
+		require.Equal(t, ticket, event.(model.TicketLinkedEvent).Ticket)
 	}
 }
 
-func TestTicketLineWithoutAPriorityHasNoPriority(t *testing.T) {
+func TestLinkTicketLineWithoutAPriorityHasNoPriority(t *testing.T) {
 	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
 	require.NoError(t, err)
-	require.Equal(t, model.NoPriority, decoded.(model.TicketTiedEvent).Ticket.Priority)
+	require.Equal(t, model.NoPriority, decoded.(model.TicketLinkedEvent).Ticket.Priority)
 }
 
-func TestUntieWritesTheUntieLine(t *testing.T) {
+func TestUnlinkTicketWritesTheUnlinkTicketLine(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
-	require.NoError(t, log.reporter.Untie(testSession, at(1)))
-	_, event := log.onlyLine(t, eventUntie)
-	require.Equal(t, model.TicketUntiedEvent{EventHeader: header(1)}, event)
+	require.NoError(t, log.reporter.UnlinkTicket(testSession, at(1)))
+	_, event := log.onlyLine(t, eventUnlinkTicket)
+	require.Equal(t, model.TicketUnlinkedEvent{EventHeader: header(1)}, event)
 }
 
 func TestSetPriorityWritesThePriorityLine(t *testing.T) {
@@ -541,10 +541,10 @@ func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
 	}
 }
 
-func TestTieNeedsATicket(t *testing.T) {
+func TestLinkTicketNeedsATicket(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
-	require.ErrorIs(t, log.reporter.Tie(testSession, model.Ticket{}, at(1)), model.ErrMissingInput)
+	require.ErrorIs(t, log.reporter.LinkTicket(testSession, model.Ticket{}, at(1)), model.ErrMissingInput)
 	require.Empty(t, log.rawLines(t))
 }
 
@@ -570,8 +570,8 @@ func TestReporterNeedsALogPath(t *testing.T) {
 	t.Parallel()
 	input := readHookInput(t, "session-start-startup")
 	require.ErrorIs(t, NewReporter("").Report(bytes.NewReader(input), at(1)), errMissingPath)
-	require.ErrorIs(t, NewReporter("").Tie(testSession, model.Ticket{ID: "PROJ-1"}, at(1)), errMissingPath)
-	require.ErrorIs(t, NewReporter("").Untie(testSession, at(1)), errMissingPath)
+	require.ErrorIs(t, NewReporter("").LinkTicket(testSession, model.Ticket{ID: "PROJ-1"}, at(1)), errMissingPath)
+	require.ErrorIs(t, NewReporter("").UnlinkTicket(testSession, at(1)), errMissingPath)
 }
 
 func TestReporterNeedsTheBridgeDirectory(t *testing.T) {

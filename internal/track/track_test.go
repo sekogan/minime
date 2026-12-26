@@ -220,7 +220,7 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	f := newFixture(t, firstInstance, secondInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(firstInstance, model.TicketTiedEvent{
+	f.logs.append(firstInstance, model.TicketLinkedEvent{
 		EventHeader: header(1, firstSession),
 		Ticket:      model.Ticket{ID: testTicketID, Title: "Fix timeout", Type: "Bug"},
 	})
@@ -234,18 +234,18 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	require.Equal(t, []string{"scan", "move " + string(firstInstance), "scan"}, f.panes.calls)
 }
 
-func TestUntiedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
+func TestUnlinkedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance, model.TicketTiedEvent{
+	f.logs.append(firstInstance, model.TicketLinkedEvent{
 		EventHeader: header(1, firstSession),
 		Ticket:      model.Ticket{ID: testTicketID},
 	})
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
 	require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
 
-	f.logs.append(firstInstance, model.TicketUntiedEvent{EventHeader: header(3, firstSession)})
+	f.logs.append(firstInstance, model.TicketUnlinkedEvent{EventHeader: header(3, firstSession)})
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(4)))
 	require.Equal(t, model.NoTicket, f.panes.ticketOf[firstInstance])
 	require.True(t, f.store.session(t, firstSession).IsFree())
@@ -285,7 +285,7 @@ func TestFailedWriteMovesNoWindowAndFailedCommitWritesNothing(t *testing.T) {
 	for _, isCommit := range []bool{false, true} {
 		f := newFixture(t, firstInstance)
 		f.startSession(t, firstSession, firstInstance)
-		f.logs.append(firstInstance, model.TicketTiedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID}})
+		f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID}})
 		if isCommit {
 			f.store.commitErr = errInjected
 		} else {
@@ -307,7 +307,7 @@ func TestFailedActionKeepsTheModelAndIsTriedAgain(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(firstInstance, model.TicketTiedEvent{
+	f.logs.append(firstInstance, model.TicketLinkedEvent{
 		EventHeader: header(1, firstSession),
 		Ticket:      model.Ticket{ID: testTicketID},
 	})
@@ -355,7 +355,7 @@ func TestFailedWriteRemovesNoBridge(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(secondInstance, model.TicketTiedEvent{
+	f.logs.append(secondInstance, model.TicketLinkedEvent{
 		EventHeader: header(1, secondSession),
 		Ticket:      model.Ticket{ID: testTicketID},
 	})
@@ -430,7 +430,7 @@ func TestInvalidEventWithoutPaneWritesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance, model.TicketTiedEvent{EventHeader: header(1, firstSession)})
+	f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession)})
 	before := maps.Clone(f.store.sessions)
 
 	require.Error(t, f.tracker.Refresh(context.Background(), at(2)))

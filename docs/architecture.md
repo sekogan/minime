@@ -20,8 +20,8 @@ Terms:
 - instance: one running Claude Code in its own container and tmux window
 - foreground session: the session that the window of an instance shows
 - curb: the program that starts Claude Code in a container
-- tie: the link of a session to one Jira ticket
-- free session: a session tied to no ticket
+- ticket link: the connection of a session to one Jira ticket
+- free session: a session linked to no ticket
 - pending session: a session that waits for its first start
 - watcher: a part that watches one data source and brings the model up
   to date
@@ -55,8 +55,8 @@ into every container. The binary also embeds the Claude Code plugin.
 Before a start, "mm" writes the plugin to a directory of its version.
 That directory is mounted read-only into the container as well.
 
-Reason: the container side needs "mm" for the hooks and for the tie of
-a session to a ticket. One binary means one build and one install. A
+Reason: the container side needs "mm" for the hooks and to link a
+session to a ticket. One binary means one build and one install. A
 static binary runs in any container image of the same operating
 system and CPU architecture as the host. The read-only mounts keep
 the container from changing the binary and the plugin. The embedded
@@ -247,8 +247,8 @@ command passes this name to tmux. The terminal of the caller never
 selects the server. Reason: a refresh on another server sees no panes. It
 would stop the live sessions and remove their bridge directories.
 
-"mm" creates the tmux sessions and places the windows by the ties of
-their foreground sessions. It moves a window only when the ticket of the
+"mm" creates the tmux sessions and places the windows by the ticket links
+of their foreground sessions. It moves a window only when the ticket of the
 foreground session changes. A window that the user moved stays there
 until then. Reason: the user may arrange the windows by hand. "mm" must
 not undo that.

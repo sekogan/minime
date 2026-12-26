@@ -19,11 +19,11 @@ import (
 )
 
 const (
-	ticketID     = model.TicketID("PROJ-1")
-	tiedID       = model.SessionID("tied-session")
-	freeID       = model.SessionID("free-session")
-	pendingID    = model.SessionID("pending-session")
-	tiedInstance = model.InstanceID("instance-1")
+	ticketID       = model.TicketID("PROJ-1")
+	linkedID       = model.SessionID("linked-session")
+	freeID         = model.SessionID("free-session")
+	pendingID      = model.SessionID("pending-session")
+	linkedInstance = model.InstanceID("instance-1")
 )
 
 var (
@@ -72,19 +72,19 @@ func newSession(id model.SessionID, instanceID model.InstanceID) model.Session {
 	return session
 }
 
-// newSharedStore holds one ticket and one instance with a tied foreground
+// newSharedStore holds one ticket and one instance with a linked foreground
 // session and a free background session.
 func newSharedStore(t *testing.T) *Store {
 	t.Helper()
 	store := newStore(t, t.TempDir())
 	ctx := context.Background()
-	tied := newSession(tiedID, tiedInstance)
-	tied.TicketID = ticketID
+	linked := newSession(linkedID, linkedInstance)
+	linked.TicketID = ticketID
 	require.NoError(t, store.AddTicket(ctx, model.Ticket{ID: ticketID, Title: "fix it", Priority: model.PriorityMajor}))
-	require.NoError(t, store.AddInstance(ctx, model.Instance{ID: tiedInstance}))
-	require.NoError(t, store.AddSession(ctx, tied))
-	require.NoError(t, store.AddSession(ctx, newSession(freeID, tiedInstance)))
-	require.NoError(t, store.UpdateInstance(ctx, model.Instance{ID: tiedInstance, ForegroundSessionID: tiedID}))
+	require.NoError(t, store.AddInstance(ctx, model.Instance{ID: linkedInstance}))
+	require.NoError(t, store.AddSession(ctx, linked))
+	require.NoError(t, store.AddSession(ctx, newSession(freeID, linkedInstance)))
+	require.NoError(t, store.UpdateInstance(ctx, model.Instance{ID: linkedInstance, ForegroundSessionID: linkedID}))
 	return store
 }
 
@@ -114,11 +114,11 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour)}
-	instance := model.Instance{ID: tiedInstance, LogOffset: 1 << 40, ForegroundSessionID: tiedID}
+	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID}
 	live := model.Session{
-		ID: tiedID, TicketID: ticketID, WorkDir: "/work/tied", Name: "a\x00name", PromptHead: "a prompt",
+		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
 		State: model.StateAsking, StateSince: startTime, StateBeforeDialog: model.StateWaiting,
-		LastSeenAt: startTime.Add(-time.Hour), InstanceID: tiedInstance, Priority: model.PriorityMinor,
+		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
 	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it"}
@@ -145,20 +145,20 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	require.NoError(t, updated.UpdateInstance(ctx, instance))
 
 	for name, store := range map[string]*Store{"added": added, "updated": updated} {
-		readTicket, tied, err := store.TicketWithSessions(ctx, ticketID)
+		readTicket, linked, err := store.TicketWithSessions(ctx, ticketID)
 		require.NoError(t, err, name)
 		require.Equal(t, ticket, readTicket, name)
-		require.Equal(t, []model.Session{live}, tied, name)
+		require.Equal(t, []model.Session{live}, linked, name)
 		readTicket, err = store.TicketByID(ctx, ticketID)
 		require.NoError(t, err, name)
 		require.Equal(t, ticket, readTicket, name)
 		instances, err := store.Instances(ctx)
 		require.NoError(t, err, name)
 		require.Equal(t, []model.Instance{instance}, instances, name)
-		readInstance, err := store.InstanceByID(ctx, tiedInstance)
+		readInstance, err := store.InstanceByID(ctx, linkedInstance)
 		require.NoError(t, err, name)
 		require.Equal(t, instance, readInstance, name)
-		foreground, err := store.ForegroundSession(ctx, tiedInstance)
+		foreground, err := store.ForegroundSession(ctx, linkedInstance)
 		require.NoError(t, err, name)
 		require.Equal(t, live, foreground, name)
 		readStopped, err := store.SessionByID(ctx, stopped.ID)
@@ -174,8 +174,8 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		require.NoError(t, err, name)
 		require.Equal(t, []model.SessionSummary{
 			{Session: stopped},
-			{Session: pending},
 			{Session: live, TicketPriority: model.PriorityBlocker, TicketCreatedAt: ticket.CreatedAt},
+			{Session: pending},
 		}, summaries, name)
 		ticketSummaries, err := store.TicketSummaries(ctx)
 		require.NoError(t, err, name)
@@ -184,8 +184,8 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		require.NoError(t, err, name)
 		require.Equal(t, []model.WorkDirUse{
 			{LastActivity: startTime},
+			{WorkDir: "/work/linked", TicketID: ticketID, LastActivity: startTime},
 			{WorkDir: "/work/pending", LastActivity: startTime},
-			{WorkDir: "/work/tied", TicketID: ticketID, LastActivity: startTime},
 		}, uses, name)
 	}
 }
@@ -291,7 +291,7 @@ func TestTailChangesOnlyWithItsOwnWriteAndGoesWithItsSession(t *testing.T) {
 	requireTail(t, store, freeID, nil)
 	require.NoError(t, store.UpdateTranscriptTail(ctx, freeID, tail))
 	requireTail(t, store, freeID, tail)
-	requireTail(t, store, tiedID, nil)
+	requireTail(t, store, linkedID, nil)
 	changed := newSession(freeID, "")
 	changed.TicketID = ticketID
 	require.NoError(t, store.UpdateSession(ctx, changed))
@@ -310,36 +310,36 @@ func TestBadTranscriptTailFailsOnlyItsOwnRead(t *testing.T) {
 	t.Parallel()
 	store := newSharedStore(t)
 	ctx := context.Background()
-	executeRaw(t, store, "UPDATE sessions SET transcript_tail = '{}' WHERE id = 'tied-session'")
-	_, err := store.SessionByID(ctx, tiedID)
+	executeRaw(t, store, "UPDATE sessions SET transcript_tail = '{}' WHERE id = 'linked-session'")
+	_, err := store.SessionByID(ctx, linkedID)
 	require.NoError(t, err)
 	requireTail(t, store, freeID, nil)
-	_, err = store.TranscriptTail(ctx, tiedID)
+	_, err = store.TranscriptTail(ctx, linkedID)
 	require.ErrorContains(t, err, store.path)
-	require.ErrorContains(t, err, string(tiedID))
+	require.ErrorContains(t, err, string(linkedID))
 }
 
 func TestBrokenReferenceIsAnErrorAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	unknownTicket := newSession("x", tiedInstance)
+	unknownTicket := newSession("x", linkedInstance)
 	unknownTicket.TicketID = "PROJ-9"
-	leaving := newSession(tiedID, "")
+	leaving := newSession(linkedID, "")
 	for name, test := range map[string]struct {
 		write func(*Store) error
 		want  error
 	}{
 		"foreground is not stored": {func(s *Store) error {
-			return s.UpdateInstance(ctx, model.Instance{ID: tiedInstance, ForegroundSessionID: "x"})
+			return s.UpdateInstance(ctx, model.Instance{ID: linkedInstance, ForegroundSessionID: "x"})
 		}, errBrokenReference},
 		"foreground is in another instance": {func(s *Store) error {
-			return s.AddInstance(ctx, model.Instance{ID: "x", ForegroundSessionID: tiedID})
+			return s.AddInstance(ctx, model.Instance{ID: "x", ForegroundSessionID: linkedID})
 		}, errBrokenReference},
-		"remove an instance with sessions": {func(s *Store) error { return s.RemoveInstance(ctx, tiedInstance) }, model.ErrInUse},
+		"remove an instance with sessions": {func(s *Store) error { return s.RemoveInstance(ctx, linkedInstance) }, model.ErrInUse},
 		"session of an unknown ticket":     {func(s *Store) error { return s.AddSession(ctx, unknownTicket) }, errBrokenReference},
 		"session of an unknown instance":   {func(s *Store) error { return s.AddSession(ctx, newSession("x", "x")) }, errBrokenReference},
 		"foreground session leaves":        {func(s *Store) error { return s.UpdateSession(ctx, leaving) }, errBrokenReference},
-		"remove a foreground session":      {func(s *Store) error { return s.RemoveSession(ctx, tiedID) }, model.ErrInUse},
+		"remove a foreground session":      {func(s *Store) error { return s.RemoveSession(ctx, linkedID) }, model.ErrInUse},
 		"remove a ticket with a session":   {func(s *Store) error { return s.RemoveTicket(ctx, ticketID) }, model.ErrInUse},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -347,9 +347,9 @@ func TestBrokenReferenceIsAnErrorAndWritesNothing(t *testing.T) {
 			store := newSharedStore(t)
 			require.ErrorIs(t, store.Update(ctx, func() error { return test.write(store) }), errBrokenReference)
 			require.ErrorIs(t, test.write(store), test.want, "a write outside Update is checked at once")
-			instance, sessions, err := instanceWithSessions(ctx, store, tiedInstance)
+			instance, sessions, err := instanceWithSessions(ctx, store, linkedInstance)
 			require.NoError(t, err)
-			require.Equal(t, model.Instance{ID: tiedInstance, ForegroundSessionID: tiedID}, instance)
+			require.Equal(t, model.Instance{ID: linkedInstance, ForegroundSessionID: linkedID}, instance)
 			require.Len(t, sessions, 2)
 			_, err = store.TicketByID(ctx, ticketID)
 			require.NoError(t, err)
@@ -361,18 +361,18 @@ func TestBrokenReferenceIsAnErrorAndWritesNothing(t *testing.T) {
 func TestAddOfAStoredIDKeepsTheStoredSession(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	for name, instanceID := range map[string]model.InstanceID{"same instance": tiedInstance, "new instance": "i-new"} {
+	for name, instanceID := range map[string]model.InstanceID{"same instance": linkedInstance, "new instance": "i-new"} {
 		store := newSharedStore(t)
-		before, err := store.SessionByID(ctx, tiedID)
+		before, err := store.SessionByID(ctx, linkedID)
 		require.NoError(t, err, name)
 		err = store.Update(ctx, func() error {
-			if instanceID != tiedInstance {
-				require.NoError(t, store.AddInstance(ctx, model.Instance{ID: instanceID, ForegroundSessionID: tiedID}))
+			if instanceID != linkedInstance {
+				require.NoError(t, store.AddInstance(ctx, model.Instance{ID: instanceID, ForegroundSessionID: linkedID}))
 			}
-			return store.AddSession(ctx, newSession(tiedID, instanceID))
+			return store.AddSession(ctx, newSession(linkedID, instanceID))
 		})
 		require.ErrorIs(t, err, model.ErrAlreadyExists, name)
-		after, err := store.SessionByID(ctx, tiedID)
+		after, err := store.SessionByID(ctx, linkedID)
 		require.NoError(t, err, name)
 		require.Equal(t, before, after, name)
 	}
@@ -386,9 +386,9 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 		want  error
 	}{
 		"add a stored ticket":           {func(s *Store) error { return s.AddTicket(ctx, model.Ticket{ID: ticketID}) }, model.ErrAlreadyExists},
-		"add a stored instance":         {func(s *Store) error { return s.AddInstance(ctx, model.Instance{ID: tiedInstance}) }, model.ErrAlreadyExists},
-		"add a stored session":          {func(s *Store) error { return s.AddSession(ctx, newSession(tiedID, tiedInstance)) }, model.ErrAlreadyExists},
-		"add a stored session, stopped": {func(s *Store) error { return s.AddSession(ctx, newSession(tiedID, "")) }, model.ErrAlreadyExists},
+		"add a stored instance":         {func(s *Store) error { return s.AddInstance(ctx, model.Instance{ID: linkedInstance}) }, model.ErrAlreadyExists},
+		"add a stored session":          {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, linkedInstance)) }, model.ErrAlreadyExists},
+		"add a stored session, stopped": {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, "")) }, model.ErrAlreadyExists},
 		"update an unknown ticket":      {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
 		"remove an unknown ticket":      {func(s *Store) error { return s.RemoveTicket(ctx, "PROJ-9") }, model.ErrNotFound},
 		"invalid ticket":                {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: ticketID, Kind: "x"}) }, model.ErrUnknownTicketKind},
@@ -396,10 +396,10 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 		"update an unknown instance":    {func(s *Store) error { return s.UpdateInstance(ctx, model.Instance{ID: "x"}) }, model.ErrNotFound},
 		"remove an unknown instance":    {func(s *Store) error { return s.RemoveInstance(ctx, "x") }, model.ErrNotFound},
 		"invalid instance":              {func(s *Store) error { return s.UpdateInstance(ctx, model.Instance{}) }, model.ErrMissingInput},
-		"update an unknown session":     {func(s *Store) error { return s.UpdateSession(ctx, newSession("x", tiedInstance)) }, model.ErrNotFound},
+		"update an unknown session":     {func(s *Store) error { return s.UpdateSession(ctx, newSession("x", linkedInstance)) }, model.ErrNotFound},
 		"remove an unknown session":     {func(s *Store) error { return s.RemoveSession(ctx, "x") }, model.ErrNotFound},
 		"tail of an unknown session":    {func(s *Store) error { return s.UpdateTranscriptTail(ctx, "x", nil) }, model.ErrNotFound},
-		"invalid session":               {func(s *Store) error { return s.UpdateSession(ctx, model.Session{ID: tiedID}) }, model.ErrInvalidSession},
+		"invalid session":               {func(s *Store) error { return s.UpdateSession(ctx, model.Session{ID: linkedID}) }, model.ErrInvalidSession},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -412,9 +412,9 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 			summaries, err := store.TicketSummaries(ctx)
 			require.NoError(t, err)
 			require.Len(t, summaries, 2, "a failed write does not end the Update")
-			instance, sessions, err := instanceWithSessions(ctx, store, tiedInstance)
+			instance, sessions, err := instanceWithSessions(ctx, store, linkedInstance)
 			require.NoError(t, err)
-			require.Equal(t, model.Instance{ID: tiedInstance, ForegroundSessionID: tiedID}, instance)
+			require.Equal(t, model.Instance{ID: linkedInstance, ForegroundSessionID: linkedID}, instance)
 			require.Len(t, sessions, 2)
 		})
 	}
@@ -424,27 +424,27 @@ func TestInstanceStaysWithoutASession(t *testing.T) {
 	t.Parallel()
 	store := newSharedStore(t)
 	ctx := context.Background()
-	want := model.Instance{ID: tiedInstance, LogOffset: 7}
+	want := model.Instance{ID: linkedInstance, LogOffset: 7}
 	require.NoError(t, store.UpdateInstance(ctx, want))
-	require.NoError(t, store.RemoveSession(ctx, tiedID))
+	require.NoError(t, store.RemoveSession(ctx, linkedID))
 	require.NoError(t, store.UpdateSession(ctx, newSession(freeID, "")))
-	instance, sessions, err := instanceWithSessions(ctx, store, tiedInstance)
+	instance, sessions, err := instanceWithSessions(ctx, store, linkedInstance)
 	require.NoError(t, err)
 	require.Equal(t, want, instance)
 	require.Empty(t, sessions)
-	require.NoError(t, store.RemoveInstance(ctx, tiedInstance))
+	require.NoError(t, store.RemoveInstance(ctx, linkedInstance))
 }
 
 func TestLookupOfAnUnknownIDIsNotFound(t *testing.T) {
 	t.Parallel()
 	store := newStore(t, t.TempDir())
 	ctx := context.Background()
-	require.NoError(t, store.AddInstance(ctx, model.Instance{ID: tiedInstance}))
+	require.NoError(t, store.AddInstance(ctx, model.Instance{ID: linkedInstance}))
 	for name, read := range map[string]func() error{
 		"session":       func() error { _, err := store.SessionByID(ctx, "x"); return err },
 		"instance":      func() error { _, err := store.InstanceByID(ctx, "x"); return err },
 		"foreground":    func() error { _, err := store.ForegroundSession(ctx, "x"); return err },
-		"no foreground": func() error { _, err := store.ForegroundSession(ctx, tiedInstance); return err },
+		"no foreground": func() error { _, err := store.ForegroundSession(ctx, linkedInstance); return err },
 		"ticket":        func() error { _, err := store.TicketByID(ctx, "x"); return err },
 		"ticket's":      func() error { _, _, err := store.TicketWithSessions(ctx, "x"); return err },
 		"tail":          func() error { _, err := store.TranscriptTail(ctx, "x"); return err },
@@ -549,7 +549,7 @@ func TestBadRowIsAnErrorOnlyForItsOwnRead(t *testing.T) {
 			_, err := store.SessionByID(ctx, freeID)
 			require.ErrorContains(t, err, string(freeID))
 			require.ErrorContains(t, err, store.path)
-			_, err = store.SessionByID(ctx, tiedID)
+			_, err = store.SessionByID(ctx, linkedID)
 			require.NoError(t, err)
 		})
 	}
@@ -571,7 +571,7 @@ func TestUpdateWithoutAWriteWritesNothing(t *testing.T) {
 	before := version()
 	require.NoError(t, store.Update(ctx, func() error { return nil }))
 	require.Equal(t, before, version())
-	session := newSession(freeID, tiedInstance)
+	session := newSession(freeID, linkedInstance)
 	session.MarkSeen(startTime.Add(time.Hour))
 	require.NoError(t, store.UpdateSession(ctx, session))
 	require.NotEqual(t, before, version())
@@ -591,7 +591,7 @@ func TestStoresOfOneDirectoryDoNotLoseAChange(t *testing.T) {
 			defer func() { _ = clone.Close() }()
 			for range updatesPerUser {
 				errs <- clone.Update(ctx, func() error {
-					instance, _, err := instanceWithSessions(ctx, clone, tiedInstance)
+					instance, _, err := instanceWithSessions(ctx, clone, linkedInstance)
 					if err != nil {
 						return err
 					}
@@ -609,7 +609,7 @@ func TestStoresOfOneDirectoryDoNotLoseAChange(t *testing.T) {
 	for err := range errs {
 		require.NoError(t, err)
 	}
-	instance, _, err := instanceWithSessions(ctx, store, tiedInstance)
+	instance, _, err := instanceWithSessions(ctx, store, linkedInstance)
 	require.NoError(t, err)
 	require.Equal(t, model.LogOffset(users*updatesPerUser), instance.LogOffset)
 }
@@ -638,7 +638,7 @@ func TestStoreStaysUsableAfterAContextThatEndsAtAnyMoment(t *testing.T) {
 	store := newSharedStore(t)
 	for i := range 200 {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i)*2*time.Microsecond)
-		_, _ = store.SessionByID(ctx, tiedID)
+		_, _ = store.SessionByID(ctx, linkedID)
 		_ = store.UpdateTicket(ctx, model.Ticket{ID: ticketID, Title: "single"})
 		_ = store.Update(ctx, func() error { return store.UpdateTicket(ctx, model.Ticket{ID: ticketID, Title: "inside"}) })
 		cancel()
@@ -650,12 +650,12 @@ func TestWritesOfAnUpdateCanStandInAnyOrder(t *testing.T) {
 	t.Parallel()
 	store := newSharedStore(t)
 	ctx := context.Background()
-	stopped := newSession(tiedID, "")
+	stopped := newSession(linkedID, "")
 	stopped.TicketID = "PROJ-2"
 	const newInstance = model.InstanceID("i-new")
 	require.NoError(t, store.Update(ctx, func() error {
 		return errors.Join(
-			store.RemoveInstance(ctx, tiedInstance),
+			store.RemoveInstance(ctx, linkedInstance),
 			store.RemoveTicket(ctx, ticketID),
 			store.UpdateSession(ctx, stopped),
 			store.AddInstance(ctx, model.Instance{ID: newInstance, ForegroundSessionID: freeID}),
@@ -663,11 +663,11 @@ func TestWritesOfAnUpdateCanStandInAnyOrder(t *testing.T) {
 			store.AddTicket(ctx, model.Ticket{ID: "PROJ-2"}),
 		)
 	}))
-	read, err := store.SessionByID(ctx, tiedID)
+	read, err := store.SessionByID(ctx, linkedID)
 	require.NoError(t, err)
 	require.Equal(t, stopped, read)
 	require.ErrorIs(t, store.RemoveTicket(ctx, "PROJ-2"), model.ErrInUse, "the next write is checked at once")
-	require.NoError(t, store.UpdateSession(ctx, newSession(tiedID, "")))
+	require.NoError(t, store.UpdateSession(ctx, newSession(linkedID, "")))
 	require.NoError(t, store.RemoveTicket(ctx, "PROJ-2"))
 }
 
@@ -694,7 +694,7 @@ func TestCreateKeepsAnExistingDatabase(t *testing.T) {
 	store := newSharedStore(t)
 	require.FileExists(t, store.path+"-wal")
 	require.ErrorIs(t, create(context.Background(), filepath.Dir(store.path)), fs.ErrExist)
-	_, err := store.SessionByID(context.Background(), tiedID)
+	_, err := store.SessionByID(context.Background(), linkedID)
 	require.NoError(t, err)
 	requireNoPrivateDirectory(t, filepath.Dir(store.path))
 }

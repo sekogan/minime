@@ -24,10 +24,13 @@
 //     first. Each message has "role", "user" or "assistant", and "text".
 //     The text of all messages is at most 4 KiB of UTF-8. The oldest
 //     message can miss its start.
-//   - "ticket" has "ticket", "title" and "type" as Jira names them.
-//     It has "priority" if Jira gave a priority with a mapping. It is
-//     one of "minor", "major", "critical" and "blocker".
-//   - "untie" has no other fields. It frees the session of its ticket.
+//   - "link-ticket" links the session to a ticket. It has "ticket",
+//     "title" and "type" as Jira names them. It has "priority" if Jira
+//     gave a priority with a mapping. It is one of "minor", "major",
+//     "critical" and "blocker". An old line has the event "ticket"
+//     instead.
+//   - "unlink-ticket" has no other fields. It unlinks the session from
+//     its ticket. An old line has the event "untie" instead.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
 //     "blocker". It sets the priority of the session.
 //   - "end" has "name" if set. It has "no-transcript" set to true if
@@ -52,16 +55,18 @@ import (
 )
 
 const (
-	eventStart     = "start"
-	eventWorking   = "working"
-	eventDialog    = "dialog"
-	eventDialogEnd = "dialog-end"
-	eventTurnEnd   = "turn-end"
-	eventTicket    = "ticket"
-	eventUntie     = "untie"
-	eventPriority  = "priority"
-	eventEnd       = "end"
-	lineSeparator  = '\n'
+	eventStart           = "start"
+	eventWorking         = "working"
+	eventDialog          = "dialog"
+	eventDialogEnd       = "dialog-end"
+	eventTurnEnd         = "turn-end"
+	eventLinkTicket      = "link-ticket"
+	oldEventLinkTicket   = "ticket"
+	eventUnlinkTicket    = "unlink-ticket"
+	oldEventUnlinkTicket = "untie"
+	eventPriority        = "priority"
+	eventEnd             = "end"
+	lineSeparator        = '\n'
 )
 
 var (
@@ -144,19 +149,19 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 				encoded.TranscriptTail = append(encoded.TranscriptTail, transcriptMessage(tailMessage))
 			}
 		})
-	case model.TicketTiedEvent:
+	case model.TicketLinkedEvent:
 		if typed.Ticket.ID == model.NoTicket {
 			return line{}, fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
 		}
-		return newLine(typed.EventHeader, eventTicket, func(encoded *line) {
+		return newLine(typed.EventHeader, eventLinkTicket, func(encoded *line) {
 			encoded.Ticket = typed.Ticket.ID
 			encoded.Title = typed.Ticket.Title
 			encoded.Type = typed.Ticket.Type
 			encoded.Kind = typed.Ticket.Kind
 			encoded.Priority = typed.Ticket.Priority
 		})
-	case model.TicketUntiedEvent:
-		return newLine(typed.EventHeader, eventUntie, func(*line) {})
+	case model.TicketUnlinkedEvent:
+		return newLine(typed.EventHeader, eventUnlinkTicket, func(*line) {})
 	case model.PrioritySetEvent:
 		if typed.Priority == model.NoPriority {
 			return line{}, fmt.Errorf("%w: priority", model.ErrMissingInput)
@@ -244,7 +249,7 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			IsWaiting:      isWaiting,
 			TranscriptTail: transcriptTail,
 		}, nil
-	case eventTicket:
+	case eventLinkTicket, oldEventLinkTicket:
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
 		}
@@ -256,9 +261,9 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
 		ticket := model.Ticket{ID: decoded.Ticket, Title: decoded.Title, Type: decoded.Type, Kind: kind, Priority: decoded.Priority}
-		return model.TicketTiedEvent{EventHeader: header, Ticket: ticket}, nil
-	case eventUntie:
-		return model.TicketUntiedEvent{EventHeader: header}, nil
+		return model.TicketLinkedEvent{EventHeader: header, Ticket: ticket}, nil
+	case eventUnlinkTicket, oldEventUnlinkTicket:
+		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:
 		if decoded.Priority == model.NoPriority {
 			return nil, fmt.Errorf("%w: no priority in a %q line", errBadLine, decoded.Event)

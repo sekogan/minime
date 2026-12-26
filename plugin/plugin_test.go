@@ -143,8 +143,8 @@ func TestManifestNamesThePluginAfterTheCommand(t *testing.T) {
 func TestEachSkillRunsItsSessionCommand(t *testing.T) {
 	t.Parallel()
 	skills := map[string]string{
-		"link-ticket":   " session tie $ARGUMENTS\n",
-		"unlink-ticket": " session untie\n",
+		"link-ticket":   " session link-ticket $ARGUMENTS\n",
+		"unlink-ticket": " session unlink-ticket\n",
 		"set-priority":  " session priority $ARGUMENTS\n",
 	}
 	for name, command := range skills {

@@ -41,8 +41,8 @@ func oneEventOfEachType() []model.SessionEvent {
 			{Role: model.MessageRoleUser, Text: "fix it\nnow"},
 			{Role: model.MessageRoleAssistant, Text: "Done."},
 		}},
-		model.TicketTiedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
-		model.TicketUntiedEvent{EventHeader: header(7)},
+		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
+		model.TicketUnlinkedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
 	}
@@ -110,7 +110,7 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 		"no session": model.SessionEndedEvent{EventHeader: model.EventHeader{Time: at(1)}},
 		"no source":  model.SessionStartedEvent{EventHeader: header(1)},
 		"no tool":    model.DialogOpenedEvent{EventHeader: header(1)},
-		"no ticket":  model.TicketTiedEvent{EventHeader: header(1)},
+		"no ticket":  model.TicketLinkedEvent{EventHeader: header(1)},
 	} {
 		_, err := encodeLine(event)
 		require.ErrorIs(t, err, model.ErrMissingInput, name)
@@ -120,26 +120,26 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 	t.Parallel()
 	for name, text := range map[string]string{
-		"empty":             ``,
-		"not JSON":          `start`,
-		"two objects":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end"}{}`,
-		"no time":           `{"session":"s","event":"end"}`,
-		"no session":        `{"time":"2026-12-10T10:31:07Z","event":"end"}`,
-		"no event":          `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
-		"unknown event":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
-		"unknown field":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
-		"start, no source":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
-		"dialog, no tool":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog"}`,
-		"turn-end, no flag": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
-		"turn-end, no text": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waiting":false}`,
-		"turn-end, both":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":true,"waits-for":["command"]}`,
-		"turn-end, odd old": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":"command"}`,
-		"turn-end, odd new": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":"yes"}`,
-		"tail, odd role":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
-		"tail, odd field":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
-		"ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","title":"t","type":"Bug"}`,
-		"ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","kind":"chore"}`,
-		"ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","priority":"urgent"}`,
+		"empty":                  ``,
+		"not JSON":               `start`,
+		"two objects":            `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end"}{}`,
+		"no time":                `{"session":"s","event":"end"}`,
+		"no session":             `{"time":"2026-12-10T10:31:07Z","event":"end"}`,
+		"no event":               `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
+		"unknown event":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
+		"unknown field":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
+		"start, no source":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
+		"dialog, no tool":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog"}`,
+		"turn-end, no flag":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"done"}`,
+		"turn-end, no text":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","waiting":false}`,
+		"turn-end, both":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":true,"waits-for":["command"]}`,
+		"turn-end, odd old":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waits-for":"command"}`,
+		"turn-end, odd new":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":"yes"}`,
+		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"","waiting":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
+		"link-ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","title":"t","type":"Bug"}`,
+		"link-ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","kind":"chore"}`,
+		"link-ticket, odd level": `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","priority":"urgent"}`,
 	} {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)
@@ -173,11 +173,21 @@ func TestTurnEndLineHasOnlyTheNewFlag(t *testing.T) {
 	require.NotContains(t, string(text), "waits-for")
 }
 
-func TestTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
+func TestOldEventNamesLinkAndUnlinkATicket(t *testing.T) {
 	t.Parallel()
-	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
+	linked, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
 	require.NoError(t, err)
-	require.Equal(t, model.TicketKindOther, decoded.(model.TicketTiedEvent).Ticket.Kind)
+	require.Equal(t, model.TicketID("PROJ-1"), linked.(model.TicketLinkedEvent).Ticket.ID)
+	unlinked, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"untie"}`))
+	require.NoError(t, err)
+	require.IsType(t, model.TicketUnlinkedEvent{}, unlinked)
+}
+
+func TestLinkTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {
+	t.Parallel()
+	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
+	require.NoError(t, err)
+	require.Equal(t, model.TicketKindOther, decoded.(model.TicketLinkedEvent).Ticket.Kind)
 }
 
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {

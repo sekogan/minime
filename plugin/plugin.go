@@ -7,9 +7,9 @@
 //   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
 //     with the bridge directory inside the container.
 //   - "skills/link-ticket/SKILL.md", the skill "/mm:link-ticket". It runs
-//     "mm session tie" with the ticket ID that the user typed.
+//     "mm session link-ticket" with the ticket ID that the user typed.
 //   - "skills/unlink-ticket/SKILL.md", the skill "/mm:unlink-ticket". It runs
-//     "mm session untie".
+//     "mm session unlink-ticket".
 //   - "skills/set-priority/SKILL.md", the skill "/mm:set-priority". It runs
 //     "mm session priority" with the priority that the user typed.
 package plugin

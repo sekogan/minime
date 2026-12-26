@@ -94,15 +94,15 @@ type TurnEndedEvent struct {
 	TranscriptTail []TranscriptMessage
 }
 
-// TicketTiedEvent says that the session got tied to a ticket. It carries
+// TicketLinkedEvent says that the session got linked to a ticket. It carries
 // the ticket as Jira described it.
-type TicketTiedEvent struct {
+type TicketLinkedEvent struct {
 	EventHeader
 	Ticket Ticket
 }
 
-// TicketUntiedEvent says that the session got free of its ticket.
-type TicketUntiedEvent struct {
+// TicketUnlinkedEvent says that the session got unlinked from its ticket.
+type TicketUnlinkedEvent struct {
 	EventHeader
 }
 

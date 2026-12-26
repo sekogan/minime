@@ -11,7 +11,7 @@ Its goals are:
 
 minime runs and tracks many agent sessions for one user. Its command is "mm".
 Each session runs in its own tmux window and in its own curb container.
-A session can be tied to a Jira ticket.
+A session can be linked to a Jira ticket.
 
 ## Requirements
 
@@ -144,10 +144,10 @@ A session can be tied to a Jira ticket.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.
-- Inside a session, "/mm:link-ticket PROJ-1234" ties the session to
-  the ticket.
-- Inside a session, "/mm:unlink-ticket" unties the session from its
-  ticket.
+- Inside a session, "/mm:link-ticket PROJ-1234" links the session
+  to the ticket.
+- Inside a session, "/mm:unlink-ticket" unlinks the session
+  from its ticket.
 
 ## Watchers
 

@@ -17,4 +17,4 @@ Otherwise run this command with the Bash tool:
 
 Tell the user the result in one line. If the command fails, show its error message. Do not try another value.
 
-Then tell the user one fact. For a session tied to a ticket with a priority, the ticket priority wins.
+Then tell the user one fact. For a session linked to a ticket with a priority, the ticket priority wins.

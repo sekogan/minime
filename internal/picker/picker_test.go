@@ -745,8 +745,8 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task", Kind: model.TicketKindTask}
-	tied := session("tied", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	linked := session("linked", ticket.ID, model.StateStopped, time.Hour, false)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
 	fresh := model.Ticket{ID: ticket.ID, Title: "Add export to JSON", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityCritical}
 	f.tickets.known[ticket.ID] = fresh
 
@@ -755,7 +755,7 @@ func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
 	stored, ok := f.store.tickets[ticket.ID]
 	require.True(t, ok)
 	require.Equal(t, fresh, stored)
-	require.Equal(t, ticket.ID, f.session(t, tied.ID).TicketID)
+	require.Equal(t, ticket.ID, f.session(t, linked.ID).TicketID)
 	require.Len(t, f.laterRuns(), 3)
 	require.Equal(t, ticketList(ticket.ID, TicketsView), f.laterRuns()[2].menu)
 	require.Equal(t, ticketHeader(fresh), f.laterRuns()[2].header, "the header shows the new data")

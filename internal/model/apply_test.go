@@ -267,7 +267,7 @@ func TestStartedOrResumedSessionIsRead(t *testing.T) {
 	require.False(t, requireSession(t, m, sessionA).IsUnread())
 }
 
-func TestClearInheritsTheTieOfThePreviousSession(t *testing.T) {
+func TestClearInheritsTheTicketLinkOfThePreviousSession(t *testing.T) {
 	t.Parallel()
 	for _, ticketID := range []TicketID{ticketA, NoTicket} {
 		t.Run("ticket "+string(ticketID), func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestEventsAfterAForkChangeOnlyTheNewSession(t *testing.T) {
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceFork})
 	previous := requireSession(t, m, sessionA)
 	apply(t, m, instanceA, WorkStartedEvent{EventHeader: header(sessionB, 2), PromptHead: "try another way"})
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 3), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 3), Ticket: Ticket{ID: ticketB}})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
 
 	fork := requireSession(t, m, sessionB)
@@ -348,7 +348,7 @@ func TestResumeAfterAForkGoesBackToTheOldSession(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceFork})
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 2), Ticket: Ticket{ID: ticketB}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 2), Ticket: Ticket{ID: ticketB}})
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 3), Source: StartSourceResume})
 
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
@@ -380,7 +380,7 @@ func TestForkOfAKnownSessionKeepsItsOwnData(t *testing.T) {
 	}
 }
 
-func TestResumeOfAKnownSessionKeepsItsOwnTie(t *testing.T) {
+func TestResumeOfAKnownSessionKeepsItsOwnTicketLink(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
 	require.NoError(t, m.AddTicket(Ticket{ID: ticketB}))
@@ -433,8 +433,8 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		WorkStartedEvent{EventHeader: header(sessionA, 3), PromptHead: "x"},
 		DialogOpenedEvent{EventHeader: header(sessionA, 3)},
 		TurnEndedEvent{EventHeader: header(sessionA, 3), ResponseTail: "?"},
-		TicketTiedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
-		TicketUntiedEvent{EventHeader: header(sessionA, 3)},
+		TicketLinkedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketB}},
+		TicketUnlinkedEvent{EventHeader: header(sessionA, 3)},
 		PrioritySetEvent{EventHeader: header(sessionA, 3), Priority: PriorityBlocker},
 		SessionEndedEvent{EventHeader: header(sessionA, 3)},
 		SessionStartedEvent{EventHeader: header(sessionC, 3), Source: StartSourceClear},
@@ -514,24 +514,24 @@ func TestStartOfTheCurrentSessionChangesOnlyTheNameForAnySource(t *testing.T) {
 	}
 }
 
-func TestTieAddsAnUnknownTicket(t *testing.T) {
+func TestLinkAddsAnUnknownTicket(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	tied := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: tied})
+	linked := Ticket{ID: ticketA, Title: "fix it", Type: "Bug"}
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: linked})
 	ticket, found := m.Ticket(ticketA)
 	require.True(t, found)
-	require.Equal(t, tied, ticket)
+	require.Equal(t, linked, ticket)
 	require.Equal(t, ticketA, requireSession(t, m, sessionA).TicketID)
 	require.Empty(t, m.sessionsWhere(Session.IsFree))
 }
 
-func TestTieToAKnownTicketUpdatesItsData(t *testing.T) {
+func TestLinkToAKnownTicketUpdatesItsData(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "first"}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "first"}})
 	second := Ticket{ID: ticketB, Title: "second", Type: "Task", Kind: TicketKindTask, Priority: PriorityCritical}
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionA, 2), Ticket: second})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), Ticket: second})
 	ticket, _ := m.Ticket(ticketB)
 	require.Equal(t, second, ticket)
 	require.Equal(t, ticketB, requireSession(t, m, sessionA).TicketID)
@@ -558,17 +558,17 @@ func TestApplyRejectsAPriorityEventWithoutAKnownPriority(t *testing.T) {
 	}
 }
 
-func TestUntieFreesTheSessionAndKeepsTheTicket(t *testing.T) {
+func TestUnlinkFreesTheSessionAndKeepsTheTicket(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
-	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionA, 1)})
 	require.True(t, requireSession(t, m, sessionA).IsFree())
 	_, found := m.Ticket(ticketA)
 	require.True(t, found)
 	require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
 	requireInvariants(t, m)
 
-	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionA, 2)})
+	apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionA, 2)})
 	require.True(t, requireSession(t, m, sessionA).IsFree())
 }
 
@@ -581,7 +581,7 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 	}{
 		"no event":         {instanceID: instanceA, want: ErrInvalidEvent},
 		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
-		"tie without ID":   {instanceID: instanceA, event: TicketTiedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
+		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"pointer to event": {instanceID: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {

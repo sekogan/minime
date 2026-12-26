@@ -63,16 +63,16 @@ var commandTable = []command{
 	},
 	{
 		topic:     "session",
-		word:      "tie",
+		word:      "link-ticket",
 		arguments: "TICKET",
-		summary:   "Tie the current session to a Jira ticket. Works inside the container of an instance.",
-		run:       runSessionTie,
+		summary:   "Link the current session to a Jira ticket. Works inside the container of an instance.",
+		run:       runSessionLinkTicket,
 	},
 	{
 		topic:   "session",
-		word:    "untie",
-		summary: "Free the current session of its ticket. Works inside the container of an instance.",
-		run:     runSessionUntie,
+		word:    "unlink-ticket",
+		summary: "Unlink the current session from its ticket. Works inside the container of an instance.",
+		run:     runSessionUnlinkTicket,
 	},
 	{
 		topic:     "session",

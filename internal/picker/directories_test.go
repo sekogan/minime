@@ -113,15 +113,15 @@ func TestDirectoriesOfTheTicketComeFirst(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
 		inDirectory(session("free", model.NoTicket, model.StateReady, time.Minute, false), "/free"),
-		inDirectory(session("tied-old", ticket.ID, model.StateStopped, 3*time.Hour, false), "/tied-old"),
-		inDirectory(session("tied-new", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied-new"),
-		inDirectory(session("shared", model.NoTicket, model.StateReady, 2*time.Minute, false), "/tied-old"),
+		inDirectory(session("linked-old", ticket.ID, model.StateStopped, 3*time.Hour, false), "/linked-old"),
+		inDirectory(session("linked-new", ticket.ID, model.StateStopped, 2*time.Hour, false), "/linked-new"),
+		inDirectory(session("shared", model.NoTicket, model.StateReady, 2*time.Minute, false), "/linked-old"),
 	})
 
 	_, rows := printDirectories(t, f, RecentDirectories, ticket.ID)
-	require.Equal(t, []string{"/tied-old", "/tied-new", "/free"}, directoryPaths(t, rows))
+	require.Equal(t, []string{"/linked-old", "/linked-new", "/free"}, directoryPaths(t, rows))
 	_, rows = printDirectories(t, f, RecentDirectories, model.NoTicket)
-	require.Equal(t, []string{"/free", "/tied-old", "/tied-new"}, directoryPaths(t, rows))
+	require.Equal(t, []string{"/free", "/linked-old", "/linked-new"}, directoryPaths(t, rows))
 }
 
 func TestRecentDirectoriesWithoutSessionsHoldOnlyTheHeader(t *testing.T) {
@@ -198,11 +198,11 @@ func TestDirectoriesOfTheTicketSessionsComeFirst(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
 		inDirectory(session("free", model.NoTicket, model.StateReady, time.Minute, false), "/free"),
-		inDirectory(session("tied", ticket.ID, model.StateStopped, 2*time.Hour, false), "/tied"),
+		inDirectory(session("linked", ticket.ID, model.StateStopped, 2*time.Hour, false), "/linked"),
 	})
 
 	_, rows := printDirectories(t, f, RecentDirectories, ticket.ID)
-	require.Equal(t, []string{"/tied", "/free"}, directoryPaths(t, rows))
+	require.Equal(t, []string{"/linked", "/free"}, directoryPaths(t, rows))
 	_, rows = printDirectories(t, f, RecentDirectories, model.NoTicket)
-	require.Equal(t, []string{"/free", "/tied"}, directoryPaths(t, rows), "the free flow puts the latest activity first")
+	require.Equal(t, []string{"/free", "/linked"}, directoryPaths(t, rows), "the free flow puts the latest activity first")
 }

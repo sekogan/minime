@@ -118,9 +118,9 @@ func checkEvent(event SessionEvent) error {
 		return fmt.Errorf("%w: session ID", ErrMissingInput)
 	}
 	switch typed := event.(type) {
-	case SessionStartedEvent, WorkStartedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUntiedEvent, SessionEndedEvent:
+	case SessionStartedEvent, WorkStartedEvent, DialogOpenedEvent, DialogClosedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
 		return nil
-	case TicketTiedEvent:
+	case TicketLinkedEvent:
 		return typed.Ticket.Validate()
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
@@ -145,10 +145,10 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 		}
 	case TurnEndedEvent:
 		changes.TranscriptTails = map[SessionID][]TranscriptMessage{session.ID: slices.Clone(typed.TranscriptTail)}
-	case TicketTiedEvent:
+	case TicketLinkedEvent:
 		session.TicketID = typed.Ticket.ID
 		changes.Ticket = &typed.Ticket
-	case TicketUntiedEvent:
+	case TicketUnlinkedEvent:
 		session.TicketID = NoTicket
 	case PrioritySetEvent:
 		session.Priority = typed.Priority
@@ -169,7 +169,7 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 
 // returningSession returns the session that the event names if it is not
 // live. The session has the state before the event. A session that reports
-// a tie or a priority is in a turn.
+// a ticket link or a priority is in a turn.
 func returningSession(instanceID InstanceID, event SessionEvent, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
 	header := event.header()
 	session, err := sessionByID(header.SessionID)

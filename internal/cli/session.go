@@ -32,7 +32,7 @@ func readSessionID(lookupEnv func(string) (string, bool)) (model.SessionID, erro
 	return model.SessionID(id), nil
 }
 
-func runSessionTie(ctx context.Context, args []string) error {
+func runSessionLinkTicket(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one ticket ID, got %q", errWrongArgumentCount, args)
 	}
@@ -40,12 +40,12 @@ func runSessionTie(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return tieSession(ctx, os.Stdout, sessionID, launch.ContainerBridgeDir, launch.ContainerJiraTokenPath, http.DefaultTransport, args[0], time.Now())
+	return linkTicket(ctx, os.Stdout, sessionID, launch.ContainerBridgeDir, launch.ContainerJiraTokenPath, http.DefaultTransport, args[0], time.Now())
 }
 
-// tieSession checks the ticket in Jira and appends the "ticket" line of
+// linkTicket checks the ticket in Jira and appends the "link-ticket" line of
 // the session to the log. A failed check appends nothing.
-func tieSession(ctx context.Context, stdout io.Writer, sessionID model.SessionID, bridgeDir, tokenPath string, transport http.RoundTripper, typedID string, now time.Time) error {
+func linkTicket(ctx context.Context, stdout io.Writer, sessionID model.SessionID, bridgeDir, tokenPath string, transport http.RoundTripper, typedID string, now time.Time) error {
 	id := model.TicketID(strings.ToUpper(strings.TrimSpace(typedID)))
 	if id == model.NoTicket {
 		return fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
@@ -71,15 +71,15 @@ func tieSession(ctx context.Context, stdout io.Writer, sessionID model.SessionID
 	if err != nil {
 		return err
 	}
-	err = reporter.Tie(sessionID, ticket, now)
+	err = reporter.LinkTicket(sessionID, ticket, now)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The session is tied to %s now. Its title is %q.\n", ticket.ID, ticket.Title)
+	_, err = fmt.Fprintf(stdout, "The session is linked to %s now. Its title is %q.\n", ticket.ID, ticket.Title)
 	return err
 }
 
-func runSessionUntie(_ context.Context, args []string) error {
+func runSessionUnlinkTicket(_ context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
 	}
@@ -87,12 +87,12 @@ func runSessionUntie(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return untieSession(os.Stdout, sessionID, launch.ContainerBridgeDir, time.Now())
+	return unlinkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, time.Now())
 }
 
-func untieSession(stdout io.Writer, sessionID model.SessionID, bridgeDir string, now time.Time) error {
+func unlinkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, now time.Time) error {
 	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
-	err := reporter.Untie(sessionID, now)
+	err := reporter.UnlinkTicket(sessionID, now)
 	if err != nil {
 		return err
 	}

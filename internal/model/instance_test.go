@@ -58,14 +58,14 @@ func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
 	foreground := requireSession(t, m, sessionA)
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceResume, SessionName: "a name"})
 	apply(t, m, instanceA, DialogOpenedEvent{EventHeader: header(sessionB, 2)})
-	apply(t, m, instanceA, TicketUntiedEvent{EventHeader: header(sessionB, 3)})
+	apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionB, 3)})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
 	background := requireSession(t, m, sessionB)
 	require.Equal(t, "a name", background.Name)
 	require.Equal(t, StateAsking, background.State)
 	require.True(t, background.IsFree())
 	require.Equal(t, PriorityMinor, background.Priority)
-	apply(t, m, instanceA, TicketTiedEvent{EventHeader: header(sessionB, 5), Ticket: Ticket{ID: ticketA}})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionB, 5), Ticket: Ticket{ID: ticketA}})
 	require.Equal(t, ticketA, requireSession(t, m, sessionB).TicketID)
 	require.Equal(t, foreground, requireSession(t, m, sessionA))
 	require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
@@ -105,9 +105,9 @@ func newInstanceWithoutAForegroundSession(t *testing.T) *memory {
 	t.Helper()
 	other := newSession(sessionB, instanceA)
 	other.WorkDir, other.State = "/work/other", StateWorking
-	tied := newSession(sessionA, instanceA)
-	tied.TicketID, tied.Priority = ticketA, PriorityMajor
-	m, err := newMemory([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA}}, []Session{other, tied})
+	linked := newSession(sessionA, instanceA)
+	linked.TicketID, linked.Priority = ticketA, PriorityMajor
+	m, err := newMemory([]Ticket{{ID: ticketA}}, []Instance{{ID: instanceA}}, []Session{other, linked})
 	require.NoError(t, err)
 	return m
 }
@@ -327,7 +327,7 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 		"dialog":   {last: DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: StateAsking, wantUnread: true},
 		"question": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Shall I go on?"}, want: StateAsking, wantUnread: true},
 		"turn end": {last: TurnEndedEvent{EventHeader: header(sessionA, 1), ResponseTail: "Done."}, want: StateReady, wantUnread: true},
-		"tie":      {last: TicketTiedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA}}, want: StateWorking},
+		"link":     {last: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA}}, want: StateWorking},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -339,7 +339,7 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 			require.Equal(t, testCase.want, session.State)
 			require.Equal(t, at(1), session.StateSince)
 			require.Equal(t, testCase.wantUnread, session.IsUnread())
-			require.True(t, session.IsFree(), "the tie is not applied again")
+			require.True(t, session.IsFree(), "the ticket link is not applied again")
 			require.Empty(t, m.tails)
 			require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
 		})

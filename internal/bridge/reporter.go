@@ -101,17 +101,17 @@ func (r *Reporter) Report(hook io.Reader, now time.Time) error {
 	return nil
 }
 
-// Tie appends the "ticket" line of the session.
-func (r *Reporter) Tie(sessionID model.SessionID, ticket model.Ticket, now time.Time) error {
-	return r.appendEvent(model.TicketTiedEvent{
+// LinkTicket appends the "link-ticket" line of the session.
+func (r *Reporter) LinkTicket(sessionID model.SessionID, ticket model.Ticket, now time.Time) error {
+	return r.appendEvent(model.TicketLinkedEvent{
 		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
 		Ticket:      ticket,
 	})
 }
 
-// Untie appends the "untie" line of the session.
-func (r *Reporter) Untie(sessionID model.SessionID, now time.Time) error {
-	return r.appendEvent(model.TicketUntiedEvent{
+// UnlinkTicket appends the "unlink-ticket" line of the session.
+func (r *Reporter) UnlinkTicket(sessionID model.SessionID, now time.Time) error {
+	return r.appendEvent(model.TicketUnlinkedEvent{
 		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
 	})
 }

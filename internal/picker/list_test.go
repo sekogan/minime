@@ -66,7 +66,7 @@ func sessionsTableOf(f fixture) table {
 }
 
 func ticketListTableOf(f fixture, ticketID model.TicketID) table {
-	return ticketListTable(f.list.projectNames(f.store.tiedSessions(ticketID)), testWidth)
+	return ticketListTable(f.list.projectNames(f.store.linkedSessions(ticketID)), testWidth)
 }
 
 // printRows returns the rows that WriteRows prints after the header line.
@@ -151,14 +151,14 @@ func orderFixture(t *testing.T) fixture {
 	sessions := []model.Session{
 		session("asking-new", model.NoTicket, model.StateAsking, time.Minute, true),
 		session("unread-ready", model.NoTicket, model.StateReady, 2*time.Minute, true),
-		session("tied-unread", unreadTicket, model.StateReady, 3*time.Minute, true),
+		session("linked-unread", unreadTicket, model.StateReady, 3*time.Minute, true),
 		session("asking-read", unreadTicket, model.StateAsking, 30*time.Minute, false),
 		session("asking-old", model.NoTicket, model.StateAsking, time.Hour, true),
 		session("read-ready", model.NoTicket, model.StateReady, 5*time.Minute, false),
 		session("read-ready-old", model.NoTicket, model.StateReady, 20*time.Minute, false),
 		session("working", model.NoTicket, model.StateWorking, 30*time.Second, false),
 		session("waiting", model.NoTicket, model.StateWaiting, 10*time.Minute, false),
-		session("tied-stopped", stoppedTicket, model.StateStopped, 7*time.Minute, false),
+		session("linked-stopped", stoppedTicket, model.StateStopped, 7*time.Minute, false),
 		session("stopped-old", model.NoTicket, model.StateStopped, 72*time.Hour, false),
 	}
 	return newFixture(t, tickets, sessions)
@@ -169,7 +169,7 @@ var (
 	needsActionRows = []RowID{
 		sessionRowID("asking-new"),
 		sessionRowID("unread-ready"),
-		sessionRowID("tied-unread"),
+		sessionRowID("linked-unread"),
 		sessionRowID("asking-read"),
 		sessionRowID("asking-old"),
 	}
@@ -182,7 +182,7 @@ var (
 		sessionRowID("waiting"),
 	}
 	pastRows = []RowID{
-		sessionRowID("tied-stopped"),
+		sessionRowID("linked-stopped"),
 		sessionRowID("stopped-old"),
 	}
 )
@@ -253,7 +253,7 @@ func TestAskingSessionNeedsActionWhetherReadOrNot(t *testing.T) {
 func TestUnreadReadySessionNeedsAction(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	requireAllBefore(t, rows, []RowID{sessionRowID("unread-ready"), sessionRowID("tied-unread")}, slices.Concat(readyRows, busyRows))
+	requireAllBefore(t, rows, []RowID{sessionRowID("unread-ready"), sessionRowID("linked-unread")}, slices.Concat(readyRows, busyRows))
 }
 
 func TestAskingIsNotRankedAboveReadyInsideNeedsAction(t *testing.T) {
@@ -461,15 +461,15 @@ func TestTicketListSortsByPriorityToo(t *testing.T) {
 	requireOrder(t, rows, sessionRowID("old-blocker"), sessionRowID("new-default"), sessionRowID("new-minor"))
 }
 
-func TestTiedSessionSortsByTheTicketPriority(t *testing.T) {
+func TestLinkedSessionSortsByTheTicketPriority(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Priority: model.PriorityBlocker}
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{
-		withPriority(session("old-tied-minor", ticket.ID, model.StateWorking, time.Hour, false), model.PriorityMinor),
+		withPriority(session("old-linked-minor", ticket.ID, model.StateWorking, time.Hour, false), model.PriorityMinor),
 		withPriority(session("new-free-critical", model.NoTicket, model.StateWorking, time.Minute, false), model.PriorityCritical),
 	})
 	rows := printRows(t, f.list, sessionsMenu)
-	requireOrder(t, rows, sessionRowID("old-tied-minor"), sessionRowID("new-free-critical"))
+	requireOrder(t, rows, sessionRowID("old-linked-minor"), sessionRowID("new-free-critical"))
 }
 
 func TestSessionRowShowsStateTicketNameAgeAndMark(t *testing.T) {
@@ -564,7 +564,7 @@ func TestRowsThatNeedNothingAreQuietAndLiveRowsAreNot(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, sessionsMenu)
-	for _, id := range []RowID{sessionRowID("stopped-old"), sessionRowID("tied-stopped")} {
+	for _, id := range []RowID{sessionRowID("stopped-old"), sessionRowID("linked-stopped")} {
 		text := findRow(t, rows, id).text
 		outside := strings.TrimSpace(textOutside(text, quietColor))
 		require.Equal(t, stateStyles[model.StateStopped].glyph, outside, "%q", text)
@@ -708,10 +708,10 @@ func TestLongTicketIDIsCutAndTheColumnsStayAligned(t *testing.T) {
 	t.Parallel()
 	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: "Long key", Type: "Task"}
 	f := newFixture(t, []model.Ticket{long}, []model.Session{
-		session("tied", long.ID, model.StateReady, time.Minute, false),
+		session("linked", long.ID, model.StateReady, time.Minute, false),
 		session("free", model.NoTicket, model.StateWorking, time.Minute, false),
 	})
-	require.Contains(t, findRow(t, printRows(t, f.list, sessionsMenu), sessionRowID("tied")).text, truncate(string(long.ID), ticketWidth))
+	require.Contains(t, findRow(t, printRows(t, f.list, sessionsMenu), sessionRowID("linked")).text, truncate(string(long.ID), ticketWidth))
 	require.Contains(t, findRow(t, printRows(t, f.list, ticketsMenu), ticketRowID(long.ID)).text, truncate(string(long.ID), ticketWidth))
 	for list, lastHeader := range map[Menu]string{sessionsMenu: nameHeader, ticketsMenu: titleHeader} {
 		lines := tableLines(t, f.list, list, testWidth)
@@ -778,7 +778,7 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 	f := orderFixture(t)
 	rows := printRows(t, f.list, ticketListOf(unreadTicket))
 	require.Equal(t, []RowID{
-		sessionRowID("tied-unread"), sessionRowID("asking-read"),
+		sessionRowID("linked-unread"), sessionRowID("asking-read"),
 		startTicketSessionRowID(unreadTicket), updateTicketRowID(unreadTicket),
 	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
@@ -800,9 +800,9 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
 func TestProjectColumnStandsBeforeTheNameInTheSessionTables(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	tied := session("tied", ticket.ID, model.StateReady, time.Minute, false)
-	tied.WorkDir = "/home/user/src/api/"
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	linked := session("linked", ticket.ID, model.StateReady, time.Minute, false)
+	linked.WorkDir = "/home/user/src/api/"
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
 	for list, shape := range map[Menu]table{
 		sessionsMenu:            sessionsTableOf(f),
 		ticketListOf(ticket.ID): ticketListTableOf(f, ticket.ID),
@@ -812,8 +812,8 @@ func TestProjectColumnStandsBeforeTheNameInTheSessionTables(t *testing.T) {
 		require.Equal(t, projectHeader, columns[len(columns)-2].name, "%v", list)
 		header, rows := printTable(t, f.list, list, testWidth)
 		require.Less(t, strings.Index(header.text, projectHeader), strings.Index(header.text, nameHeader), "%q", header.text)
-		text := withoutColors(findRow(t, rows, sessionRowID(tied.ID)).text)
-		require.Less(t, strings.Index(text, "api"), strings.Index(text, tied.PromptHead), "%q", text)
+		text := withoutColors(findRow(t, rows, sessionRowID(linked.ID)).text)
+		require.Less(t, strings.Index(text, "api"), strings.Index(text, linked.PromptHead), "%q", text)
 	}
 	header, _ := printTable(t, f.list, ticketsMenu, testWidth)
 	require.NotContains(t, header.text, projectHeader, "the tickets view has no project")
@@ -847,11 +847,11 @@ func TestProjectColumnFitsTheLongestNameUpToItsMaximum(t *testing.T) {
 func TestTicketListCountsOnlyTheProjectsOfItsTicket(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	tied := session("tied", ticket.ID, model.StateReady, time.Minute, false)
-	tied.WorkDir = "/home/user/api"
+	linked := session("linked", ticket.ID, model.StateReady, time.Minute, false)
+	linked.WorkDir = "/home/user/api"
 	free := session("free", model.NoTicket, model.StateReady, time.Minute, false)
 	free.WorkDir = "/home/user/abcdefghijklmnopqrstuvwxyz"
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied, free})
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked, free})
 	require.Equal(t, maxProjectWidth, sessionsTableOf(f).columns[1].width)
 	require.Equal(t, utf8.RuneCountInString(projectHeader), ticketListTableOf(f, ticket.ID).columns[0].width)
 	header, _ := printTable(t, f.list, ticketListOf(ticket.ID), testWidth)
@@ -1039,7 +1039,7 @@ func TestEveryStateWordAndKindWordFitsTheStateColumn(t *testing.T) {
 var allPriorities = append([]model.Priority{model.NoPriority}, model.Priorities...)
 
 // sessionsOfEveryPriority returns a live and a stopped session of each
-// priority. Each is tied to the ticket.
+// priority. Each is linked to the ticket.
 func sessionsOfEveryPriority(ticketID model.TicketID) []model.Session {
 	var sessions []model.Session
 	for _, priority := range allPriorities {
@@ -1134,13 +1134,13 @@ func TestRowsWithPrioritiesKeepTheFullWidth(t *testing.T) {
 	}
 }
 
-func TestTiedSessionShowsTheTicketPriority(t *testing.T) {
+func TestLinkedSessionShowsTheTicketPriority(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Task", Priority: model.PriorityCritical}
-	tied := withPriority(session("tied", ticket.ID, model.StateWorking, time.Minute, false), model.PriorityMinor)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	linked := withPriority(session("linked", ticket.ID, model.StateWorking, time.Minute, false), model.PriorityMinor)
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
 	for _, list := range []Menu{sessionsMenu, ticketListOf(ticket.ID)} {
-		text := findRow(t, printRows(t, f.list, list), sessionRowID(tied.ID)).text
+		text := findRow(t, printRows(t, f.list, list), sessionRowID(linked.ID)).text
 		require.Equal(t, priorityStyles[model.PriorityCritical].symbol, namedCell(table{}, priorityHeader, text), "%q", text)
 	}
 }

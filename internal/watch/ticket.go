@@ -167,7 +167,7 @@ func (w *TicketWatcher) removeOutdatedSessions(ctx context.Context) (checkErrs [
 	return checkErrs, errors.Join(errs...)
 }
 
-// removePendingSession also removes the ticket if no other session is tied
+// removePendingSession also removes the ticket if no other session is linked
 // to it. Only the watcher adds pending sessions, always together with
 // their ticket. So the user did not add the ticket.
 func (w *TicketWatcher) removePendingSession(ctx context.Context, sessionID model.SessionID) error {

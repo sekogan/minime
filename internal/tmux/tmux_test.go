@@ -323,7 +323,7 @@ func TestDeadPaneOrWindowOfTheUserKeepsTheNumberOfAFreeSession(t *testing.T) {
 	require.Equal(t, "mm-free-3", server.pane("a3").SessionName)
 }
 
-func TestUntiedWindowGetsANewTmuxSessionAndStaysThere(t *testing.T) {
+func TestUnlinkedWindowGetsANewTmuxSessionAndStaysThere(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	server.open(otherInstance, model.NoTicket, longCommand...)

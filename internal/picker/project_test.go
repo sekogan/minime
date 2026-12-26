@@ -62,14 +62,14 @@ func TestFirstMatchingProjectMaskWins(t *testing.T) {
 func TestSessionRowsShowTheProjectNameOfTheMasks(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	tied := session("tied", ticket.ID, model.StateReady, time.Minute, false)
-	tied.WorkDir = "/home/user/acme-api.repo"
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{tied})
+	linked := session("linked", ticket.ID, model.StateReady, time.Minute, false)
+	linked.WorkDir = "/home/user/acme-api.repo"
+	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked})
 	masks := parseMasks(t, "acme-*.repo")
 	list := NewList(f.store, f.refresher, f.screen, f.directories, testHomeDir, masks, nil)
 	require.Equal(t, len(projectHeader), projectColumn(list.projectNames(f.store.allSessions())).width, "the width counts the shown names")
 	for _, shown := range []Menu{sessionsMenu, ticketListOf(ticket.ID)} {
-		text := withoutColors(findRow(t, printRows(t, list, shown), sessionRowID(tied.ID)).text)
+		text := withoutColors(findRow(t, printRows(t, list, shown), sessionRowID(linked.ID)).text)
 		require.Contains(t, text, columnGap+"api"+padding("api", len(projectHeader))+columnGap, "%q", text)
 		require.NotContains(t, text, "acme", "%q", text)
 	}
