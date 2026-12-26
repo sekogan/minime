@@ -130,13 +130,14 @@ func TestVersionChangesWithAnyFile(t *testing.T) {
 	require.True(t, seen[again])
 }
 
-func TestManifestNamesThePluginMinime(t *testing.T) {
+func TestManifestNamesThePluginAfterTheCommand(t *testing.T) {
 	t.Parallel()
 	content, err := fs.ReadFile(Files(), ".claude-plugin/plugin.json")
 	require.NoError(t, err)
 	var manifest map[string]any
 	require.NoError(t, json.Unmarshal(content, &manifest))
-	require.Equal(t, "minime", manifest["name"])
+	require.Equal(t, "mm", manifest["name"])
+	require.Equal(t, "minime", manifest["displayName"])
 }
 
 func TestEachSkillRunsItsSessionCommand(t *testing.T) {

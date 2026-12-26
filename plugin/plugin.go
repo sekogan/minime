@@ -1,4 +1,4 @@
-// Package plugin holds the Claude Code plugin "minime" and writes it to
+// Package plugin holds the Claude Code plugin "mm" and writes it to
 // disk.
 //
 // The plugin has five files:
@@ -6,11 +6,11 @@
 //   - ".claude-plugin/plugin.json", the manifest with the plugin name.
 //   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
 //     with the bridge directory inside the container.
-//   - "skills/ticket/SKILL.md", the skill "/minime:ticket". It runs
+//   - "skills/ticket/SKILL.md", the skill "/mm:ticket". It runs
 //     "mm session tie" with the ticket ID that the user typed.
-//   - "skills/unticket/SKILL.md", the skill "/minime:unticket". It runs
+//   - "skills/unticket/SKILL.md", the skill "/mm:unticket". It runs
 //     "mm session untie".
-//   - "skills/priority/SKILL.md", the skill "/minime:priority". It runs
+//   - "skills/priority/SKILL.md", the skill "/mm:priority". It runs
 //     "mm session priority" with the priority that the user typed.
 package plugin
 
