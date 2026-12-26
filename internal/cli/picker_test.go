@@ -22,7 +22,7 @@ import (
 const (
 	popupWaitTimeout  = 30 * time.Second
 	attachedSession   = "0"
-	actionRowText     = "create a new session"
+	createCommandText = "create a new session"
 	popupBorderCorner = "┌"
 	noActionText      = "no row matches"
 	prefixKey         = "C-b"
@@ -315,7 +315,7 @@ func (f pickerFixture) waitForRows(t *testing.T) {
 	t.Helper()
 	f.waitFor(t, "the picker shows its rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, standInPaneTitle) && strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, standInPaneTitle) && strings.Contains(screen, createCommandText)
 	})
 }
 
@@ -342,7 +342,7 @@ func (f pickerFixture) chooseBuildSession(t *testing.T) {
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/2") && !strings.Contains(screen, actionRowText)
+		return strings.Contains(screen, "1/2") && !strings.Contains(screen, createCommandText)
 	})
 	f.sendKeys(t, "Enter")
 }
@@ -687,7 +687,7 @@ func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T)
 	require.Error(t, err)
 	require.Contains(t, errorText, string(f.instanceID))
 	require.Contains(t, rows, standInPaneTitle)
-	require.Contains(t, rows, actionRowText)
+	require.Contains(t, rows, createCommandText)
 }
 
 func TestPickerInAPopupShowsAStateChangeWithoutAKeyPress(t *testing.T) {

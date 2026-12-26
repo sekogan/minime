@@ -29,8 +29,8 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 		lines = []string{"Choose a directory. Then start a new session there."}
 	case startTicketSessionRow:
 		lines = []string{fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there.", cleanLine(value))}
-	case startPromptedSessionRow:
-		lines, err = l.promptedPreview(value)
+	case sessionCommandRow:
+		lines, err = l.sessionCommandPreview(value)
 	case forgetTicketRow:
 		lines = []string{
 			fmt.Sprintf("Remove the ticket %s from mm. Jira keeps it. Type its ID to add it again.", cleanLine(value)),
@@ -143,8 +143,8 @@ func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, 
 	return lines, nil
 }
 
-func (l *List) promptedPreview(value string) ([]string, error) {
-	ticketID, command, err := findCommand(l.commands, value)
+func (l *List) sessionCommandPreview(value string) ([]string, error) {
+	ticketID, command, err := findSessionCommand(l.commands, value)
 	if err != nil {
 		return nil, err
 	}

@@ -9,25 +9,25 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// RowID names one row: a session, a ticket, a directory or an action. It
+// RowID names one row: a session, a ticket, a directory or a command. It
 // holds only letters, digits and the characters "-_.~%+:". So it is safe
 // as a field of a row and as an argument of a command line.
 type RowID string
 
-// rowKind is the kind of object or action that a row stands for.
+// rowKind is the kind of object or command that a row stands for.
 type rowKind string
 
 const (
-	sessionRow              rowKind = "session"
-	ticketRow               rowKind = "ticket"
-	startFreeSessionRow     rowKind = "new-free"
-	startTicketSessionRow   rowKind = "new-session"
-	startPromptedSessionRow rowKind = "new-prompted"
-	forgetTicketRow         rowKind = "forget-ticket"
-	updateTicketRow         rowKind = "update-ticket"
-	directoryRow            rowKind = "directory"
-	kindSeparator                   = ":"
-	partSeparator                   = "/"
+	sessionRow            rowKind = "session"
+	ticketRow             rowKind = "ticket"
+	startFreeSessionRow   rowKind = "new-free"
+	startTicketSessionRow rowKind = "new-session"
+	sessionCommandRow     rowKind = "session-command"
+	forgetTicketRow       rowKind = "forget-ticket"
+	updateTicketRow       rowKind = "update-ticket"
+	directoryRow          rowKind = "directory"
+	kindSeparator                 = ":"
+	partSeparator                 = "/"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -46,7 +46,7 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, startTicketSessionRow, startPromptedSessionRow, forgetTicketRow, updateTicketRow, directoryRow:
+	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, updateTicketRow, directoryRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
@@ -88,16 +88,16 @@ func directoryRowID(dir string) RowID {
 	return newRowID(directoryRow, dir)
 }
 
-// startPromptedSessionRowID takes NoTicket for a free session. A ticket ID
+// sessionCommandRowID takes NoTicket for a free session. A ticket ID
 // never holds partSeparator. So the first one in the value ends the ticket
 // ID.
-func startPromptedSessionRowID(ticketID model.TicketID, name string) RowID {
-	return newRowID(startPromptedSessionRow, string(ticketID)+partSeparator+name)
+func sessionCommandRowID(ticketID model.TicketID, name string) RowID {
+	return newRowID(sessionCommandRow, string(ticketID)+partSeparator+name)
 }
 
-// parsePromptedValue takes the value of a row of the kind
-// startPromptedSessionRow. The ticket ID is NoTicket for a free session.
-func parsePromptedValue(value string) (model.TicketID, string, error) {
+// parseSessionCommandValue takes the value of a row of the kind
+// sessionCommandRow. The ticket ID is NoTicket for a free session.
+func parseSessionCommandValue(value string) (model.TicketID, string, error) {
 	ticket, name, found := strings.Cut(value, partSeparator)
 	isTicketValid := ticket == string(model.NoTicket) || ticketIDPattern.MatchString(ticket)
 	if !found || !isTicketValid || name == "" {

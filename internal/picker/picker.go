@@ -141,7 +141,7 @@ const (
 type Mode string
 
 const (
-	// SessionsView shows every session and the actions that create a free
+	// SessionsView shows every session and the commands that create a free
 	// session.
 	SessionsView Mode = "sessions"
 	// TicketsView shows every ticket.
@@ -249,7 +249,7 @@ type MenuKind int
 const (
 	// MainList shows the sessions or the tickets. Its mode is the view.
 	MainList MenuKind = iota + 1
-	// TicketList shows the sessions and the actions of one ticket.
+	// TicketList shows the sessions and the commands of one ticket.
 	TicketList
 	// DirectoryMenu asks for the directory of a new session.
 	DirectoryMenu
@@ -511,8 +511,8 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return newListMenu(model.TicketID(value), menu.Mode), false, nil
 	case startFreeSessionRow, startTicketSessionRow:
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
-	case startPromptedSessionRow:
-		ticketID, command, err := findCommand(p.commands, value)
+	case sessionCommandRow:
+		ticketID, command, err := findSessionCommand(p.commands, value)
 		if err != nil {
 			return Menu{}, false, err
 		}

@@ -537,7 +537,7 @@ func allDirectoriesMenu(ticketID model.TicketID) Menu {
 	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: AllDirectories}
 }
 
-func TestCreateRowOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
+func TestCreateCommandOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	for _, opening := range [][]Choice{
@@ -914,7 +914,7 @@ func TestPreviewOfAWindowThatCannotBeReadIsOneLineWithTheReason(t *testing.T) {
 	require.Contains(t, lines[0], errFake.Error())
 }
 
-func TestEachLineOfThePreviewOfAnActionIsWholeSentences(t *testing.T) {
+func TestEachLineOfThePreviewOfACommandIsWholeSentences(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)

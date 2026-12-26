@@ -47,14 +47,14 @@ func parseRows(t *testing.T, output string) []printedRow {
 }
 
 // tableLines returns the header and the object rows that WriteRows prints for
-// the width. It leaves out the action rows and the colors.
+// the width. It leaves out the command rows and the colors.
 func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 	t.Helper()
 	header, rows := printTable(t, list, shown, width)
 	lines := []string{header.text}
 	for _, row := range rows {
 		text := withoutColors(row.text)
-		if !strings.HasPrefix(text, actionMark) {
+		if !strings.HasPrefix(text, commandMark) {
 			lines = append(lines, text)
 		}
 	}
@@ -77,7 +77,7 @@ func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 }
 
 var ownColors = strings.NewReplacer(
-	actionColor, "", askingColor, "", workingColor, "", waitingColor, "", pendingColor, "",
+	commandColor, "", askingColor, "", workingColor, "", waitingColor, "", pendingColor, "",
 	readyColor, "", unreadColor, "", quietColor, "", promptColor, "", blockerColor, "",
 	criticalColor, "", colorReset, "",
 )
@@ -210,7 +210,7 @@ func requireAllBefore(t *testing.T, rows []printedRow, earlier, later []RowID) {
 	}
 }
 
-func TestSessionsViewHoldsEverySessionAndOneAction(t *testing.T) {
+func TestSessionsViewHoldsEverySessionAndOneCommand(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, sessionsMenu)
@@ -329,7 +329,7 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 	}
 }
 
-func TestActionRowIsLast(t *testing.T) {
+func TestCreateCommandIsLast(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
 	require.Equal(t, startFreeSessionRowID(), rows[len(rows)-1].id)
@@ -687,7 +687,7 @@ func TestTicketWithoutAKindLooksLikeOneOfTheOtherKind(t *testing.T) {
 	require.Equal(t, otherWord, word)
 }
 
-func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
+func TestCommandRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, list := range []Menu{sessionsMenu, ticketsMenu, ticketListOf(stoppedTicket)} {
@@ -695,10 +695,10 @@ func TestActionRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 			kind, _, err := parseRowID(row.id)
 			require.NoError(t, err)
 			if kind == sessionRow || kind == ticketRow {
-				require.NotContains(t, withoutColors(row.text), actionMark, "%q", row.text)
+				require.NotContains(t, withoutColors(row.text), commandMark, "%q", row.text)
 				continue
 			}
-			require.True(t, strings.HasPrefix(row.text, actionColor+"+ "), "%q", row.text)
+			require.True(t, strings.HasPrefix(row.text, commandColor+"+ "), "%q", row.text)
 			require.True(t, strings.HasSuffix(row.text, colorReset), "%q", row.text)
 		}
 	}
@@ -773,7 +773,7 @@ func TestRowsStartWithAHeaderThatNamesTheColumns(t *testing.T) {
 	}
 }
 
-func TestTicketListHoldsTheSessionsOfTheTicketAndItsActions(t *testing.T) {
+func TestTicketListHoldsTheSessionsOfTheTicketAndItsCommands(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, ticketListOf(unreadTicket))

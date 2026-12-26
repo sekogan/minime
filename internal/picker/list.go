@@ -32,8 +32,8 @@ const (
 	unreadMark     = "●"
 	readMark       = " "
 	noTicketMark   = "-"
-	actionMark     = "+ "
-	actionColor    = "\x1b[32m"
+	commandMark    = "+ "
+	commandColor   = "\x1b[32m"
 	askingColor    = "\x1b[30;43m"
 	workingColor   = "\x1b[36m"
 	waitingColor   = "\x1b[34m"
@@ -137,7 +137,7 @@ const (
 	pendingGroup
 	// pastGroup holds the stopped sessions. It is a log of past activity.
 	pastGroup
-	actionGroup
+	commandGroup
 )
 
 // rowCells are the texts of one object row. A table shows those that
@@ -374,7 +374,7 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	}
 	shape := sessionsTable(names.projects, width)
 	rows := sessionRows(shape.columns, summaries, names, now)
-	return shape, append(rows, createRows(l.commands, model.NoTicket)...), nil
+	return shape, append(rows, createCommandRows(l.commands, model.NoTicket)...), nil
 }
 
 func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
@@ -431,30 +431,30 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 	}
 	shape := ticketListTable(names.projects, width)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
-	rows = append(rows, createRows(l.commands, ticketID)...)
-	rows = append(rows, actionRow(updateTicketRowID(ticketID), "update from Jira"))
+	rows = append(rows, createCommandRows(l.commands, ticketID)...)
+	rows = append(rows, commandRow(updateTicketRowID(ticketID), "update from Jira"))
 	if len(sessions) == 0 {
-		rows = append(rows, actionRow(forgetTicketRowID(ticketID), "forget this ticket"))
+		rows = append(rows, commandRow(forgetTicketRowID(ticketID), "forget this ticket"))
 	}
 	return shape, rows, nil
 }
 
-// createRows returns the rows that create a session of the ticket. For
+// createCommandRows returns the rows that create a session of the ticket. For
 // NoTicket they create a free session. It leaves out the commands that the
 // list does not show.
-func createRows(commands []SessionCommand, ticketID model.TicketID) []row {
+func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row {
 	rows := make([]row, 0, len(commands)+1)
 	for _, command := range commands {
 		if !command.isShownFor(ticketID) {
 			continue
 		}
-		rows = append(rows, actionRow(startPromptedSessionRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
+		rows = append(rows, commandRow(sessionCommandRowID(ticketID, command.name), "create a new session: "+cleanLine(command.name)+"..."))
 	}
 	plainRowID := startTicketSessionRowID(ticketID)
 	if ticketID == model.NoTicket {
 		plainRowID = startFreeSessionRowID()
 	}
-	return append(rows, actionRow(plainRowID, "create a new session..."))
+	return append(rows, commandRow(plainRowID, "create a new session..."))
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
@@ -581,8 +581,8 @@ func isSortedByPriority(group int) bool {
 	return group == needsActionGroup || group == readyGroup || group == busyGroup
 }
 
-func actionRow(id RowID, name string) row {
-	return row{id: id, text: paint(actionColor, actionMark+name), group: actionGroup}
+func commandRow(id RowID, name string) row {
+	return row{id: id, text: paint(commandColor, commandMark+name), group: commandGroup}
 }
 
 func joinColumns(fields ...string) string {

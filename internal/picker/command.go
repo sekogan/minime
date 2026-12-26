@@ -33,7 +33,7 @@ const (
 )
 
 // SessionCommand is a named first message of a new session. Each one adds
-// an action row to the lists of its place. A command with "{ticket}" in its
+// a command row to the lists of its place. A command with "{ticket}" in its
 // prompt cannot start a free session.
 type SessionCommand struct {
 	name   string
@@ -142,10 +142,10 @@ func (c SessionCommand) promptFor(ticketID model.TicketID) string {
 	return strings.ReplaceAll(c.prompt, ticketPlaceholder, string(ticketID))
 }
 
-// findCommand takes the value of a row of the kind startPromptedSessionRow.
+// findSessionCommand takes the value of a row of the kind sessionCommandRow.
 // The ticket ID is NoTicket for a free session.
-func findCommand(commands []SessionCommand, value string) (model.TicketID, SessionCommand, error) {
-	ticketID, name, err := parsePromptedValue(value)
+func findSessionCommand(commands []SessionCommand, value string) (model.TicketID, SessionCommand, error) {
+	ticketID, name, err := parseSessionCommandValue(value)
 	if err != nil {
 		return model.NoTicket, SessionCommand{}, err
 	}
