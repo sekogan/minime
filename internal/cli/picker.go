@@ -133,19 +133,15 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 }
 
 func runPickerRows(ctx context.Context, args []string) error {
-	if len(args) < 2 || len(args) > 3 {
-		return fmt.Errorf("%w: want a width, a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
-	}
-	width, err := parseWidth(args[0])
-	if err != nil {
-		return err
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
 	}
 	ticketID := model.NoTicket
-	if len(args) == 3 {
-		ticketID = model.TicketID(args[2])
+	if len(args) == 2 {
+		ticketID = model.TicketID(args[1])
 	}
 	return withList(ctx, func(list *picker.List) error {
-		return list.WriteRows(ctx, os.Stdout, picker.Mode(args[1]), ticketID, width, time.Now())
+		return list.WriteRows(ctx, os.Stdout, picker.Mode(args[0]), ticketID, time.Now())
 	})
 }
 

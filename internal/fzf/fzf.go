@@ -45,12 +45,8 @@ const (
 	rowIDField = "{" + rowIDIndex + "}"
 	// visibleFields are the fields of the row that the user sees.
 	visibleFields = "2.."
-	// listWidthArgument is the shell expression for the width of the row
-	// text in cells. fzf knows it on "load" and "resize" but not on
-	// "start". The row text does not get the 5 cells left of the preview
-	// text. They are the two cells of the pointer, one gap, the border of
-	// the preview and its padding.
-	listWidthArgument = `"$((FZF_PREVIEW_LEFT - 5))"`
+	// ellipsis ends a row that fzf cuts to the width of the list.
+	ellipsis = "…"
 	// hintSeparator stands between two hints of the footer.
 	hintSeparator = "   "
 	// keyNameStyle makes the name of a key in the footer bold.
@@ -108,17 +104,17 @@ var keyNames = map[Key]struct{ option, shown string }{
 }
 
 // Commands are the command lines that fzf runs. Each is a program and
-// its first arguments. A width that the adapter appends is in terminal
-// cells. It is a decimal number.
+// its first arguments.
 type Commands struct {
 	// Rows prints the header line and then the rows. The adapter appends
-	// the width of the row text and the mode of the menu. Then it appends
-	// the ticket ID if the menu is the ticket list of a ticket.
+	// the mode of the menu. Then it appends the ticket ID if the menu is
+	// the ticket list of a ticket. fzf cuts a row that is wider than the
+	// list.
 	Rows []string
 	// Preview prints the preview of a row. The adapter appends the width
-	// of the preview text, the height of the preview in lines and then
-	// the row ID. The height is a positive decimal number. fzf shows the
-	// preview from its first line.
+	// of the preview text in cells, the height of the preview in lines and
+	// then the row ID. Both sizes are decimal numbers. The height is
+	// positive. fzf shows the preview from its first line.
 	Preview []string
 	// Directories prints the header line and then the rows of the
 	// directory menu. The adapter appends the mode of the menu. Then it
@@ -342,14 +338,16 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 
 func (r *Runner) listArguments(menuArguments []string, menu Menu) []string {
 	commands := r.config.Commands
-	rows := shellLine(commands.Rows) + " " + listWidthArgument + " " + shellLine(menuArguments)
+	rows := shellLine(append(slices.Clone(commands.Rows), menuArguments...))
 	reload := "reload-sync:" + rows
 	check := "out=$(" + shellLine(commands.Check) + `) && [ -z "$out" ] || printf %s ` + shellLine([]string{reload})
 	args := []string{
 		"--no-sort",
 		"--id-nth=" + rowIDIndex,
-		"--bind=load:unbind(load)+reload:" + rows,
-		"--bind=resize:reload:" + rows,
+		"--no-hscroll",
+		"--ellipsis=" + ellipsis,
+		"--bind=start:reload:" + rows,
+		"--bind=resize:refresh-preview",
 		"--bind=every(" + seconds(r.config.CheckInterval) + "):bg-transform:" + check,
 		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
@@ -360,11 +358,11 @@ func (r *Runner) listArguments(menuArguments []string, menu Menu) []string {
 	return append(args, cursorMoveBinds...)
 }
 
-// startPositionBind moves the cursor to the position once. fzf starts with
-// an empty list, so the bind waits for the first rows. The position belongs
-// to the query. After typed text the cursor stays on the first row.
+// startPositionBind moves the cursor to the position once, after fzf has loaded
+// the first rows. The position belongs to the query. After typed text the
+// cursor stays on the first row.
 func startPositionBind(position int, query string) string {
-	return fmt.Sprintf(`--bind=result-final:transform:[ "$FZF_TOTAL_COUNT" -eq 0 ] || if [ "$FZF_QUERY" = %s ]; then echo "unbind(result-final)+pos(%d)+track-current"; else echo "unbind(result-final)"; fi`,
+	return fmt.Sprintf(`--bind=result-final:transform:if [ "$FZF_QUERY" = %s ]; then echo "unbind(result-final)+pos(%d)+track-current"; else echo "unbind(result-final)"; fi`,
 		shellLine([]string{query}), position)
 }
 
@@ -372,12 +370,12 @@ func startPositionBind(position int, query string) string {
 // search. It also prints the position of the cursor. "--expect" can do
 // neither. An expected key ignores its bind.
 //
-// After a wait fzf runs these actions before those of "load" and
-// "result-final". So the bind triggers both itself.
+// After a wait fzf runs these actions before those of "result-final". So the
+// bind triggers them itself.
 //
 // An earlier search can end the first wait. So the bind searches once more.
 func waitingAcceptBind(name string) string {
-	return fmt.Sprintf(`--bind=%s:wait+trigger(load)+enable-search+wait+trigger(result-final)+transform:echo "print(%s)+print($FZF_POS)+accept"`, name, name)
+	return fmt.Sprintf(`--bind=%s:wait+enable-search+wait+trigger(result-final)+transform:echo "print(%s)+print($FZF_POS)+accept"`, name, name)
 }
 
 // seconds returns the duration in seconds as fzf reads it.

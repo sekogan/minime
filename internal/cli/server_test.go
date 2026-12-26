@@ -154,7 +154,7 @@ func TestCommandsInsideAnotherServerUseTheServerOfTheConfig(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"tmux", "status"},
-		{"picker", "rows", "150", "sessions"},
+		{"picker", "rows", "sessions"},
 		{"bridge", "check"},
 		{"tmux", "mark-seen", string(f.instanceID)},
 		{"watcher", "run"},

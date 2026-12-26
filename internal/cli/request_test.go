@@ -80,7 +80,7 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
 	for _, args := range [][]string{
 		{"tmux", "status"},
-		{"picker", "rows", "150", "sessions"},
+		{"picker", "rows", "sessions"},
 		{"watcher", "run"},
 	} {
 		key := args[0] + " " + args[1]

@@ -187,43 +187,39 @@ type table struct {
 	columns    []column
 }
 
-// sessionsTable returns the table of the sessions view. The width is in
-// terminal cells.
-func sessionsTable(projects map[model.SessionID]string, width int) table {
-	ticket := ticketColumn()
-	project := projectColumn(projects)
-	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{ticket, project, lastColumn(nameHeader, width, ticket, project)}}
+func sessionsTable(projects map[model.SessionID]string) table {
+	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{ticketColumn(), projectColumn(projects), nameColumn(nameHeader)}}
 }
 
-// ticketsTable returns the table of the tickets view. The width is in
-// terminal cells. A ticket is never unread. So the mark column has no
-// name.
-func ticketsTable(width int) table {
-	ticket := ticketColumn()
+// ticketsTable returns the table of the tickets view. A ticket is never
+// unread. So the mark column has no name.
+func ticketsTable() table {
 	sessions := column{name: sessionsHeader, width: utf8.RuneCountInString(sessionsHeader), text: func(cells rowCells) string { return cells.sessions }}
-	return table{wordHeader: kindHeader, columns: []column{ticket, sessions, lastColumn(titleHeader, width, ticket, sessions)}}
+	return table{wordHeader: kindHeader, columns: []column{ticketColumn(), sessions, nameColumn(titleHeader)}}
 }
 
-// ticketListTable returns the table of the ticket list. The width is in
-// terminal cells.
-func ticketListTable(projects map[model.SessionID]string, width int) table {
-	project := projectColumn(projects)
-	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{project, lastColumn(nameHeader, width, project)}}
+func ticketListTable(projects map[model.SessionID]string) table {
+	return table{wordHeader: stateHeader, markHeader: unreadMark, columns: []column{projectColumn(projects), nameColumn(nameHeader)}}
 }
 
 func ticketColumn() column {
 	return column{name: ticketIDHeader, width: ticketWidth, text: func(cells rowCells) string { return cells.ticket }}
 }
 
-// lastColumn returns a column that takes the cells that the fixed columns
-// leave. It is never narrower than minNameWidth.
-func lastColumn(name string, width int, fixed ...column) column {
-	texts := make([]string, 0, len(fixed)+1)
-	for _, c := range fixed {
-		texts = append(texts, fit(c.name, c.width))
-	}
-	used := utf8.RuneCountInString(tableLine{cells: append(texts, "")}.text())
-	return column{name: name, width: max(width-used, minNameWidth), text: func(cells rowCells) string { return cells.name }}
+// nameColumn returns the last column of a table.
+func nameColumn(name string) column {
+	return column{name: name, width: wholeText, text: func(cells rowCells) string { return cells.name }}
+}
+
+// withWidth returns the table with lines of the width in terminal cells.
+// The last column takes the cells that the other columns leave. It is never
+// narrower than minNameWidth.
+func (t table) withWidth(width int) table {
+	t.columns = slices.Clone(t.columns)
+	last := &t.columns[len(t.columns)-1]
+	used := utf8.RuneCountInString(t.header()) - utf8.RuneCountInString(last.name)
+	last.width = max(width-used, minNameWidth)
+	return t
 }
 
 // tableLine is one line of a table: the header or an object row. Every
@@ -317,33 +313,32 @@ type row struct {
 // WriteRows refreshes the model and prints the main list in the view. For
 // a ticket other than NoTicket it prints the ticket list of that ticket.
 // Each line is the row ID, the field separator and the text. The first
-// line is the header. The width is in terminal cells.
+// line is the header. A name has its full length.
 //
 // In the tickets view a long ticket ID is cut in its column. Such a row ends
-// with the whole ID. It can then be wider than width. So a search of the row
-// finds each part of the ID.
+// with the whole ID. So a search of the row finds each part of the ID.
 //
 // After a failed refresh WriteRows prints the rows of the stored model.
 // Then it returns the error of the refresh.
-func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
+func (l *List) WriteRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, now time.Time) error {
 	if !isView(view) {
 		return fmt.Errorf("%w %q", errBadMode, view)
 	}
 	refreshErr := l.refresher.Refresh(ctx, now)
-	return errors.Join(l.printRows(ctx, w, view, ticketID, width, now), refreshErr)
+	return errors.Join(l.printRows(ctx, w, view, ticketID, now), refreshErr)
 }
 
-func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, width int, now time.Time) error {
+func (l *List) printRows(ctx context.Context, w io.Writer, view Mode, ticketID model.TicketID, now time.Time) error {
 	var shape table
 	var rows []row
 	var err error
 	switch {
 	case ticketID != model.NoTicket:
-		shape, rows, err = l.ticketRows(ctx, ticketID, width, now)
+		shape, rows, err = l.ticketRows(ctx, ticketID, now)
 	case view == SessionsView:
-		shape, rows, err = l.sessionsViewRows(ctx, width, now)
+		shape, rows, err = l.sessionsViewRows(ctx, now)
 	case view == TicketsView:
-		shape, rows, err = l.ticketsViewRows(ctx, width, now)
+		shape, rows, err = l.ticketsViewRows(ctx, now)
 	default:
 		return fmt.Errorf("%w %q", errBadMode, view)
 	}
@@ -365,7 +360,7 @@ func writeRow(w io.Writer, r row) error {
 	return err
 }
 
-func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
+func (l *List) sessionsViewRows(ctx context.Context, now time.Time) (table, []row, error) {
 	summaries, err := l.store.SessionSummaries(ctx)
 	if err != nil {
 		return table{}, nil, err
@@ -378,17 +373,17 @@ func (l *List) sessionsViewRows(ctx context.Context, width int, now time.Time) (
 	if err != nil {
 		return table{}, nil, err
 	}
-	shape := sessionsTable(names.projects, width)
+	shape := sessionsTable(names.projects)
 	rows := sessionRows(shape.columns, summaries, names, now)
 	return shape, append(rows, createCommandRows(l.commands, model.NoTicket)...), nil
 }
 
-func (l *List) ticketsViewRows(ctx context.Context, width int, now time.Time) (table, []row, error) {
+func (l *List) ticketsViewRows(ctx context.Context, now time.Time) (table, []row, error) {
 	summaries, err := l.store.TicketSummaries(ctx)
 	if err != nil {
 		return table{}, nil, err
 	}
-	shape := ticketsTable(width)
+	shape := ticketsTable()
 	var rows []row
 	for _, summary := range summaries {
 		ticket := summary.Ticket
@@ -427,7 +422,7 @@ func ticketHeader(ticket model.Ticket) []string {
 	return []string{facts, cleanLine(ticket.Title), ""}
 }
 
-func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width int, now time.Time) (table, []row, error) {
+func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, now time.Time) (table, []row, error) {
 	ticket, sessions, err := l.store.TicketWithSessions(ctx, ticketID)
 	if err != nil {
 		return table{}, nil, err
@@ -436,7 +431,7 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, width in
 	if err != nil {
 		return table{}, nil, err
 	}
-	shape := ticketListTable(names.projects, width)
+	shape := ticketListTable(names.projects)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
 	rows = append(rows, createCommandRows(l.commands, ticketID)...)
 	if len(sessions) == 0 {

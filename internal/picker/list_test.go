@@ -25,10 +25,10 @@ const testWidth = 120
 const testHeight = 40
 
 // printTable returns the header line and the rows that WriteRows prints.
-func printTable(t *testing.T, list *List, shown Menu, width int) (printedRow, []printedRow) {
+func printTable(t *testing.T, list *List, shown Menu) (printedRow, []printedRow) {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, list.WriteRows(context.Background(), &output, shown.Mode, shown.TicketID, width, testNow))
+	require.NoError(t, list.WriteRows(context.Background(), &output, shown.Mode, shown.TicketID, testNow))
 	require.True(t, strings.HasSuffix(output.String(), "\n"))
 	rows := parseRows(t, output.String())
 	return rows[0], rows[1:]
@@ -46,12 +46,12 @@ func parseRows(t *testing.T, output string) []printedRow {
 	return rows
 }
 
-// tableLines returns the header and the object rows that WriteRows prints for
-// the width. It leaves out the command rows, the colors and the whole ticket ID
-// at the end of a row.
-func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
+// tableLines returns the header and the object rows that WriteRows prints. It
+// leaves out the command rows, the colors and the whole ticket ID at the end of
+// a row.
+func tableLines(t *testing.T, list *List, shown Menu) []string {
 	t.Helper()
-	header, rows := printTable(t, list, shown, width)
+	header, rows := printTable(t, list, shown)
 	lines := []string{header.text}
 	for _, row := range rows {
 		text := withoutColors(row.text)
@@ -69,17 +69,17 @@ func tableLines(t *testing.T, list *List, shown Menu, width int) []string {
 }
 
 func sessionsTableOf(f fixture) table {
-	return sessionsTable(f.list.projectNames(f.store.allSessions()), testWidth)
+	return sessionsTable(f.list.projectNames(f.store.allSessions()))
 }
 
 func ticketListTableOf(f fixture, ticketID model.TicketID) table {
-	return ticketListTable(f.list.projectNames(f.store.linkedSessions(ticketID)), testWidth)
+	return ticketListTable(f.list.projectNames(f.store.linkedSessions(ticketID)))
 }
 
 // printRows returns the rows that WriteRows prints after the header line.
 func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 	t.Helper()
-	_, rows := printTable(t, list, shown, testWidth)
+	_, rows := printTable(t, list, shown)
 	return rows
 }
 
@@ -245,7 +245,7 @@ func TestRowsRejectAModeThatIsNotAView(t *testing.T) {
 	f := orderFixture(t)
 	for _, mode := range []Mode{"", RecentDirectories, AllDirectories, "other"} {
 		for _, ticketID := range []model.TicketID{model.NoTicket, unreadTicket} {
-			err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, mode, ticketID, testWidth, testNow)
+			err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, mode, ticketID, testNow)
 			require.ErrorIs(t, err, errBadMode, "%q", mode)
 		}
 	}
@@ -329,7 +329,7 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, ticketsMenu)
-	shape := ticketsTable(testWidth)
+	shape := ticketsTable()
 	for ticketID, count := range map[model.TicketID]string{unreadTicket: "2", stoppedTicket: "1", emptyTicket: "0"} {
 		cell := namedCell(shape, sessionsHeader, findRow(t, rows, ticketRowID(ticketID)).text)
 		require.Equal(t, count, strings.TrimSpace(cell), "%q", ticketID)
@@ -677,11 +677,11 @@ func TestTicketOfTheOtherKindShowsItsTypeAndALongTypeIsCutInPlace(t *testing.T) 
 	t.Parallel()
 	ticket := model.Ticket{ID: unreadTicket, Title: "T", Type: "Improvement of everything", Kind: model.TicketKindOther}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
-	header, rows := printTable(t, f.list, ticketsMenu, testWidth)
+	header, rows := printTable(t, f.list, ticketsMenu)
 	text := withoutColors(findRow(t, rows, ticketRowID(ticket.ID)).text)
 	require.True(t, strings.HasPrefix(text, otherTicketGlyph+" improv"), "%q", text)
 	require.Contains(t, text, ellipsis)
-	require.Len(t, cells(text), len(cells(header.text)), "%q", text)
+	require.Equal(t, utf8.RuneCountInString(header.text[:strings.Index(header.text, titleHeader)]), len(cells(text))-len(ticket.Title), "%q", text)
 }
 
 func TestTicketWithoutAKindLooksLikeOneOfTheOtherKind(t *testing.T) {
@@ -721,7 +721,7 @@ func TestLongTicketIDIsCutAndTheColumnsStayAligned(t *testing.T) {
 	require.Contains(t, findRow(t, printRows(t, f.list, sessionsMenu), sessionRowID("linked")).text, truncate(string(long.ID), ticketWidth))
 	require.Contains(t, findRow(t, printRows(t, f.list, ticketsMenu), ticketRowID(long.ID)).text, truncate(string(long.ID), ticketWidth))
 	for list, lastHeader := range map[Menu]string{sessionsMenu: nameHeader, ticketsMenu: titleHeader} {
-		lines := tableLines(t, f.list, list, testWidth)
+		lines := tableLines(t, f.list, list)
 		nameStart := utf8.RuneCountInString(lines[0][:strings.Index(lines[0], lastHeader)])
 		for _, line := range lines[1:] {
 			runes := cells(line)
@@ -742,7 +742,7 @@ func TestStatusColumnsComeFirstAndTheNameComesLast(t *testing.T) {
 	} {
 		columns := shape.columns
 		require.Equal(t, nameHeader, columns[len(columns)-1].name, "%v", list)
-		header, rows := printTable(t, f.list, list, testWidth)
+		header, rows := printTable(t, f.list, list)
 		names := []string{stateHeader, unreadMark, priorityHeader, ageHeader}
 		for _, c := range columns {
 			names = append(names, c.name)
@@ -769,12 +769,12 @@ func TestRowsStartWithAHeaderThatNamesTheColumns(t *testing.T) {
 		ticketListOf(emptyTicket):  sessionNames,
 		ticketsMenu:                {kindHeader, priorityHeader, ageHeader, ticketIDHeader, sessionsHeader, titleHeader},
 	} {
-		header, _ := printTable(t, f.list, list, testWidth)
+		header, _ := printTable(t, f.list, list)
 		for _, name := range names {
 			require.Contains(t, header.text, name, "%v", list)
 		}
 	}
-	header, _ := printTable(t, f.list, ticketsMenu, testWidth)
+	header, _ := printTable(t, f.list, ticketsMenu)
 	for _, name := range []string{stateHeader, unreadMark, nameHeader} {
 		require.NotContains(t, header.text, name, "the tickets view has no state, no unread mark and no session name")
 	}
@@ -799,7 +799,7 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsCommands(t *testing.T) {
 	rows = printRows(t, f.list, ticketListOf(stoppedTicket))
 	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
 
-	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testWidth, testNow)
+	err := f.list.WriteRows(context.Background(), &bytes.Buffer{}, SessionsView, "PROJ-9999", testNow)
 	require.ErrorIs(t, err, model.ErrNotFound)
 }
 
@@ -816,12 +816,12 @@ func TestProjectColumnStandsBeforeTheNameInTheSessionTables(t *testing.T) {
 		columns := shape.columns
 		require.GreaterOrEqual(t, len(columns), 2, "%v", list)
 		require.Equal(t, projectHeader, columns[len(columns)-2].name, "%v", list)
-		header, rows := printTable(t, f.list, list, testWidth)
+		header, rows := printTable(t, f.list, list)
 		require.Less(t, strings.Index(header.text, projectHeader), strings.Index(header.text, nameHeader), "%q", header.text)
 		text := withoutColors(findRow(t, rows, sessionRowID(linked.ID)).text)
 		require.Less(t, strings.Index(text, "api"), strings.Index(text, linked.PromptHead), "%q", text)
 	}
-	header, _ := printTable(t, f.list, ticketsMenu, testWidth)
+	header, _ := printTable(t, f.list, ticketsMenu)
 	require.NotContains(t, header.text, projectHeader, "the tickets view has no project")
 }
 
@@ -860,9 +860,9 @@ func TestTicketListCountsOnlyTheProjectsOfItsTicket(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{linked, free})
 	require.Equal(t, maxProjectWidth, sessionsTableOf(f).columns[1].width)
 	require.Equal(t, utf8.RuneCountInString(projectHeader), ticketListTableOf(f, ticket.ID).columns[0].width)
-	header, _ := printTable(t, f.list, ticketListOf(ticket.ID), testWidth)
+	header, _ := printTable(t, f.list, ticketListOf(ticket.ID))
 	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), header.text)
-	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, testHeight)[0])
+	require.Equal(t, ticketListTableOf(f, ticket.ID).withWidth(testWidth).header(), previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, testHeight)[0])
 }
 
 func TestTextFromOutsideCannotBreakARow(t *testing.T) {
@@ -897,7 +897,7 @@ func TestTextFromOutsideCannotBreakARow(t *testing.T) {
 }
 
 // tableFixture holds sessions and tickets with long texts and a long
-// ticket ID. Every name is cut in a narrow table.
+// ticket ID.
 func tableFixture(t *testing.T) (fixture, model.TicketID) {
 	t.Helper()
 	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: strings.Repeat("long title ", 30), Type: "Improvement of everything"}
@@ -907,37 +907,16 @@ func tableFixture(t *testing.T) (fixture, model.TicketID) {
 	return newFixture(t, append(base.allTickets(), long), append(base.allSessions(), named)), long.ID
 }
 
-func TestHeaderAndObjectRowsFillTheWidthAboveTheMinimum(t *testing.T) {
-	t.Parallel()
-	f, long := tableFixture(t)
-	for _, list := range []Menu{sessionsMenu, ticketsMenu, ticketListOf(long), ticketListOf(unreadTicket)} {
-		minimum := 0
-		for _, width := range []int{0, 30, 75, 100, 160, 250} {
-			lines := tableLines(t, f.list, list, width)
-			if width == 0 {
-				minimum = len(cells(lines[0]))
-			}
-			for _, line := range lines {
-				require.Len(t, cells(line), max(width, minimum), "width %d: %q", width, line)
-			}
-		}
-	}
-}
-
-func TestNameIsNeverNarrowerThanItsMinimum(t *testing.T) {
+func TestRowsShowTheWholeName(t *testing.T) {
 	t.Parallel()
 	f, long := tableFixture(t)
 	named := f.store.sessions["named"]
 	for _, list := range []Menu{sessionsMenu, ticketListOf(long)} {
-		_, narrow := printTable(t, f.list, list, 0)
-		text := withoutColors(findRow(t, narrow, sessionRowID(named.ID)).text)
-		require.True(t, strings.HasSuffix(text, columnGap+truncate(named.Name, minNameWidth)), "%q", text)
-		require.NotContains(t, text, truncate(named.Name, minNameWidth+1), "%q", text)
+		text := withoutColors(findRow(t, printRows(t, f.list, list), sessionRowID(named.ID)).text)
+		require.True(t, strings.HasSuffix(text, columnGap+strings.TrimSpace(named.Name)), "%q", text)
 	}
-	ticket := f.store.tickets[long]
-	_, narrow := printTable(t, f.list, ticketsMenu, 0)
-	text := withoutColors(findRow(t, narrow, ticketRowID(long)).text)
-	require.True(t, strings.HasSuffix(text, columnGap+truncate(ticket.Title, minNameWidth)+columnGap+string(long)), "%q", text)
+	text := withoutColors(findRow(t, printRows(t, f.list, ticketsMenu), ticketRowID(long)).text)
+	require.True(t, strings.HasSuffix(text, columnGap+strings.TrimSpace(f.store.tickets[long].Title)+columnGap+string(long)), "%q", text)
 }
 
 func TestTicketRowHoldsTheWholeTicketID(t *testing.T) {
@@ -945,13 +924,19 @@ func TestTicketRowHoldsTheWholeTicketID(t *testing.T) {
 	fitting, long := model.TicketID("PROJECT-1234"), model.TicketID("group/project#1234")
 	require.Len(t, fitting, ticketWidth)
 	f := newFixture(t, []model.Ticket{{ID: fitting, Title: "T"}, {ID: long, Title: "T"}}, nil)
-	for _, width := range []int{0, testWidth} {
-		_, rows := printTable(t, f.list, ticketsMenu, width)
-		for _, id := range []model.TicketID{fitting, long} {
-			text := withoutColors(findRow(t, rows, ticketRowID(id)).text)
-			require.Equal(t, 1, strings.Count(text, string(id)), "%q", text)
-		}
+	rows := printRows(t, f.list, ticketsMenu)
+	for _, id := range []model.TicketID{fitting, long} {
+		text := withoutColors(findRow(t, rows, ticketRowID(id)).text)
+		require.Equal(t, 1, strings.Count(text, string(id)), "%q", text)
 	}
+}
+
+func TestNameInATicketPreviewIsNeverNarrowerThanItsMinimum(t *testing.T) {
+	t.Parallel()
+	f, long := tableFixture(t)
+	name := f.store.sessions["named"].Name
+	text := previewOf(t, f, ticketRowID(long), 1)[1]
+	require.True(t, strings.HasSuffix(text, columnGap+truncate(name, minNameWidth)), "%q", text)
 }
 
 func TestAgeUsesTheLargestWholeUnit(t *testing.T) {
@@ -1011,23 +996,27 @@ func TestHeaderAndObjectRowsOfEveryTableShareTheColumnBoundaries(t *testing.T) {
 	t.Parallel()
 	long := model.Ticket{ID: "VERYLONGPROJECT-1234567", Title: "Long key", Type: "Improvement of everything"}
 	base := orderFixture(t).store
-	f := newFixture(t, append(base.allTickets(), long), append(append(base.allSessions(),
+	tickets := append(base.allTickets(), long)
+	for _, priority := range allPriorities {
+		tickets = append(tickets, model.Ticket{ID: model.TicketID("PROJ-" + string(priority)), Title: "T", Type: "Task", Priority: priority})
+	}
+	f := newFixture(t, tickets, append(append(base.allSessions(),
 		session("long-unread", long.ID, model.StateWaiting, time.Minute, true),
 		session("long-stopped", long.ID, model.StateStopped, time.Hour, false),
 	), sessionsOfEveryPriority(long.ID)...))
 	for list, shape := range map[Menu]table{
 		sessionsMenu:               sessionsTableOf(f),
-		ticketsMenu:                ticketsTable(testWidth),
+		ticketsMenu:                ticketsTable(),
 		ticketListOf(long.ID):      ticketListTableOf(f, long.ID),
 		ticketListOf(unreadTicket): ticketListTableOf(f, unreadTicket),
 	} {
-		lines := tableLines(t, f.list, list, testWidth)
+		lines := tableLines(t, f.list, list)
 		all := tableColumns(shape)
 		starts := columnStarts(all)
 		lastColumn := len(all) - 1
 		for _, line := range lines {
 			runes := cells(line)
-			require.Len(t, runes, starts[lastColumn]+all[lastColumn].width, "%q", line)
+			require.Greater(t, len(runes), starts[lastColumn], "%q", line)
 			for i, c := range all[1:] {
 				start := starts[i+1]
 				require.Equal(t, c.gap, string(runes[start-len(c.gap):start]), "%q", line)
@@ -1131,27 +1120,6 @@ func TestPriorityCellStandsBetweenTheMarkAndTheAge(t *testing.T) {
 	symbol := priorityStyles[model.PriorityBlocker].symbol
 	require.Less(t, strings.Index(plain, unreadMark), strings.Index(plain, symbol), "%q", plain)
 	require.Less(t, strings.Index(plain, symbol), strings.Index(plain, age(blocker.StateSince, testNow)), "%q", plain)
-}
-
-func TestRowsWithPrioritiesKeepTheFullWidth(t *testing.T) {
-	t.Parallel()
-	var tickets []model.Ticket
-	for _, priority := range allPriorities {
-		tickets = append(tickets, model.Ticket{ID: model.TicketID("PROJ-" + string(priority)), Title: "T", Type: "Task", Priority: priority})
-	}
-	f := newFixture(t, tickets, sessionsOfEveryPriority(tickets[0].ID))
-	for _, list := range []Menu{sessionsMenu, ticketsMenu, ticketListOf(tickets[0].ID)} {
-		minimum := 0
-		for _, width := range []int{0, 75, 160} {
-			lines := tableLines(t, f.list, list, width)
-			if width == 0 {
-				minimum = len(cells(lines[0]))
-			}
-			for _, line := range lines {
-				require.Len(t, cells(line), max(width, minimum), "width %d: %q", width, line)
-			}
-		}
-	}
 }
 
 func TestLinkedSessionShowsTheTicketPriority(t *testing.T) {
@@ -1261,7 +1229,7 @@ func TestRowsAfterAFailedRefreshShowTheStoredModelAndReturnTheError(t *testing.T
 	f.refresher.err = errFake
 	var output bytes.Buffer
 
-	err := f.list.WriteRows(context.Background(), &output, SessionsView, model.NoTicket, testWidth, testNow)
+	err := f.list.WriteRows(context.Background(), &output, SessionsView, model.NoTicket, testNow)
 
 	require.ErrorIs(t, err, errFake)
 	require.Contains(t, rowIDs(parseRows(t, output.String())), sessionRowID("working"))

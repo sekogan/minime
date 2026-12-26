@@ -56,7 +56,7 @@ func TestTicketListAndTicketsViewHoldThePendingSession(t *testing.T) {
 	rows := printRows(t, f.list, ticketListOf(pendingTicket))
 	require.Equal(t, []RowID{sessionRowID("live"), sessionRowID("pending"), sessionRowID("stopped")}, rowIDs(rows)[:3])
 	tickets := printRows(t, f.list, ticketsMenu)
-	require.Equal(t, "3", strings.TrimSpace(namedCell(ticketsTable(testWidth), sessionsHeader, tickets[0].text)))
+	require.Equal(t, "3", strings.TrimSpace(namedCell(ticketsTable(), sessionsHeader, tickets[0].text)))
 	_, directories := printDirectories(t, f, RecentDirectories, pendingTicket)
 	require.Contains(t, directoryPaths(t, directories), "/work/pending")
 }

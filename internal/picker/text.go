@@ -15,6 +15,8 @@ const (
 	controlSequenceLowest  = 0x40
 	controlSequenceHighest = 0x7e
 	ellipsis               = "…"
+	// wholeText is the width of a text that is neither cut nor padded.
+	wholeText = 0
 )
 
 // cleanLine returns the text as one line that cannot break a row or change
@@ -106,8 +108,12 @@ func padding(line string, width int) string {
 	return strings.Repeat(" ", max(width-utf8.RuneCountInString(line), 0))
 }
 
-// fit cuts or pads the line to width characters.
+// fit cuts or pads the line to width characters. The width wholeText
+// leaves it as it is.
 func fit(line string, width int) string {
+	if width == wholeText {
+		return line
+	}
 	truncated := truncate(line, width)
 	return truncated + padding(truncated, width)
 }

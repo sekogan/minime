@@ -46,8 +46,7 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
 		{"picker", "rows"},
-		{"picker", "rows", "80"},
-		{"picker", "rows", "80", string(picker.SessionsView), "PROJ-1", "PROJ-2"},
+		{"picker", "rows", string(picker.SessionsView), "PROJ-1", "PROJ-2"},
 		{"picker", "preview"},
 		{"picker", "preview", "80"},
 		{"picker", "preview", "80", "20"},
@@ -59,8 +58,6 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
 	}
 	for _, args := range [][]string{
-		{"picker", "rows", "PROJ-1", string(picker.TicketsView)},
-		{"picker", "rows", "", string(picker.SessionsView), "PROJ-1"},
 		{"picker", "preview", "wide", "20", "session:a"},
 		{"picker", "preview", "", "20", "session:a"},
 	} {
@@ -718,7 +715,7 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 	check, _, err := f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
 	require.Equal(t, string(f.instanceID)+"\n", check, "the hooks of the start are not applied yet")
-	_, _, err = f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
+	_, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
 	require.NoError(t, err)
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
@@ -728,7 +725,7 @@ func TestBridgeCheckNamesTheInstanceUntilTheRowsApplyItsLog(t *testing.T) {
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
 	require.Equal(t, string(f.instanceID)+"\n", check)
-	_, _, err = f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
+	_, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
 	require.NoError(t, err)
 	check, _, err = f.runMM(t, ctx, "bridge", "check")
 	require.NoError(t, err)
@@ -750,13 +747,13 @@ func TestPickerRowsShowAnEventOfTheBridgeLogAfterThePreviousRun(t *testing.T) {
 	f := newPickerServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	rows, _, err := f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
+	rows, _, err := f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
 	require.NoError(t, err)
 	require.Contains(t, rows, string(model.StateAsking))
 
 	f.reportHook(t, "user-prompt-submit-typed.json")
 
-	rows, _, err = f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
+	rows, _, err = f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
 	require.NoError(t, err)
 	require.Contains(t, rows, string(model.StateWorking))
 	require.NotContains(t, rows, string(model.StateAsking))
@@ -769,7 +766,7 @@ func TestPickerRowsAfterAFailedRefreshShowTheStoredRowsAndTheError(t *testing.T)
 	defer cancel()
 	require.NoError(t, os.RemoveAll(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))))
 
-	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", "150", string(picker.SessionsView))
+	rows, errorText, err := f.runMM(t, ctx, "picker", "rows", string(picker.SessionsView))
 
 	require.Error(t, err)
 	require.Contains(t, errorText, string(f.instanceID))

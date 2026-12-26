@@ -41,6 +41,7 @@ const (
 	borderLine     = "─"
 	borderVertical = "│"
 	widthMark      = "width="
+	longRowEnd     = "TEST-ROW-END"
 	heightMark     = "height="
 	menuHeight     = 30
 	testPrompt     = "TEST-PROMPT-{q} > "
@@ -187,17 +188,14 @@ func runHelper(args []string) int {
 	return 0
 }
 
-// printRows takes the width, the mode and an optional ticket ID. If the
-// rows file exists, printRows prints its content in place of its own rows. In
-// the slow mode it waits first.
+// printRows takes the mode and an optional ticket ID. If the rows file
+// exists, printRows prints its content in place of its own rows. In the slow
+// mode it waits first.
 func printRows(args []string) int {
-	if len(args) < 2 || len(args) > 3 {
+	if len(args) < 1 || len(args) > 2 || args[0] == "" {
 		return 2
 	}
-	if _, err := strconv.Atoi(args[0]); err != nil || args[1] == "" {
-		return 2
-	}
-	if args[1] == slowMode {
+	if args[0] == slowMode {
 		time.Sleep(slowRowsDelay)
 	}
 	header := headerID + testSeparator + testHeader
@@ -218,13 +216,13 @@ func printRows(args []string) int {
 	if !errors.Is(err, os.ErrNotExist) {
 		return 1
 	}
-	sizeAndMode := widthMark + args[0] + " " + modeMark + args[1]
+	mode := modeMark + args[0]
 	rows := []string{
-		"id-alpha" + testSeparator + "alpha row " + sizeAndMode,
-		"id-beta" + testSeparator + "beta row " + sizeAndMode,
+		"id-alpha" + testSeparator + "alpha row " + mode,
+		"id-beta" + testSeparator + "beta row " + mode,
 	}
-	if len(args) == 3 {
-		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[2] + " " + sizeAndMode}
+	if len(args) == 2 {
+		rows = []string{"id-gamma" + testSeparator + "gamma row of " + args[1] + " " + mode}
 	}
 	for _, row := range append([]string{header}, rows...) {
 		fmt.Println(row)
@@ -460,27 +458,34 @@ func (m menu) requireShownNumber(screen, text string) int {
 	return number
 }
 
-func TestRowsAndPreviewGetTheSizeOfTheirTextAndRowsFollowAResize(t *testing.T) {
+func TestRowsAndPreviewFitTheirSizeAlsoAfterAResize(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, mainList, "beta row")
-	m.waitForScreen(previewPrefix + "id-alpha")
+	m.setRows("id-long" + testSeparator + strings.Repeat("0123456789", menuWidth/10) + longRowEnd)
+	m.waitForScreen(previewPrefix + "id-long")
+	runs := m.runs(rowsRunsFileName)
+	rowLength := func(screen string) int { return strings.Index(screen, ellipsis) - strings.Index(screen, "0123456789") }
 	screen := m.screen()
-	listWidth := m.requireShownNumber(screen, "alpha row "+widthMark)
-	previewWidth := m.requireShownNumber(screen, previewPrefix+"id-alpha "+widthMark)
-	require.Positive(t, listWidth)
+	previewWidth := m.requireShownNumber(screen, previewPrefix+"id-long "+widthMark)
 	require.Positive(t, previewWidth)
-	require.Less(t, listWidth+previewWidth, menuWidth)
+	length := rowLength(screen)
+	require.Positive(t, length)
+	require.Less(t, length+previewWidth, menuWidth)
 	previewHeight := m.requireShownNumber(screen, heightMark)
 	require.Positive(t, previewHeight)
 	require.Less(t, previewHeight, menuHeight)
 
 	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
-	m.waitFor("narrower rows after a resize", func(screen string) bool {
-		width, ok := shownNumber(screen, "alpha row "+widthMark)
-		return ok && width < listWidth
+	m.waitFor("a shorter row and a narrower preview", func(screen string) bool {
+		width, ok := shownNumber(screen, previewPrefix+"id-long "+widthMark)
+		return ok && width < previewWidth && rowLength(screen) > 0 && rowLength(screen) < length
 	})
-	m.pressKey("Escape")
-	require.Equal(t, Esc, m.waitForChoice().Key)
+	require.Equal(t, runs, m.runs(rowsRunsFileName), "the resize loads no rows")
+
+	m.typeText(longRowEnd)
+	m.waitForScreen("1/1")
+	require.NotContains(t, strings.ReplaceAll(m.screen(), testPrompt+longRowEnd, ""), longRowEnd, "a match beyond the end does not move the row")
+	require.Positive(t, rowLength(m.screen()))
 }
 
 func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {

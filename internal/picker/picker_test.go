@@ -1132,7 +1132,7 @@ func TestPreviewOfATicketIsTheTableOfItsSessions(t *testing.T) {
 
 	lines := previewOfHeight(t, f, ticketRowID(ticket.ID), testWidth, 2)
 	require.Len(t, lines, 3, "the table is never cut to the height")
-	require.Equal(t, ticketListTableOf(f, ticket.ID).header(), lines[0])
+	require.Equal(t, ticketListTableOf(f, ticket.ID).withWidth(testWidth).header(), lines[0])
 	require.Contains(t, lines[1], stateStyles[model.StateWorking].glyph)
 	require.Contains(t, lines[2], stopped.PromptHead)
 }

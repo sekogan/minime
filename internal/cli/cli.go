@@ -100,8 +100,8 @@ var commandTable = []command{
 	{
 		topic:      "picker",
 		word:       "rows",
-		arguments:  "WIDTH MODE [TICKET]",
-		summary:    "Print the rows of the picker. MODE \"sessions\" prints the sessions. MODE \"tickets\" prints the tickets. TICKET prints the rows of one ticket in either mode. The tables fill WIDTH cells.",
+		arguments:  "MODE [TICKET]",
+		summary:    "Print the rows of the picker. MODE \"sessions\" prints the sessions. MODE \"tickets\" prints the tickets. TICKET prints the rows of one ticket in either mode.",
 		isPlumbing: true,
 		run:        runPickerRows,
 	},
