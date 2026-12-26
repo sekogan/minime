@@ -34,7 +34,8 @@ type SessionChanges struct {
 // ApplyEvent returns the changes by one event from the log of the
 // instance. sessions must hold all sessions of the instance. An event can
 // name a session that another instance took away by "/resume". It then
-// changes no session. A TicketSyncedEvent changes its ticket for any
+// changes no session. An event with a state gives a stopped session back to
+// an instance without a session. A TicketSyncedEvent changes its ticket for any
 // session, also for one that the model does not know. An event that the
 // model cannot apply is an error that wraps ErrInvalidEvent. So is an event
 // whose ticket has a time that ValidateTicketTime rejects.
@@ -75,14 +76,16 @@ func changeSessions(
 		return changeSession(instance, session, event), nil
 	}
 	if len(sessions) == 0 {
-		session, found, err := returningSession(instance.ID, event, sessionByID)
+		session, found, err := findStoppedSession(event.header().SessionID, sessionByID)
 		if err != nil || !found {
 			return SessionChanges{}, err
 		}
-		changes := changeSession(instance, session, event)
-		if _, isEnd := event.(SessionEndedEvent); !isEnd {
-			changes.setForeground(instance, session.ID)
+		if event.header().State == "" {
+			return changeSession(instance, session, event), nil
 		}
+		session.attach(instance.ID)
+		changes := changeSession(instance, session, event)
+		changes.setForeground(instance, session.ID)
 		return changes, nil
 	}
 	start, ok := event.(SessionStartedEvent)
@@ -93,29 +96,52 @@ func changeSessions(
 }
 
 // ReturnLastSession returns the changes that give an instance without a
-// session its last session back. last is the last event of its log, also if
-// ApplyEvent rejected it. sessions must hold all sessions of the instance.
+// session its last session back. events must hold all events of its log,
+// also the ones that ApplyEvent rejected. sessions must hold all sessions of
+// the instance.
 //
-// The session gets the time of the event. So an answer that the user has
-// not seen is unread. sessionByID is the same as in ApplyEvent.
+// The last event with a state names the session and its state. No session
+// comes back if a session ended after this event. StateSince is the time
+// when the state began. The state begins anew when the user leaves the
+// session and enters it again. sessionByID is the same as in ApplyEvent.
 func ReturnLastSession(
 	instance Instance,
 	sessions []Session,
-	last SessionEvent,
+	events []SessionEvent,
 	sessionByID func(SessionID) (Session, error),
 ) (SessionChanges, error) {
-	_, isEnd := last.(SessionEndedEvent)
-	if isEnd || len(sessions) > 0 {
+	last := lastStateOrEnd(events)
+	if last < 0 || events[last].header().State == "" || len(sessions) > 0 {
 		return SessionChanges{}, nil
 	}
-	session, found, err := returningSession(instance.ID, last, sessionByID)
+	session, found, err := findStoppedSession(events[last].header().SessionID, sessionByID)
 	if err != nil || !found {
 		return SessionChanges{}, err
 	}
-	session.applyState(last)
+	session.attach(instance.ID)
+	for _, event := range events[:last+1] {
+		_, isStart := event.(SessionStartedEvent)
+		_, isEnd := event.(SessionEndedEvent)
+		isOwn := event.header().SessionID == session.ID
+		switch {
+		case isOwn && isEnd, !isOwn && isStart:
+			session.setState(StateStopped, event.header().Time)
+		case isOwn:
+			session.applyState(event)
+		}
+	}
 	changes := SessionChanges{Sessions: []Session{session}}
 	changes.setForeground(instance, session.ID)
 	return changes, nil
+}
+
+func lastStateOrEnd(events []SessionEvent) int {
+	for i, event := range slices.Backward(events) {
+		if _, isEnd := event.(SessionEndedEvent); isEnd || event.header().State != "" {
+			return i
+		}
+	}
+	return -1
 }
 
 // StopInstance returns the changes when the window of the instance is
@@ -216,23 +242,15 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 	return changes
 }
 
-// returningSession returns the session that the event names if it is not
-// live. The session has the state before the event. A session that reports
-// a ticket link, a ticket sync or a priority is in a turn.
-func returningSession(instanceID InstanceID, event SessionEvent, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
-	header := event.header()
-	session, err := sessionByID(header.SessionID)
+// findStoppedSession finds a session that no instance runs. It can be a
+// pending session too.
+func findStoppedSession(sessionID SessionID, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
+	session, err := sessionByID(sessionID)
 	if errors.Is(err, ErrNotFound) {
 		return Session{}, false, nil
 	}
 	if err != nil || session.IsLive() {
 		return Session{}, false, err
-	}
-	session.attach(instanceID)
-	session.setState(StateWorking, header.Time)
-	if _, isStart := event.(SessionStartedEvent); isStart {
-		session.setState(initialState(), header.Time)
-		session.MarkSeen(header.Time)
 	}
 	return session, true, nil
 }

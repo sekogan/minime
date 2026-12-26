@@ -185,8 +185,8 @@ func TestRefreshAppliesEachNewLineOnce(t *testing.T) {
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.logs.append(firstInstance,
-		model.SessionStartedEvent{EventHeader: header(1, firstSession), Source: model.StartSourceStartup},
-		model.SessionStartedEvent{EventHeader: header(2, clearedSession), Source: model.StartSourceClear},
+		model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 1, firstSession), Source: model.StartSourceStartup},
+		model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: model.StartSourceClear},
 	)
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
@@ -207,7 +207,7 @@ func TestLogOfAnInstanceThatLostItsSessionChangesNoLiveSession(t *testing.T) {
 	f := newFixture(t, firstInstance, secondInstance)
 	f.startSession(t, firstSession, firstInstance)
 	f.startSession(t, secondSession, secondInstance)
-	f.logs.append(firstInstance, model.SessionStartedEvent{EventHeader: header(1, secondSession), Source: model.StartSourceResume})
+	f.logs.append(firstInstance, model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 1, secondSession), Source: model.StartSourceResume})
 	f.logs.append(secondInstance, model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 2, secondSession), PromptHead: "not applied"})
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
@@ -572,7 +572,7 @@ func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
 	f.startSession(t, firstSession, firstInstance)
 	f.logs.append(firstInstance,
 		model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession), PromptHead: "fix it"},
-		model.SessionStartedEvent{EventHeader: header(2, clearedSession), Source: model.StartSourceClear},
+		model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: model.StartSourceClear},
 	)
 	f.store.sessionErr = errInjected
 	before := maps.Clone(f.store.sessions)
@@ -630,11 +630,14 @@ func TestRealUpdateAppliesAfterATicketFromTheFuture(t *testing.T) {
 func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
-	f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}})
+	f.logs.append(firstInstance,
+		model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession)},
+		model.TicketLinkedEvent{EventHeader: header(1, firstSession), Ticket: model.Ticket{ID: testTicketID, UpdatedAt: at(1000)}},
+	)
 	for _, refresh := range []struct {
 		offset model.LogOffset
 		now    time.Time
-	}{{0, at(2)}, {1, at(1001)}} {
+	}{{0, at(2)}, {2, at(1001)}} {
 		f.store.put(t, model.Instance{ID: firstInstance, LogOffset: refresh.offset}, newSession(firstSession, ""))
 		require.NoError(t, f.tracker.Refresh(context.Background(), refresh.now))
 		session := f.store.session(t, firstSession)

@@ -308,17 +308,18 @@ func stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, live map[mo
 
 // returnLastSessions skips a log with lines that are not applied yet,
 // because the next refresh applies them. It also skips a log that cannot
-// be read. The session then comes back with its next event. It reports no
-// bad line, because the refresh that moved the offset did so.
+// be read. The session then comes back with its next event that has a
+// state. It reports no bad line, because the refresh that moved the offset
+// did so.
 func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) error {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	hasNoForeground := func(instance model.Instance) bool { return instance.ForegroundSessionID == "" }
 	for _, instance := range work.sortedInstances(hasNoForeground) {
 		events, _, next, err := t.logs.Events(instance.ID, 0)
-		if err != nil || next != instance.LogOffset || len(events) == 0 {
+		if err != nil || next != instance.LogOffset {
 			continue
 		}
-		changes, err := model.ReturnLastSession(instance, work.sessionsByInstance(instance.ID), events[len(events)-1], sessionByID)
+		changes, err := model.ReturnLastSession(instance, work.sessionsByInstance(instance.ID), events, sessionByID)
 		if err != nil {
 			return err
 		}

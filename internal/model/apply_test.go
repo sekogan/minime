@@ -498,19 +498,6 @@ func TestSyncReplacesTheTicketAndLinksNoSession(t *testing.T) {
 	}
 }
 
-func TestSyncBringsAStoppedSessionBackWithoutALink(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, ticketA)
-	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
-	apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionA, 2), Ticket: syncedTicket(1)})
-	session := requireSession(t, m, sessionA)
-	require.Equal(t, instanceA, session.InstanceID)
-	require.Equal(t, StateWorking, session.State)
-	require.Equal(t, ticketA, session.TicketID)
-	stored, _ := m.Ticket(ticketB)
-	require.Equal(t, syncedTicket(1), stored)
-}
-
 func TestPriorityLineSetsTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)

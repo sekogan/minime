@@ -231,10 +231,9 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 		"prompt":   {event: PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}, want: StateWorking},
 		"state":    {event: StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
 		"turn end": {event: TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)}, want: StateReady, wantUnread: true},
-		"priority": {event: PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, want: StateWorking},
-		"clear":    {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceClear}, want: StateReady},
-		"resume":   {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
-		"branch":   {event: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceFork}, want: StateReady},
+		"clear":    {event: SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), Source: StartSourceClear}, want: StateReady},
+		"resume":   {event: SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), Source: StartSourceResume}, want: StateReady},
+		"branch":   {event: SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), Source: StartSourceFork}, want: StateReady},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -249,6 +248,21 @@ func TestEventGivesAStoppedSessionBackToAnInstanceWithoutASession(t *testing.T) 
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 7, ForegroundSessionID: sessionA}, requireInstance(t, m, instanceA))
 		})
 	}
+}
+
+func TestEventWithoutAStateChangesTheDataOfAStoppedSessionOnly(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutASession(t)
+	want := requireSession(t, m, sessionA)
+	want.Priority, want.TicketID = PriorityMinor, ticketA
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor})
+	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), Ticket: Ticket{ID: ticketA}})
+	apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionA, 3), Ticket: syncedTicket(1)})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 4), Source: StartSourceResume})
+	require.Equal(t, want, requireSession(t, m, sessionA))
+	require.Empty(t, requireInstance(t, m, instanceA).ForegroundSessionID)
+	_, found := m.Ticket(ticketB)
+	require.True(t, found)
 }
 
 func TestEventThatNamesAPendingSessionMakesItLive(t *testing.T) {
@@ -321,12 +335,11 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 		want       SessionState
 		wantUnread bool
 	}{
-		"start":    {last: SessionStartedEvent{EventHeader: header(sessionA, 1), Source: StartSourceResume}, want: StateReady},
+		"start":    {last: SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 1), Source: StartSourceResume}, want: StateReady},
 		"prompt":   {last: PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}, want: StateWorking},
 		"state":    {last: StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
 		"question": {last: TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: StateAsking, wantUnread: true},
 		"turn end": {last: TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)}, want: StateReady, wantUnread: true},
-		"link":     {last: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA}}, want: StateWorking},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -338,25 +351,104 @@ func TestLastSessionComesBackInTheStateOfItsLastEvent(t *testing.T) {
 			require.Equal(t, testCase.want, session.State)
 			require.Equal(t, at(1), session.StateSince)
 			require.Equal(t, testCase.wantUnread, session.IsUnread())
-			require.True(t, session.IsFree(), "the ticket link is not applied again")
 			require.Empty(t, m.tails)
 			require.Equal(t, sessionA, requireInstance(t, m, instanceA).ForegroundSessionID)
 		})
 	}
 }
 
+func TestLastSessionKeepsItsStateBehindOtherEvents(t *testing.T) {
+	t.Parallel()
+	for name, testCase := range map[string]struct {
+		events    []SessionEvent
+		want      SessionState
+		wantSince int
+	}{
+		"commands": {[]SessionEvent{
+			StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)},
+			PrioritySetEvent{EventHeader: header(sessionA, 2), Priority: PriorityMinor},
+			TicketLinkedEvent{EventHeader: header(sessionA, 3), Ticket: Ticket{ID: ticketA}},
+			TicketSyncedEvent{EventHeader: header(sessionC, 4), Ticket: syncedTicket(1)},
+		}, StateAsking, 1},
+		"turn under a dialog": {[]SessionEvent{
+			PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)},
+			StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 2)},
+			TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
+			PromptSubmittedEvent{EventHeader: headerWithState(StateAsking, sessionA, 4)},
+		}, StateAsking, 2},
+		"another session before": {[]SessionEvent{
+			StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionC, 1)},
+			SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), Source: StartSourceClear},
+		}, StateReady, 2},
+		"end before": {[]SessionEvent{
+			StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)},
+			SessionEndedEvent{EventHeader: header(sessionA, 2)},
+			SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 3), Source: StartSourceResume},
+		}, StateReady, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInstanceWithoutASession(t)
+			require.NoError(t, m.returnLastSession(instanceA, testCase.events...))
+			requireInvariants(t, m)
+			session := requireSession(t, m, sessionA)
+			require.Equal(t, instanceA, session.InstanceID)
+			require.Equal(t, testCase.want, session.State)
+			require.Equal(t, at(testCase.wantSince), session.StateSince)
+			require.Equal(t, testCase.want == StateAsking, session.IsUnread())
+			require.True(t, session.IsFree(), "the ticket link is not applied again")
+			require.Equal(t, NoPriority, session.Priority, "the priority is not applied again")
+		})
+	}
+}
+
+func TestLastSessionThatWasLeftAndEnteredAgainStartsAnew(t *testing.T) {
+	t.Parallel()
+	enteredAgain := SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 4), Source: StartSourceResume}
+	for name, events := range map[string][]SessionEvent{
+		"left by a start of another session": {
+			TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)},
+			SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: StartSourceClear},
+			enteredAgain,
+		},
+		"left by its end": {
+			TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)},
+			SessionEndedEvent{EventHeader: header(sessionA, 2)},
+			enteredAgain,
+		},
+		"old start of another session after it": {
+			TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)},
+			SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: StartSourceClear},
+			enteredAgain,
+			SessionStartedEvent{EventHeader: header(sessionC, 5), Source: StartSourceClear},
+		},
+	} {
+		m := newInstanceWithoutASession(t)
+		require.NoError(t, m.returnLastSession(instanceA, events...))
+		requireInvariants(t, m)
+		session := requireSession(t, m, sessionA)
+		require.Equal(t, StateReady, session.State, name)
+		require.Equal(t, at(4), session.StateSince, name)
+		require.False(t, session.IsUnread(), name)
+	}
+}
+
 func TestLastSessionDoesNotComeBack(t *testing.T) {
 	t.Parallel()
-	for name, last := range map[string]SessionEvent{
-		"ended":               SessionEndedEvent{EventHeader: header(sessionA, 1)},
-		"live somewhere else": PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)},
-		"unknown":             PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionC, 1)},
+	working := StateChangedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}
+	for name, events := range map[string][]SessionEvent{
+		"no event":            nil,
+		"no state":            {PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, PromptSubmittedEvent{EventHeader: header(sessionA, 1)}},
+		"ended":               {working, SessionEndedEvent{EventHeader: header(sessionA, 2)}},
+		"command after end":   {working, SessionEndedEvent{EventHeader: header(sessionA, 2)}, TicketUnlinkedEvent{EventHeader: header(sessionA, 3)}},
+		"live somewhere else": {PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)}},
+		"unknown":             {PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionC, 1)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutASession(t)
 			before := m.Sessions()
-			require.NoError(t, m.returnLastSession(instanceA, last))
+			require.NoError(t, m.returnLastSession(instanceA, events...))
 			require.Equal(t, before, m.Sessions())
 			require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
 		})

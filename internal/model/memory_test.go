@@ -89,8 +89,8 @@ func (m *memory) Apply(instanceID InstanceID, event SessionEvent) error {
 	return m.save(changes)
 }
 
-func (m *memory) returnLastSession(instanceID InstanceID, last SessionEvent) error {
-	changes, err := ReturnLastSession(m.instances[instanceID], m.sessionsByInstance(instanceID), last, m.sessionByID)
+func (m *memory) returnLastSession(instanceID InstanceID, events ...SessionEvent) error {
+	changes, err := ReturnLastSession(m.instances[instanceID], m.sessionsByInstance(instanceID), events, m.sessionByID)
 	if err != nil {
 		return err
 	}
