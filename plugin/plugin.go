@@ -1,7 +1,7 @@
 // Package plugin holds the Claude Code plugin "mm" and writes it to
 // disk.
 //
-// The plugin has six files:
+// The plugin has seven files:
 //
 //   - ".claude-plugin/plugin.json", the manifest with the plugin name.
 //   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
@@ -16,6 +16,10 @@
 //   - "skills/sync-ticket/SKILL.md", the skill "/mm:sync-ticket". It runs
 //     "mm ticket sync" with the data of the ticket that the user named. The
 //     agent fetches this data itself.
+//   - "skills/add-session/SKILL.md", the skill "/mm:add-session". It runs
+//     the skill "/mm:sync-ticket" if the new session has a ticket. Then it
+//     runs "mm session add" with the values that the agent found in the
+//     description.
 package plugin
 
 import (

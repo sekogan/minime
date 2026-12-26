@@ -147,6 +147,7 @@ func TestEachSkillRunsItsCommand(t *testing.T) {
 		"unlink-ticket": " session unlink-ticket\n",
 		"set-priority":  " session priority $ARGUMENTS\n",
 		"sync-ticket":   "\n/usr/local/bin/mm ticket sync 'PROJ-1234' --title ",
+		"add-session":   "\n/usr/local/bin/mm session add --key 'PROJ-1234 fix app' --directory '/home/user/src/app' --ticket 'PROJ-1234' --prompt-file - <<'MM_PROMPT_END'\n",
 	}
 	for name, command := range skills {
 		content, err := fs.ReadFile(Files(), "skills/"+name+"/SKILL.md")
@@ -166,16 +167,21 @@ func TestLinkTicketSkillNamesASkillOfThePlugin(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestLinkTicketSkillMayRunTheSyncSkillAndItsOwnCommand(t *testing.T) {
+func TestSkillWithATicketMayRunTheSyncSkillAndItsOwnCommand(t *testing.T) {
 	t.Parallel()
-	content, err := fs.ReadFile(Files(), "skills/link-ticket/SKILL.md")
-	require.NoError(t, err)
-	_, rest, found := strings.Cut(string(content), "\nallowed-tools: ")
-	require.True(t, found)
-	allowed, body, _ := strings.Cut(rest, "\n")
-	require.ElementsMatch(t, []string{
-		"Skill(mm:sync-ticket)",
-		"Bash(/usr/local/bin/mm session link-ticket *)",
-	}, strings.Split(allowed, ", "))
-	require.Contains(t, body, "/mm:sync-ticket")
+	for name, command := range map[string]string{
+		"link-ticket": "session link-ticket",
+		"add-session": "session add",
+	} {
+		content, err := fs.ReadFile(Files(), "skills/"+name+"/SKILL.md")
+		require.NoError(t, err)
+		_, rest, found := strings.Cut(string(content), "\nallowed-tools: ")
+		require.True(t, found, name)
+		allowed, body, _ := strings.Cut(rest, "\n")
+		require.ElementsMatch(t, []string{
+			"Skill(mm:sync-ticket)",
+			"Bash(/usr/local/bin/mm " + command + " *)",
+		}, strings.Split(allowed, ", "), name)
+		require.Contains(t, body, "/mm:sync-ticket", name)
+	}
 }

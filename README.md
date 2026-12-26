@@ -174,6 +174,72 @@ A session can be linked to a ticket of any tracker.
   at its next refresh. It never replaces newer data with older data. The
   skill does not link the session. The Jira watcher starts no session for a
   ticket that you added this way.
+- Inside a session, "/mm:add-session DESCRIPTION" adds a pending session. The
+  section "Sessions from agents" explains it.
+
+## Sessions from agents
+
+An agent can add pending sessions with the skill "/mm:add-session". An example
+is a session that reads your messages in a loop and hands each task to a new
+session. The description must hold the directory and the first message of the
+new session. It can hold a ticket ID. Example:
+
+```
+/mm:add-session In /home/user/src/app fix the ticket PROJ-1234.
+```
+
+First list the directories that agents can use in the config file:
+
+```
+allowed-directories:
+  - ~/src
+```
+
+Without this key minime drops every request. A directory below a listed one is
+allowed too. minime follows all symbolic links before it checks the list.
+
+- minime applies the request at its next refresh. The timer of the watchers
+  then starts the session within "watchers.max-live-sessions". You can also
+  start it in the picker.
+- minime drops a request if its directory is not allowed or does not exist. It
+  also drops one with a ticket that it does not hold. Neither you nor the agent
+  gets a message.
+- The Jira watcher removes a pending session of an agent if its ticket is done
+  or not assigned to you.
+- A request can have a key. The key names the work, such as "PROJ-1234 fix
+  app". minime adds one session per key, whichever agent sends it. So a loop
+  that sees the same message twice adds no second session. A request without a
+  key always adds a session.
+- The agent chooses the key, or you name one in the description. The same work
+  must always give the same key. So a key holds no date, no time and no random
+  value.
+- After you forget the session, a repeated request with its key adds it again.
+  If the session has already run, it then fails to start. Claude Code still has
+  its transcript and refuses the ID. Name another key for such work or ask for
+  a request without a key.
+- The first message can have at most 8192 bytes.
+- The preview of a pending or stopped session shows which session added it and
+  when.
+- If the directory or the first message is missing, the agent asks you. An
+  unattended loop can then stop until you answer. So tell the agent in its
+  instructions what to do with a message that names no directory.
+
+An unattended agent must not stop at a permission dialog. So allow the two
+skills in the settings of Claude Code in the container:
+
+```
+{
+  "permissions": {
+    "allow": ["Skill(mm:add-session)", "Skill(mm:sync-ticket)"]
+  }
+}
+```
+
+The agent also needs the permission for the tools that read your tracker.
+
+Warning: such a session starts without you. Its first message comes from an
+agent, and that agent can have read text of other people. So list only
+directories where this is safe.
 
 ## Watchers
 
