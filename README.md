@@ -129,6 +129,8 @@ A session can be linked to a ticket of any tracker.
   every terminal, or set it in none.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
+- If a choice fails, the same menu shows the error. The typed text stays. If a
+  start, a resume or the show of a session fails, "mm" ends with the error.
 - A pending session waits for its first start. The pending sessions stand
   between the live and the stopped ones. The top one starts next. Enter
   starts the chosen one at once.

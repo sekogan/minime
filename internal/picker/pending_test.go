@@ -95,16 +95,6 @@ func TestEnterOnAPendingSessionStartsAndShowsItWithoutJira(t *testing.T) {
 	}
 }
 
-func TestFailedStartOfAPendingSessionReturnsTheErrorAndKeepsIt(t *testing.T) {
-	t.Parallel()
-	pending := pendingSession("pending", model.NoTicket, time.Hour)
-	f := newFixture(t, nil, []model.Session{pending})
-	f.launcher.err = errFake
-	require.ErrorIs(t, f.open(accept("", sessionRowID(pending.ID))), errFake)
-	require.Equal(t, pending, f.session(t, pending.ID))
-	require.Empty(t, f.screen.shown)
-}
-
 func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing.T) {
 	t.Parallel()
 	for _, state := range []model.SessionState{model.StatePending, model.StateStopped} {

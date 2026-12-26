@@ -44,6 +44,7 @@ const (
 	blockerColor   = "\x1b[1;31m"
 	criticalColor  = "\x1b[31m"
 	promptColor    = "\x1b[1m"
+	errorColor     = "\x1b[31m"
 	promptMark     = "> "
 	colorReset     = "\x1b[0m"
 	hoursPerDay    = 24

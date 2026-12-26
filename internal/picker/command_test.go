@@ -257,11 +257,10 @@ func TestCommandThatNeedsATicketIsAnErrorInTheSessionsViewAndStartsNothing(t *te
 		commands, err := NewSessionCommands([]SessionCommandEntry{{Name: "triage", Prompt: "look at {ticket}", ShowIn: showIn}})
 		require.NoError(t, err)
 		f.picker.commands = commands
-		err = f.open(accept("", sessionCommandRowID(model.NoTicket, "triage")))
-		require.ErrorIs(t, err, errBadSessionCommand)
-		require.ErrorContains(t, err, ticketPlaceholder)
-		require.ErrorContains(t, err, `"triage"`)
-		require.Empty(t, f.laterRuns(), "the directory menu does not open")
+		shown := f.openWithFailure(t, accept("tri", sessionCommandRowID(model.NoTicket, "triage")))
+		require.Contains(t, shown, errBadSessionCommand.Error())
+		require.Contains(t, shown, ticketPlaceholder)
+		require.Contains(t, shown, `"triage"`)
 		require.Empty(t, f.launcher.starts)
 	}
 }
@@ -303,7 +302,7 @@ func TestPlainCreateCommandStartsWithoutAPrompt(t *testing.T) {
 func TestUnknownCommandNameIsAnErrorAndStartsNothing(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "develop=go")
-	err := f.open(switchMode, accept("", ticketRowID(commandTicket.ID)), accept("", sessionCommandRowID(commandTicket.ID, "gone")))
-	require.ErrorIs(t, err, errUnknownSessionCommand)
+	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(commandTicket.ID)), accept("", sessionCommandRowID(commandTicket.ID, "gone")))
+	require.Contains(t, shown, errUnknownSessionCommand.Error())
 	require.Empty(t, f.launcher.starts)
 }

@@ -29,6 +29,8 @@ const (
 	popupKey          = "j"
 	outerWindowWidth  = "200"
 	outerWindowHeight = "50"
+	narrowWindowWidth = "80"
+	previewBorders    = "╭│╰"
 	pickerExitText    = "picker exit status "
 	// checkedChangeDelay is the longest wait for a change that the check
 	// of the bridge logs reports. It is shorter than the full reload
@@ -560,7 +562,7 @@ func TestPickerInAPopupClosesOnEsc(t *testing.T) {
 	require.True(t, f.loadSession(t, ctx, f.sessionID).IsLive())
 }
 
-func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
+func TestPickerInAPopupShowsTheErrorOfAChoiceAndKeepsTheTypedText(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
 	f.openPopup(t)
@@ -571,12 +573,64 @@ func TestPickerInAPopupKeepsAnErrorVisible(t *testing.T) {
 	})
 	f.sendKeys(t, "Enter")
 
+	f.waitFor(t, "the same list opens again with the error", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, noActionText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/2")
+	})
+	f.sendKeys(t, "C-u")
+	f.waitForRows(t)
+	f.chooseBuildSession(t)
+	f.waitForClosedPopup(t)
+}
+
+func TestPickerInANarrowTerminalShowsAWholeErrorNextToThePreview(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	goneID := model.SessionID("11111111-" + strings.Repeat("0123456789", 6))
+	gone, err := model.NewPendingSession(goneID, t.TempDir(), model.NoTicket, "forgotten", "do it", time.Now())
+	require.NoError(t, err)
+	require.NoError(t, f.store.AddSession(ctx, gone))
+	f.startTerminal(t, f.pickerOutsideTmux(t))
+	runTmux(t, f.outerSocketPath, "resize-window", "-t", f.commandTarget, "-x", narrowWindowWidth, "-y", outerWindowHeight)
+	f.waitFor(t, "the picker shows its rows", func() bool {
+		return strings.Contains(f.terminal(t), createCommandText)
+	})
+
+	f.sendKeys(t, "-l", "forgotten")
+	f.waitFor(t, "the typed text filters the rows", func() bool {
+		return strings.Contains(f.terminal(t), "1/3")
+	})
+	require.NoError(t, f.store.RemoveSession(ctx, goneID))
+	f.sendKeys(t, "Enter")
+
+	f.waitFor(t, "the list shows the whole error", func() bool {
+		var list strings.Builder
+		for _, line := range strings.Split(f.terminal(t), "\n") {
+			end := strings.IndexAny(line, previewBorders)
+			if end >= 0 {
+				line = line[:end]
+			}
+			list.WriteString(strings.TrimSpace(line))
+		}
+		return strings.Contains(list.String(), string(goneID))
+	})
+}
+
+func TestPickerInAPopupKeepsAnErrorThatEndsItVisible(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.configHomeDir, relativeConfigPath), []byte("no-such-key: 1\n"), 0o600))
+
+	f.sendKeys(t, prefixKey, popupKey)
+
 	f.waitFor(t, "the popup shows the error", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, noActionText) && strings.Contains(screen, "picker open:")
+		return strings.Contains(screen, "no-such-key") && strings.Contains(screen, "picker open:")
 	})
 	require.Equal(t, f.homePane, f.clientPane(t))
-	require.Contains(t, f.terminal(t), noActionText, "the popup closed after the error")
+	require.Contains(t, f.terminal(t), "no-such-key", "the popup closed after the error")
 }
 
 func TestSwitchingToAWindowWithTmuxMarksItsSessionSeen(t *testing.T) {

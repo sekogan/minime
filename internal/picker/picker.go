@@ -20,6 +20,11 @@ const defaultPrompt = "> "
 
 const directoryPrompt = "directory? > "
 
+// errorWidth is the width of an error above a list in characters. A chooser
+// can cut a longer line. The picker does not know the width of the list. This
+// width fits half of a terminal with 80 columns. The preview has the other half.
+const errorWidth = 36
+
 // homePrefix starts a typed path under the home directory.
 const homePrefix = "~/"
 
@@ -350,6 +355,10 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 
 // Open runs the picker until it shows a window or the user closes it. now
 // returns the current time. Open calls it for each step.
+//
+// An error of a choice shows in the same menu, and the typed text stays. From
+// the first call of the launcher or of Screen.Show on, Open returns every error.
+// It also returns an error if the chooser fails or the context ends.
 func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 	err := p.refresher.Refresh(ctx, now())
 	if err != nil {
@@ -376,13 +385,18 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		}
 	}
 	menu := newListMenu(model.NoTicket, SessionsView)
+	var choiceErr error
 	for {
 		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {
-			return err
+			if ctx.Err() != nil || menu.Kind == MainList {
+				return err
+			}
+			menu, choiceErr = newListMenu(model.NoTicket, SessionsView), err
+			continue
 		}
 		bindings := menuBindings(menu)
-		choice, err := p.chooser.Run(ctx, prompt, header, keyHints(bindings), menu)
+		choice, err := p.chooser.Run(ctx, prompt, append(errorHeader(choiceErr), header...), keyHints(bindings), menu)
 		if err != nil {
 			return err
 		}
@@ -390,27 +404,50 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		if err != nil {
 			return err
 		}
-		switch chosen {
-		case acceptAction:
-			var done bool
-			menu, done, err = p.accept(ctx, menu, choice.Query, choice.Row, now())
-			if err != nil || done {
-				return err
-			}
-		case backAction:
-			menu = newListMenu(model.NoTicket, menu.Mode)
-		case quitAction:
-			return nil
-		case switchModeAction:
-			menu = otherMode(menu, choice.Query)
-		case forgetAction:
-			err = p.forgetSession(ctx, choice.Row, now())
-			if err != nil {
-				return err
-			}
-			menu.Query, menu.Position = choice.Query, choice.Position
+		next, done, err := p.act(ctx, menu, chosen, choice, now())
+		if done || err != nil && ctx.Err() != nil {
+			return err
 		}
+		if err != nil {
+			next = reopenedMenu(menu, choice)
+		}
+		menu, choiceErr = next, err
 	}
+}
+
+// act runs the action in the menu. done reports whether the picker must end.
+// It can be true after an error too.
+func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choice, now time.Time) (next Menu, done bool, err error) {
+	switch chosen {
+	case acceptAction:
+		return p.accept(ctx, menu, choice.Query, choice.Row, now)
+	case backAction:
+		return newListMenu(model.NoTicket, menu.Mode), false, nil
+	case switchModeAction:
+		return otherMode(menu, choice.Query), false, nil
+	case forgetAction:
+		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
+	case quitAction:
+		return Menu{}, true, nil
+	}
+	return Menu{}, true, fmt.Errorf("%w: action %d", errBadChoice, chosen)
+}
+
+// reopenedMenu returns the menu as the user left it.
+func reopenedMenu(menu Menu, choice Choice) Menu {
+	menu.Query, menu.Position = choice.Query, choice.Position
+	return menu
+}
+
+func errorHeader(err error) []string {
+	if err == nil {
+		return nil
+	}
+	var header []string
+	for _, line := range wrap(cleanLine(err.Error()), errorWidth) {
+		header = append(header, paint(errorColor, line))
+	}
+	return header
 }
 
 // forgetSession does nothing for a live session and for a row that is not
@@ -483,7 +520,8 @@ func ticketPrompt(ticketID model.TicketID, prompt string) string {
 
 // accept acts on the row that the user chose in the menu. An empty row
 // means that no row matched the typed text. Then accept acts on the text.
-// Unless accept is done, the caller opens the next menu.
+// next is the menu to open. It is empty if accept is done or fails. done
+// reports whether accept called the launcher or Screen.Show.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, done bool, err error) {
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
@@ -509,7 +547,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	}
 	switch kind {
 	case sessionRow:
-		return Menu{}, true, p.showSession(ctx, model.SessionID(value), now)
+		session, err := p.store.SessionByID(ctx, model.SessionID(value))
+		if err != nil {
+			return Menu{}, false, err
+		}
+		return Menu{}, true, p.showSession(ctx, session, now)
 	case ticketRow:
 		return newListMenu(model.TicketID(value), menu.Mode), false, nil
 	case startFreeSessionRow, startTicketSessionRow:
@@ -525,7 +567,11 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		}
 		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID)}, false, nil
 	case directoryRow:
-		return Menu{}, true, p.startSessionIn(ctx, value, menu, now)
+		dir, err := p.directories.Resolve(value)
+		if err != nil {
+			return Menu{}, false, err
+		}
+		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
 	case forgetTicketRow:
 		err = p.store.RemoveTicket(ctx, model.TicketID(value))
 		if err != nil {
@@ -543,28 +589,26 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
 }
 
-func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.Time) error {
-	session, err := p.store.SessionByID(ctx, id)
-	if err != nil {
-		return err
-	}
+// showSession shows the window of the session. It first starts the session if
+// it is not live.
+func (p *Picker) showSession(ctx context.Context, session model.Session, now time.Time) error {
 	if !session.IsLive() {
 		start := p.launcher.Resume
 		if session.State == model.StatePending {
 			start = p.launcher.StartPending
 		}
-		instanceID, err := start(ctx, id, now)
+		instanceID, err := start(ctx, session.ID, now)
 		if err != nil {
 			return err
 		}
 		return p.screen.Show(ctx, instanceID)
 	}
-	err = p.screen.Show(ctx, session.InstanceID)
+	err := p.screen.Show(ctx, session.InstanceID)
 	if err != nil {
 		return err
 	}
 	return p.store.Update(ctx, func() error {
-		session, err := p.store.SessionByID(ctx, id)
+		session, err := p.store.SessionByID(ctx, session.ID)
 		if err != nil {
 			return err
 		}
@@ -573,25 +617,24 @@ func (p *Picker) showSession(ctx context.Context, id model.SessionID, now time.T
 	})
 }
 
+// startSessionIn starts the session of the directory menu and shows its window.
+// dir is a resolved directory.
 func (p *Picker) startSessionIn(ctx context.Context, dir string, menu Menu, now time.Time) error {
-	resolvedDir, err := p.directories.Resolve(dir)
-	if err != nil {
-		return err
-	}
-	instanceID, err := p.launcher.Start(ctx, resolvedDir, menu.TicketID, menu.FirstMessage, now)
+	instanceID, err := p.launcher.Start(ctx, dir, menu.TicketID, menu.FirstMessage, now)
 	if err != nil {
 		return err
 	}
 	return p.screen.Show(ctx, instanceID)
 }
 
+// typedDirectory returns the resolved directory of the typed text.
 func (p *Picker) typedDirectory(query string) (string, error) {
 	relativeDir, ok := strings.CutPrefix(query, homePrefix)
 	switch {
 	case ok:
-		return filepath.Join(p.homeDir, relativeDir), nil
+		return p.directories.Resolve(filepath.Join(p.homeDir, relativeDir))
 	case filepath.IsAbs(query):
-		return filepath.Clean(query), nil
+		return p.directories.Resolve(filepath.Clean(query))
 	}
 	return "", fmt.Errorf("%w: %q", errBadDirectory, query)
 }

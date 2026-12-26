@@ -79,6 +79,9 @@ func (l *fakeLauncher) Start(_ context.Context, workDir string, ticketID model.T
 
 func (l *fakeLauncher) Resume(_ context.Context, id model.SessionID, now time.Time) (model.InstanceID, error) {
 	l.resumes = append(l.resumes, id)
+	if l.err != nil {
+		return "", l.err
+	}
 	instanceID := l.newInstance()
 	session := l.store.sessions[id]
 	instance, err := session.Resume(instanceID, now)
@@ -115,8 +118,10 @@ func (f *fakeTickets) Fetch(_ context.Context, id model.TicketID) (model.Ticket,
 	return ticket, nil
 }
 
+// fakeScreen fails to show a window with showErr if it is set.
 type fakeScreen struct {
 	t       *testing.T
+	showErr error
 	store   *fakeStore
 	shown   []model.InstanceID
 	texts   map[model.InstanceID]string
@@ -127,7 +132,7 @@ type fakeScreen struct {
 func (s *fakeScreen) Show(_ context.Context, instanceID model.InstanceID) error {
 	require.False(s.t, s.store.isUpdating, "Show runs inside an update of the store")
 	s.shown = append(s.shown, instanceID)
-	return nil
+	return s.showErr
 }
 
 func (s *fakeScreen) Capture(_ context.Context, instanceID model.InstanceID) (string, error) {
@@ -294,6 +299,23 @@ func (f fixture) parts() Parts {
 func (f fixture) open(choices ...Choice) error {
 	f.chooser.choices = choices
 	return f.picker.Open(context.Background(), clock)
+}
+
+// openWithFailure runs Open. The last choice must fail and open its menu
+// again with the typed text. openWithFailure returns the error that this menu
+// shows.
+func (f fixture) openWithFailure(t *testing.T, choices ...Choice) string {
+	t.Helper()
+	require.NoError(t, f.open(append(slices.Clone(choices), quit)...))
+	runs := f.chooser.runs
+	require.GreaterOrEqual(t, len(runs), 2)
+	failed, reopened := runs[len(runs)-2], runs[len(runs)-1]
+	require.Equal(t, reopenedMenu(failed.menu, choices[len(choices)-1]), reopened.menu)
+	require.Equal(t, failed.prompt, reopened.prompt)
+	errorLines := reopened.header[:len(reopened.header)-len(failed.header)]
+	require.NotEmpty(t, errorLines)
+	require.Equal(t, slices.Concat(errorLines, failed.header), reopened.header)
+	return withoutColors(strings.Join(errorLines, ""))
 }
 
 // laterRuns returns the menus that Open showed after the first main
@@ -674,8 +696,7 @@ func TestFailedResolveStartsNoSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
 	f.directories.failing[testHomeDir+"/link"] = true
-	err := f.open(accept("", startFreeSessionRowID()), accept("~/link", ""))
-	require.ErrorIs(t, err, errFake)
+	require.Contains(t, f.openWithFailure(t, accept("", startFreeSessionRowID()), accept("~/link", "")), errFake.Error())
 	require.Empty(t, f.launcher.starts)
 	require.Empty(t, f.screen.shown)
 }
@@ -684,8 +705,8 @@ func TestEnterOnATypedPathThatIsNotAnAbsoluteDirectoryIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, query := range []string{"", "src/project", "~", "~user/src", "./here", "PROJ-1188"} {
 		f := newFixture(t, nil, nil)
-		err := f.open(accept("", startFreeSessionRowID()), accept(query, ""))
-		require.ErrorIs(t, err, errBadDirectory, "%q", query)
+		shown := f.openWithFailure(t, accept("", startFreeSessionRowID()), accept(query, ""))
+		require.Contains(t, shown, errBadDirectory.Error(), "%q", query)
 		require.Empty(t, f.launcher.starts, "%q", query)
 		require.Empty(t, f.tickets.fetched, "%q", query)
 	}
@@ -696,22 +717,113 @@ func TestStartInAMissingDirectoryIsAnError(t *testing.T) {
 	for _, choice := range []Choice{accept("~/gone", ""), accept("gone", directoryRowID(testHomeDir+"/gone"))} {
 		f := newFixture(t, nil, nil)
 		f.directories.missing[testHomeDir+"/gone"] = true
-		err := f.open(accept("", startFreeSessionRowID()), choice)
-		require.ErrorIs(t, err, ErrNotDirectory, "%+v", choice)
+		shown := f.openWithFailure(t, accept("", startFreeSessionRowID()), choice)
+		require.Contains(t, shown, ErrNotDirectory.Error(), "%+v", choice)
 		require.Empty(t, f.launcher.starts, "%+v", choice)
 		require.Empty(t, f.screen.shown, "%+v", choice)
 	}
 }
 
-func TestFailedStartInAChosenDirectoryShowsNothing(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-	f.launcher.err = errFake
+// startingChoices are the ways to start or resume a session. Two of them need
+// a session with the ID "stopped" or "pending".
+var startingChoices = map[string][]Choice{
+	"new":     {accept("", startFreeSessionRowID()), accept("", directoryRowID("/src/project"))},
+	"typed":   {accept("", startFreeSessionRowID()), accept("/src/project", "")},
+	"stopped": {accept("", sessionRowID("stopped"))},
+	"pending": {accept("", sessionRowID("pending"))},
+}
 
-	err := f.open(accept("", startTicketSessionRowID(ticket.ID)), accept("proj", directoryRowID("/src/project")))
-	require.ErrorIs(t, err, errFake)
-	require.Empty(t, f.screen.shown)
+func TestFailedStartOrResumeEndsThePicker(t *testing.T) {
+	t.Parallel()
+	for name, choices := range startingChoices {
+		stopped := session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)
+		pending := session("pending", model.NoTicket, model.StatePending, time.Hour, false)
+		f := newFixture(t, nil, []model.Session{stopped, pending})
+		f.launcher.err = errFake
+		require.ErrorIs(t, f.open(choices...), errFake, name)
+		require.Empty(t, f.screen.shown, name)
+		require.ElementsMatch(t, []model.Session{stopped, pending}, f.store.allSessions(), name)
+	}
+}
+
+func TestStartedSessionWithoutAShownWindowEndsThePicker(t *testing.T) {
+	t.Parallel()
+	for name, choices := range startingChoices {
+		f := newFixture(t, nil, []model.Session{
+			session("stopped", model.NoTicket, model.StateStopped, time.Hour, false),
+			session("pending", model.NoTicket, model.StatePending, time.Hour, false),
+		})
+		f.screen.showErr = errFake
+		require.ErrorIs(t, f.open(choices...), errFake, name)
+		require.Len(t, f.screen.shown, 1, name)
+	}
+}
+
+func TestLiveSessionWithoutAShownWindowEndsThePickerAndStaysUnread(t *testing.T) {
+	t.Parallel()
+	live := session("live", model.NoTicket, model.StateReady, time.Minute, true)
+	f := newFixture(t, nil, []model.Session{live})
+	f.screen.showErr = errFake
+	require.ErrorIs(t, f.open(accept("liv", sessionRowID(live.ID))), errFake)
+	require.True(t, f.session(t, live.ID).IsUnread())
+}
+
+func TestListAfterAnErrorOpensAtTheSamePositionAndDropsTheErrorAfterTheNextKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	failing := accept("build", sessionRowID("missing"))
+	failing.Position = 3
+	require.NoError(t, f.open(failing, switchMode, quit))
+	reopened := withQuery(sessionsMenu, "build")
+	reopened.Position = 3
+	require.Equal(t, []Menu{sessionsMenu, reopened, ticketsMenu}, menusOf(f.chooser.runs))
+	require.NotEmpty(t, f.chooser.runs[1].header)
+	require.Empty(t, f.chooser.runs[2].header)
+}
+
+func TestFailedRefreshBeforeAChoiceKeepsTheMenuOpen(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []Choice{accept("text", startFreeSessionRowID()), forget("text", sessionRowID("stopped"))} {
+		stopped := session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)
+		f := newFixture(t, nil, []model.Session{stopped})
+		f.refresher.change = func() {
+			if f.refresher.calls > 1 {
+				f.refresher.err = errFake
+			}
+		}
+		require.Contains(t, f.openWithFailure(t, choice), errFake.Error())
+		require.Contains(t, f.store.sessions, stopped.ID)
+	}
+}
+
+func TestEndOfTheContextEndsThePicker(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []Choice{accept("", startFreeSessionRowID()), forget("", sessionRowID("stopped"))} {
+		f := newFixture(t, nil, []model.Session{session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)})
+		ctx, cancel := context.WithCancel(context.Background())
+		f.refresher.change = func() {
+			if f.refresher.calls > 1 {
+				cancel()
+				f.refresher.err = ctx.Err()
+			}
+		}
+		f.chooser.choices = []Choice{choice}
+		require.ErrorIs(t, f.picker.Open(ctx, clock), context.Canceled)
+		require.Len(t, f.chooser.runs, 1)
+	}
+}
+
+func TestErrorAboveAListIsCleanAndWhole(t *testing.T) {
+	t.Parallel()
+	require.Empty(t, errorHeader(nil))
+	text := strings.Repeat("word ", errorWidth)
+	header := errorHeader(errors.New(text + "\n\x1b[2Jend"))
+	require.Greater(t, len(header), 1)
+	for _, line := range header {
+		require.LessOrEqual(t, utf8.RuneCountInString(withoutColors(line)), errorWidth)
+	}
+	shown := withoutColors(strings.Join(header, ""))
+	require.Equal(t, text+" end", shown)
 }
 
 func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T) {
@@ -735,11 +847,10 @@ func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
 	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
 	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
 
-	err := f.open(accept("", forgetTicketRowID(ticket.ID)))
-	require.ErrorIs(t, err, model.ErrInUse)
+	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)))
+	require.Contains(t, shown, model.ErrInUse.Error())
 	_, ok := f.store.tickets[ticket.ID]
 	require.True(t, ok)
-	require.Empty(t, f.laterRuns())
 }
 
 func TestUpdateReplacesTheTicketDataAndStaysInTheTicketList(t *testing.T) {
@@ -766,12 +877,11 @@ func TestFailedUpdateReportsTheErrorAndChangesNothing(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 
-	err := f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
-	require.ErrorIs(t, err, model.ErrNotFound)
+	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(ticket.ID)), accept("update", updateTicketRowID(ticket.ID)))
+	require.Contains(t, shown, model.ErrNotFound.Error())
 	require.Equal(t, []model.TicketID{ticket.ID}, f.tickets.fetched)
 	require.Equal(t, ticket, f.store.tickets[ticket.ID])
 	require.Zero(t, f.store.writes)
-	require.Len(t, f.laterRuns(), 2)
 }
 
 func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
@@ -781,8 +891,7 @@ func TestUpdateRejectsAnAnswerForAnotherTicket(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket, other}, nil)
 	f.tickets.known[ticket.ID] = model.Ticket{ID: other.ID, Title: "Fresh other", Type: "Bug"}
 
-	err := f.open(accept("update", updateTicketRowID(ticket.ID)))
-	require.ErrorIs(t, err, errUnexpectedTicket)
+	require.Contains(t, f.openWithFailure(t, accept("update", updateTicketRowID(ticket.ID))), errUnexpectedTicket.Error())
 	require.Equal(t, []model.Ticket{ticket, other}, f.store.allTickets())
 	require.Zero(t, f.store.writes)
 }
@@ -832,20 +941,16 @@ func TestEnterOnAnUnknownTypedTicketIDAddsNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
 
-	err := f.open(accept("PROJ-9999", ""))
-	require.ErrorIs(t, err, model.ErrNotFound)
+	require.Contains(t, f.openWithFailure(t, accept("PROJ-9999", "")), model.ErrNotFound.Error())
 	require.Empty(t, f.store.tickets)
-	require.Empty(t, f.laterRuns())
 }
 
 func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 	t.Parallel()
 	for _, query := range []string{"", "build logs", "PROJ-", "PROJ 12", "1234-PROJ", "PROJ-12;rm"} {
 		f := newFixture(t, nil, nil)
-		err := f.open(accept(query, ""))
-		require.ErrorIs(t, err, errNoAction, "%q", query)
+		require.Contains(t, f.openWithFailure(t, accept(query, "")), errNoAction.Error(), "%q", query)
 		require.Empty(t, f.tickets.fetched, "%q", query)
-		require.Empty(t, f.laterRuns(), "%q", query)
 		require.Empty(t, f.launcher.starts, "%q", query)
 		require.Zero(t, f.store.writes, "%q", query)
 	}
@@ -853,12 +958,18 @@ func TestEnterOnOtherTypedTextIsAnErrorAndDoesNothing(t *testing.T) {
 
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, nil, nil)
 	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "update-ticket:", "directory:", "new-session:"} {
-		require.ErrorIs(t, f.open(accept("", row)), errBadRow, "%q", row)
+		f := newFixture(t, nil, nil)
+		require.Contains(t, f.openWithFailure(t, accept("", row)), errBadRow.Error(), "%q", row)
 	}
-	require.ErrorIs(t, f.open(accept("", sessionRowID("missing"))), model.ErrNotFound)
-	require.ErrorIs(t, f.open(accept("", ticketRowID("PROJ-404"))), model.ErrNotFound)
+}
+
+func TestEnterOnARowOfARemovedObjectShowsAnErrorInTheList(t *testing.T) {
+	t.Parallel()
+	for _, row := range []RowID{sessionRowID("missing"), ticketRowID("PROJ-404"), startTicketSessionRowID("PROJ-404")} {
+		f := newFixture(t, nil, nil)
+		require.Contains(t, f.openWithFailure(t, accept("", row)), model.ErrNotFound.Error(), "%q", row)
+	}
 }
 
 func TestRowIDKeepsAnyValueAndHoldsOnlySafeCharacters(t *testing.T) {
