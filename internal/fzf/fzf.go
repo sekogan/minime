@@ -10,8 +10,12 @@
 // the same row ID. Typed text that hides this row ends that. The directory
 // menu does not refresh and has no preview.
 //
-// fzf runs no command on Enter or Esc. So the caller acts on the choice in
-// its own terminal.
+// Enter and Ctrl-X in a list wait until fzf has searched all rows for the
+// typed text. So a paste right before the key counts too. The directory menu
+// does not wait, because its rows can take long to load.
+//
+// Run does not act on a choice. It returns the choice after fzf has ended. So
+// the terminal is free again.
 package fzf
 
 import (
@@ -55,9 +59,6 @@ const (
 	// headerEnd ends the header text. fzf drops one newline at the end of
 	// the header. So an empty last line needs one more.
 	headerEnd = "\n"
-	// reportPositionBind makes Ctrl-X end fzf like an expected key. It also
-	// prints the position of the cursor. "--expect" cannot print it.
-	reportPositionBind = `--bind=ctrl-x:transform:echo "print($FZF_POS)+accept"`
 )
 
 var (
@@ -169,8 +170,8 @@ type Choice struct {
 	// the typed text.
 	RowID string
 	// Position is the position of the chosen row among the matching rows.
-	// The first one has the position 1. Only CtrlX sets it. It is 0 when no
-	// row matches the typed text.
+	// The first one has the position 1. Only Enter and CtrlX in a list set
+	// it. It is 0 when no row matches the typed text.
 	Position int
 }
 
@@ -207,7 +208,8 @@ type Menu struct {
 	// Position is the position of the cursor among the matching rows when a
 	// list opens. A position after the last row means the last row. 0 means
 	// the first row. After a start on a later row the cursor follows that
-	// row. A directory menu ignores the position.
+	// row. Text that the user types before the rows are there cancels the
+	// position. A directory menu ignores the position.
 	Position int
 }
 
@@ -293,18 +295,25 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	var menuArgs []string
 	switch menu.Kind {
 	case MainList:
-		menuArgs = r.listArguments(menuArguments, menu.Position)
+		menuArgs = r.listArguments(menuArguments, menu)
 	case TicketList:
 		if len(ticketArgument) == 0 {
 			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
 		}
-		menuArgs = r.listArguments(menuArguments, menu.Position)
+		menuArgs = r.listArguments(menuArguments, menu)
 	case DirectoryMenu:
 		menuArgs = r.directoryArguments(menuArguments)
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
-	expectedNames := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == keyNames[CtrlX].option })
+	var expectedNames []string
+	for i, hint := range keys {
+		if menu.Kind != DirectoryMenu && (hint.Key == Enter || hint.Key == CtrlX) {
+			menuArgs = append(menuArgs, waitingAcceptBind(names[i]))
+			continue
+		}
+		expectedNames = append(expectedNames, names[i])
+	}
 	args = []string{
 		"--ansi",
 		"--layout=reverse",
@@ -322,9 +331,6 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 		"--footer=" + footer,
 		"--footer-border=none",
 	}
-	if slices.Contains(names, keyNames[CtrlX].option) {
-		args = append(args, reportPositionBind)
-	}
 	args = append(args, menuArgs...)
 	if len(header) > 0 {
 		args = append(args, "--header="+strings.Join(header, "\n")+headerEnd)
@@ -332,7 +338,7 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	return args, names, nil
 }
 
-func (r *Runner) listArguments(menuArguments []string, position int) []string {
+func (r *Runner) listArguments(menuArguments []string, menu Menu) []string {
 	commands := r.config.Commands
 	rows := shellLine(commands.Rows) + " " + listWidthArgument + " " + shellLine(menuArguments)
 	reload := "reload-sync:" + rows
@@ -346,16 +352,30 @@ func (r *Runner) listArguments(menuArguments []string, position int) []string {
 		"--bind=every(" + seconds(r.config.FullReloadInterval) + "):" + reload,
 		"--preview=" + shellLine(commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
-	if position > 1 {
-		args = append(args, startPositionBind(position))
+	if menu.Position > 1 {
+		args = append(args, startPositionBind(menu.Position, menu.Query))
 	}
 	return append(args, cursorMoveBinds...)
 }
 
 // startPositionBind moves the cursor to the position once. fzf starts with
-// an empty list, so the bind waits for the first rows.
-func startPositionBind(position int) string {
-	return fmt.Sprintf(`--bind=result-final:transform:[ "$FZF_TOTAL_COUNT" -eq 0 ] || echo "unbind(result-final)+pos(%d)+track-current"`, position)
+// an empty list, so the bind waits for the first rows. The position belongs
+// to the query. After typed text the cursor stays on the first row.
+func startPositionBind(position int, query string) string {
+	return fmt.Sprintf(`--bind=result-final:transform:[ "$FZF_TOTAL_COUNT" -eq 0 ] || if [ "$FZF_QUERY" = %s ]; then echo "unbind(result-final)+pos(%d)+track-current"; else echo "unbind(result-final)"; fi`,
+		shellLine([]string{query}), position)
+}
+
+// waitingAcceptBind makes the key end fzf like an expected key after the
+// search. It also prints the position of the cursor. "--expect" can do
+// neither. An expected key ignores its bind.
+//
+// After a wait fzf runs these actions before those of "load" and
+// "result-final". So the bind triggers both itself.
+//
+// An earlier search can end the first wait. So the bind searches once more.
+func waitingAcceptBind(name string) string {
+	return fmt.Sprintf(`--bind=%s:wait+trigger(load)+enable-search+wait+trigger(result-final)+transform:echo "print(%s)+print($FZF_POS)+accept"`, name, name)
 }
 
 // seconds returns the duration in seconds as fzf reads it.
@@ -387,9 +407,9 @@ func keyArguments(keys []KeyHint) (names []string, footer string, err error) {
 // parseOutput reads the output of fzf with "--print-query" and "--expect".
 // The first line is the typed text. The second line is the expected key
 // that closed fzf. The third line is the chosen row. It is missing when no
-// row matches. After Ctrl-X the second line is empty and the position of
-// the cursor stands before the chosen row. names are the fzf names of the
-// keys in the same order.
+// row matches. After a key with a bind the second line is empty. The name of
+// the key and the position of the cursor then stand before the chosen row.
+// names are the fzf names of the keys in the same order.
 func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Choice, error) {
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) < 2 {
@@ -397,13 +417,13 @@ func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Cho
 	}
 	query, name, rest := lines[0], lines[1], lines[2:]
 	position := 0
-	if name == "" && len(rest) > 0 {
+	if name == "" && len(rest) > 1 {
 		var err error
-		position, err = strconv.Atoi(rest[0])
+		position, err = strconv.Atoi(rest[1])
 		if err != nil {
 			return Choice{}, fmt.Errorf("%w: position: %w", errBadOutput, err)
 		}
-		name, rest = keyNames[CtrlX].option, rest[1:]
+		name, rest = rest[0], rest[2:]
 	}
 	if len(rest) > 1 {
 		return Choice{}, fmt.Errorf("%w: %q", errBadOutput, output)

@@ -16,7 +16,7 @@ A session can be linked to a ticket of any tracker.
 ## Requirements
 
 - Go, to build "mm"
-- tmux and fzf on the host
+- tmux and fzf 0.74.0 or later on the host
 - curb and Claude Code
 - "CLAUDE_CODE_DISABLE_AGENT_VIEW=1" in the environment of each
   container. It turns off background agents. With them, "/fork" starts a

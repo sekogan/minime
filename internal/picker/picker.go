@@ -240,8 +240,9 @@ type Choice struct {
 	// Row is the row under the cursor. It is empty when no row matches the
 	// typed text.
 	Row RowID
-	// Position is the position of the cursor after Ctrl-X, counted from 1.
-	// It is 0 after every other key and when no row matches the typed text.
+	// Position is the position of the cursor after Ctrl-X and after Enter in
+	// a list, counted from 1. It is 0 after every other key and when no row
+	// matches the typed text.
 	Position int
 }
 

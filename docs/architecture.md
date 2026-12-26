@@ -361,9 +361,9 @@ This breaks the shape:
 
 ## The picker
 
-The picker is one "mm" process. It shows each menu in fzf. fzf runs
-no command on Enter or Esc. It reports the choice and ends. The picker
-then acts on the choice itself and may show the next menu. Reason: a
+The picker is one "mm" process. It shows each menu in fzf. fzf never
+acts on a choice. It reports the choice and ends. The picker then acts
+on the choice itself and may show the next menu. Reason: a
 command that fzf starts gets the terminal of fzf as "/dev/tty". tmux
 refuses to attach a client on that terminal. The picker process keeps
 the real terminal of the user.

@@ -29,6 +29,7 @@ const (
 	allHeader      = "TEST-ALL-HEADER"
 	recentMode     = "test-recent"
 	allMode        = "test-all"
+	slowMode       = "test-slow"
 	listMode       = "test-view"
 	modeMark       = "mode="
 	testSeparator  = "\t"
@@ -65,6 +66,9 @@ const (
 	// line for each run of the rows helper and of the check helper.
 	rowsRunsFileName  = "rows-runs"
 	checkRunsFileName = "check-runs"
+
+	// slowRowsDelay is the time that the rows helper needs in the slow mode.
+	slowRowsDelay = time.Second
 
 	testCheckInterval = 100 * time.Millisecond
 	// noFullReload is a full reload interval that no test outlasts.
@@ -181,13 +185,17 @@ func runHelper(args []string) int {
 }
 
 // printRows takes the width, the mode and an optional ticket ID. If the
-// rows file exists, printRows prints its content in place of its own rows.
+// rows file exists, printRows prints its content in place of its own rows. In
+// the slow mode it waits first.
 func printRows(args []string) int {
 	if len(args) < 2 || len(args) > 3 {
 		return 2
 	}
 	if _, err := strconv.Atoi(args[0]); err != nil || args[1] == "" {
 		return 2
+	}
+	if args[1] == slowMode {
+		time.Sleep(slowRowsDelay)
 	}
 	header := headerID + testSeparator + testHeader
 	rowsPath := os.Getenv(rowsFileVariable)
@@ -250,7 +258,8 @@ func countRun(path string) error {
 }
 
 // printDirectories takes the mode and an optional ticket ID. The longer of
-// the two rows that start with "recent" comes first.
+// the two rows that start with "recent" comes first. In the slow mode the
+// helper goes on after its last row. fzf ends it.
 func printDirectories(args []string) int {
 	if len(args) < 1 || len(args) > 2 {
 		return 2
@@ -265,6 +274,9 @@ func printDirectories(args []string) int {
 		rows = []string{recentHeader, "recent-longer-one", "recent-two", "other-three"}
 	case allMode:
 		rows = []string{allHeader, "all-one", "all-two", "all-three"}
+	case slowMode:
+		rows = []string{allHeader, "slow-one", "slow-two"}
+		defer time.Sleep(2 * waitTimeout)
 	default:
 		return 2
 	}
@@ -475,7 +487,7 @@ func TestEnterReturnsTheTypedTextAndTheRowID(t *testing.T) {
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")
 
-	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
 func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
@@ -486,6 +498,50 @@ func TestEnterWithoutAMatchingRowReturnsAnEmptyRowID(t *testing.T) {
 	m.pressKey("Enter")
 
 	require.Equal(t, Choice{Key: Enter, Query: "PROJ-1 'x", RowID: ""}, m.waitForChoice())
+}
+
+// pasteAndPress sends the text and the key in one tmux command. So fzf gets
+// the key before it has searched for the text.
+func (m menu) pasteAndPress(text, key string) {
+	m.t.Helper()
+	m.tmux("send-keys", "-l", text, ";", "send-keys", key)
+}
+
+func TestKeyRightAfterAPasteReturnsTheRowOfThePastedText(t *testing.T) {
+	t.Parallel()
+	const rowCount = 600_000
+	rows := make([]string, 0, rowCount)
+	for i := range rowCount - 1 {
+		rows = append(rows, testRow("filler-"+strconv.Itoa(i)))
+	}
+	rows = append(rows, testRow("wanted"))
+	count := strconv.Itoa(rowCount)
+	for _, pressed := range []struct {
+		menu Menu
+		name string
+		key  Key
+	}{
+		{menu: mainList, name: "Enter", key: Enter},
+		{menu: ticketList, name: "Enter", key: Enter},
+		{menu: ticketList, name: "C-x", key: CtrlX},
+	} {
+		m := openMenu(t, pressed.menu, " row")
+		m.setRows(rows...)
+		m.waitForScreen(count + "/" + count)
+		m.pasteAndPress("wanted", pressed.name)
+
+		require.Equal(t, Choice{Key: pressed.key, Query: "wanted", RowID: "id-wanted", Position: 1}, m.waitForChoice())
+	}
+}
+
+func TestEnterInTheDirectoryMenuDoesNotWaitForASlowCommand(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, Menu{Kind: DirectoryMenu, Mode: slowMode}, "slow-two")
+	m.typeText("two")
+	m.waitForScreen("1/2")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "two", RowID: "id-slow-two"}, m.waitForChoice())
 }
 
 func TestRowsKeepTheirOrderWhileTheUserTypes(t *testing.T) {
@@ -669,7 +725,7 @@ func TestTabDoesNotEndAMenuWithoutIt(t *testing.T) {
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")
 
-	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
 func TestCtrlXEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
@@ -713,19 +769,20 @@ func TestListOpensWithTheCursorAtThePosition(t *testing.T) {
 		query    string
 		position int
 		rowID    string
+		shown    int
 	}{
-		{position: 0, rowID: "id-alpha"},
-		{position: 1, rowID: "id-alpha"},
-		{position: 2, rowID: "id-beta"},
-		{position: 9, rowID: "id-beta"},
-		{query: "row", position: 2, rowID: "id-beta"},
-		{query: "alpha", position: 2, rowID: "id-alpha"},
+		{position: 0, rowID: "id-alpha", shown: 1},
+		{position: 1, rowID: "id-alpha", shown: 1},
+		{position: 2, rowID: "id-beta", shown: 2},
+		{position: 9, rowID: "id-beta", shown: 2},
+		{query: "row", position: 2, rowID: "id-beta", shown: 2},
+		{query: "alpha", position: 2, rowID: "id-alpha", shown: 1},
 	} {
 		shown := mainList
 		shown.Query, shown.Position = test.query, test.position
 		m := openMenu(t, shown, previewPrefix+test.rowID)
 		m.pressKey("Enter")
-		require.Equal(t, Choice{Key: Enter, Query: test.query, RowID: test.rowID}, m.waitForChoice(), "%+v", test)
+		require.Equal(t, Choice{Key: Enter, Query: test.query, RowID: test.rowID, Position: test.shown}, m.waitForChoice(), "%+v", test)
 	}
 }
 
@@ -745,6 +802,47 @@ func TestCursorAtAStartPositionFollowsItsRowAndCanMove(t *testing.T) {
 	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
+// openLoadingMenu opens a ticket list at its second row and returns before the
+// rows are there. The rows are alpha, beta and gamma.
+func openLoadingMenu(t *testing.T) menu {
+	t.Helper()
+	shown := ticketList
+	shown.Mode, shown.Position = slowMode, 2
+	m := openMenu(t, shown, ticketHeader)
+	m.setRowsUnseen(testRow("alpha"), testRow("beta"), testRow("gamma"))
+	return m
+}
+
+func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
+	t.Parallel()
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX} {
+		m := openLoadingMenu(t)
+		m.pressKey(name)
+
+		require.Equal(t, Choice{Key: key, RowID: "id-beta", Position: 2}, m.waitForChoice())
+	}
+}
+
+func TestTextTypedDuringTheLoadCancelsTheStartPosition(t *testing.T) {
+	t.Parallel()
+	m := openLoadingMenu(t)
+	m.pasteAndPress("row", "Enter")
+
+	require.Equal(t, Choice{Key: Enter, Query: "row", RowID: "id-alpha", Position: 1}, m.waitForChoice())
+}
+
+func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
+	t.Parallel()
+	for _, query := range []string{"row | it's", "row | a)+abort", `row | \n\`, "row | $HOME", "!nothing"} {
+		shown := mainList
+		shown.Query, shown.Position = query, 2
+		m := openMenu(t, shown, previewPrefix+"id-beta")
+		m.pressKey("Enter")
+
+		require.Equal(t, Choice{Key: Enter, Query: query, RowID: "id-beta", Position: 2}, m.waitForChoice())
+	}
+}
+
 func TestCtrlXDoesNotEndAMenuWithoutIt(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, mainList, "beta row")
@@ -753,7 +851,7 @@ func TestCtrlXDoesNotEndAMenuWithoutIt(t *testing.T) {
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")
 
-	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta"}, m.waitForChoice())
+	require.Equal(t, Choice{Key: Enter, Query: "beta", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
 func TestDirectoryMenuEndsOnEscAndCtrlC(t *testing.T) {
@@ -771,7 +869,7 @@ func TestUnexpectedOutputIsAnError(t *testing.T) {
 	require.NoError(t, err)
 	names, _, err := keyArguments(testKeys)
 	require.NoError(t, err)
-	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\n", "query\n\n1\nrow\n", "query\nenter\nrow\nmore\n"} {
+	for _, output := range []string{"", "query only\n", "query\nctrl-x\n", "query\n\nrow\n", "query\n\n1\nrow\n", "query\n\nenter\n", "query\n\nenter\nrow\n", "query\n\nctrl-x\n1\nrow\n", "query\n\nenter\n1\nrow\nmore\n", "query\nenter\nrow\nmore\n"} {
 		_, err := runner.parseOutput(output, testKeys, names)
 		require.ErrorIs(t, err, errBadOutput, "%q", output)
 	}
@@ -928,7 +1026,7 @@ func TestTypedTextSurvivesARefresh(t *testing.T) {
 	require.Contains(t, m.screen(), "2/3")
 	m.pressKey("Enter")
 
-	require.Equal(t, Choice{Key: Enter, Query: "eta", RowID: "id-beta"}, m.waitForChoice())
+	require.Equal(t, Choice{Key: Enter, Query: "eta", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
 func TestCursorWithoutAMoveStaysAtTheTop(t *testing.T) {
