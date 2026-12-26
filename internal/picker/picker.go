@@ -130,8 +130,8 @@ type action int
 const (
 	// acceptAction acts on the chosen row or on the typed text.
 	acceptAction action = iota + 1
-	// backAction leaves a ticket list for the main list in the view of
-	// the ticket list.
+	// backAction goes back to the menu before this one. That menu opens as
+	// the user left it.
 	backAction
 	// quitAction closes the picker from any menu.
 	quitAction
@@ -213,8 +213,8 @@ func menuBindings(menu Menu) []binding {
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "start"},
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
-			{key: KeyEsc, action: quitAction, words: "close"},
-			{key: KeyCtrlC, action: quitAction},
+			{key: KeyEsc, action: backAction, words: "back"},
+			{key: KeyCtrlC, action: quitAction, words: "close"},
 		}
 	}
 	return nil
@@ -271,7 +271,8 @@ type Menu struct {
 	// a new free session.
 	TicketID model.TicketID
 	// Mode is the view of the main list or the mode of the directory menu.
-	// In a ticket list it is the view that Esc goes back to.
+	// In a ticket list it is the view that opens after the ticket is
+	// forgotten.
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
@@ -385,14 +386,16 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		}
 	}
 	menu := newListMenu(model.NoTicket, SessionsView)
+	var previous menuStack
 	var choiceErr error
 	for {
 		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {
-			if ctx.Err() != nil || menu.Kind == MainList {
+			before, ok := previous.pop()
+			if ctx.Err() != nil || !ok {
 				return err
 			}
-			menu, choiceErr = newListMenu(model.NoTicket, SessionsView), err
+			menu, choiceErr = before, err
 			continue
 		}
 		bindings := menuBindings(menu)
@@ -404,25 +407,58 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time) error {
 		if err != nil {
 			return err
 		}
+		if chosen == backAction {
+			before, ok := previous.pop()
+			if !ok {
+				return nil
+			}
+			menu, choiceErr = before, nil
+			continue
+		}
 		next, done, err := p.act(ctx, menu, chosen, choice, now())
 		if done || err != nil && ctx.Err() != nil {
 			return err
 		}
-		if err != nil {
-			next = reopenedMenu(menu, choice)
+		left := reopenedMenu(menu, choice)
+		switch {
+		case err != nil:
+			next = left
+		case isSameMenu(menu, next):
+		case next.Kind == MainList:
+			previous = nil
+		default:
+			previous = append(previous, left)
 		}
 		menu, choiceErr = next, err
 	}
 }
 
-// act runs the action in the menu. done reports whether the picker must end.
-// It can be true after an error too.
+// isSameMenu reports whether both values stand for the same menu. The mode,
+// the typed text and the position of the cursor can differ.
+func isSameMenu(a, b Menu) bool {
+	return a.Kind == b.Kind && a.TicketID == b.TicketID
+}
+
+// menuStack holds the menus before the current one. The last one is on top.
+type menuStack []Menu
+
+// pop returns false for an empty stack.
+func (s *menuStack) pop() (Menu, bool) {
+	if len(*s) == 0 {
+		return Menu{}, false
+	}
+	last := len(*s) - 1
+	menu := (*s)[last]
+	*s = (*s)[:last]
+	return menu, true
+}
+
+// act runs an action other than backAction in the menu. done reports whether
+// the picker must end. It can be true after an error too.
 func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choice, now time.Time) (next Menu, done bool, err error) {
 	switch chosen {
 	case acceptAction:
 		return p.accept(ctx, menu, choice.Query, choice.Row, now)
-	case backAction:
-		return newListMenu(model.NoTicket, menu.Mode), false, nil
 	case switchModeAction:
 		return otherMode(menu, choice.Query), false, nil
 	case forgetAction:

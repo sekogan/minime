@@ -105,8 +105,7 @@ func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing
 			chosen := session("chosen", pendingTicket, state, time.Hour, false)
 			other := session("other", pendingTicket, state, time.Hour, false)
 			f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{chosen, other})
-			choice := forget("text", sessionRowID(chosen.ID))
-			choice.Position = 3
+			choice := at(3, forget("text", sessionRowID(chosen.ID)))
 			require.NoError(t, f.open(append(opening, choice, quit)...), name)
 			require.Equal(t, []model.Session{other}, f.store.allSessions(), name)
 			require.Contains(t, f.store.tickets, pendingTicket, name)
@@ -121,9 +120,7 @@ func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing
 func TestOtherViewAfterCtrlXOpensAtTheFirstRow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{pendingSession("chosen", model.NoTicket, time.Hour)})
-	choice := forget("", sessionRowID("chosen"))
-	choice.Position = 2
-	require.NoError(t, f.open(choice, switchMode, quit))
+	require.NoError(t, f.open(at(2, forget("", sessionRowID("chosen"))), switchMode, quit))
 	menus := menusOf(f.chooser.runs)
 	require.Equal(t, 2, menus[1].Position)
 	require.Zero(t, menus[2].Position)

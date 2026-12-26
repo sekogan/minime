@@ -429,6 +429,60 @@ func TestEscInEitherViewOfTheMainListClosesThePicker(t *testing.T) {
 	}
 }
 
+func at(position int, choice Choice) Choice {
+	choice.Position = position
+	return choice
+}
+
+func TestEscGoesBackOneMenuWithItsTextAndPosition(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	for name, inDirectories := range map[string][]Choice{
+		"at once":        nil,
+		"after a Tab":    {{Key: KeyTab, Query: "src"}},
+		"after two Tabs": {switchMode, switchMode},
+		"after an error": {accept("no path", "")},
+	} {
+		f := newFixture(t, []model.Ticket{ticket}, nil)
+		choices := []Choice{
+			switchMode,
+			at(3, accept("1188", ticketRowID(ticket.ID))),
+			at(2, accept("new", startTicketSessionRowID(ticket.ID))),
+		}
+		choices = append(choices, inDirectories...)
+		require.NoError(t, f.open(append(choices, back, back, back)...), name)
+		left := withQuery(ticketList(ticket.ID, TicketsView), "new")
+		left.Position = 2
+		first := withQuery(ticketsMenu, "1188")
+		first.Position = 3
+		menus := menusOf(f.chooser.runs)
+		require.Equal(t, []Menu{left, first}, menus[len(menus)-2:], name)
+		require.Equal(t, DirectoryMenu, menus[len(menus)-3].Kind, name)
+		require.Empty(t, f.launcher.starts, name)
+	}
+}
+
+func TestEscSkipsAMenuThatCannotOpenAnyMore(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
+	f := newFixture(t, []model.Ticket{ticket}, nil)
+	f.refresher.change = func() {
+		if f.refresher.calls > 3 {
+			delete(f.store.tickets, ticket.ID)
+		}
+	}
+	require.NoError(t, f.open(
+		switchMode,
+		accept("1188", ticketRowID(ticket.ID)),
+		accept("", startTicketSessionRowID(ticket.ID)),
+		accept("no path", ""),
+		back,
+	))
+	runs := f.chooser.runs
+	require.Equal(t, withQuery(ticketsMenu, "1188"), runs[len(runs)-1].menu)
+	require.Contains(t, withoutColors(strings.Join(runs[len(runs)-1].header, "")), model.ErrNotFound.Error())
+}
+
 func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
@@ -445,7 +499,7 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 		f = newFixture(t, []model.Ticket{ticket}, nil)
 		require.NoError(t, f.open(append(opening, accept(string(ticket.ID), ""), back, quit)...))
 		view := f.chooser.runs[len(opening)].menu
-		require.Equal(t, []Menu{ticketList(ticket.ID, view.Mode), view}, menusOf(f.chooser.runs[len(opening)+1:]))
+		require.Equal(t, []Menu{ticketList(ticket.ID, view.Mode), withQuery(view, string(ticket.ID))}, menusOf(f.chooser.runs[len(opening)+1:]))
 	}
 }
 
@@ -559,7 +613,7 @@ func allDirectoriesMenu(ticketID model.TicketID) Menu {
 	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: AllDirectories}
 }
 
-func TestCreateCommandOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
+func TestCreateCommandOpensTheDirectoryMenuAndEscGoesBackToItsList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	for _, opening := range [][]Choice{
@@ -569,9 +623,11 @@ func TestCreateCommandOpensTheDirectoryMenuAndEscClosesThePicker(t *testing.T) {
 		{switchMode, accept("", ticketRowID(ticket.ID)), accept("", startTicketSessionRowID(ticket.ID)), switchMode},
 	} {
 		f := newFixture(t, []model.Ticket{ticket}, nil)
-		require.NoError(t, f.open(append(opening, back)...))
-		require.Len(t, f.chooser.runs, len(opening)+1)
+		require.NoError(t, f.open(append(opening, back, quit)...))
+		require.Len(t, f.chooser.runs, len(opening)+2)
 		require.Equal(t, DirectoryMenu, f.chooser.runs[len(opening)].menu.Kind)
+		list := slices.IndexFunc(f.chooser.runs, func(run chooserRun) bool { return run.menu.Kind == DirectoryMenu }) - 1
+		require.Equal(t, f.chooser.runs[list], f.chooser.runs[len(opening)+1])
 		require.Empty(t, f.launcher.starts)
 		require.Empty(t, f.screen.shown)
 	}
@@ -583,7 +639,7 @@ func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	toAll := Choice{Key: KeyTab, Query: "proj"}
 	toRecent := Choice{Key: KeyTab, Query: "projects/a"}
-	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", startTicketSessionRowID(ticket.ID)), toAll, toRecent, switchMode, back))
+	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", startTicketSessionRowID(ticket.ID)), toAll, toRecent, switchMode, quit))
 	require.Equal(t, []Menu{
 		ticketsMenu,
 		ticketList(ticket.ID, TicketsView),
@@ -771,9 +827,7 @@ func TestLiveSessionWithoutAShownWindowEndsThePickerAndStaysUnread(t *testing.T)
 func TestListAfterAnErrorOpensAtTheSamePositionAndDropsTheErrorAfterTheNextKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
-	failing := accept("build", sessionRowID("missing"))
-	failing.Position = 3
-	require.NoError(t, f.open(failing, switchMode, quit))
+	require.NoError(t, f.open(at(3, accept("build", sessionRowID("missing"))), switchMode, quit))
 	reopened := withQuery(sessionsMenu, "build")
 	reopened.Position = 3
 	require.Equal(t, []Menu{sessionsMenu, reopened, ticketsMenu}, menusOf(f.chooser.runs))
@@ -838,6 +892,10 @@ func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T)
 		require.Len(t, runs, len(opening)+2)
 		require.Equal(t, MainList, runs[len(runs)-1].menu.Kind)
 		require.Equal(t, runs[len(runs)-2].menu.Mode, runs[len(runs)-1].menu.Mode)
+		require.Empty(t, runs[len(runs)-1].menu.Query)
+
+		f = newFixture(t, []model.Ticket{ticket}, nil)
+		require.NoError(t, f.open(append(opening, accept("forget", forgetTicketRowID(ticket.ID)), back)...), "Esc then closes the picker")
 	}
 }
 
@@ -968,7 +1026,7 @@ func TestEnterOnARowOfARemovedObjectShowsAnErrorInTheList(t *testing.T) {
 	t.Parallel()
 	for _, row := range []RowID{sessionRowID("missing"), ticketRowID("PROJ-404"), startTicketSessionRowID("PROJ-404")} {
 		f := newFixture(t, nil, nil)
-		require.Contains(t, f.openWithFailure(t, accept("", row)), model.ErrNotFound.Error(), "%q", row)
+		require.Contains(t, f.openWithFailure(t, at(2, accept("text", row))), model.ErrNotFound.Error(), "%q", row)
 	}
 }
 

@@ -129,6 +129,9 @@ A session can be linked to a ticket of any tracker.
   every terminal, or set it in none.
 - The picker shows the sessions first. Tab switches it to the tickets
   and back.
+- Esc goes back to the previous menu. That menu keeps its text and its
+  cursor. In the first list Esc closes the picker. Ctrl-C closes it from any
+  menu.
 - If a choice fails, the same menu shows the error. The typed text stays. If a
   start, a resume or the show of a session fails, "mm" ends with the error.
 - A pending session waits for its first start. The pending sessions stand

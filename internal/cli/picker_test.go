@@ -532,6 +532,38 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	require.Equal(t, model.SessionID("11111111-first"), pending[0].Session.ID)
 }
 
+func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	for _, id := range []model.SessionID{"11111111-new", "22222222-new"} {
+		pending, err := model.NewPendingSession(id, t.TempDir(), model.NoTicket, string(id), "do it", time.Now())
+		require.NoError(t, err)
+		require.NoError(t, f.store.AddSession(ctx, pending))
+	}
+	waitForCommand := func() {
+		f.waitFor(t, "the cursor is on the command", func() bool {
+			screen := f.terminal(t)
+			return strings.Contains(screen, "sessions > new") && strings.Contains(screen, "3/4") && strings.Contains(screen, "Choose a directory")
+		})
+	}
+	f.openPopup(t)
+
+	f.sendKeys(t, "-l", "new")
+	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "3/4") })
+	f.sendKeys(t, "Down", "Down")
+	waitForCommand()
+	f.sendKeys(t, "Enter")
+	f.waitFor(t, "the recent directories", func() bool { return strings.Contains(f.terminal(t), "RECENT") })
+	f.sendKeys(t, "Escape")
+
+	waitForCommand()
+	f.sendKeys(t, "Escape")
+	f.waitForClosedPopup(t)
+	require.Equal(t, f.homePane, f.clientPane(t))
+}
+
 func TestPickerInAPopupShowsOnlyTheTicketsAfterTab(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
