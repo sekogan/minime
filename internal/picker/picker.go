@@ -48,7 +48,7 @@ var (
 	ticketIDPattern     = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
 	errUnexpectedTicket = errors.New("unexpected ticket from the lookup")
 	errRelativeHome     = errors.New("the home directory is not an absolute path")
-	errBadDirectory     = errors.New("no row matches and the text is not an absolute path or a path under ~/")
+	errBadDirectory     = errors.New("the text is not an absolute path or a path under ~/")
 	errBadMode          = errors.New("bad mode of the menu")
 )
 
@@ -125,6 +125,7 @@ const (
 	KeyCtrlC
 	KeyTab
 	KeyCtrlX
+	KeyAltEnter
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -141,6 +142,8 @@ type action int
 const (
 	// acceptAction acts on the chosen row or on the typed text.
 	acceptAction action = iota + 1
+	// acceptTextAction acts on the typed text, also if a row matches it.
+	acceptTextAction
 	// backAction goes back to the menu before this one. That menu opens as
 	// the user left it.
 	backAction
@@ -196,7 +199,10 @@ type binding struct {
 	words  string
 }
 
-var forgetBinding = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+var (
+	forgetBinding     = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+	acceptTextBinding = binding{key: KeyAltEnter, action: acceptTextAction, words: "as typed"}
+)
 
 // menuBindings returns the keys of the menu in the order of their hints.
 func menuBindings(menu Menu) []binding {
@@ -223,12 +229,14 @@ func menuBindings(menu Menu) []binding {
 	case TicketMenu:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "choose"},
+			acceptTextBinding,
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
 		}
 	case DirectoryMenu:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "start"},
+			acceptTextBinding,
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
@@ -262,9 +270,9 @@ type Choice struct {
 	// Row is the row under the cursor. It is empty when no row matches the
 	// typed text.
 	Row RowID
-	// Position is the position of the cursor after Ctrl-X and after Enter in
-	// a list, counted from 1. It is 0 after every other key and when no row
-	// matches the typed text.
+	// Position is the position of the cursor in a list after Enter, Alt-Enter
+	// and Ctrl-X. The first row has the position 1. It is 0 in every other
+	// case and when no row matches the typed text.
 	Position int
 }
 
@@ -483,6 +491,8 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 	switch chosen {
 	case acceptAction:
 		return p.accept(ctx, menu, choice.Query, choice.Row, now)
+	case acceptTextAction:
+		return p.accept(ctx, menu, choice.Query, "", now)
 	case switchModeAction:
 		return otherMode(menu, choice.Query), false, nil
 	case forgetAction:
@@ -583,8 +593,8 @@ func ticketPrompt(ticketID model.TicketID, prompt string) string {
 	return truncate(cleanLine(string(ticketID)), maxPromptTicketWidth) + " " + prompt
 }
 
-// accept acts on the row that the user chose in the menu. An empty row
-// means that no row matched the typed text. Then accept acts on the text.
+// accept acts on the row that the user chose in the menu. Without a row it
+// acts on the typed text.
 // next is the menu to open. It is empty if accept is done or fails. done
 // reports whether accept called the launcher or Screen.Show.
 func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID, now time.Time) (next Menu, done bool, err error) {

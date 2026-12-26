@@ -231,6 +231,10 @@ func accept(query string, row RowID) Choice {
 	return Choice{Key: KeyEnter, Query: query, Row: row}
 }
 
+func acceptText(query string, row RowID) Choice {
+	return Choice{Key: KeyAltEnter, Query: query, Row: row}
+}
+
 var (
 	back         = Choice{Key: KeyEsc}
 	quit         = Choice{Key: KeyCtrlC}
@@ -657,7 +661,7 @@ func TestDirectoryMenuHintsNameTheOtherModeInKeyOrder(t *testing.T) {
 	require.NoError(t, f.open(accept("", startFreeSessionRowID()), switchMode, quit))
 	for i, want := range map[int]string{1: "all directories", 2: "recent directories"} {
 		keys := f.chooser.keys[i]
-		require.Equal(t, []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}, keysOf(keys))
+		require.Equal(t, []Key{KeyEnter, KeyAltEnter, KeyTab, KeyEsc, KeyCtrlC}, keysOf(keys))
 		require.Equal(t, want, hintWords(t, keys)[KeyTab])
 	}
 }
@@ -733,6 +737,18 @@ func TestEnterOnATypedPathStartsASessionThereInBothModes(t *testing.T) {
 			require.Equal(t, []startCall{{workDir: wantedDir, ticketID: model.NoTicket}}, f.launcher.starts, "%q", query)
 		}
 	}
+}
+
+func TestAltEnterStartsASessionInTheTypedDirectoryAlthoughARowMatches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	require.NoError(t, f.open(accept("", startFreeSessionRowID()), acceptText("/srv/app", directoryRowID("/srv/app-old"))))
+	require.Equal(t, []startCall{{workDir: "/srv/app", ticketID: model.NoTicket}}, f.launcher.starts)
+
+	f = newFixture(t, nil, nil)
+	shown := f.openWithFailure(t, accept("", startFreeSessionRowID()), acceptText("app", directoryRowID("/srv/app-old")))
+	require.Contains(t, shown, errBadDirectory.Error())
+	require.Empty(t, f.launcher.starts)
 }
 
 func TestNewSessionWorksInTheResolvedDirectory(t *testing.T) {

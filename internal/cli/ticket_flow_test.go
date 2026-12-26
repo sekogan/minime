@@ -128,6 +128,30 @@ func TestBuiltInCommandForATicketRunsTheLinkSkill(t *testing.T) {
 	require.Equal(t, plugin.LinkTicketSkill+" NEW-7", message)
 }
 
+func TestAltEnterTakesTheTypedTicketAndTheTypedDirectoryNextToLongerMatches(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f := openTicketFlow(t, ctx)
+	recentDir := f.loadSession(t, ctx, f.sessionID).WorkDir
+	parentDir := filepath.Dir(recentDir)
+
+	f.chooseCommand(t)
+	require.Contains(t, f.terminal(t), "Alt-Enter as typed")
+	f.sendKeys(t, "-l", "PROJ-12")
+	f.waitForTexts(t, ticketMenuText+" PROJ-12", "1/1", string(storedTicketID))
+	f.sendKeys(t, "M-Enter")
+	f.waitForTexts(t, "PROJ-12 "+directoryMenuText, unknownTicketText, recentDir, "Alt-Enter as typed")
+	f.sendKeys(t, "-l", parentDir)
+	f.waitForTexts(t, directoryMenuText+" "+parentDir, "1/1")
+	f.sendKeys(t, "M-Enter")
+
+	started, message := f.startedSession(t, ctx)
+	require.True(t, started.IsFree())
+	require.Equal(t, "look at PROJ-12 now", message)
+	require.Equal(t, parentDir, started.WorkDir)
+}
+
 func TestEscGoesBackThroughBothSelectorsWithTheTypedText(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)

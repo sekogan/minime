@@ -149,7 +149,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.Key]bool{}
-	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX} {
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX} {
 		converted, err := fzfKey(key)
 		require.NoError(t, err, "%d", key)
 		require.False(t, seen[converted], "%d", key)

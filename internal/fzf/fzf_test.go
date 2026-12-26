@@ -55,6 +55,7 @@ const (
 	escWords       = "TEST-ESC-WORDS"
 	tabWords       = "TEST-TAB-WORDS"
 	ctrlXWords     = "TEST-CTRL-X-WORDS"
+	altEnterWords  = "TEST-ALT-ENTER-WORDS"
 	// rowsFileVariable names the file of the rows that the rows helper
 	// prints in place of its own rows.
 	rowsFileVariable = "TEST_ROWS_FILE"
@@ -126,9 +127,9 @@ type runResult struct {
 }
 
 // directoryKeys are the keys of every test directory menu.
-var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}}, testKeys...)
+var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
-var ticketListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}}, testKeys...)
+var ticketListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
 // runHelper takes the record directory, the initial menu and the full
 // reload interval. The order is the one in openMenuWithFullReload. The
@@ -524,6 +525,7 @@ func TestKeyRightAfterAPasteReturnsTheRowOfThePastedText(t *testing.T) {
 		{menu: mainList, name: "Enter", key: Enter},
 		{menu: ticketList, name: "Enter", key: Enter},
 		{menu: ticketList, name: "C-x", key: CtrlX},
+		{menu: ticketList, name: "M-Enter", key: AltEnter},
 	} {
 		m := openMenu(t, pressed.menu, " row")
 		m.setRows(rows...)
@@ -534,14 +536,29 @@ func TestKeyRightAfterAPasteReturnsTheRowOfThePastedText(t *testing.T) {
 	}
 }
 
-func TestEnterInTheDirectoryMenuDoesNotWaitForASlowCommand(t *testing.T) {
+func TestKeysInTheDirectoryMenuDoNotWaitForASlowCommand(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, Menu{Kind: DirectoryMenu, Mode: slowMode}, "slow-two")
-	m.typeText("two")
-	m.waitForScreen("1/2")
-	m.pressKey("Enter")
+	for name, key := range map[string]Key{"Enter": Enter, "M-Enter": AltEnter} {
+		m := openMenu(t, Menu{Kind: DirectoryMenu, Mode: slowMode}, "slow-two")
+		m.typeText("two")
+		m.waitForScreen("1/2")
+		m.pressKey(name)
 
-	require.Equal(t, Choice{Key: Enter, Query: "two", RowID: "id-slow-two"}, m.waitForChoice())
+		require.Equal(t, Choice{Key: key, Query: "two", RowID: "id-slow-two"}, m.waitForChoice())
+	}
+}
+
+func TestAltEnterRightAfterAPasteReturnsTheTypedText(t *testing.T) {
+	t.Parallel()
+	for _, shown := range []Menu{ticketList, recentMenu(model.NoTicket)} {
+		m := openMenu(t, shown, "of ")
+		require.Contains(t, footerLine(m.screen()), "Alt-Enter "+altEnterWords)
+		m.pasteAndPress("nothing", "M-Enter")
+
+		choice := m.waitForChoice()
+		require.Equal(t, AltEnter, choice.Key)
+		require.Equal(t, "nothing", choice.Query)
+	}
 }
 
 func TestRowsKeepTheirOrderWhileTheUserTypes(t *testing.T) {
@@ -815,7 +832,7 @@ func openLoadingMenu(t *testing.T) menu {
 
 func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
 	t.Parallel()
-	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX} {
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter} {
 		m := openLoadingMenu(t)
 		m.pressKey(name)
 

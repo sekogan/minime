@@ -171,8 +171,8 @@ func TestOnlyListsWithSessionsOfferCtrlX(t *testing.T) {
 		{menu: sessionsMenu, keys: []Key{KeyEnter, KeyTab, KeyCtrlX, KeyEsc, KeyCtrlC}},
 		{menu: ticketsMenu, keys: []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}},
 		{menu: ticketList(pendingTicket, TicketsView), keys: []Key{KeyEnter, KeyCtrlX, KeyEsc, KeyCtrlC}},
-		{menu: Menu{Kind: TicketMenu, Mode: TicketsView}, keys: []Key{KeyEnter, KeyEsc, KeyCtrlC}},
-		{menu: directoryMenu(pendingTicket), keys: []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}},
+		{menu: Menu{Kind: TicketMenu, Mode: TicketsView}, keys: []Key{KeyEnter, KeyAltEnter, KeyEsc, KeyCtrlC}},
+		{menu: directoryMenu(pendingTicket), keys: []Key{KeyEnter, KeyAltEnter, KeyTab, KeyEsc, KeyCtrlC}},
 	} {
 		hints := keyHints(menuBindings(offered.menu))
 		require.Equal(t, offered.keys, keysOf(hints), "%+v", offered.menu)

@@ -322,6 +322,7 @@ var keyPairs = []struct {
 	fzf    fzf.Key
 }{
 	{picker: picker.KeyEnter, fzf: fzf.Enter},
+	{picker: picker.KeyAltEnter, fzf: fzf.AltEnter},
 	{picker: picker.KeyEsc, fzf: fzf.Esc},
 	{picker: picker.KeyCtrlC, fzf: fzf.Interrupt},
 	{picker: picker.KeyTab, fzf: fzf.Tab},

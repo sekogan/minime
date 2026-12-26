@@ -293,6 +293,17 @@ func TestUnknownTicketStartsAFreeSessionWithTheTypedTextInTheMessage(t *testing.
 	}
 }
 
+func TestAltEnterTakesTheTypedTicketAlthoughARowMatches(t *testing.T) {
+	t.Parallel()
+	for typed, linkedID := range map[string]model.TicketID{"PROJ-118": model.NoTicket, string(commandTicket.ID): commandTicket.ID} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		longer := model.TicketID("PROJ-11888")
+		f.store.tickets[longer] = model.Ticket{ID: longer}
+		require.NoError(t, f.open(accept("tri", triageRow), acceptText(typed, ticketRowID(longer)), accept("/src", "")))
+		require.Equal(t, []startCall{{workDir: "/src", ticketID: linkedID, prompt: "look at " + typed}}, f.launcher.starts)
+	}
+}
+
 func TestBadTypedTicketKeepsTheTicketMenuOpen(t *testing.T) {
 	t.Parallel()
 	for query, want := range map[string]error{"": model.ErrMissingInput, "  ": model.ErrMissingInput, "a\x1bb": model.ErrInvalidTicketID} {

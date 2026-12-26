@@ -10,9 +10,9 @@
 // the same row ID. Typed text that hides this row ends that. The directory
 // menu does not refresh and has no preview.
 //
-// Enter and Ctrl-X in a list wait until fzf has searched all rows for the
-// typed text. So a paste right before the key counts too. The directory menu
-// does not wait, because its rows can take long to load.
+// Enter, Alt-Enter and Ctrl-X in a list wait until fzf has searched all rows
+// for the typed text. So a paste right before the key counts too. The
+// directory menu does not wait, because its rows can take long to load.
 //
 // Run does not act on a choice. It returns the choice after fzf has ended. So
 // the terminal is free again.
@@ -88,10 +88,15 @@ var cursorMoveBinds = []string{
 	"--bind=left-click:track-current",
 }
 
+// waitingKeys are the keys that act on a row of a list or that report the
+// position of the cursor.
+var waitingKeys = []Key{Enter, AltEnter, CtrlX}
+
 // keyNames are the names of the keys. option is the name in the options
 // and the output of fzf. shown is the name that the footer shows.
 var keyNames = map[Key]struct{ option, shown string }{
 	Enter:     {option: "enter", shown: "Enter"},
+	AltEnter:  {option: "alt-enter", shown: "Alt-Enter"},
 	Esc:       {option: "esc", shown: "Esc"},
 	Interrupt: {option: "ctrl-c", shown: "Ctrl-C"},
 	Tab:       {option: "tab", shown: "Tab"},
@@ -151,6 +156,8 @@ const (
 	Tab
 	// CtrlX ends the menu with the typed text and the chosen row.
 	CtrlX
+	// AltEnter ends the menu with the typed text and the chosen row.
+	AltEnter
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -170,8 +177,8 @@ type Choice struct {
 	// the typed text.
 	RowID string
 	// Position is the position of the chosen row among the matching rows.
-	// The first one has the position 1. Only Enter and CtrlX in a list set
-	// it. It is 0 when no row matches the typed text.
+	// The first one has the position 1. Only Enter, AltEnter and CtrlX in a
+	// list set it. It is 0 when no row matches the typed text.
 	Position int
 }
 
@@ -308,7 +315,7 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	}
 	var expectedNames []string
 	for i, hint := range keys {
-		if menu.Kind != DirectoryMenu && (hint.Key == Enter || hint.Key == CtrlX) {
+		if menu.Kind != DirectoryMenu && slices.Contains(waitingKeys, hint.Key) {
 			menuArgs = append(menuArgs, waitingAcceptBind(names[i]))
 			continue
 		}
