@@ -83,6 +83,14 @@ var commandTable = []command{
 		run:       runSessionPriority,
 	},
 	{
+		topic:      "ticket",
+		word:       "sync",
+		arguments:  "TICKET FLAGS",
+		summary:    "Add the ticket to minime or update its data. The flags --title, --type, --kind, --created and --updated are required. The flag --priority is optional. Works inside the container of an instance.",
+		isPlumbing: true,
+		run:        runTicketSync,
+	},
+	{
 		topic:      "picker",
 		word:       "rows",
 		arguments:  "WIDTH MODE [TICKET]",
