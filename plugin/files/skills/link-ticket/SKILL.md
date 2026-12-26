@@ -1,6 +1,6 @@
 ---
 name: link-ticket
-description: Link this session to a ticket. minime then shows the session under the ticket. Use when the user asks to link, attach or tie this session to a ticket.
+description: Link this session to a ticket. Use when the user asks to link, attach or tie this session to a ticket.
 argument-hint: TICKET-ID
 allowed-tools: Skill(mm:sync-ticket), Bash(/usr/local/bin/mm session link-ticket *)
 ---

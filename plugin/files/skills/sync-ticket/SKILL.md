@@ -1,6 +1,6 @@
 ---
 name: sync-ticket
-description: Give minime the current data of a ticket. minime then adds the ticket or updates it. Use when the user asks to add a ticket to minime, or to sync or update a ticket there. It does not change the ticket in the tracker. It does not link this session to the ticket.
+description: Give minime the current data of a ticket. Use when the user asks to add a ticket to minime, or to sync or update a ticket there. It does not change the ticket in the tracker. It does not link this session to the ticket.
 argument-hint: TICKET-ID
 allowed-tools: Bash(/usr/local/bin/mm ticket sync *)
 ---
@@ -29,7 +29,7 @@ Rules for the priority:
 - "Major" and "Medium" are "major".
 - "Minor", "Trivial", "Low" and "Lowest" are "minor".
 - For another name use the value that clearly means the same. If none does, leave the flag out.
-- If the tracker gives no priority, leave the flag out. Do not choose one. minime decides what to use.
+- If the tracker gives no priority, leave the flag out.
 
 Rules for the times:
 
@@ -42,9 +42,9 @@ Rules for the command:
 - If the tracker writes the ticket ID in another letter case than the user, use the form of the tracker.
 - Put the ticket ID and each value in single quotes.
 - Write a single quote inside a value as `'\''`.
-- Run only this one command. Join nothing to it: no pipe, no variable and no second command.
+- Run only this one command. Join nothing to it.
 
-If the fetch fails or a required value is unknown, do not guess. Run nothing and tell the user what is missing.
+If the fetch fails or a required value is unknown, run nothing and tell the user what is missing.
 
 Run the command with the Bash tool. This example is for a ticket with the title "User's login times out":
 
