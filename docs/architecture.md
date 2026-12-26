@@ -113,6 +113,7 @@ have these roles:
 - the adapters "tmux", "fzf" and "jira" for programs and Jira
 - the adapter "dirs" for the directories of the user
 - the adapter "notify" for changes of files
+- the adapter "process" for locks and other processes
 - the adapter "systemd" for the timer
 - "plugin" with the Claude Code plugin
 - the composition root "cli" that builds every part and connects them
