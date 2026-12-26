@@ -27,11 +27,12 @@ import (
 )
 
 const (
-	databaseFileName = "model.db"
-	driverName       = "sqlite"
-	connectionValues = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	schemaVersion    = 5
-	beginUpdate      = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
+	databaseFileName   = "model.db"
+	driverName         = "sqlite"
+	connectionValues   = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	schemaVersion      = 5
+	schemaVersionQuery = "PRAGMA user_version"
+	beginUpdate        = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
 )
 
 var (
@@ -55,9 +56,7 @@ var (
 // other. No error reports this.
 //
 // Each method works inside and outside Update. A read sees the writes
-// before it. A write outside Update is a change of its own. The database
-// checks its references at once. If its context ends, it can return an
-// error although it is stored.
+// before it. A write outside Update is an Update of its own.
 type Store struct {
 	path       string
 	db         *sql.DB
@@ -102,7 +101,8 @@ func (s *Store) Close() error {
 
 // Update runs change in one write transaction. No other process writes
 // between a read and a write of change. If change returns an error or
-// panics, nothing is written. An Update inside change is an error.
+// panics, nothing is written. An Update inside change is an error. A
+// database that a newer "mm" upgraded after Open is an error too.
 //
 // The writes of change can stand in any order. Update checks the references
 // between the objects after the last one. A broken reference is an error.
@@ -127,12 +127,16 @@ func (s *Store) Update(ctx context.Context, change func() error) error {
 		return s.withPath(err)
 	}
 	s.isUpdating = true
+	err = checkSchemaVersion(s.conn.QueryRowContext(ctx, schemaVersionQuery))
+	if err != nil {
+		return s.withPath(err)
+	}
 	err = change()
 	if err != nil {
 		return err
 	}
 	_, err = s.conn.ExecContext(locked, "COMMIT")
-	if isBrokenForeignKey(err) {
+	if constraintCode(err) == constraintForeignKey {
 		return s.withPath(errBrokenReference)
 	}
 	if err != nil {
@@ -158,7 +162,7 @@ func connect(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	err = checkSchemaVersion(ctx, db)
+	err = checkSchemaVersion(db.QueryRowContext(ctx, schemaVersionQuery))
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
 	}
@@ -194,9 +198,9 @@ func dataSourceName(path string) string {
 	return "file:" + (&url.URL{Path: path}).EscapedPath() + connectionValues
 }
 
-func checkSchemaVersion(ctx context.Context, db *sql.DB) error {
+func checkSchemaVersion(row *sql.Row) error {
 	var version int
-	err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	err := row.Scan(&version)
 	if err != nil {
 		return err
 	}

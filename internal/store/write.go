@@ -44,7 +44,6 @@ ON CONFLICT (name) DO UPDATE SET synced_at = excluded.synced_at`
 const (
 	constraintForeignKey = 787
 	constraintPrimaryKey = 1555
-	constraintTrigger    = 1811
 	constraintUnique     = 2067
 )
 
@@ -179,12 +178,17 @@ func (s *Store) remove(ctx context.Context, query, kind, id string) error {
 	return requireFound(found, err, kind, id)
 }
 
-// write runs one statement and reports whether it changed a row.
+// write runs one statement and reports whether it changed a row. Outside
+// Update the statement is an Update of its own.
 func (s *Store) write(ctx context.Context, query string, args ...any) (found bool, err error) {
-	result, err := s.conn.ExecContext(ctx, query, args...)
-	if isBrokenForeignKey(err) {
-		return false, s.withPath(errBrokenReference)
+	if !s.isUpdating {
+		err = s.Update(ctx, func() error {
+			found, err = s.write(ctx, query, args...)
+			return err
+		})
+		return found, err
 	}
+	result, err := s.conn.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, s.withPath(err)
 	}
@@ -204,13 +208,6 @@ func requireFound(found bool, err error, kind, id string) error {
 func isStoredID(err error) bool {
 	code := constraintCode(err)
 	return code == constraintPrimaryKey || code == constraintUnique
-}
-
-// isBrokenForeignKey also accepts the code of a trigger. SQLite uses it
-// for "ON DELETE RESTRICT".
-func isBrokenForeignKey(err error) bool {
-	code := constraintCode(err)
-	return code == constraintForeignKey || code == constraintTrigger
 }
 
 func constraintCode(err error) int {

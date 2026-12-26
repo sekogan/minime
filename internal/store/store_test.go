@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -814,4 +815,22 @@ func TestFilesOfAMissingDatabaseAreAnError(t *testing.T) {
 		require.NoFileExists(t, filepath.Join(dir, databaseFileName))
 		requireNoPrivateDirectory(t, dir)
 	}
+}
+
+func TestWriteAfterAnUpgradeByANewerProgramChangesNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	store := newStore(t, dir)
+	require.NoError(t, addTicket(store, "PROJ-1"))
+	executeRaw(t, store, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion+1))
+
+	err := store.Update(ctx, func() error {
+		require.FailNow(t, "the change runs")
+		return nil
+	})
+	require.ErrorIs(t, err, errSchemaVersion)
+	require.ErrorIs(t, store.RemoveTicket(ctx, "PROJ-1"), errSchemaVersion, "a write outside Update")
+	_, err = store.TicketByID(ctx, "PROJ-1")
+	require.NoError(t, err)
 }
