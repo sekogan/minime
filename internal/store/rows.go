@@ -21,11 +21,12 @@ var priorityNumbers = map[model.Priority]int64{
 	model.PriorityBlocker:  40,
 }
 
-// ticketRow is a row of the table "tickets". The priority 0 and the
-// createdAt 0 stand for NULL.
+// ticketRow is a row of the table "tickets". The priority 0, the
+// createdAt 0 and the updatedAt 0 stand for NULL.
 type ticketRow struct {
 	id, title, ticketType, kind string
-	priority, createdAt         int64
+	priority                    int64
+	createdAt, updatedAt        int64
 }
 
 // instanceRow is a row of the table "instances". An empty
@@ -82,7 +83,7 @@ func execute(ctx context.Context, target executor, statements []statement) error
 // columns returns pointers to the fields in the order of the columns in
 // ticketColumns.
 func (r *ticketRow) columns() []any {
-	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt}
+	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt, &r.updatedAt}
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
@@ -97,6 +98,7 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 		Kind:      model.TicketKind(r.kind),
 		Priority:  priority,
 		CreatedAt: optionalTimeFromMillis(r.createdAt),
+		UpdatedAt: optionalTimeFromMillis(r.updatedAt),
 	}
 	return ticket, ticket.Validate()
 }
@@ -116,9 +118,8 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 		ticketType: string(ticket.Type),
 		kind:       string(ticket.Kind),
 		priority:   priority,
-	}
-	if !ticket.CreatedAt.IsZero() {
-		row.createdAt = ticket.CreatedAt.UnixMilli()
+		createdAt:  optionalMillisFromTime(ticket.CreatedAt),
+		updatedAt:  optionalMillisFromTime(ticket.UpdatedAt),
 	}
 	return row, nil
 }
@@ -240,6 +241,13 @@ func optionalTimeFromMillis(milliseconds int64) time.Time {
 		return time.Time{}
 	}
 	return timeFromMillis(milliseconds)
+}
+
+func optionalMillisFromTime(moment time.Time) int64 {
+	if moment.IsZero() {
+		return 0
+	}
+	return moment.UnixMilli()
 }
 
 func encodePriority(priority model.Priority) (int64, error) {

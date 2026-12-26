@@ -41,6 +41,8 @@ type Store interface {
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
 	UpdateTranscriptTail(ctx context.Context, sessionID model.SessionID, tail []model.TranscriptMessage) error
 	AddTicket(ctx context.Context, ticket model.Ticket) error
+	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
+	// not an error.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 }
@@ -150,7 +152,10 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		stopInstancesWithoutPane(work, live, now)
+		err = stopInstancesWithoutPane(ctx, work, live, now)
+		if err != nil {
+			return err
+		}
 		err = t.returnLastSessions(ctx, work)
 		if err != nil {
 			return err
@@ -275,7 +280,10 @@ func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.Instanc
 		if err != nil {
 			return nil, err
 		}
-		work.apply(changes)
+		err = work.apply(ctx, changes)
+		if err != nil {
+			return nil, err
+		}
 	}
 	instance, err := instanceByID(instanceID)
 	if err != nil || instance.LogOffset == next {
@@ -284,14 +292,18 @@ func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.Instanc
 	return rejected, work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
 }
 
-func stopInstancesWithoutPane(work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) {
+func stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) error {
 	hasNoPane := func(instance model.Instance) bool {
 		_, ok := live[instance.ID]
 		return !ok
 	}
 	for _, instance := range work.instances.Select(hasNoPane) {
-		work.apply(model.StopInstance(instance, work.sessionsByInstance(instance.ID), now))
+		err := work.apply(ctx, model.StopInstance(instance, work.sessionsByInstance(instance.ID), now))
+		if err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // returnLastSessions skips a log with lines that are not applied yet,
@@ -310,7 +322,10 @@ func (t *Tracker) returnLastSessions(ctx context.Context, work *unitOfWork) erro
 		if err != nil {
 			return err
 		}
-		work.apply(changes)
+		err = work.apply(ctx, changes)
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

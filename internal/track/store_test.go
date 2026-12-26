@@ -199,8 +199,8 @@ func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
 }
 
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
-	_, err := lookUp(s.tickets, ticket.ID)
-	s.tickets[ticket.ID] = ticket
+	stored, err := lookUp(s.tickets, ticket.ID)
+	s.tickets[ticket.ID] = stored.Update(ticket)
 	return cmp.Or(err, s.wrote("ticket", ticket.ID))
 }
 

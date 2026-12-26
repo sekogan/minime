@@ -113,7 +113,7 @@ func instanceWithSessions(ctx context.Context, store *Store, instanceID model.In
 func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour)}
+	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime}
 	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID}
 	live := model.Session{
 		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
@@ -242,6 +242,74 @@ func TestTicketWithoutACreationTimeKeepsTheStoredOne(t *testing.T) {
 	read, err = store.TicketByID(ctx, ticketID)
 	require.NoError(t, err)
 	require.Equal(t, ticket, read)
+}
+
+func TestOlderTicketDataGivesOnlyAMissingCreationTime(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stored := model.Ticket{ID: ticketID, Title: "newer", UpdatedAt: startTime}
+	for name, older := range map[string]model.Ticket{
+		"older time": {ID: ticketID, Title: "older", CreatedAt: startTime, UpdatedAt: startTime.Add(-time.Millisecond)},
+		"no time":    {ID: ticketID, Title: "older", CreatedAt: startTime},
+	} {
+		store := newStore(t, t.TempDir())
+		require.NoError(t, store.AddTicket(ctx, stored), name)
+		require.NoError(t, store.UpdateTicket(ctx, older), name)
+		require.NoError(t, store.Update(ctx, func() error { return store.UpdateTicket(ctx, older) }), name)
+		read, err := store.TicketByID(ctx, ticketID)
+		require.NoError(t, err, name)
+		want := stored
+		want.CreatedAt = older.CreatedAt
+		require.Equal(t, want, read, name)
+	}
+}
+
+func TestTicketDataFinerThanTheStoredTimeAppliesAgain(t *testing.T) {
+	t.Parallel()
+	store := newStore(t, t.TempDir())
+	ctx := context.Background()
+	ticket := model.Ticket{ID: ticketID, Title: "first", UpdatedAt: startTime.Add(999 * time.Microsecond)}
+	require.NoError(t, store.AddTicket(ctx, ticket))
+	stored, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, startTime, stored.UpdatedAt)
+
+	ticket.Title = "second"
+	require.NoError(t, store.UpdateTicket(ctx, ticket))
+	stored.Title = "third"
+	require.Equal(t, "third", ticket.Update(stored).Title)
+	require.NoError(t, store.UpdateTicket(ctx, stored))
+	read, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, stored, read)
+}
+
+func TestConcurrentTicketUpdatesKeepTheNewestData(t *testing.T) {
+	t.Parallel()
+	const users, updatesPerUser = 4, 25
+	store := newSharedStore(t)
+	ctx := context.Background()
+	var group sync.WaitGroup
+	errs := make(chan error, users*updatesPerUser)
+	for user := range users {
+		clone, err := store.Clone(ctx)
+		require.NoError(t, err)
+		group.Go(func() {
+			defer func() { _ = clone.Close() }()
+			for i := range updatesPerUser {
+				age := time.Duration((i*users+user)*37%(users*updatesPerUser)) * time.Second
+				errs <- clone.UpdateTicket(ctx, model.Ticket{ID: ticketID, Title: age.String(), UpdatedAt: startTime.Add(-age)})
+			}
+		})
+	}
+	group.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	read, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, model.Ticket{ID: ticketID, Title: "0s", UpdatedAt: startTime}, read)
 }
 
 func TestEachWatcherHasItsOwnSyncTime(t *testing.T) {
@@ -712,8 +780,8 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 4": "Install a newer",
-		"PRAGMA user_version = 0": "needs version 3",
+		"PRAGMA user_version = 5": "Install a newer",
+		"PRAGMA user_version = 0": "needs version 4",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	ticketColumns   = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0), coalesce(t.created_at, 0)`
+	ticketColumns   = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0), coalesce(t.created_at, 0), coalesce(t.updated_at, 0)`
 	instanceColumns = `i.id, i.log_offset, coalesce(i.foreground_session_id, '')`
 	// sessionColumns hold no NULL. So they also fit a LEFT JOIN that finds
 	// no session.

@@ -207,12 +207,12 @@ func (s *fakeStore) AddTicket(_ context.Context, ticket model.Ticket) error {
 }
 
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
-	_, err := lookUp(s.tickets, ticket.ID)
+	stored, err := lookUp(s.tickets, ticket.ID)
 	if err != nil {
 		return err
 	}
 	s.writes++
-	s.tickets[ticket.ID] = ticket
+	s.tickets[ticket.ID] = stored.Update(ticket)
 	return s.check()
 }
 

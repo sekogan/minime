@@ -80,10 +80,11 @@ func (s *fakeStore) AddTicket(_ context.Context, ticket model.Ticket) error {
 }
 
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
-	if _, ok := s.tickets[ticket.ID]; !ok {
+	stored, ok := s.tickets[ticket.ID]
+	if !ok {
 		return model.ErrNotFound
 	}
-	s.tickets[ticket.ID] = ticket
+	s.tickets[ticket.ID] = stored.Update(ticket)
 	return nil
 }
 

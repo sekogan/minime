@@ -72,6 +72,11 @@ also holds the rules about their states and the "unread" flag. Every
 change of a session or an instance is a method or a function of it. The
 model does no I/O and no formatting.
 
+Several parts update a ticket, and their data can arrive late. The update
+time of the tracker decides which data is newer, not the order of the
+writes. The model holds this rule. Every write of a stored ticket follows
+it.
+
 The model holds no object whose life cycle the user must manage by
 hand. An instance can hold several sessions. At most one of them is the
 foreground session.
@@ -89,6 +94,7 @@ This breaks the shape:
 
 - code outside "model" that sets a field of a stored session or instance
 - a rule about states in the picker or in the hook code
+- a write of a stored ticket that skips the rule about its update time
 - a model object whose life cycle the user must manage by hand
 
 ## Layers

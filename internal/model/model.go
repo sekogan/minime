@@ -222,6 +222,32 @@ type Ticket struct {
 	Priority Priority
 	// CreatedAt is the creation time in Jira. It is zero if it is not known.
 	CreatedAt time.Time
+	// UpdatedAt is the time of the last update in the tracker. It is zero
+	// if it is not known.
+	UpdatedAt time.Time
+}
+
+// updatePrecision is the precision of the times that Ticket.Update
+// compares. The store keeps no finer time. So a ticket is never newer than
+// its own stored copy.
+const updatePrecision = time.Millisecond
+
+// Update returns the ticket with the data of next. If next has the older
+// UpdatedAt, the ticket keeps its own data. Data with the same time applies.
+// A zero time is older than any known time. A creation time does not change.
+// So a ticket without one takes it from older data too, and data without one
+// does not clear it. Both must have the same ID.
+func (t Ticket) Update(next Ticket) Ticket {
+	if next.UpdatedAt.Truncate(updatePrecision).Before(t.UpdatedAt.Truncate(updatePrecision)) {
+		if t.CreatedAt.IsZero() {
+			t.CreatedAt = next.CreatedAt
+		}
+		return t
+	}
+	if next.CreatedAt.IsZero() {
+		next.CreatedAt = t.CreatedAt
+	}
+	return next
 }
 
 // The errors of the model and the store. The text around an error names

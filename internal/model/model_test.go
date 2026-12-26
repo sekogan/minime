@@ -443,3 +443,49 @@ func TestTicketValidateRejectsUnknownValues(t *testing.T) {
 	require.ErrorIs(t, Ticket{ID: ticketA, Kind: "chore"}.Validate(), ErrUnknownTicketKind)
 	require.ErrorIs(t, Ticket{ID: ticketA, Priority: "urgent"}.Validate(), ErrUnknownPriority)
 }
+
+func TestTicketUpdateFollowsTheTimeOfTheTracker(t *testing.T) {
+	t.Parallel()
+	created, updated := at(1), at(5)
+	for name, test := range map[string]struct {
+		stored, next time.Time
+		applies      bool
+	}{
+		"newer":                       {updated, updated.Add(time.Millisecond), true},
+		"equal":                       {updated, updated, true},
+		"older":                       {updated, updated.Add(-time.Millisecond), false},
+		"known after unknown":         {time.Time{}, updated, true},
+		"unknown after known":         {updated, time.Time{}, false},
+		"both unknown":                {time.Time{}, time.Time{}, true},
+		"older within a millisecond":  {updated.Add(999 * time.Microsecond), updated, true},
+		"another zone, same moment":   {updated, updated.In(time.FixedZone("", 3600)), true},
+		"another zone, older moment":  {updated, updated.Add(-time.Second).In(time.FixedZone("", 3600)), false},
+		"known before 1970 is no gap": {time.Time{}, time.Unix(-1, 0), true},
+	} {
+		stored := Ticket{ID: ticketA, Title: "stored", Priority: PriorityMajor, CreatedAt: created, UpdatedAt: test.stored}
+		next := Ticket{ID: ticketA, Title: "next", UpdatedAt: test.next}
+		want := stored
+		if test.applies {
+			want = next
+			want.CreatedAt = created
+		}
+		require.Equal(t, want, stored.Update(next), name)
+	}
+}
+
+func TestTicketWithoutACreationTimeTakesOnlyThatFromOlderData(t *testing.T) {
+	t.Parallel()
+	stored := Ticket{ID: ticketA, Title: "stored", UpdatedAt: at(5)}
+	older := Ticket{ID: ticketA, Title: "older", Type: "Bug", Kind: TicketKindBug, Priority: PriorityMajor, CreatedAt: at(1), UpdatedAt: at(4)}
+	want := stored
+	want.CreatedAt = older.CreatedAt
+	require.Equal(t, want, stored.Update(older))
+	older.CreatedAt = at(2)
+	require.Equal(t, want, want.Update(older))
+}
+
+func TestTicketUpdateTakesAGivenCreationTime(t *testing.T) {
+	t.Parallel()
+	updated := Ticket{ID: ticketA, CreatedAt: at(1)}.Update(Ticket{ID: ticketA, CreatedAt: at(2)})
+	require.Equal(t, at(2), updated.CreatedAt)
+}

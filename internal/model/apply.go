@@ -16,7 +16,8 @@ var ErrInvalidEvent = errors.New("invalid event")
 // stop changes. An empty field changes nothing. The references between the
 // objects are valid only after the whole change.
 type SessionChanges struct {
-	// Ticket is new or replaces the ticket with the same ID.
+	// Ticket is new or updates the ticket with the same ID by
+	// Ticket.Update.
 	Ticket *Ticket
 	// Sessions are new or replace the sessions with the same ID.
 	Sessions []Session

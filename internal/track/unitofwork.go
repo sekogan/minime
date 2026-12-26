@@ -71,9 +71,12 @@ func (w *unitOfWork) sortedInstances(match func(model.Instance) bool) []model.In
 }
 
 // apply keeps the changes in memory.
-func (w *unitOfWork) apply(changes model.SessionChanges) {
+func (w *unitOfWork) apply(ctx context.Context, changes model.SessionChanges) error {
 	if changes.Ticket != nil {
-		w.tickets.Set(*changes.Ticket)
+		err := w.applyTicket(ctx, *changes.Ticket)
+		if err != nil {
+			return err
+		}
 	}
 	for _, session := range changes.Sessions {
 		w.sessions.Set(session)
@@ -89,6 +92,22 @@ func (w *unitOfWork) apply(changes model.SessionChanges) {
 	if changes.RemovedInstanceID != "" {
 		w.instances.Remove(changes.RemovedInstanceID)
 	}
+	return nil
+}
+
+// applyTicket adds the ticket or updates it by the rule of
+// model.Ticket.Update.
+func (w *unitOfWork) applyTicket(ctx context.Context, next model.Ticket) error {
+	current, err := w.tickets.Get(ctx, next.ID)
+	if errors.Is(err, model.ErrNotFound) {
+		w.tickets.Set(next)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	w.tickets.Set(current.Update(next))
+	return nil
 }
 
 // flush writes each changed object once. A transcript tail needs its

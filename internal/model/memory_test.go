@@ -99,7 +99,7 @@ func (m *memory) returnLastSession(instanceID InstanceID, last SessionEvent) err
 
 func (m *memory) save(changes SessionChanges) error {
 	if changes.Ticket != nil {
-		m.tickets[changes.Ticket.ID] = *changes.Ticket
+		m.tickets[changes.Ticket.ID] = m.tickets[changes.Ticket.ID].Update(*changes.Ticket)
 	}
 	for _, session := range changes.Sessions {
 		m.sessions[session.ID] = session

@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	insertTicket = `INSERT INTO tickets (id, title, type, kind, priority, created_at)
-VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0))`
+	insertTicket = `INSERT INTO tickets (id, title, type, kind, priority, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0), nullif(?7, 0))`
 	updateTicket = `UPDATE tickets SET title = ?2, type = ?3, kind = ?4, priority = nullif(?5, 0),
-  created_at = coalesce(nullif(?6, 0), created_at)
+  created_at = nullif(?6, 0), updated_at = nullif(?7, 0)
 WHERE id = ?1`
 	deleteTicket = `DELETE FROM tickets WHERE id = ?`
 
@@ -123,12 +123,23 @@ func (s *Store) AddTicket(ctx context.Context, ticket model.Ticket) error {
 	return s.add(ctx, insertTicket, "ticket", row.id, row.columns())
 }
 
-// UpdateTicket replaces the stored ticket with the same ID. A ticket
-// without a creation time keeps the stored one. The sessions of the ticket
-// stay linked to it. An unknown ID is an error that wraps
+// UpdateTicket updates the stored ticket with the same ID by the rule of
+// model.Ticket.Update. Older data is not an error. The sessions of the
+// ticket stay linked to it. An unknown ID is an error that wraps
 // model.ErrNotFound.
 func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
-	row, err := newTicketRow(ticket)
+	if !s.isUpdating {
+		return s.Update(ctx, func() error { return s.UpdateTicket(ctx, ticket) })
+	}
+	err := ticket.Validate()
+	if err != nil {
+		return err
+	}
+	stored, err := s.TicketByID(ctx, ticket.ID)
+	if err != nil {
+		return err
+	}
+	row, err := newTicketRow(stored.Update(ticket))
 	if err != nil {
 		return err
 	}

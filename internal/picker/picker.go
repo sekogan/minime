@@ -64,6 +64,8 @@ type Store interface {
 	// AddTicket returns an error that wraps model.ErrAlreadyExists for a
 	// stored ID.
 	AddTicket(ctx context.Context, ticket model.Ticket) error
+	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
+	// not an error.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	// RemoveTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.

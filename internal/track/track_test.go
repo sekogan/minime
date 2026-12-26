@@ -257,6 +257,42 @@ func TestRefreshMovesOnlyTheMisplacedWindow(t *testing.T) {
 	require.Equal(t, []string{"scan", "move " + string(firstInstance), "scan"}, f.panes.calls)
 }
 
+func TestOrderOfTheLogsDoesNotChangeTheTicket(t *testing.T) {
+	t.Parallel()
+	stored := model.Ticket{ID: testTicketID, Title: "stored", CreatedAt: at(0), UpdatedAt: at(1)}
+	older := model.Ticket{ID: testTicketID, Title: "older", Priority: model.PriorityBlocker, UpdatedAt: at(2)}
+	olderWithCreation := older
+	olderWithCreation.CreatedAt = at(0)
+	newer := model.Ticket{ID: testTicketID, Title: "newer", UpdatedAt: at(3)}
+	for _, isStored := range []bool{true, false} {
+		for _, inOneRefresh := range []bool{true, false} {
+			for _, tickets := range [][]model.Ticket{{older, newer}, {newer, older}, {olderWithCreation, newer}, {newer, olderWithCreation}} {
+				createdAt := slices.MaxFunc(tickets, func(a, b model.Ticket) int { return a.CreatedAt.Compare(b.CreatedAt) }).CreatedAt
+				name := fmt.Sprintf("stored %t, one refresh %t, %s first, creation time %t", isStored, inOneRefresh, tickets[0].Title, !createdAt.IsZero())
+				f := newFixture(t, firstInstance, secondInstance)
+				f.startSession(t, firstSession, firstInstance)
+				f.startSession(t, secondSession, secondInstance)
+				want := newer
+				want.CreatedAt = createdAt
+				if isStored {
+					f.store.tickets[testTicketID] = stored
+					want.CreatedAt = stored.CreatedAt
+				}
+				f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(4, firstSession), Ticket: tickets[0]})
+				if !inOneRefresh {
+					require.NoError(t, f.tracker.Refresh(context.Background(), at(5)), name)
+				}
+				f.logs.append(secondInstance, model.TicketLinkedEvent{EventHeader: header(4, secondSession), Ticket: tickets[1]})
+				require.NoError(t, f.tracker.Refresh(context.Background(), at(6)), name)
+
+				require.Equal(t, want, f.store.tickets[testTicketID], name)
+				require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID, name)
+				require.Equal(t, testTicketID, f.store.session(t, secondSession).TicketID, name)
+			}
+		}
+	}
+}
+
 func TestUnlinkedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
