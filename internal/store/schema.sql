@@ -26,7 +26,6 @@ CREATE TABLE sessions (
   prompt_head             TEXT NOT NULL,
   state                   TEXT NOT NULL,
   state_since             INTEGER NOT NULL,
-  state_before_dialog     TEXT CHECK (state_before_dialog <> ''),
   last_seen_at            INTEGER NOT NULL,
   instance_id             TEXT REFERENCES instances (id),
   transcript_tail         TEXT NOT NULL CHECK (json_valid(transcript_tail)),

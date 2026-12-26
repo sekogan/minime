@@ -38,13 +38,12 @@ type instanceRow struct {
 }
 
 // sessionRow is a row of the table "sessions" without the column
-// "transcript_tail". An empty ticketID, stateBeforeDialog, instanceID or
+// "transcript_tail". An empty ticketID, instanceID or
 // initialPrompt stands for NULL. So does the priority 0.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
 	stateSince                              int64
-	stateBeforeDialog                       string
 	lastSeenAt                              int64
 	instanceID                              string
 	hasStoppedDuringTurn                    bool
@@ -129,7 +128,7 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 func (r *sessionRow) columns() []any {
 	return []any{
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
-		&r.stateBeforeDialog, &r.lastSeenAt, &r.instanceID,
+		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
 	}
 }
@@ -147,7 +146,6 @@ func (r sessionRow) toSession() (model.Session, error) {
 		PromptHead:           r.promptHead,
 		State:                model.SessionState(r.state),
 		StateSince:           timeFromMillis(r.stateSince),
-		StateBeforeDialog:    model.SessionState(r.stateBeforeDialog),
 		LastSeenAt:           timeFromMillis(r.lastSeenAt),
 		InstanceID:           model.InstanceID(r.instanceID),
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
@@ -174,7 +172,6 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		promptHead:           session.PromptHead,
 		state:                string(session.State),
 		stateSince:           session.StateSince.UnixMilli(),
-		stateBeforeDialog:    string(session.StateBeforeDialog),
 		lastSeenAt:           session.LastSeenAt.UnixMilli(),
 		instanceID:           string(session.InstanceID),
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,

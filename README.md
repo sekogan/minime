@@ -223,8 +223,12 @@ Leave out steps 1 and 2 if you checked out a tag.
    sessions. The new version does not sort the old windows into the new
    tmux sessions. Versions before 0.12.0 also started the sessions in the
    default tmux server. The new version would mark those as stopped while
-   they still run. You can resume all sessions after the update.
-5. Close every open picker.
+   they still run. A container that still runs the older "mm" keeps its
+   last state in the new version. You can resume all sessions after the
+   update.
+5. Run the installed "mm" once in a terminal outside tmux, before step 7
+   replaces it. It reads the last events of the ended sessions. Then
+   close every open picker.
 6. Run "mm --version". If it prints a version before 0.11.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
@@ -236,10 +240,23 @@ Leave out steps 1 and 2 if you checked out a tag.
 9. If your old version is before 0.12.0, restart the default tmux server
    now. Until then it keeps the popup key and the counter of "mm".
 10. Run "mm store upgrade" if "mm" reports the wrong schema version 3. It
-    keeps the old database as "model-v3.db" in the data directory. A later
-    upgrade from version 3 replaces this file. To go back, stop every "mm".
-    Move "model.db" away together with its "-wal" and "-shm" files. Then
-    rename "model-v3.db" to "model.db" and install the older version.
+    keeps the old database as "model-v3.db" in the data directory. A second
+    upgrade replaces this copy. Move it to another place to keep it.
+
+    To go back to the older version:
+
+    - Repeat steps 3 to 5.
+    - Run "tmux -L minime kill-server". Use your name in place of "minime"
+      if you set "tmux.server". With the name "default" this also ends your
+      other tmux sessions. Without this step the status line of tmux can
+      make a new empty database.
+    - Move "model.db" away together with its "-wal" and "-shm" files. Then
+      rename "model-v3.db" to "model.db".
+    - Undo step 8 and remove "show-in" from the config file. The older
+      versions do not know these keys.
+    - Install the older version. Then do step 11 with it.
+
+    The changes since the upgrade are lost.
 11. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version

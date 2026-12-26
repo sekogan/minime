@@ -24,6 +24,10 @@ INSERT INTO instances VALUES ('instance-1', 1099511627776, 'linked-session');
 INSERT INTO sessions VALUES
   ('linked-session', 'PROJ-1', '/work/linked', 'a name', 'a prompt', 'asking', 1000, 'waiting', 900, 'instance-1',
    '[{"role":"user","text":"fix it"}]', 0, 10, NULL),
+  ('question-session', NULL, '/work/question', '', '', 'asking', 5000, NULL, 4900, 'instance-1', '[]', 0, NULL, NULL),
+  ('ready-session', NULL, '', '', '', 'ready', 6000, NULL, 0, 'instance-1', '[]', 0, NULL, NULL),
+  ('waiting-session', NULL, '', '', '', 'waiting', 6000, NULL, 0, 'instance-1', '[]', 0, NULL, NULL),
+  ('working-session', NULL, '', '', '', 'working', 6000, NULL, 0, 'instance-1', '[]', 0, NULL, NULL),
   ('free-session', NULL, '/work/free', '', '', 'stopped', 2000, NULL, 1900, NULL, '[]', 1, NULL, NULL),
   ('pending-session', 'PROJ-1', '/work/pending', '', '', 'pending', 3000, NULL, 0, NULL, '[]', 0, NULL, 'do it');
 INSERT INTO watchers VALUES ('a watcher', 4000);
@@ -89,6 +93,10 @@ func TestOldDatabaseNamesTheUpgradeCommand(t *testing.T) {
 	require.ErrorContains(t, err, "mm store upgrade")
 }
 
+func upgradedLiveSession(id model.SessionID, state model.SessionState) model.Session {
+	return model.Session{ID: id, State: state, StateSince: timeFromMillis(6000), LastSeenAt: timeFromMillis(0), InstanceID: linkedInstance}
+}
+
 func TestUpgradeKeepsAllRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -111,13 +119,20 @@ func TestUpgradeKeepsAllRows(t *testing.T) {
 		}},
 		{TicketPriority: model.PriorityBlocker, TicketCreatedAt: timeFromMillis(500), Session: model.Session{
 			ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a name", PromptHead: "a prompt",
-			State: model.StateAsking, StateSince: timeFromMillis(1000), StateBeforeDialog: model.StateWaiting,
+			State: model.StateAsking, StateSince: timeFromMillis(1000),
 			LastSeenAt: timeFromMillis(900), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 		}},
 		{TicketPriority: model.PriorityBlocker, TicketCreatedAt: timeFromMillis(500), Session: model.Session{
 			ID: pendingID, TicketID: ticketID, WorkDir: "/work/pending", State: model.StatePending,
 			StateSince: timeFromMillis(3000), LastSeenAt: timeFromMillis(0), InitialPrompt: "do it",
 		}},
+		{Session: model.Session{
+			ID: "question-session", WorkDir: "/work/question", State: model.StateAsking, StateSince: timeFromMillis(5000),
+			LastSeenAt: timeFromMillis(4900), InstanceID: linkedInstance,
+		}},
+		{Session: upgradedLiveSession("ready-session", model.StateReady)},
+		{Session: upgradedLiveSession("waiting-session", model.StateWaiting)},
+		{Session: upgradedLiveSession("working-session", model.StateWorking)},
 	}, summaries)
 	requireTail(t, store, linkedID, []model.TranscriptMessage{{Role: model.MessageRoleUser, Text: "fix it"}})
 	syncedAt, err := store.SyncedAt(ctx, "a watcher")
@@ -156,22 +171,22 @@ func TestUpgradeLeavesACopyThatCanReplaceTheDatabase(t *testing.T) {
 	upgradeDatabase(t, restored)
 	summaries, err := newStore(t, restored).SessionSummaries(context.Background())
 	require.NoError(t, err)
-	require.Len(t, summaries, 3)
+	require.Len(t, summaries, 7)
 }
 
 func TestFailedUpgradeChangesNothingAndCanRunAgain(t *testing.T) {
 	t.Parallel()
 	dir := newVersion3Database(t)
-	execDatabase(t, dir, "ALTER TABLE tickets ADD COLUMN updated_at TEXT")
+	execDatabase(t, dir, "CREATE INDEX blocker ON sessions (state_before_dialog)")
 	before := readSchemaTexts(t, dir)
 	_, err := Upgrade(context.Background(), dir)
 	require.ErrorContains(t, err, databasePath(dir))
 	require.Equal(t, before, readSchemaTexts(t, dir))
-	execDatabase(t, dir, "ALTER TABLE tickets DROP COLUMN updated_at")
+	execDatabase(t, dir, "DROP INDEX blocker")
 	upgradeDatabase(t, dir)
 	summaries, err := newStore(t, dir).SessionSummaries(context.Background())
 	require.NoError(t, err)
-	require.Len(t, summaries, 3)
+	require.Len(t, summaries, 7)
 }
 
 func TestUpgradeRejectsAnyOtherVersion(t *testing.T) {

@@ -117,7 +117,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID}
 	live := model.Session{
 		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
-		State: model.StateAsking, StateSince: startTime, StateBeforeDialog: model.StateWaiting,
+		State: model.StateAsking, StateSince: startTime,
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}

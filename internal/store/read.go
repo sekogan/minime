@@ -18,7 +18,7 @@ const (
 	// no session.
 	sessionColumns = `coalesce(s.id, ''), coalesce(s.ticket_id, ''), coalesce(s.work_dir, ''), coalesce(s.name, ''),
   coalesce(s.prompt_head, ''), coalesce(s.state, ''), coalesce(s.state_since, 0),
-  coalesce(s.state_before_dialog, ''), coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
+  coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
   coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, '')`
 
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`

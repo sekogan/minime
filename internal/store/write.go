@@ -24,12 +24,11 @@ WHERE id = ?1`
 	deleteInstance = `DELETE FROM instances WHERE id = ?`
 
 	insertSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
-  state_before_dialog, last_seen_at, instance_id, transcript_tail, has_stopped_during_turn, priority, initial_prompt)
-VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, nullif(?8, ''), ?9, nullif(?10, ''), '[]', ?11, nullif(?12, 0), nullif(?13, ''))`
+  last_seen_at, instance_id, transcript_tail, has_stopped_during_turn, priority, initial_prompt)
+VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, ?8, nullif(?9, ''), '[]', ?10, nullif(?11, 0), nullif(?12, ''))`
 	updateSession = `UPDATE sessions SET ticket_id = nullif(?2, ''), work_dir = ?3, name = ?4, prompt_head = ?5,
-  state = ?6, state_since = ?7, state_before_dialog = nullif(?8, ''), last_seen_at = ?9,
-  instance_id = nullif(?10, ''), has_stopped_during_turn = ?11, priority = nullif(?12, 0),
-  initial_prompt = nullif(?13, '')
+  state = ?6, state_since = ?7, last_seen_at = ?8, instance_id = nullif(?9, ''),
+  has_stopped_during_turn = ?10, priority = nullif(?11, 0), initial_prompt = nullif(?12, '')
 WHERE id = ?1`
 	updateTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
 	deleteSession        = `DELETE FROM sessions WHERE id = ?`

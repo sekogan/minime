@@ -270,8 +270,6 @@ func TestValidateRejectsASessionWhoseFieldsDoNotFit(t *testing.T) {
 		"ready without an instance":   {func(s *Session) { s.InstanceID = "" }, ErrInvalidSession},
 		"unknown state":               {func(s *Session) { s.State = "sleeping" }, ErrInvalidSession},
 		"live after a stop in a turn": {func(s *Session) { s.HasStoppedDuringTurn = true }, ErrInvalidSession},
-		"ready with an open dialog":   {func(s *Session) { s.StateBeforeDialog = StateWorking }, ErrInvalidSession},
-		"asking before the dialog":    {func(s *Session) { s.State, s.StateBeforeDialog = StateAsking, StateAsking }, ErrInvalidSession},
 		"unknown priority":            {func(s *Session) { s.Priority = "urgent" }, ErrInvalidSession},
 		"unknown priority, own error": {func(s *Session) { s.Priority = "urgent" }, ErrUnknownPriority},
 	} {
@@ -298,7 +296,6 @@ func TestValidateRejectsAPendingSessionWhoseFieldsDoNotFit(t *testing.T) {
 		"with an instance":         func(s *Session) { s.InstanceID = instanceA },
 		"without a work directory": func(s *Session) { s.WorkDir = "" },
 		"after a stop in a turn":   func(s *Session) { s.HasStoppedDuringTurn = true },
-		"with an open dialog":      func(s *Session) { s.StateBeforeDialog = StateWorking },
 	} {
 		session := newPendingSession(t, NoTicket)
 		change(&session)

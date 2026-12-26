@@ -101,10 +101,7 @@ type Session struct {
 	InitialPrompt string
 	State         SessionState
 	StateSince    time.Time
-	// StateBeforeDialog is the state before a dialog made the session
-	// asking. It is empty if no dialog did so.
-	StateBeforeDialog SessionState
-	LastSeenAt        time.Time
+	LastSeenAt    time.Time
 	// InstanceID is empty for a stopped and for a pending session.
 	InstanceID InstanceID
 	// HasStoppedDuringTurn is true when the window vanished during a
@@ -367,17 +364,7 @@ func (s Session) Validate() error {
 	default:
 		return fmt.Errorf("%w %q: unknown state %q", ErrInvalidSession, s.ID, s.State)
 	}
-	switch s.StateBeforeDialog {
-	case "":
-		return nil
-	case StateWorking, StateWaiting, StateReady:
-		if s.State != StateAsking {
-			return fmt.Errorf("%w %q: state before a dialog while %s", ErrInvalidSession, s.ID, s.State)
-		}
-		return nil
-	default:
-		return fmt.Errorf("%w %q: unknown state before a dialog %q", ErrInvalidSession, s.ID, s.StateBeforeDialog)
-	}
+	return nil
 }
 
 // SessionSummary is a session with the priority and the creation time of

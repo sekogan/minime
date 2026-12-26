@@ -100,7 +100,6 @@ func (s *Session) setNameIfSet(name string) {
 }
 
 func (s *Session) setState(state SessionState, now time.Time) {
-	s.StateBeforeDialog = ""
 	if s.State == state {
 		return
 	}
