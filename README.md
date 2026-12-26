@@ -229,7 +229,12 @@ Leave out steps 1 and 2 if you checked out a tag.
    "mm" fails.
 9. If your old version is before 0.12.0, restart the default tmux server
    now. Until then it keeps the popup key and the counter of "mm".
-10. Run "mm watcher install" if you use the timer.
+10. Run "mm store upgrade" if "mm" reports the wrong schema version 3. It
+    keeps the old database as "model-v3.db" in the data directory. A later
+    upgrade from version 3 replaces this file. To go back, stop every "mm".
+    Move "model.db" away together with its "-wal" and "-shm" files. Then
+    rename "model-v3.db" to "model.db" and install the older version.
+11. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
