@@ -20,6 +20,7 @@ const (
 	unknownTicketText = "Unknown ticket."
 	recentHeaderText  = "RECENT"
 	flowCommandText   = "+ handle"
+	flowCommandRow    = "+ create a new session: handle..."
 	flowPrompt        = "look at {ticket} now"
 	storedTicketID    = model.TicketID("PROJ-123")
 )
@@ -150,6 +151,27 @@ func TestAltEnterTakesTheTypedTicketAndTheTypedDirectoryNextToLongerMatches(t *t
 	require.True(t, started.IsFree())
 	require.Equal(t, "look at PROJ-12 now", message)
 	require.Equal(t, parentDir, started.WorkDir)
+}
+
+func TestATicketWithBracesAndASlashWorksInEachMenu(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	f := openTicketFlow(t, ctx)
+	const awkwardID = "group/a{q}b#5"
+	require.NoError(t, f.store.AddTicket(ctx, model.Ticket{ID: awkwardID, Title: "Odd one", Type: "Bug", Kind: model.TicketKindBug}))
+
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "tickets >", "Odd one")
+	f.pasteAndPress(t, "Odd", "Enter")
+	f.waitForTexts(t, awkwardID+" >", flowCommandRow)
+	f.pasteAndPress(t, flowCommandText, "Enter")
+	f.waitForTexts(t, awkwardID+" "+directoryMenuText, recentHeaderText)
+	f.sendKeys(t, "Enter")
+
+	started, message := f.startedSession(t, ctx)
+	require.Equal(t, model.TicketID(awkwardID), started.TicketID)
+	require.Equal(t, "look at "+awkwardID+" now", message)
 }
 
 func TestEscGoesBackThroughBothSelectorsWithTheTypedText(t *testing.T) {

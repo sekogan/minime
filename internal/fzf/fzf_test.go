@@ -64,7 +64,8 @@ const (
 	// the check helper report a change. The rows helper removes it.
 	pendingFileName = "pending"
 	// rowsRunsFileName and checkRunsFileName name the files that get one
-	// line for each run of the rows helper and of the check helper.
+	// line for each run of the rows helper and of the check helper. The line
+	// holds the arguments.
 	rowsRunsFileName  = "rows-runs"
 	checkRunsFileName = "check-runs"
 
@@ -200,7 +201,7 @@ func printRows(args []string) int {
 	}
 	header := headerID + testSeparator + testHeader
 	rowsPath := os.Getenv(rowsFileVariable)
-	if countRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFileName)) != nil {
+	if recordRun(filepath.Join(filepath.Dir(rowsPath), rowsRunsFileName), args) != nil {
 		return 1
 	}
 	err := os.Remove(filepath.Join(filepath.Dir(rowsPath), pendingFileName))
@@ -235,7 +236,7 @@ func printCheck(args []string) int {
 		return 2
 	}
 	dir := filepath.Dir(os.Getenv(rowsFileVariable))
-	if countRun(filepath.Join(dir, checkRunsFileName)) != nil {
+	if recordRun(filepath.Join(dir, checkRunsFileName), args) != nil {
 		return 1
 	}
 	_, err := os.Stat(filepath.Join(dir, pendingFileName))
@@ -249,12 +250,12 @@ func printCheck(args []string) int {
 	return 0
 }
 
-func countRun(path string) error {
+func recordRun(path string, args []string) error {
 	runs, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = runs.WriteString("run\n")
+	_, err = fmt.Fprintf(runs, "%q\n", args)
 	return errors.Join(err, runs.Close())
 }
 
@@ -673,6 +674,44 @@ func recentMenu(ticketID model.TicketID) Menu {
 	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: recentMode}
 }
 
+// awkwardTickets are IDs with characters that fzf, the shell or a path
+// treats in a special way.
+var awkwardTickets = []model.TicketID{"group/project#5", "a{q}b", "{}", "{1}", `\{q}`, "{{q}'{+f}", "a'b\"$(c)`d`", "https://example.com/browse/PROJ-1?a=b&c=d", "-h", "a, b)+abort"}
+
+func TestMenusPassAnyTicketToTheirCommandsAsItIs(t *testing.T) {
+	t.Parallel()
+	for _, ticketID := range awkwardTickets {
+		for _, shown := range []Menu{{Kind: TicketList, TicketID: ticketID, Mode: listMode}, recentMenu(ticketID)} {
+			m := openMenu(t, shown, "of "+string(ticketID))
+			m.typeText("of")
+			m.waitForScreen("> of")
+			m.pressKey("Enter")
+			require.NotEmpty(t, m.waitForChoice().RowID, "%q", ticketID)
+		}
+	}
+}
+
+func TestRefreshOfATicketListKeepsAnyTicketAsItIs(t *testing.T) {
+	t.Parallel()
+	for _, ticketID := range awkwardTickets {
+		for _, interval := range []time.Duration{noFullReload, testCheckInterval} {
+			m := openMenuWithFullReload(t, Menu{Kind: TicketList, TicketID: ticketID, Mode: listMode}, "of "+string(ticketID), interval)
+			m.typeText("row")
+			m.waitForScreen("> row")
+			seen := m.runs(rowsRunsFileName)
+			if interval == noFullReload {
+				require.NoError(t, os.WriteFile(filepath.Join(m.recordDir, pendingFileName), nil, 0o600))
+			}
+			m.waitFor("a refresh", func(string) bool { return m.runs(rowsRunsFileName) > seen })
+			content, err := os.ReadFile(filepath.Join(m.recordDir, rowsRunsFileName))
+			require.NoError(t, err)
+			for line := range strings.Lines(string(content)) {
+				require.True(t, strings.HasSuffix(line, fmt.Sprintf(" %q]\n", ticketID)), "%q: %s", ticketID, line)
+			}
+		}
+	}
+}
+
 func TestDirectoryMenuShowsTheRowsOfItsMode(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, recentMenu(testTicket), "other-three of "+string(testTicket))
@@ -850,7 +889,7 @@ func TestTextTypedDuringTheLoadCancelsTheStartPosition(t *testing.T) {
 
 func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
 	t.Parallel()
-	for _, query := range []string{"row | it's", "row | a)+abort", `row | \n\`, "row | $HOME", "!nothing"} {
+	for _, query := range []string{"row | it's", "row | {q}", "row | a)+abort", `row | \n\`, "row | $HOME", "!nothing"} {
 		shown := mainList
 		shown.Query, shown.Position = query, 2
 		m := openMenu(t, shown, previewPrefix+"id-beta")
@@ -898,15 +937,11 @@ func TestArgumentsRejectABadMenu(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, Mode: listMode})
 	require.ErrorIs(t, err, model.ErrMissingInput)
-	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: TicketList, TicketID: "{q}", Mode: listMode})
-	require.ErrorIs(t, err, errBadCommand)
 	_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Mode: listMode})
 	require.ErrorIs(t, err, errBadMenu)
 	for _, kind := range []MenuKind{MainList, TicketList, DirectoryMenu} {
 		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, TicketID: testTicket})
 		require.ErrorIs(t, err, model.ErrMissingInput, "kind %d", kind)
-		_, _, err = runner.arguments(testPrompt, nil, testKeys, Menu{Kind: kind, TicketID: testTicket, Mode: "{q}"})
-		require.ErrorIs(t, err, errBadCommand, "kind %d", kind)
 	}
 }
 
@@ -946,11 +981,6 @@ func TestNewRejectsABadConfig(t *testing.T) {
 		_, err = New(missingFullReload)
 		require.ErrorIs(t, err, model.ErrMissingInput)
 	}
-
-	braced := good
-	braced.Commands.Rows = []string{"/bin/mm", "{q}"}
-	_, err = New(braced)
-	require.ErrorIs(t, err, errBadCommand)
 
 	noSeparator := good
 	noSeparator.FieldSeparator = ""

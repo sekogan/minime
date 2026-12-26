@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -48,7 +47,6 @@ var (
 	errNoRow        = errors.New("no row matches")
 	errBadChoice    = errors.New("bad choice from the menu")
 	errMissingPart  = errors.New("missing part of the picker")
-	ticketIDPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
 	errRelativeHome = errors.New("the home directory is not an absolute path")
 	errBadDirectory = errors.New("the text is not an absolute path or a path under ~/")
 	errBadMode      = errors.New("bad mode of the menu")

@@ -123,7 +123,7 @@ func TestRepeatedSessionCommandNameIsAnError(t *testing.T) {
 func TestSessionCommandRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"develop", "a/b", "a%2Fb", "a:b", "a b", "a=b", "/", "%", ";", "ü\t;"} {
-		for _, wantTicketID := range []model.TicketID{commandTicket.ID, model.NoTicket} {
+		for _, wantTicketID := range []model.TicketID{commandTicket.ID, "group/project#5", "a{q}b", "a%2Fb", "/", model.NoTicket} {
 			id := sessionCommandRowID(wantTicketID, name)
 			require.NotContains(t, string(id), FieldSeparator)
 			require.NotContains(t, string(id), " ")
@@ -136,7 +136,7 @@ func TestSessionCommandRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
 			require.Equal(t, name, parsed)
 		}
 	}
-	for _, value := range []string{"", "PROJ-1188", "proj/develop", "PROJ-1188x/develop"} {
+	for _, value := range []string{"", "PROJ-1188", "%zz/develop"} {
 		_, _, err := parseSessionCommandValue(value)
 		require.ErrorIs(t, err, errBadRow, "%q", value)
 	}
@@ -343,6 +343,26 @@ func TestBuiltInCommandSendsTheSameMessageForAStoredAndAnUnknownTicket(t *testin
 		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
 		require.NoError(t, f.open(accept("", sessionCommandRowID(model.NoTicket, ticketCommandName)), accept(typed, ""), accept("/src", "")))
 		require.Equal(t, []startCall{{workDir: "/src", ticketID: linkedID, prompt: "/link " + typed}}, f.launcher.starts)
+	}
+}
+
+func TestEveryStoredTicketWorksInEachMenu(t *testing.T) {
+	t.Parallel()
+	for _, id := range []model.TicketID{"group/project#5", "a{q}b", "https://example.com/browse/PROJ-1?a=b"} {
+		f := commandFixture(t, "triage=look at {ticket}")
+		f.store.tickets[id] = model.Ticket{ID: id}
+		row := sessionCommandRowID(id, "triage")
+		require.Contains(t, rowIDs(printRows(t, f.list, ticketListOf(id))), row)
+		lines := previewOf(t, f, row, testWidth)
+		require.Equal(t, "look at "+string(id), lines[len(lines)-1])
+		start := []startCall{{workDir: "/src", ticketID: id, prompt: "look at " + string(id)}}
+
+		require.NoError(t, f.open(switchMode, accept("", ticketRowID(id)), accept("", row), accept("/src", "")))
+		require.Equal(t, start, f.launcher.starts, "%q", id)
+
+		f.launcher.starts, f.chooser.choices = nil, nil
+		require.NoError(t, f.open(accept("", triageRow), accept(string(id), ""), accept("/src", "")))
+		require.Equal(t, start, f.launcher.starts, "%q", id)
 	}
 }
 

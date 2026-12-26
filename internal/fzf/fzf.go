@@ -68,7 +68,6 @@ var (
 	// previewHeightArgument is the shell expression for the height of the
 	// preview in lines.
 	previewHeightArgument = `"$FZF_PREVIEW_LINES"`
-	errBadCommand         = errors.New("bad command for fzf")
 	errBadSeparator       = errors.New("bad field separator")
 	errBadOutput          = errors.New("unexpected output of fzf")
 	errBadMenu            = errors.New("unknown kind of menu")
@@ -91,6 +90,11 @@ var cursorMoveBinds = []string{
 // waitingKeys are the keys that act on a row of a list or that report the
 // position of the cursor.
 var waitingKeys = []Key{Enter, AltEnter, CtrlX}
+
+// shellEscaper escapes text for a place between single quotes. fzf replaces a
+// placeholder such as "{q}" also inside quotes. An empty pair of quotes
+// after each opening brace prevents this. The shell drops the pair.
+var shellEscaper = strings.NewReplacer("'", `'\''`, "{", "{''")
 
 // keyNames are the names of the keys. option is the name in the options
 // and the output of fzf. shown is the name that the footer shows.
@@ -225,9 +229,7 @@ type Runner struct {
 	config Config
 }
 
-// New returns a runner. Every value of the config is required. An argument
-// of a command must not hold a brace. fzf would read a brace as the start
-// of a field of the row.
+// New returns a runner. Every value of the config is required.
 func New(config Config) (*Runner, error) {
 	if config.FieldSeparator == "" {
 		return nil, fmt.Errorf("%w: empty", errBadSeparator)
@@ -248,10 +250,6 @@ func New(config Config) (*Runner, error) {
 	} {
 		if len(command) == 0 || command[0] == "" {
 			return nil, fmt.Errorf("%w: %s command", model.ErrMissingInput, name)
-		}
-		err := checkArguments(command)
-		if err != nil {
-			return nil, err
 		}
 	}
 	return &Runner{config: config}, nil
@@ -287,24 +285,19 @@ func (r *Runner) arguments(prompt string, header []string, keys []KeyHint, menu 
 	if err != nil {
 		return nil, nil, err
 	}
-	ticketArgument, err := ticketArguments(menu.TicketID)
-	if err != nil {
-		return nil, nil, err
-	}
 	if menu.Mode == "" {
 		return nil, nil, fmt.Errorf("%w: mode of the menu", model.ErrMissingInput)
 	}
-	menuArguments := append([]string{string(menu.Mode)}, ticketArgument...)
-	err = checkArguments(menuArguments)
-	if err != nil {
-		return nil, nil, err
+	menuArguments := []string{string(menu.Mode)}
+	if menu.TicketID != model.NoTicket {
+		menuArguments = append(menuArguments, string(menu.TicketID))
 	}
 	var menuArgs []string
 	switch menu.Kind {
 	case MainList:
 		menuArgs = r.listArguments(menuArguments, menu)
 	case TicketList:
-		if len(ticketArgument) == 0 {
+		if menu.TicketID == model.NoTicket {
 			return nil, nil, fmt.Errorf("%w: ticket of the ticket list", model.ErrMissingInput)
 		}
 		menuArgs = r.listArguments(menuArguments, menu)
@@ -446,28 +439,12 @@ func (r *Runner) parseOutput(output string, keys []KeyHint, names []string) (Cho
 	return choice, nil
 }
 
-func ticketArguments(ticketID model.TicketID) ([]string, error) {
-	if ticketID == model.NoTicket {
-		return nil, nil
-	}
-	argument := []string{string(ticketID)}
-	return argument, checkArguments(argument)
-}
-
-func checkArguments(command []string) error {
-	for _, argument := range command {
-		if strings.ContainsAny(argument, "{}") {
-			return fmt.Errorf("%w: the argument %q holds a brace", errBadCommand, argument)
-		}
-	}
-	return nil
-}
-
-// shellLine returns the command as one line for "sh".
+// shellLine returns the command as one line for "sh". fzf finds no
+// placeholder in it.
 func shellLine(command []string) string {
 	quoted := make([]string, 0, len(command))
 	for _, argument := range command {
-		quoted = append(quoted, "'"+strings.ReplaceAll(argument, "'", `'\''`)+"'")
+		quoted = append(quoted, "'"+shellEscaper.Replace(argument)+"'")
 	}
 	return strings.Join(quoted, " ")
 }
