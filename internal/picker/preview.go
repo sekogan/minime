@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -22,7 +23,7 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	var lines []string
 	switch kind {
 	case sessionRow:
-		lines, err = l.sessionPreview(ctx, model.SessionID(value), width, height)
+		lines, err = l.sessionPreview(ctx, model.SessionID(value), width, height, now)
 	case ticketRow:
 		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
 	case startFreeSessionRow:
@@ -45,20 +46,28 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	return err
 }
 
-func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int) ([]string, error) {
+func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int, now time.Time) ([]string, error) {
 	session, err := l.store.SessionByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if session.State == model.StatePending {
-		return pendingSessionLines(session, width), nil
+		origin, err := l.originLines(ctx, session, width, now)
+		if err != nil {
+			return nil, err
+		}
+		return pendingSessionLines(session, origin, width), nil
 	}
 	if !session.IsLive() {
+		origin, err := l.originLines(ctx, session, width, now)
+		if err != nil {
+			return nil, err
+		}
 		tail, err := l.store.TranscriptTail(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		return lastLines(stoppedSessionLines(session, tail, width), height), nil
+		return lastLines(stoppedSessionLines(session, origin, tail, width), height), nil
 	}
 	text, err := l.screen.Capture(ctx, session.InstanceID)
 	if err != nil {
@@ -67,9 +76,31 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 	return lastLines(strings.Split(cleanText(strings.TrimRight(text, "\n")), "\n"), height), nil
 }
 
-func pendingSessionLines(session model.Session, width int) []string {
+// originLines says which session added this one and when. It returns nothing
+// for a session that no session added.
+func (l *List) originLines(ctx context.Context, session model.Session, width int, now time.Time) ([]string, error) {
+	if session.CreatorSessionID == "" {
+		return nil, nil
+	}
+	creator, err := l.store.SessionByID(ctx, session.CreatorSessionID)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return nil, err
+	}
+	name := cleanLine(creator.DisplayName())
+	if name == "" {
+		name = cleanLine(string(session.CreatorSessionID))
+	}
+	var lines []string
+	for _, part := range wrap(fmt.Sprintf("Added %s ago by the session \"%s\".", age(session.CreatedAt, now), name), max(width, 1)) {
+		lines = append(lines, paint(quietColor, part))
+	}
+	return lines, nil
+}
+
+func pendingSessionLines(session model.Session, origin []string, width int) []string {
 	lines := []string{paint(quietColor, "Enter starts this session.")}
 	lines = append(lines, wrap("Directory: "+cleanLine(session.WorkDir), max(width, 1))...)
+	lines = append(lines, origin...)
 	if session.InitialPrompt == "" {
 		return lines
 	}
@@ -77,7 +108,7 @@ func pendingSessionLines(session model.Session, width int) []string {
 	return append(lines, messageLines(model.TranscriptMessage{Role: model.MessageRoleUser, Text: session.InitialPrompt}, width)...)
 }
 
-func stoppedSessionLines(session model.Session, tail []model.TranscriptMessage, width int) []string {
+func stoppedSessionLines(session model.Session, origin []string, tail []model.TranscriptMessage, width int) []string {
 	var lines []string
 	for i, message := range tail {
 		if i > 0 {
@@ -93,6 +124,7 @@ func stoppedSessionLines(session model.Session, tail []model.TranscriptMessage, 
 	if session.HasStoppedDuringTurn {
 		lines = append(lines, paint(quietColor, "The session ended during a turn. The tail may miss its end."))
 	}
+	lines = append(lines, origin...)
 	return append(lines, paint(quietColor, "Enter resumes this session."))
 }
 

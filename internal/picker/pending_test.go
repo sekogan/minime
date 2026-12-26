@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +177,45 @@ func TestOnlyListsWithSessionsOfferCtrlX(t *testing.T) {
 		require.Equal(t, offered.keys, keysOf(hints), "%+v", offered.menu)
 		words, ok := hintWords(t, hints)[KeyCtrlX]
 		require.Equal(t, ok, words != "", "%+v", offered.menu)
+	}
+}
+
+func TestPreviewOfAWaitingOrStoppedSessionSaysWhoAddedItAndWhen(t *testing.T) {
+	t.Parallel()
+	for _, state := range []model.SessionState{model.StatePending, model.StateStopped} {
+		added := session("added", model.NoTicket, state, time.Minute, false)
+		added.CreatorSessionID, added.CreatedAt = "crea\x1b[31mtor", testNow.Add(-3*time.Hour)
+		creator := session(string(added.CreatorSessionID), model.NoTicket, model.StateStopped, time.Minute, false)
+		creator.Name = "night\n\x1b[31mshift"
+		unnamed := creator
+		unnamed.Name, unnamed.PromptHead = "", ""
+		for name, test := range map[string]struct {
+			sessions []model.Session
+			want     string
+		}{
+			"named":   {[]model.Session{added, creator}, "night shift"},
+			"unnamed": {[]model.Session{added, unnamed}, "creator"},
+			"gone":    {[]model.Session{added}, "creator"},
+		} {
+			f := newFixture(t, nil, test.sessions)
+			lines := previewOf(t, f, sessionRowID(added.ID), testWidth)
+			index := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "Added 3h ago") })
+			require.GreaterOrEqual(t, index, 0, "%s %s", state, name)
+			require.Contains(t, lines[index], `"`+test.want+`"`, "%s %s", state, name)
+			require.NotContains(t, withoutColors(lines[index]), "\x1b", "%s %s", state, name)
+			narrow := previewOf(t, f, sessionRowID(added.ID), 20)
+			require.Contains(t, withoutColors(strings.Join(narrow, "")), withoutColors(lines[index]), "%s %s", state, name)
+			require.NotContains(t, narrow, lines[index], "%s %s", state, name)
+		}
+	}
+}
+
+func TestPreviewOfASessionWithoutACreatorHasNoLineAboutOne(t *testing.T) {
+	t.Parallel()
+	for _, state := range []model.SessionState{model.StatePending, model.StateStopped} {
+		byWatcher := session("by watcher", model.NoTicket, state, time.Minute, false)
+		byWatcher.CreatedAt = testNow.Add(-time.Hour)
+		f := newFixture(t, nil, []model.Session{byWatcher})
+		require.NotContains(t, strings.Join(previewOf(t, f, sessionRowID(byWatcher.ID), testWidth), "\n"), "Added")
 	}
 }
