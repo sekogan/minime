@@ -774,7 +774,7 @@ func TestNewPendingSessionGetsTheNameOfAStartByHand(t *testing.T) {
 		require.Regexp(t, uuidPattern, string(session.ID))
 		require.Equal(t, model.Session{
 			ID: session.ID, TicketID: testTicketID, WorkDir: testWorkDir, Name: startedName(t, f),
-			State: model.StatePending, StateSince: at(5), InitialPrompt: "do it",
+			State: model.StatePending, StateSince: at(5), PromptHead: "do it", InitialPrompt: "do it",
 		}, session)
 	}
 }

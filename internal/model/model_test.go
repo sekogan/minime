@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -309,6 +310,22 @@ func TestNewPendingSessionRejectsMissingInput(t *testing.T) {
 	require.ErrorIs(t, err, ErrMissingInput)
 	_, err = NewPendingSession(sessionA, "", NoTicket, "", "", at(1))
 	require.ErrorIs(t, err, ErrMissingInput)
+}
+
+func TestPendingSessionWithoutANameShowsTheStartOfItsPrompt(t *testing.T) {
+	t.Parallel()
+	for prompt, want := range map[string]string{
+		"":                              "",
+		" \n\t\n":                       "",
+		"\n  fix the build \nthen stop": "fix the build",
+		strings.Repeat("ё", MaxPromptHeadRunes+5): strings.Repeat("ё", MaxPromptHeadRunes),
+	} {
+		session, err := NewPendingSession(sessionA, workDirA, NoTicket, "", prompt, at(1))
+		require.NoError(t, err)
+		require.Equal(t, want, session.DisplayName())
+		require.Equal(t, prompt, session.InitialPrompt)
+	}
+	require.Equal(t, "given", newPendingSession(t, NoTicket).DisplayName())
 }
 
 func TestPendingSessionIsNotLiveAndNeedsNoAttention(t *testing.T) {

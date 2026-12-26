@@ -169,18 +169,11 @@ func TestPromptHeadIsTheFirstLineCutShort(t *testing.T) {
 	_, event := log.onlyLine(t, eventPrompt)
 	head := event.(model.PromptSubmittedEvent).PromptHead
 	require.NotContains(t, head, "\n")
-	require.LessOrEqual(t, utf8.RuneCountInString(head), maxPromptHeadRunes)
+	require.LessOrEqual(t, utf8.RuneCountInString(head), model.MaxPromptHeadRunes)
 	require.NotEmpty(t, head)
 	firstLine := strings.TrimSpace(strings.Split(strings.TrimSpace(prompt), "\n")[0])
-	require.Greater(t, utf8.RuneCountInString(firstLine), maxPromptHeadRunes)
+	require.Greater(t, utf8.RuneCountInString(firstLine), model.MaxPromptHeadRunes)
 	require.True(t, strings.HasPrefix(firstLine, head))
-}
-
-func TestPromptHeadCutsWholeCharacters(t *testing.T) {
-	t.Parallel()
-	head := promptHead(strings.Repeat("ё", maxPromptHeadRunes+5))
-	require.True(t, utf8.ValidString(head))
-	require.Equal(t, maxPromptHeadRunes, utf8.RuneCountInString(head))
 }
 
 func TestPromptLineCarriesTheSessionTitle(t *testing.T) {

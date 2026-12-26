@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -30,8 +29,6 @@ const (
 
 	endReasonClear  = "clear"
 	endReasonResume = "resume"
-
-	maxPromptHeadRunes = 80
 
 	logFilePerm      = 0o644
 	logFileOpenFlags = os.O_WRONLY | os.O_APPEND | os.O_CREATE
@@ -221,7 +218,7 @@ func effectOfHook(input hookInput) (hookEffect, error) {
 			change:     (*reporterState).startTurn,
 			isOfWindow: true,
 			newEvent: func(header model.EventHeader) model.SessionEvent {
-				return model.PromptSubmittedEvent{EventHeader: header, SessionName: input.SessionTitle, PromptHead: promptHead(*input.Prompt)}
+				return model.PromptSubmittedEvent{EventHeader: header, SessionName: input.SessionTitle, PromptHead: model.PromptHead(*input.Prompt)}
 			},
 		}, nil
 	case hookPermissionRequest:
@@ -301,24 +298,6 @@ func readSessionName(transcriptPath string) (name string, transcriptMissing bool
 		}
 	}
 	return cmp.Or(customTitle, aiTitle), false
-}
-
-func promptHead(prompt string) string {
-	for promptLine := range strings.Lines(prompt) {
-		trimmed := strings.TrimSpace(promptLine)
-		if trimmed != "" {
-			return firstRunes(trimmed, maxPromptHeadRunes)
-		}
-	}
-	return ""
-}
-
-func firstRunes(text string, count int) string {
-	runes := []rune(text)
-	if len(runes) <= count {
-		return text
-	}
-	return string(runes[:count])
 }
 
 func (r *Reporter) appendEvent(event model.SessionEvent) error {

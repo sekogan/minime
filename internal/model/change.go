@@ -2,8 +2,12 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
+
+// MaxPromptHeadRunes is the most runes that PromptHead returns.
+const MaxPromptHeadRunes = 80
 
 // NewSession returns a new session and the new instance that runs it. The
 // name can be empty.
@@ -30,9 +34,29 @@ func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, n
 	case workDir == "":
 		return Session{}, fmt.Errorf("%w: work directory", ErrMissingInput)
 	}
-	session := Session{ID: sessionID, TicketID: ticketID, WorkDir: workDir, Name: name, InitialPrompt: initialPrompt}
+	session := Session{ID: sessionID, TicketID: ticketID, WorkDir: workDir, Name: name, PromptHead: PromptHead(initialPrompt), InitialPrompt: initialPrompt}
 	session.setState(StatePending, now)
 	return session, nil
+}
+
+// PromptHead returns the start of the first line of the prompt that is not
+// blank. It is empty for a blank prompt.
+func PromptHead(prompt string) string {
+	for promptLine := range strings.Lines(prompt) {
+		trimmed := strings.TrimSpace(promptLine)
+		if trimmed != "" {
+			return firstRunes(trimmed, MaxPromptHeadRunes)
+		}
+	}
+	return ""
+}
+
+func firstRunes(text string, count int) string {
+	runes := []rune(text)
+	if len(runes) <= count {
+		return text
+	}
+	return string(runes[:count])
 }
 
 // StartPending runs the pending session in a new instance and returns the
