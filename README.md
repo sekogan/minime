@@ -219,16 +219,17 @@ Leave out steps 1 and 2 if you checked out a tag.
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
 3. Run "mm watcher uninstall" if the timer is installed.
-4. End all sessions. Older versions use other names for the tmux
-   sessions. The new version does not sort the old windows into the new
-   tmux sessions. Versions before 0.12.0 also started the sessions in the
-   default tmux server. The new version would mark those as stopped while
-   they still run. A container that still runs the older "mm" keeps its
-   last state in the new version. You can resume all sessions after the
+4. End all sessions. Do not skip this step. The new version cannot read
+   what a container with the older "mm" reports. Older versions also use
+   other names for the tmux sessions. The new version does not sort the old
+   windows into the new tmux sessions. Versions before 0.12.0 also started
+   the sessions in the default tmux server. The new version would mark those
+   as stopped while they still run. You can resume all sessions after the
    update.
 5. Run the installed "mm" once in a terminal outside tmux, before step 7
-   replaces it. It reads the last events of the ended sessions. Then
-   close every open picker.
+   replaces it. Do not skip this step. The old version reads the last events
+   of the ended sessions. The new version cannot read them, so they would be
+   lost. Then close every open picker.
 6. Run "mm --version". If it prints a version before 0.11.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.

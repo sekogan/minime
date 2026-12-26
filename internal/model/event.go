@@ -12,7 +12,9 @@ type EventHeader struct {
 	Time      time.Time
 	SessionID SessionID
 	// State is the state of the session after the event. It is one of
-	// LiveStates. It is empty if the event does not say it.
+	// LiveStates. SessionStartedEvent, PromptSubmittedEvent,
+	// StateChangedEvent and TurnEndedEvent must have it. It is empty in
+	// every other event.
 	State SessionState
 	// IsInTurn is true if a turn runs after the event. An asking session
 	// can be in a turn too. IsInTurn has a meaning only with a State.

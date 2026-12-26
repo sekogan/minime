@@ -20,7 +20,7 @@ func TestInstanceStaysWithoutASessionUntilItsWindowIsGone(t *testing.T) {
 		"resume in another instance": func(t *testing.T, m *memory) {
 			t.Helper()
 			require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
-			apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
+			apply(t, m, instanceB, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), Source: StartSourceResume})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestEventChangesOnlyTheSessionThatItNames(t *testing.T) {
 	t.Parallel()
 	m := newSharedInstance(t)
 	foreground := requireSession(t, m, sessionA)
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: StartSourceResume, SessionName: "a name"})
+	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 1), Source: StartSourceResume, SessionName: "a name"})
 	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionB, 2)})
 	apply(t, m, instanceA, TicketUnlinkedEvent{EventHeader: header(sessionB, 3)})
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 4), Priority: PriorityMinor})
@@ -78,7 +78,7 @@ func TestClearResumeAndForkStopOnlyTheForegroundSession(t *testing.T) {
 			t.Parallel()
 			m := newSharedInstance(t)
 			background := requireSession(t, m, sessionB)
-			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: source})
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 1), Source: source})
 			require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
 			require.Equal(t, background, requireSession(t, m, sessionB))
 			require.Equal(t, workDirA, requireSession(t, m, sessionC).WorkDir)
@@ -94,7 +94,7 @@ func TestResumeTakesTheForegroundSessionOfASharedInstance(t *testing.T) {
 	m := newSharedInstance(t)
 	background := requireSession(t, m, sessionB)
 	require.NoError(t, m.StartSession(sessionC, workDirA, NoTicket, "", instanceB, at(1)))
-	apply(t, m, instanceB, SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume})
+	apply(t, m, instanceB, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), Source: StartSourceResume})
 	require.Equal(t, sessionA, requireInstance(t, m, instanceB).ForegroundSessionID)
 	require.Equal(t, Instance{ID: instanceA, LogOffset: 7}, requireInstance(t, m, instanceA))
 	require.Equal(t, background, requireSession(t, m, sessionB))
@@ -119,7 +119,7 @@ func TestClearOrForkWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *t
 			t.Parallel()
 			m := newInstanceWithoutAForegroundSession(t)
 			remaining := m.LiveSessions()
-			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: source})
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 1), Source: source})
 			added := requireSession(t, m, sessionC)
 			require.Equal(t, ticketA, added.TicketID)
 			require.Equal(t, workDirA, added.WorkDir)
@@ -145,7 +145,7 @@ func TestResumeWithoutAForegroundSessionStopsNoSession(t *testing.T) {
 				want = session
 			}
 			remaining := m.LiveSessions()
-			apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionC, 1), Source: StartSourceResume})
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 1), Source: StartSourceResume})
 			added := requireSession(t, m, sessionC)
 			require.True(t, added.IsFree())
 			require.Equal(t, want.WorkDir, added.WorkDir)
@@ -258,7 +258,6 @@ func TestEventWithoutAStateChangesTheDataOfAStoppedSessionOnly(t *testing.T) {
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor})
 	apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionA, 2), Ticket: Ticket{ID: ticketA}})
 	apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionA, 3), Ticket: syncedTicket(1)})
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionA, 4), Source: StartSourceResume})
 	require.Equal(t, want, requireSession(t, m, sessionA))
 	require.Empty(t, requireInstance(t, m, instanceA).ForegroundSessionID)
 	_, found := m.Ticket(ticketB)
@@ -269,7 +268,7 @@ func TestEventThatNamesAPendingSessionMakesItLive(t *testing.T) {
 	t.Parallel()
 	pending := newPendingSession(t, NoTicket)
 	event := PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 2)}
-	resume := SessionStartedEvent{EventHeader: header(sessionA, 2), Source: StartSourceResume}
+	resume := SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionA, 2), Source: StartSourceResume}
 	for name, test := range map[string]struct {
 		instanceID InstanceID
 		change     func(*memory) error
@@ -315,7 +314,7 @@ func TestInstanceWithoutASessionTakesNoLiveSession(t *testing.T) {
 	before := m.Sessions()
 	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)})
 	for _, source := range []StartSource{StartSourceStartup, StartSourceClear, StartSourceResume, StartSourceFork} {
-		apply(t, m, instanceA, SessionStartedEvent{EventHeader: header(sessionB, 1), Source: source})
+		apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 1), Source: source})
 	}
 	require.Equal(t, before, m.Sessions())
 }
@@ -416,12 +415,6 @@ func TestLastSessionThatWasLeftAndEnteredAgainStartsAnew(t *testing.T) {
 			SessionEndedEvent{EventHeader: header(sessionA, 2)},
 			enteredAgain,
 		},
-		"old start of another session after it": {
-			TurnEndedEvent{EventHeader: headerWithState(StateReady, sessionA, 1)},
-			SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: StartSourceClear},
-			enteredAgain,
-			SessionStartedEvent{EventHeader: header(sessionC, 5), Source: StartSourceClear},
-		},
 	} {
 		m := newInstanceWithoutASession(t)
 		require.NoError(t, m.returnLastSession(instanceA, events...))
@@ -438,7 +431,7 @@ func TestLastSessionDoesNotComeBack(t *testing.T) {
 	working := StateChangedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1)}
 	for name, events := range map[string][]SessionEvent{
 		"no event":            nil,
-		"no state":            {PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}, PromptSubmittedEvent{EventHeader: header(sessionA, 1)}},
+		"no state":            {PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor}},
 		"ended":               {working, SessionEndedEvent{EventHeader: header(sessionA, 2)}},
 		"command after end":   {working, SessionEndedEvent{EventHeader: header(sessionA, 2)}, TicketUnlinkedEvent{EventHeader: header(sessionA, 3)}},
 		"live somewhere else": {PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionB, 1)}},

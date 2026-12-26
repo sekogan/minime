@@ -36,7 +36,7 @@ func headerWithState(minute int, state model.SessionState, isInTurn bool) model.
 
 func oneEventOfEachType() []model.SessionEvent {
 	return []model.SessionEvent{
-		model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup, SessionName: "build logs"},
+		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: model.StartSourceStartup, SessionName: "build logs"},
 		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: "compact"},
 		model.PromptSubmittedEvent{EventHeader: headerWithState(2, model.StateWorking, true), SessionName: "build logs", PromptHead: "triage the build logs"},
 		model.StateChangedEvent{EventHeader: headerWithState(3, model.StateAsking, true)},
@@ -114,12 +114,15 @@ func TestLineKeepsTheMomentOfTheEvent(t *testing.T) {
 func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 	t.Parallel()
 	for name, event := range map[string]model.SessionEvent{
-		"no time":    model.SessionEndedEvent{EventHeader: model.EventHeader{SessionID: testSession}},
-		"no session": model.SessionEndedEvent{EventHeader: model.EventHeader{Time: at(1)}},
-		"no source":  model.SessionStartedEvent{EventHeader: header(1)},
-		"no state":   model.StateChangedEvent{EventHeader: header(1)},
-		"no ticket":  model.TicketLinkedEvent{EventHeader: header(1)},
-		"no kind":    model.TicketSyncedEvent{EventHeader: header(1), Ticket: model.Ticket{ID: "PROJ-1", Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}},
+		"no time":                  model.SessionEndedEvent{EventHeader: model.EventHeader{SessionID: testSession}},
+		"no session":               model.SessionEndedEvent{EventHeader: model.EventHeader{Time: at(1)}},
+		"no source":                model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false)},
+		"start without a state":    model.SessionStartedEvent{EventHeader: header(1), Source: model.StartSourceStartup},
+		"prompt without a state":   model.PromptSubmittedEvent{EventHeader: header(1)},
+		"no state":                 model.StateChangedEvent{EventHeader: header(1)},
+		"turn end without a state": model.TurnEndedEvent{EventHeader: header(1)},
+		"no ticket":                model.TicketLinkedEvent{EventHeader: header(1)},
+		"no kind":                  model.TicketSyncedEvent{EventHeader: header(1), Ticket: model.Ticket{ID: "PROJ-1", Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}},
 	} {
 		_, err := encodeLine(event)
 		require.ErrorIs(t, err, model.ErrMissingInput, name)
@@ -137,7 +140,10 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"no event":               `{"time":"2026-12-10T10:31:07Z","session":"s"}`,
 		"unknown event":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`,
 		"unknown field":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
-		"start, no source":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start"}`,
+		"start, no source":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","state":"ready","in-turn":false}`,
+		"start, no state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","source":"startup"}`,
+		"prompt, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","prompt":"fix it"}`,
+		"end, in-turn":           `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","in-turn":false}`,
 		"state, no state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state"}`,
 		"state, stopped":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state","state":"stopped","in-turn":false}`,
 		"prompt, pending":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","state":"pending","in-turn":false}`,
@@ -149,9 +155,8 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"priority, state":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"priority","priority":"minor","state":"ready","in-turn":false}`,
 		"link-ticket, state":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","state":"ready","in-turn":false}`,
 		"unlink-ticket, state":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"unlink-ticket","state":"ready","in-turn":false}`,
-		"old dialog":             `{"time":"2026-12-10T10:31:07Z","session":"s","event":"dialog","tool":"Bash"}`,
-		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","transcript-tail":[{"role":"tool","text":"x"}]}`,
-		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","transcript-tail":[{"role":"user","color":"red"}]}`,
+		"tail, odd role":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
+		"tail, odd field":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"user","color":"red"}]}`,
 		"link-ticket, no ID":     `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","title":"t","type":"Bug"}`,
 		"link-ticket, odd kind":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","kind":"chore"}`,
 		"link-ticket, odd time":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","updated":"yesterday"}`,
@@ -161,35 +166,6 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		_, err := decodeLine([]byte(text))
 		require.ErrorIs(t, err, errBadLine, name)
 	}
-}
-
-func TestOldTurnEndLineGivesItsTranscriptTailAndNoState(t *testing.T) {
-	t.Parallel()
-	for _, oldField := range []string{`"waiting":true`, `"waits-for":[{"type":"remote"},7,null]`} {
-		decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","message":"Go on?",` + oldField + `,"transcript-tail":[{"role":"assistant","text":"Go on?"}]}`))
-		require.NoError(t, err, oldField)
-		ended := decoded.(model.TurnEndedEvent)
-		require.Empty(t, ended.State, oldField)
-		require.Equal(t, []model.TranscriptMessage{{Role: model.MessageRoleAssistant, Text: "Go on?"}}, ended.TranscriptTail, oldField)
-	}
-}
-
-func TestOldEventNamesLinkAndUnlinkATicket(t *testing.T) {
-	t.Parallel()
-	linked, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
-	require.NoError(t, err)
-	require.Equal(t, model.TicketID("PROJ-1"), linked.(model.TicketLinkedEvent).Ticket.ID)
-	unlinked, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"untie"}`))
-	require.NoError(t, err)
-	require.IsType(t, model.TicketUnlinkedEvent{}, unlinked)
-}
-
-func TestOldWorkingLineIsAPrompt(t *testing.T) {
-	t.Parallel()
-	prompt, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"working","name":"a name","prompt":"fix it"}`))
-	require.NoError(t, err)
-	require.Equal(t, "fix it", prompt.(model.PromptSubmittedEvent).PromptHead)
-	require.Equal(t, "a name", prompt.(model.PromptSubmittedEvent).SessionName)
 }
 
 func TestLinkTicketLineWithoutAKindGivesTheOtherKind(t *testing.T) {

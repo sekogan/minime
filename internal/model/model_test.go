@@ -111,24 +111,24 @@ func TestStartSessionStoresTheName(t *testing.T) {
 func TestPromptOfClaudeCodeIsNeverTheDisplayName(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 1), PromptHead: "<task-notification> done"})
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2), PromptHead: `<agent-message from="x"> hi`})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1), PromptHead: "<task-notification> done"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 2), PromptHead: `<agent-message from="x"> hi`})
 	require.Empty(t, requireSession(t, m, sessionA).DisplayName())
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 3), PromptHead: "typed prompt"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), PromptHead: "typed prompt"})
 	require.Equal(t, "typed prompt", requireSession(t, m, sessionA).DisplayName())
 }
 
 func TestDisplayNameIsTheNameOrElseTheFirstPrompt(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 1), PromptHead: "first prompt"})
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 2), PromptHead: "second prompt"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1), PromptHead: "first prompt"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 2), PromptHead: "second prompt"})
 	require.Equal(t, "first prompt", requireSession(t, m, sessionA).DisplayName())
 
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 3), SessionName: "named"})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), SessionName: "named"})
 	require.Equal(t, "named", requireSession(t, m, sessionA).DisplayName())
 
-	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: header(sessionA, 4)})
+	apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 4)})
 	require.Equal(t, "named", requireSession(t, m, sessionA).DisplayName())
 }
 

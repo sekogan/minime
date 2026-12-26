@@ -176,11 +176,12 @@ func checkEvent(event SessionEvent, now time.Time) error {
 	if event.header().SessionID == "" {
 		return fmt.Errorf("%w: %w: session ID", ErrInvalidEvent, ErrMissingInput)
 	}
-	if state := event.header().State; state != "" && !slices.Contains(LiveStates, state) {
-		return fmt.Errorf("%w: state %q", ErrInvalidEvent, state)
-	}
-	if event.header().State != "" && !canHaveState(event) {
+	state := event.header().State
+	switch {
+	case !needsState(event) && state != "":
 		return fmt.Errorf("%w: a state in %T", ErrInvalidEvent, event)
+	case needsState(event) && !slices.Contains(LiveStates, state):
+		return fmt.Errorf("%w: state %q in %T", ErrInvalidEvent, state, event)
 	}
 	switch typed := event.(type) {
 	case SessionStartedEvent, PromptSubmittedEvent, StateChangedEvent, TurnEndedEvent, TicketUnlinkedEvent, SessionEndedEvent:
@@ -199,7 +200,7 @@ func checkEvent(event SessionEvent, now time.Time) error {
 	}
 }
 
-func canHaveState(event SessionEvent) bool {
+func needsState(event SessionEvent) bool {
 	switch event.(type) {
 	case SessionStartedEvent, PromptSubmittedEvent, StateChangedEvent, TurnEndedEvent:
 		return true

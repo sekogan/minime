@@ -13,28 +13,23 @@
 //     lines "state" and "turn-end". No other line has them. "state" is the
 //     state of the session after the line. It is one of "working",
 //     "waiting", "ready" and "asking". "in-turn" is true while a turn runs.
-//     An asking session can be in a turn too. An old line has neither of
-//     them.
+//     An asking session can be in a turn too.
 //   - "start" has "source" as Claude Code names it, and "name" if set.
 //   - "prompt" says that the session got a prompt. It has "prompt" if set.
-//     This is the start of the prompt. It has "name" if set. An old line
-//     has the event "working" instead.
-//   - "state" says only that the session has another state. The old events
-//     "dialog" and "dialog-end" are not valid any more.
+//     This is the start of the prompt. It has "name" if set.
+//   - "state" says only that the session has another state.
 //   - "turn-end" says that a turn ended. It has "transcript-tail" when the
 //     tail holds a message. It is a list of the last messages, oldest
 //     first. Each message has "role" and "text". "role" is "user" or
 //     "assistant". The text of all messages is at most 4 KiB of UTF-8. The
-//     oldest message can miss its start. An old line can also have
-//     "message", "waiting" and "waits-for". They have no effect.
+//     oldest message can miss its start.
 //   - "link-ticket" links the session to a ticket. It has "ticket",
 //     "title" and "type" as Jira names them. It has "kind", one of "bug",
 //     "task", "story", "epic", "sub-task" and "other". A line without it
 //     means "other". It has "priority" if Jira gave a priority with a
 //     mapping. It is one of "minor", "major", "critical" and "blocker". It
 //     has "updated" (RFC 3339, in UTC) if the time of the last update in
-//     the tracker is known. An old line has no "updated". An old line can
-//     have the event "ticket" instead.
+//     the tracker is known.
 //   - "sync-ticket" carries the data of any ticket. It does not link the
 //     session. It has "ticket", "title" and "type" as the tracker names
 //     them. It has "kind" as the "link-ticket" line. It has "created" and
@@ -42,7 +37,7 @@
 //     last update in the tracker. All these fields are required. It has
 //     "priority" as the "link-ticket" line if the ticket has a priority.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
-//     its ticket. An old line has the event "untie" instead.
+//     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
 //     "blocker". It sets the priority of the session.
 //   - "end" has "name" if set. It has "no-transcript" set to true if
@@ -68,19 +63,16 @@ import (
 )
 
 const (
-	eventStart           = "start"
-	eventPrompt          = "prompt"
-	oldEventPrompt       = "working"
-	eventState           = "state"
-	eventTurnEnd         = "turn-end"
-	eventLinkTicket      = "link-ticket"
-	oldEventLinkTicket   = "ticket"
-	eventSyncTicket      = "sync-ticket"
-	eventUnlinkTicket    = "unlink-ticket"
-	oldEventUnlinkTicket = "untie"
-	eventPriority        = "priority"
-	eventEnd             = "end"
-	lineSeparator        = '\n'
+	eventStart        = "start"
+	eventPrompt       = "prompt"
+	eventState        = "state"
+	eventTurnEnd      = "turn-end"
+	eventLinkTicket   = "link-ticket"
+	eventSyncTicket   = "sync-ticket"
+	eventUnlinkTicket = "unlink-ticket"
+	eventPriority     = "priority"
+	eventEnd          = "end"
+	lineSeparator     = '\n'
 )
 
 var (
@@ -97,9 +89,6 @@ type line struct {
 	Source         model.StartSource   `json:"source,omitempty"`
 	Name           string              `json:"name,omitempty"`
 	Prompt         string              `json:"prompt,omitempty"`
-	OldMessage     json.RawMessage     `json:"message,omitempty"`
-	OldWaiting     json.RawMessage     `json:"waiting,omitempty"`
-	OldWaitsFor    json.RawMessage     `json:"waits-for,omitempty"`
 	Ticket         model.TicketID      `json:"ticket,omitempty"`
 	Title          string              `json:"title,omitempty"`
 	Type           model.TicketType    `json:"type,omitempty"`
@@ -144,9 +133,6 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Prompt = typed.PromptHead
 		})
 	case model.StateChangedEvent:
-		if typed.State == "" {
-			return line{}, fmt.Errorf("%w: state", model.ErrMissingInput)
-		}
 		return newLine(typed.EventHeader, eventState, func(*line) {})
 	case model.TurnEndedEvent:
 		return newLine(typed.EventHeader, eventTurnEnd, func(encoded *line) {
@@ -205,6 +191,9 @@ func newLine(header model.EventHeader, event string, setFields func(*line)) (lin
 	if header.SessionID == "" {
 		return line{}, fmt.Errorf("%w: session ID", model.ErrMissingInput)
 	}
+	if header.State == "" && slices.Contains(eventsWithState, event) {
+		return line{}, fmt.Errorf("%w: state", model.ErrMissingInput)
+	}
 	encoded := line{Time: header.Time.UTC(), Session: header.SessionID, Event: event}
 	if header.State != "" {
 		encoded.State = header.State
@@ -233,16 +222,27 @@ func decodeLine(text []byte) (model.SessionEvent, error) {
 	if decoded.Session == "" {
 		return nil, fmt.Errorf("%w: no session", errBadLine)
 	}
-	if (decoded.State == "") != (decoded.InTurn == nil) {
-		return nil, fmt.Errorf("%w: only one of state and in-turn", errBadLine)
-	}
-	if decoded.State != "" && !slices.Contains(model.LiveStates, decoded.State) {
-		return nil, fmt.Errorf("%w: state %q", errBadLine, decoded.State)
-	}
-	if decoded.State != "" && !slices.Contains(eventsWithState, decoded.Event) {
-		return nil, fmt.Errorf("%w: a state in a %q line", errBadLine, decoded.Event)
+	err = checkState(decoded)
+	if err != nil {
+		return nil, err
 	}
 	return eventFromLine(decoded)
+}
+
+func checkState(decoded line) error {
+	if !slices.Contains(eventsWithState, decoded.Event) {
+		if decoded.State != "" || decoded.InTurn != nil {
+			return fmt.Errorf("%w: a state in a %q line", errBadLine, decoded.Event)
+		}
+		return nil
+	}
+	if decoded.State == "" || decoded.InTurn == nil {
+		return fmt.Errorf("%w: no state or no in-turn in a %q line", errBadLine, decoded.Event)
+	}
+	if !slices.Contains(model.LiveStates, decoded.State) {
+		return fmt.Errorf("%w: state %q", errBadLine, decoded.State)
+	}
+	return nil
 }
 
 func eventFromLine(decoded line) (model.SessionEvent, error) {
@@ -254,12 +254,9 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: no source in a %q line", errBadLine, decoded.Event)
 		}
 		return model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}, nil
-	case eventPrompt, oldEventPrompt:
+	case eventPrompt:
 		return model.PromptSubmittedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
 	case eventState:
-		if decoded.State == "" {
-			return nil, fmt.Errorf("%w: no state in a %q line", errBadLine, decoded.Event)
-		}
 		return model.StateChangedEvent{EventHeader: header}, nil
 	case eventTurnEnd:
 		var transcriptTail []model.TranscriptMessage
@@ -270,7 +267,7 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			transcriptTail = append(transcriptTail, model.TranscriptMessage(tailMessage))
 		}
 		return model.TurnEndedEvent{EventHeader: header, TranscriptTail: transcriptTail}, nil
-	case eventLinkTicket, oldEventLinkTicket:
+	case eventLinkTicket:
 		if decoded.Ticket == model.NoTicket {
 			return nil, fmt.Errorf("%w: no ticket in a %q line", errBadLine, decoded.Event)
 		}
@@ -304,7 +301,7 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: %w", errBadLine, err)
 		}
 		return model.TicketSyncedEvent{EventHeader: header, Ticket: ticket}, nil
-	case eventUnlinkTicket, oldEventUnlinkTicket:
+	case eventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:
 		if decoded.Priority == model.NoPriority {
