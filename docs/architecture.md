@@ -20,7 +20,7 @@ Terms:
 - instance: one running Claude Code in its own container and tmux window
 - foreground session: the session that the window of an instance shows
 - curb: the program that starts Claude Code in a container
-- ticket link: the connection of a session to one Jira ticket
+- ticket link: the connection of a session to one ticket
 - free session: a session linked to no ticket
 - pending session: a session that waits for its first start
 - watcher: a part that watches one data source and brings the model up

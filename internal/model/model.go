@@ -14,7 +14,7 @@ import (
 // SessionID is the ID of a Claude Code session.
 type SessionID string
 
-// TicketID is the ID of a Jira ticket.
+// TicketID is the ID of a ticket in its tracker.
 type TicketID string
 
 // InstanceID names one running Claude Code and its window.
@@ -141,7 +141,7 @@ func (s Session) DisplayName() string {
 	return s.PromptHead
 }
 
-// TicketType is the issue type as Jira names it, for example "Bug".
+// TicketType is the issue type as the tracker names it, for example "Bug".
 type TicketType string
 
 // TicketKind is the group of issue types that a ticket belongs to.
@@ -211,7 +211,7 @@ func ComparePriorities(a, b Priority) int {
 	return slices.Index(Priorities, a) - slices.Index(Priorities, b)
 }
 
-// Ticket holds what Jira says about a ticket.
+// Ticket holds what the tracker says about a ticket.
 type Ticket struct {
 	ID    TicketID
 	Title string
@@ -219,10 +219,11 @@ type Ticket struct {
 	// Kind is one of TicketKinds or empty. Empty means the same as
 	// TicketKindOther.
 	Kind TicketKind
-	// Priority is the ticket priority. NoPriority means that Jira gave
-	// no priority with a mapping.
+	// Priority is the ticket priority. NoPriority means that the
+	// tracker gave no priority with a mapping.
 	Priority Priority
-	// CreatedAt is the creation time in Jira. It is zero if it is not known.
+	// CreatedAt is the creation time in the tracker. It is zero if it is
+	// not known.
 	CreatedAt time.Time
 	// UpdatedAt is the time of the last update in the tracker. It is zero
 	// if it is not known.

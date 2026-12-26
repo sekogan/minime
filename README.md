@@ -11,7 +11,7 @@ Its goals are:
 
 minime runs and tracks many agent sessions for one user. Its command is "mm".
 Each session runs in its own tmux window and in its own curb container.
-A session can be linked to a Jira ticket.
+A session can be linked to a ticket of any tracker.
 
 ## Requirements
 
