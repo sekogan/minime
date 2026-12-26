@@ -340,7 +340,7 @@ func (f pickerFixture) waitForClientOn(t *testing.T, ctx context.Context, instan
 // addPendingSession stores a free pending session in a new directory.
 func (f pickerFixture) addPendingSession(t *testing.T, ctx context.Context, id model.SessionID, name, prompt string, createdAt time.Time) {
 	t.Helper()
-	pending, err := model.NewPendingSession(id, t.TempDir(), model.NoTicket, name, prompt, createdAt)
+	pending, err := model.NewPendingSession(id, t.TempDir(), model.NoTicket, name, prompt, "", createdAt)
 	require.NoError(t, err)
 	require.NoError(t, f.store.AddSession(ctx, pending))
 }

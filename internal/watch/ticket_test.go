@@ -51,7 +51,7 @@ func newFakeSession(ticket model.Ticket, workDir, prompt string, now time.Time) 
 	if prompt == rejectedPrompt {
 		return model.Session{}, errInjected
 	}
-	return model.NewPendingSession(model.SessionID("session of "+ticket.ID), workDir, ticket.ID, "", prompt, now)
+	return model.NewPendingSession(model.SessionID("session of "+ticket.ID), workDir, ticket.ID, "", prompt, "", now)
 }
 
 type ticketFixture struct {

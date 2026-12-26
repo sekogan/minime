@@ -247,7 +247,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	stopped := newSession(stoppedSession, "")
 	stopped.TicketID, stopped.WorkDir = testTicketID, "/work/stopped"
-	pending, err := model.NewPendingSession(pendingSession, "/work/pending", model.NoTicket, "given", "do it", at(1))
+	pending, err := model.NewPendingSession(pendingSession, "/work/pending", model.NoTicket, "given", "do it", "", at(1))
 	require.NoError(t, err)
 	store.put(t, newSession(liveSession, liveInstance), stopped, pending)
 	f := fixture{store: store, bridges: &fakeBridges{store: store}, windows: &fakeWindows{store: store}}
@@ -774,7 +774,7 @@ func TestNewPendingSessionGetsTheNameOfAStartByHand(t *testing.T) {
 		require.Regexp(t, uuidPattern, string(session.ID))
 		require.Equal(t, model.Session{
 			ID: session.ID, TicketID: testTicketID, WorkDir: testWorkDir, Name: startedName(t, f),
-			State: model.StatePending, StateSince: at(5), PromptHead: "do it", InitialPrompt: "do it",
+			State: model.StatePending, StateSince: at(5), PromptHead: "do it", InitialPrompt: "do it", CreatedAt: at(5),
 		}, session)
 	}
 }

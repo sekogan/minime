@@ -3,6 +3,8 @@
 -- blocker. NULL means that no priority is set.
 -- A NULL in created_at or updated_at means that the time is not known.
 -- updated_at is the time of the last update in the tracker.
+-- creator_session_id is no reference. The session that it names can be
+-- gone.
 CREATE TABLE tickets (
   id         TEXT PRIMARY KEY CHECK (id <> ''),
   title      TEXT NOT NULL,
@@ -32,6 +34,8 @@ CREATE TABLE sessions (
   has_stopped_during_turn INTEGER NOT NULL CHECK (has_stopped_during_turn IN (0, 1)),
   priority                INTEGER CHECK (priority > 0),
   initial_prompt          TEXT CHECK (initial_prompt <> ''),
+  creator_session_id      TEXT CHECK (creator_session_id <> ''),
+  created_at              INTEGER,
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
@@ -40,4 +44,4 @@ CREATE TABLE watchers (
   name      TEXT PRIMARY KEY CHECK (name <> ''),
   synced_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

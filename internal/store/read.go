@@ -19,7 +19,8 @@ const (
 	sessionColumns = `coalesce(s.id, ''), coalesce(s.ticket_id, ''), coalesce(s.work_dir, ''), coalesce(s.name, ''),
   coalesce(s.prompt_head, ''), coalesce(s.state, ''), coalesce(s.state_since, 0),
   coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
-  coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, '')`
+  coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, ''),
+  coalesce(s.creator_session_id, ''), coalesce(s.created_at, 0)`
 
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`
 	selectForegroundSession = `SELECT ` + sessionColumns + `

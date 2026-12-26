@@ -131,6 +131,12 @@ type Session struct {
 	// Priority is the session priority. NoPriority means that the user
 	// set none.
 	Priority Priority
+	// CreatorSessionID names the session that asked for this one. It is
+	// empty if no session did. The creator can be gone from the model.
+	CreatorSessionID SessionID
+	// CreatedAt is the time when the session was added as pending. It is
+	// zero if it is not known. A session with a creator has it.
+	CreatedAt time.Time
 }
 
 // IsFree reports whether the session is linked to no ticket.
@@ -363,6 +369,9 @@ func (s Session) Validate() error {
 	}
 	if err := s.Priority.Validate(); err != nil {
 		return fmt.Errorf("%w %q: %w", ErrInvalidSession, s.ID, err)
+	}
+	if s.CreatorSessionID != "" && s.CreatedAt.IsZero() {
+		return fmt.Errorf("%w %q: creator %q without a creation time", ErrInvalidSession, s.ID, s.CreatorSessionID)
 	}
 	switch s.State {
 	case StateStopped:

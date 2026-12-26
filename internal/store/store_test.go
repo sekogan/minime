@@ -121,7 +121,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
-	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it"}
+	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
 	requireEveryFieldSet(t, live, stopped, pending)
@@ -780,8 +780,8 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 5": "Install a newer",
-		"PRAGMA user_version = 0": "needs version 4",
+		"PRAGMA user_version = 6": "Install a newer",
+		"PRAGMA user_version = 0": "needs version 5",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)

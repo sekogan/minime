@@ -38,8 +38,9 @@ type instanceRow struct {
 }
 
 // sessionRow is a row of the table "sessions" without the column
-// "transcript_tail". An empty ticketID, instanceID or
-// initialPrompt stands for NULL. So does the priority 0.
+// "transcript_tail". In ticketID, instanceID, initialPrompt and
+// creatorSessionID an empty text stands for NULL. In priority and createdAt
+// a 0 stands for NULL.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -49,6 +50,8 @@ type sessionRow struct {
 	hasStoppedDuringTurn                    bool
 	priority                                int64
 	initialPrompt                           string
+	creatorSessionID                        string
+	createdAt                               int64
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -130,6 +133,7 @@ func (r *sessionRow) columns() []any {
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
+		&r.creatorSessionID, &r.createdAt,
 	}
 }
 
@@ -151,6 +155,8 @@ func (r sessionRow) toSession() (model.Session, error) {
 		HasStoppedDuringTurn: r.hasStoppedDuringTurn,
 		Priority:             priority,
 		InitialPrompt:        r.initialPrompt,
+		CreatorSessionID:     model.SessionID(r.creatorSessionID),
+		CreatedAt:            optionalTimeFromMillis(r.createdAt),
 	}
 	return session, session.Validate()
 }
@@ -177,6 +183,8 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		hasStoppedDuringTurn: session.HasStoppedDuringTurn,
 		priority:             priority,
 		initialPrompt:        session.InitialPrompt,
+		creatorSessionID:     string(session.CreatorSessionID),
+		createdAt:            optionalMillisFromTime(session.CreatedAt),
 	}, nil
 }
 

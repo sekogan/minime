@@ -26,15 +26,24 @@ func NewSession(sessionID SessionID, workDir string, ticketID TicketID, name str
 }
 
 // NewPendingSession returns a session that waits for its first start. The
-// name and the initial prompt can be empty.
-func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, name, initialPrompt string, now time.Time) (Session, error) {
+// name, the initial prompt and the creator can be empty.
+func NewPendingSession(sessionID SessionID, workDir string, ticketID TicketID, name, initialPrompt string, creatorID SessionID, now time.Time) (Session, error) {
 	switch {
 	case sessionID == "":
 		return Session{}, fmt.Errorf("%w: session ID", ErrMissingInput)
 	case workDir == "":
 		return Session{}, fmt.Errorf("%w: work directory", ErrMissingInput)
 	}
-	session := Session{ID: sessionID, TicketID: ticketID, WorkDir: workDir, Name: name, PromptHead: PromptHead(initialPrompt), InitialPrompt: initialPrompt}
+	session := Session{
+		ID:               sessionID,
+		TicketID:         ticketID,
+		WorkDir:          workDir,
+		Name:             name,
+		PromptHead:       PromptHead(initialPrompt),
+		InitialPrompt:    initialPrompt,
+		CreatorSessionID: creatorID,
+		CreatedAt:        now,
+	}
 	session.setState(StatePending, now)
 	return session, nil
 }

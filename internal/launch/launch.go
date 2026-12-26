@@ -215,7 +215,7 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 // NewPendingSession returns a pending session for a new ticket. A ticket
 // without an ID gives a free session. The prompt can be empty.
 func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
-	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, now)
+	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, "", now)
 }
 
 // StartPending starts a pending session in a new instance and returns the

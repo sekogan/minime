@@ -30,7 +30,7 @@ const (
 	databaseFileName = "model.db"
 	driverName       = "sqlite"
 	connectionValues = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	schemaVersion    = 4
+	schemaVersion    = 5
 	beginUpdate      = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
 )
 

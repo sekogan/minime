@@ -285,7 +285,7 @@ func TestValidateRejectsASessionWhoseFieldsDoNotFit(t *testing.T) {
 
 func newPendingSession(t *testing.T, ticketID TicketID) Session {
 	t.Helper()
-	session, err := NewPendingSession(sessionA, workDirA, ticketID, "given", "do it", at(1))
+	session, err := NewPendingSession(sessionA, workDirA, ticketID, "given", "do it", sessionB, at(1))
 	require.NoError(t, err)
 	return session
 }
@@ -304,11 +304,28 @@ func TestValidateRejectsAPendingSessionWhoseFieldsDoNotFit(t *testing.T) {
 	}
 }
 
+func TestPendingSessionKnowsWhoAddedItAndWhen(t *testing.T) {
+	t.Parallel()
+	session := newPendingSession(t, NoTicket)
+	require.Equal(t, sessionB, session.CreatorSessionID)
+	require.Equal(t, at(1), session.CreatedAt)
+	_, err := session.StartPending(instanceA, at(2))
+	require.NoError(t, err)
+	session.stop(at(3))
+	require.Equal(t, sessionB, session.CreatorSessionID)
+	require.Equal(t, at(1), session.CreatedAt)
+
+	session.CreatedAt = time.Time{}
+	require.ErrorIs(t, session.Validate(), ErrInvalidSession)
+	session.CreatorSessionID = ""
+	require.NoError(t, session.Validate())
+}
+
 func TestNewPendingSessionRejectsMissingInput(t *testing.T) {
 	t.Parallel()
-	_, err := NewPendingSession("", workDirA, NoTicket, "", "", at(1))
+	_, err := NewPendingSession("", workDirA, NoTicket, "", "", "", at(1))
 	require.ErrorIs(t, err, ErrMissingInput)
-	_, err = NewPendingSession(sessionA, "", NoTicket, "", "", at(1))
+	_, err = NewPendingSession(sessionA, "", NoTicket, "", "", "", at(1))
 	require.ErrorIs(t, err, ErrMissingInput)
 }
 
@@ -320,7 +337,7 @@ func TestPendingSessionWithoutANameShowsTheStartOfItsPrompt(t *testing.T) {
 		"\n  fix the build \nthen stop": "fix the build",
 		strings.Repeat("ё", MaxPromptHeadRunes+5): strings.Repeat("ё", MaxPromptHeadRunes),
 	} {
-		session, err := NewPendingSession(sessionA, workDirA, NoTicket, "", prompt, at(1))
+		session, err := NewPendingSession(sessionA, workDirA, NoTicket, "", prompt, "", at(1))
 		require.NoError(t, err)
 		require.Equal(t, want, session.DisplayName())
 		require.Equal(t, prompt, session.InitialPrompt)
