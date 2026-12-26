@@ -109,6 +109,15 @@ func (r *Reporter) LinkTicket(sessionID model.SessionID, ticket model.Ticket, no
 	})
 }
 
+// SyncTicket appends the "sync-ticket" line of the session. A ticket that
+// is not complete is an error.
+func (r *Reporter) SyncTicket(sessionID model.SessionID, ticket model.Ticket, now time.Time) error {
+	return r.appendEvent(model.TicketSyncedEvent{
+		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
+		Ticket:      ticket,
+	})
+}
+
 // UnlinkTicket appends the "unlink-ticket" line of the session.
 func (r *Reporter) UnlinkTicket(sessionID model.SessionID, now time.Time) error {
 	return r.appendEvent(model.TicketUnlinkedEvent{

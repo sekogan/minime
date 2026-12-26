@@ -489,3 +489,29 @@ func TestTicketUpdateTakesAGivenCreationTime(t *testing.T) {
 	updated := Ticket{ID: ticketA, CreatedAt: at(1)}.Update(Ticket{ID: ticketA, CreatedAt: at(2)})
 	require.Equal(t, at(2), updated.CreatedAt)
 }
+
+func TestOnlyThePriorityOfACompleteTicketCanBeMissing(t *testing.T) {
+	t.Parallel()
+	complete := Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Kind: TicketKindBug, Priority: PriorityMinor, CreatedAt: at(1), UpdatedAt: at(2)}
+	require.NoError(t, complete.ValidateComplete())
+	for name, test := range map[string]struct {
+		change func(*Ticket)
+		want   error
+	}{
+		"no priority":      {func(ticket *Ticket) { ticket.Priority = NoPriority }, nil},
+		"no ID":            {func(ticket *Ticket) { ticket.ID = "" }, ErrMissingInput},
+		"blank ID":         {func(ticket *Ticket) { ticket.ID = " \t" }, ErrMissingInput},
+		"no title":         {func(ticket *Ticket) { ticket.Title = "" }, ErrMissingInput},
+		"blank title":      {func(ticket *Ticket) { ticket.Title = "\n" }, ErrMissingInput},
+		"no type":          {func(ticket *Ticket) { ticket.Type = "" }, ErrMissingInput},
+		"no kind":          {func(ticket *Ticket) { ticket.Kind = "" }, ErrMissingInput},
+		"no creation time": {func(ticket *Ticket) { ticket.CreatedAt = time.Time{} }, ErrMissingInput},
+		"no update time":   {func(ticket *Ticket) { ticket.UpdatedAt = time.Time{} }, ErrMissingInput},
+		"unknown kind":     {func(ticket *Ticket) { ticket.Kind = "chore" }, ErrUnknownTicketKind},
+		"unknown priority": {func(ticket *Ticket) { ticket.Priority = "urgent" }, ErrUnknownPriority},
+	} {
+		ticket := complete
+		test.change(&ticket)
+		require.ErrorIs(t, ticket.ValidateComplete(), test.want, name)
+	}
+}

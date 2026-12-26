@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -275,6 +276,35 @@ func (t Ticket) Validate() error {
 		return fmt.Errorf("ticket %q: %w", t.ID, err)
 	}
 	return nil
+}
+
+// ValidateComplete accepts a valid ticket that also has a title, a type, a
+// kind and both times. Only the priority can be missing. Blank text counts
+// as missing.
+func (t Ticket) ValidateComplete() error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	for _, field := range []struct {
+		name      string
+		isMissing bool
+	}{
+		{"ticket ID", isBlank(string(t.ID))},
+		{"title", isBlank(t.Title)},
+		{"type", isBlank(string(t.Type))},
+		{"kind", t.Kind == ""},
+		{"creation time", t.CreatedAt.IsZero()},
+		{"update time", t.UpdatedAt.IsZero()},
+	} {
+		if field.isMissing {
+			return fmt.Errorf("ticket %q: %w: %s", t.ID, ErrMissingInput, field.name)
+		}
+	}
+	return nil
+}
+
+func isBlank(text string) bool {
+	return strings.TrimSpace(text) == ""
 }
 
 func (s Session) Validate() error {

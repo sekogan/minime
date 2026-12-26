@@ -539,6 +539,45 @@ func TestLinkToAKnownTicketUpdatesItsData(t *testing.T) {
 	require.Empty(t, m.sessionsWhere(func(s Session) bool { return s.TicketID == ticketA }))
 }
 
+func syncedTicket(minute int) Ticket {
+	return Ticket{ID: ticketB, Title: "synced", Type: "Task", Kind: TicketKindTask, CreatedAt: at(0), UpdatedAt: at(minute)}
+}
+
+func TestSyncReplacesTheTicketAndLinksNoSession(t *testing.T) {
+	t.Parallel()
+	for name, sessionID := range map[string]SessionID{
+		"session of the instance": sessionA,
+		"session of another one":  sessionB,
+		"session nobody knows":    sessionC,
+	} {
+		m := newModelWithLiveSession(t, ticketA)
+		require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
+		before := m.Sessions()
+		first := syncedTicket(1)
+		first.Priority = PriorityBlocker
+		for _, ticket := range []Ticket{first, syncedTicket(2)} {
+			apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionID, 3), Ticket: ticket})
+			stored, found := m.Ticket(ticketB)
+			require.True(t, found, name)
+			require.Equal(t, ticket, stored, name)
+			require.Equal(t, before, m.Sessions(), name)
+		}
+	}
+}
+
+func TestSyncBringsAStoppedSessionBackWithoutALink(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, ticketA)
+	apply(t, m, instanceA, SessionEndedEvent{EventHeader: header(sessionA, 1)})
+	apply(t, m, instanceA, TicketSyncedEvent{EventHeader: header(sessionA, 2), Ticket: syncedTicket(1)})
+	session := requireSession(t, m, sessionA)
+	require.Equal(t, instanceA, session.InstanceID)
+	require.Equal(t, StateWorking, session.State)
+	require.Equal(t, ticketA, session.TicketID)
+	stored, _ := m.Ticket(ticketB)
+	require.Equal(t, syncedTicket(1), stored)
+}
+
 func TestPriorityLineSetsTheSessionPriority(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, ticketA)
@@ -584,6 +623,7 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		"no session":       {instanceID: instanceA, event: DialogOpenedEvent{EventHeader: header("", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"link, odd kind":   {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA, Kind: "chore"}}, want: ErrUnknownTicketKind},
+		"sync, no kind":    {instanceID: instanceA, event: TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}}, want: ErrMissingInput},
 		"pointer to event": {instanceID: instanceA, event: &DialogOpenedEvent{EventHeader: header(sessionA, 1)}, want: ErrInvalidEvent},
 	}
 	for name, testCase := range cases {

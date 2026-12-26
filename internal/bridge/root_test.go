@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,8 @@ func oneEventOfEachType() []model.SessionEvent {
 		}},
 		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug}},
 		model.TicketLinkedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, UpdatedAt: at(5)}},
+		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "any text", Title: "Fix timeout", Type: "Defect", Kind: model.TicketKindOther, CreatedAt: at(1), UpdatedAt: at(5)}},
+		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(1), UpdatedAt: at(5)}},
 		model.TicketUnlinkedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
@@ -112,6 +115,7 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 		"no source":  model.SessionStartedEvent{EventHeader: header(1)},
 		"no tool":    model.DialogOpenedEvent{EventHeader: header(1)},
 		"no ticket":  model.TicketLinkedEvent{EventHeader: header(1)},
+		"no kind":    model.TicketSyncedEvent{EventHeader: header(1), Ticket: model.Ticket{ID: "PROJ-1", Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}},
 	} {
 		_, err := encodeLine(event)
 		require.ErrorIs(t, err, model.ErrMissingInput, name)
@@ -207,6 +211,29 @@ func TestLinkTicketLineHasTheUpdateTimeInUTCOnlyIfItIsKnown(t *testing.T) {
 	text, err = encodeLine(model.TicketLinkedEvent{EventHeader: header(1), Ticket: ticket})
 	require.NoError(t, err)
 	require.Contains(t, string(text), `"updated":"2026-12-10T10:30:00Z"`)
+}
+
+func TestSyncTicketLineWithoutARequiredFieldOrWithAnOddValueIsABadLine(t *testing.T) {
+	t.Parallel()
+	const text = `{"time":"2026-12-10T10:31:07Z","session":"s","event":"sync-ticket","ticket":"X 1","title":"t","type":"Bug","kind":"bug","created":"2026-12-01T00:00:00Z","updated":"2026-12-02T00:00:00Z"}`
+	_, err := decodeLine([]byte(text))
+	require.NoError(t, err)
+	for _, change := range [][2]string{
+		{`"ticket":"X 1",`, ``},
+		{`"title":"t",`, ``},
+		{`"type":"Bug",`, ``},
+		{`"kind":"bug",`, ``},
+		{`"kind":"bug"`, `"kind":""`},
+		{`"kind":"bug"`, `"kind":"chore"`},
+		{`"kind":"bug"`, `"kind":"bug","priority":"urgent"`},
+		{`"created":"2026-12-01T00:00:00Z",`, ``},
+		{`,"updated":"2026-12-02T00:00:00Z"`, ``},
+		{`"2026-12-02T00:00:00Z"`, `"2026-12-02"`},
+	} {
+		require.Contains(t, text, change[0])
+		_, err := decodeLine([]byte(strings.Replace(text, change[0], change[1], 1)))
+		require.ErrorIs(t, err, errBadLine, "%q", change)
+	}
 }
 
 func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {

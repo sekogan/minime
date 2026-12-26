@@ -293,6 +293,23 @@ func TestOrderOfTheLogsDoesNotChangeTheTicket(t *testing.T) {
 	}
 }
 
+func TestSyncOfAnyTicketAddsItAndMovesNoWindow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, firstInstance)
+	f.startSession(t, firstSession, firstInstance)
+	ticket := model.Ticket{ID: testTicketID, Title: "Fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(0), UpdatedAt: at(1)}
+	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(2, secondSession), Ticket: ticket})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	require.Equal(t, ticket, f.store.tickets[testTicketID])
+
+	ticket.Priority, ticket.UpdatedAt = model.NoPriority, at(4)
+	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(5, firstSession), Ticket: ticket})
+	require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
+	require.Equal(t, ticket, f.store.tickets[testTicketID])
+	require.True(t, f.store.session(t, firstSession).IsFree())
+	require.Equal(t, []string{"scan", "scan"}, f.panes.calls)
+}
+
 func TestUnlinkedWindowMovesOutOfTheTmuxSessionOfTheTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)

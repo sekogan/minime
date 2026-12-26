@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
@@ -499,6 +500,24 @@ func TestLinkTicketLineWithoutAPriorityHasNoPriority(t *testing.T) {
 	decoded, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","title":"t","type":"Bug"}`))
 	require.NoError(t, err)
 	require.Equal(t, model.NoPriority, decoded.(model.TicketLinkedEvent).Ticket.Priority)
+}
+
+func TestSyncTicketWritesTheTimesInUTCAndRefusesAnIncompleteTicket(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	zone := time.FixedZone("", 60*60)
+	ticket := model.Ticket{
+		ID: "PROJ-1234", Title: "Login timeout on retry", Type: "Bug", Kind: model.TicketKindBug,
+		CreatedAt: time.Date(2026, 12, 1, 9, 0, 0, 0, zone), UpdatedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, zone),
+	}
+	require.NoError(t, log.reporter.SyncTicket(testSession, ticket, at(1)))
+	line, _ := log.onlyLine(t, eventSyncTicket)
+	require.Equal(t, "2026-12-01T08:00:00Z", line["created"])
+	require.Equal(t, "2026-12-02T08:00:00Z", line["updated"])
+
+	ticket.UpdatedAt = time.Time{}
+	require.ErrorIs(t, log.reporter.SyncTicket(testSession, ticket, at(1)), model.ErrMissingInput)
+	require.Len(t, log.rawLines(t), 1)
 }
 
 func TestUnlinkTicketWritesTheUnlinkTicketLine(t *testing.T) {

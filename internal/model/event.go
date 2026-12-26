@@ -101,6 +101,14 @@ type TicketLinkedEvent struct {
 	Ticket Ticket
 }
 
+// TicketSyncedEvent carries the data of a ticket as the agent read it in
+// the tracker. The ticket must be complete as Ticket.ValidateComplete
+// describes it. It can be any ticket. The event links no session.
+type TicketSyncedEvent struct {
+	EventHeader
+	Ticket Ticket
+}
+
 // TicketUnlinkedEvent says that the session got unlinked from its ticket.
 type TicketUnlinkedEvent struct {
 	EventHeader

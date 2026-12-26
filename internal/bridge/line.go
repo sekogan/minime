@@ -32,6 +32,12 @@
 //     has "updated" (RFC 3339, in UTC) if the time of the last update in
 //     the tracker is known. An old line has no "updated". An old line can
 //     have the event "ticket" instead.
+//   - "sync-ticket" carries the data of any ticket. It does not link the
+//     session. It has "ticket", "title" and "type" as the tracker names
+//     them. It has "kind" as the "link-ticket" line. It has "created" and
+//     "updated" (RFC 3339, in UTC), the times of the creation and of the
+//     last update in the tracker. All these fields are required. It has
+//     "priority" as the "link-ticket" line if the ticket has a priority.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket. An old line has the event "untie" instead.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -65,6 +71,7 @@ const (
 	eventTurnEnd         = "turn-end"
 	eventLinkTicket      = "link-ticket"
 	oldEventLinkTicket   = "ticket"
+	eventSyncTicket      = "sync-ticket"
 	eventUnlinkTicket    = "unlink-ticket"
 	oldEventUnlinkTicket = "untie"
 	eventPriority        = "priority"
@@ -94,6 +101,7 @@ type line struct {
 	Type           model.TicketType    `json:"type,omitempty"`
 	Kind           model.TicketKind    `json:"kind,omitempty"`
 	Priority       model.Priority      `json:"priority,omitempty"`
+	Created        time.Time           `json:"created,omitzero"`
 	Updated        time.Time           `json:"updated,omitzero"`
 	NoTranscript   bool                `json:"no-transcript,omitempty"`
 	TranscriptTail []transcriptMessage `json:"transcript-tail,omitempty"`
@@ -163,6 +171,19 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Type = typed.Ticket.Type
 			encoded.Kind = typed.Ticket.Kind
 			encoded.Priority = typed.Ticket.Priority
+			encoded.Updated = typed.Ticket.UpdatedAt.UTC()
+		})
+	case model.TicketSyncedEvent:
+		if err := typed.Ticket.ValidateComplete(); err != nil {
+			return line{}, err
+		}
+		return newLine(typed.EventHeader, eventSyncTicket, func(encoded *line) {
+			encoded.Ticket = typed.Ticket.ID
+			encoded.Title = typed.Ticket.Title
+			encoded.Type = typed.Ticket.Type
+			encoded.Kind = typed.Ticket.Kind
+			encoded.Priority = typed.Ticket.Priority
+			encoded.Created = typed.Ticket.CreatedAt.UTC()
 			encoded.Updated = typed.Ticket.UpdatedAt.UTC()
 		})
 	case model.TicketUnlinkedEvent:
@@ -274,6 +295,20 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			UpdatedAt: decoded.Updated,
 		}
 		return model.TicketLinkedEvent{EventHeader: header, Ticket: ticket}, nil
+	case eventSyncTicket:
+		ticket := model.Ticket{
+			ID:        decoded.Ticket,
+			Title:     decoded.Title,
+			Type:      decoded.Type,
+			Kind:      decoded.Kind,
+			Priority:  decoded.Priority,
+			CreatedAt: decoded.Created,
+			UpdatedAt: decoded.Updated,
+		}
+		if err := ticket.ValidateComplete(); err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		}
+		return model.TicketSyncedEvent{EventHeader: header, Ticket: ticket}, nil
 	case eventUnlinkTicket, oldEventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:

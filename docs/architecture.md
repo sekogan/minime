@@ -218,7 +218,9 @@ lock of the database across the container boundary. An append to a file
 of its own needs neither. The rules stay on the host. So a rule can
 change without a change of the plugin or of a running container.
 
-The container reports facts about its own instance. It never reads or
+The container reports facts about its own instance. It can also report the
+data of any ticket. Reason: a ticket belongs to no instance, and an agent
+can read the tracker with its own tools. The container never reads or
 writes the store. It cannot change the binary or the plugin.
 
 No log line is applied twice. The read offset is part of the

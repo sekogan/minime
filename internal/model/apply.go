@@ -35,8 +35,9 @@ type SessionChanges struct {
 // ApplyEvent returns the changes by one event from the log of the
 // instance. sessions must hold all sessions of the instance. An event can
 // name a session that another instance took away by "/resume". It then
-// changes nothing. An event that the model cannot apply is an error that
-// wraps ErrInvalidEvent.
+// changes no session. A TicketSyncedEvent changes its ticket for any
+// session, also for one that the model does not know. An event that the
+// model cannot apply is an error that wraps ErrInvalidEvent.
 //
 // sessionByID and instanceByID must return an error that wraps ErrNotFound
 // for an unknown ID.
@@ -51,6 +52,23 @@ func ApplyEvent(
 	if err != nil {
 		return SessionChanges{}, err
 	}
+	changes, err := changeSessions(instance, sessions, event, sessionByID, instanceByID)
+	if err != nil {
+		return SessionChanges{}, err
+	}
+	if synced, ok := event.(TicketSyncedEvent); ok {
+		changes.Ticket = &synced.Ticket
+	}
+	return changes, nil
+}
+
+func changeSessions(
+	instance Instance,
+	sessions []Session,
+	event SessionEvent,
+	sessionByID func(SessionID) (Session, error),
+	instanceByID func(InstanceID) (Instance, error),
+) (SessionChanges, error) {
 	session, found := findSession(sessions, event.header().SessionID)
 	if found {
 		return changeSession(instance, session, event), nil
@@ -127,6 +145,11 @@ func checkEvent(event SessionEvent) error {
 			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 		}
 		return nil
+	case TicketSyncedEvent:
+		if err := typed.Ticket.ValidateComplete(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
+		}
+		return nil
 	case PrioritySetEvent:
 		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
 			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
@@ -174,7 +197,7 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 
 // returningSession returns the session that the event names if it is not
 // live. The session has the state before the event. A session that reports
-// a ticket link or a priority is in a turn.
+// a ticket link, a ticket sync or a priority is in a turn.
 func returningSession(instanceID InstanceID, event SessionEvent, sessionByID func(SessionID) (Session, error)) (Session, bool, error) {
 	header := event.header()
 	session, err := sessionByID(header.SessionID)
