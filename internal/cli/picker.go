@@ -59,6 +59,7 @@ type pickerSettings struct {
 	jira              jiraConfig
 	tmuxServer        tmux.ServerName
 	sessionCommands   []picker.SessionCommand
+	allowedDirs       []string
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
 }
@@ -91,6 +92,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		jira:            settings.jira,
 		tmuxServer:      settings.tmuxServer,
 		sessionCommands: settings.sessionCommands,
+		allowedDirs:     settings.allowedDirs,
 		watchers:        settings.watchers,
 	}, nil
 }
@@ -224,7 +226,7 @@ func withList(ctx context.Context, write func(*picker.List) error) (err error) {
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
 	server := tmux.New(settings.tmuxServer)
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, server)}
 	return write(picker.NewList(modelStore, refresher, server, fileDirectories{}, homeDir, settings.projectMasks, settings.sessionCommands))
 }
 
@@ -268,7 +270,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:           modelStore,
-		Refresher:       deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, server)},
+		Refresher:       deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
 		Launcher:        deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
 		Screen:          server,
 		Directories:     fileDirectories{},

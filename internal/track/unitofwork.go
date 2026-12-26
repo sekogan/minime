@@ -61,6 +61,23 @@ func (w *unitOfWork) sessionsByInstance(id model.InstanceID) []model.Session {
 	return w.sessions.Select(func(session model.Session) bool { return session.InstanceID == id })
 }
 
+// sessionsByTicket returns the present sessions of the ticket. It also knows
+// the sessions that this refresh added, linked, unlinked or removed. The
+// ticket can be new in this refresh.
+func (w *unitOfWork) sessionsByTicket(ctx context.Context, id model.TicketID) ([]model.Session, error) {
+	_, stored, err := w.store.TicketWithSessions(ctx, id)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return nil, err
+	}
+	for _, session := range stored {
+		_, err = w.sessions.Get(ctx, session.ID)
+		if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return nil, err
+		}
+	}
+	return w.sessions.Select(func(session model.Session) bool { return session.TicketID == id }), nil
+}
+
 // sortedInstances returns the matching instances ordered by ID. Two
 // instances can claim the same session. The order decides which one gets
 // it.

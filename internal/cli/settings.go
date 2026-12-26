@@ -55,6 +55,7 @@ const (
 	tmuxServerKey         = "tmux.server"
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
+	allowedDirectoriesKey = "allowed-directories"
 	maxLiveSessionsKey    = "watchers.max-live-sessions"
 	jiraRulesKey          = "watchers.jira.rules"
 )
@@ -76,6 +77,9 @@ type config struct {
 	projectMasks []picker.ProjectMask
 	// sessionCommands ends with the built-in command for a ticket.
 	sessionCommands []picker.SessionCommand
+	// allowedDirs holds absolute paths. An agent can add a session only in
+	// one of them or below it.
+	allowedDirs []string
 	// watchers is nil if the config file has no section "watchers".
 	watchers *watcherSettings
 }
@@ -88,6 +92,9 @@ type configDocument struct {
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks       *[]string              `yaml:"project-masks"`
 	NewSessionCommands []sessionCommandConfig `yaml:"new-session-commands"`
+	// AllowedDirectories holds nil for an entry without a value. YAML reads
+	// a plain "~" as such an entry.
+	AllowedDirectories []*string `yaml:"allowed-directories"`
 	// Watchers is nil if the key is absent or null.
 	Watchers *watchersConfig `yaml:"watchers"`
 }
@@ -252,11 +259,22 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
+	allowedDirs, err := parseAllowedDirectories(lookupEnv, document.AllowedDirectories)
+	if err != nil {
+		return config{}, err
+	}
 	watchers, err := parseWatchers(lookupEnv, document.Watchers)
 	if err != nil {
 		return config{}, err
 	}
-	return config{jira: jira, tmuxServer: tmuxServer, projectMasks: masks, sessionCommands: commands, watchers: watchers}, nil
+	return config{
+		jira:            jira,
+		tmuxServer:      tmuxServer,
+		projectMasks:    masks,
+		sessionCommands: commands,
+		allowedDirs:     allowedDirs,
+		watchers:        watchers,
+	}, nil
 }
 
 func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {
@@ -268,6 +286,26 @@ func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {
 		return nil, fmt.Errorf("%s: %w", projectMasksKey, err)
 	}
 	return masks, nil
+}
+
+// parseAllowedDirectories does not look at the file system. A directory can
+// be created later.
+func parseAllowedDirectories(lookupEnv func(string) (string, bool), entries []*string) ([]string, error) {
+	allowedDirs := make([]string, 0, len(entries))
+	for i, entry := range entries {
+		if entry == nil {
+			return nil, fmt.Errorf("%s[%d]: %w: it has no value", allowedDirectoriesKey, i, errBadDirectory)
+		}
+		allowedDir, err := expandHome(lookupEnv, *entry)
+		if err == nil && !filepath.IsAbs(allowedDir) {
+			err = fmt.Errorf("%w: %q", errBadDirectory, *entry)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s[%d]: %w", allowedDirectoriesKey, i, err)
+		}
+		allowedDirs = append(allowedDirs, allowedDir)
+	}
+	return allowedDirs, nil
 }
 
 func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionCommand, error) {

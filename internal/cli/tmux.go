@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/dirs"
+	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
@@ -71,16 +73,17 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	server, err := readTmuxServer(os.LookupEnv)
+	settings, err := readConfig(os.LookupEnv)
 	if err != nil {
 		return err
 	}
+	server := tmux.New(settings.tmuxServer)
 	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	wasUnread, err := newTracker(modelStore, dataDir, server).MarkSeen(ctx, instanceID, time.Now())
+	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, server).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
@@ -99,16 +102,17 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	server, err := readTmuxServer(os.LookupEnv)
+	settings, err := readConfig(os.LookupEnv)
 	if err != nil {
 		return err
 	}
+	server := tmux.New(settings.tmuxServer)
 	modelStore, err := store.Open(ctx, dataDir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, server)}.Refresh(ctx, time.Now())
+	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, server)}.Refresh(ctx, time.Now())
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
@@ -134,9 +138,27 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 	return model.CountAttention(sessions, foreground.ID), nil
 }
 
-func newTracker(modelStore *store.Store, dataDir string, panes *tmux.Server) *track.Tracker {
+// newTracker needs the allowed directories for every refresh. A refresh
+// reads each request of an agent only once.
+func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, panes *tmux.Server) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, discardingSink{})
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs), discardingSink{})
+}
+
+func newSessionRequests(allowedDirs []string) track.SessionRequests {
+	return track.SessionRequests{
+		Directories:      allowedDirectories(allowedDirs),
+		SessionIDFromKey: launch.SessionIDFromKey,
+		NewSession:       launch.NewRequestedSession,
+	}
+}
+
+// allowedDirectories are the directories in which an agent can add a
+// session.
+type allowedDirectories []string
+
+func (d allowedDirectories) ResolveAllowed(path string) (string, error) {
+	return dirs.ResolveAllowed(path, d)
 }
 
 type discardingSink struct{}

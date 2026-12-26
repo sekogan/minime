@@ -32,6 +32,7 @@ const (
 var (
 	errInjected     = errors.New("injected failure")
 	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	uuidPattern5    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	instancePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
@@ -789,4 +790,40 @@ func TestNewPendingSessionTakesAnyPromptAndNeedsADirectory(t *testing.T) {
 	}
 	_, err := NewPendingSession(ticket, "", "do it", at(5))
 	require.ErrorIs(t, err, model.ErrMissingInput)
+}
+
+func TestKeyGivesOneSessionID(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, model.SessionID("9a9e9163-4d89-5cda-b7b6-29bab0d82e36"), SessionIDFromKey("PROJ-1234 fix"), "a stored session keeps its key after an update")
+	ids := map[model.SessionID]bool{}
+	for _, key := range []string{"PROJ-1234 fix", "proj-1234 fix", "PROJ-1234 fix ", "a"} {
+		id := SessionIDFromKey(key)
+		require.Regexp(t, uuidPattern5, string(id))
+		ids[id] = true
+	}
+	require.Len(t, ids, 4)
+}
+
+func TestRequestedSessionHoldsItsRequestAndAFreeName(t *testing.T) {
+	t.Parallel()
+	ticket := model.Ticket{ID: testTicketID, Title: "Fix timeout"}
+	event := model.SessionRequestedEvent{
+		EventHeader: model.EventHeader{Time: at(5), SessionID: liveSession},
+		Request:     model.SessionRequest{Key: "k", WorkDir: "/link", InitialPrompt: "do it\nnow", TicketID: testTicketID},
+	}
+	want := model.Session{
+		ID: SessionIDFromKey("k"), TicketID: testTicketID, WorkDir: testWorkDir, Name: "Fix timeout (2)",
+		PromptHead: "do it", InitialPrompt: "do it\nnow", State: model.StatePending, StateSince: at(5),
+		CreatorSessionID: liveSession, CreatedAt: at(5),
+	}
+	session, err := NewRequestedSession(event, testWorkDir, ticket, []model.Session{{Name: "Fix timeout"}})
+	require.NoError(t, err)
+	require.Equal(t, want, session)
+
+	event.Request.TicketID = model.NoTicket
+	want.TicketID, want.Name = model.NoTicket, ""
+	session, err = NewRequestedSession(event, testWorkDir, model.Ticket{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, want, session)
+	require.Equal(t, "do it", session.DisplayName())
 }

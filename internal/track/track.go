@@ -32,6 +32,7 @@ type Store interface {
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	InstanceByID(ctx context.Context, instanceID model.InstanceID) (model.Instance, error)
 	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 
 	AddInstance(ctx context.Context, instance model.Instance) error
 	UpdateInstance(ctx context.Context, instance model.Instance) error
@@ -91,11 +92,12 @@ type Tracker struct {
 	store     Store
 	logs      Logs
 	panes     Panes
+	requests  SessionRequests
 	errorSink ErrorSink
 }
 
-func New(store Store, logs Logs, panes Panes, errorSink ErrorSink) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, errorSink: errorSink}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSink ErrorSink) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, errorSink: errorSink}
 }
 
 func (t *Tracker) Name() string {
@@ -114,7 +116,8 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 // Refresh applies the new lines of the bridge logs and the pane scan to
 // the model. It moves a live window if the ticket of its foreground
 // session changed. It removes the bridge directory of an instance without
-// a live pane.
+// a live pane. It adds a pending session for each valid request of a
+// session.
 //
 // Refresh skips a line that is not a valid event and an event that the
 // model rejects. It reports each of them once to the error sink, after the
@@ -253,7 +256,7 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 			}
 			continue
 		}
-		rejected, err := applyEvents(ctx, work, instance.ID, events, next, now)
+		rejected, err := t.applyEvents(ctx, work, instance.ID, events, next, now)
 		if err != nil {
 			return nil, nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
@@ -262,9 +265,9 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 	return unreadable, badLines, nil
 }
 
-// applyEvents skips the events that the model rejects. rejected holds their
+// applyEvents skips the events that are rejected. rejected holds their
 // errors.
-func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset, now time.Time) (rejected []error, err error) {
+func (t *Tracker) applyEvents(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, events []model.SessionEvent, next model.LogOffset, now time.Time) (rejected []error, err error) {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
 	ticketByID := func(id model.TicketID) (model.Ticket, error) { return work.tickets.Get(ctx, id) }
@@ -273,7 +276,12 @@ func applyEvents(ctx context.Context, work *unitOfWork, instanceID model.Instanc
 		if err != nil {
 			return nil, err
 		}
-		changes, err := model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, ticketByID, now)
+		var changes model.SessionChanges
+		if request, ok := event.(model.SessionRequestedEvent); ok {
+			changes, err = t.applyRequest(ctx, work, instanceID, request, now)
+		} else {
+			changes, err = model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, ticketByID, now)
+		}
 		if errors.Is(err, model.ErrInvalidEvent) {
 			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, err))
 			continue

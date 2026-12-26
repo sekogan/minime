@@ -65,6 +65,7 @@ A session can be linked to a ticket of any tracker.
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
+   | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
    | "watchers.max-live-sessions" | required in the section "watchers". The timer starts no session while this many run |
    | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
@@ -259,6 +260,8 @@ Leave out steps 1 and 2 if you checked out a tag.
      make a new empty database.
    - Move "model.db" away together with its "-wal" and "-shm" files. Then
      rename "model-v4.db" to "model.db".
+   - Remove "allowed-directories" from the config file. The older version
+     does not know this key.
    - Install the older version. Then do step 9 with it.
 
    The changes since the upgrade are lost.

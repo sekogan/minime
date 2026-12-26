@@ -124,6 +124,20 @@ func (s *fakeStore) TicketByID(_ context.Context, id model.TicketID) (model.Tick
 	return lookUp(s.tickets, id)
 }
 
+func (s *fakeStore) TicketWithSessions(ctx context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
+	ticket, err := s.TicketByID(ctx, id)
+	if err != nil {
+		return model.Ticket{}, nil, err
+	}
+	var linked []model.Session
+	for _, sessionID := range slices.Sorted(maps.Keys(s.sessions)) {
+		if s.sessions[sessionID].TicketID == id {
+			linked = append(linked, s.sessions[sessionID])
+		}
+	}
+	return ticket, linked, nil
+}
+
 func (s *fakeStore) ForegroundSession(_ context.Context, id model.InstanceID) (model.Session, error) {
 	return lookUp(s.sessions, s.instances[id].ForegroundSessionID)
 }

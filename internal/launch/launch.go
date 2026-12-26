@@ -5,6 +5,7 @@ package launch
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -43,6 +44,10 @@ const (
 )
 
 const instanceIDBytes = 4
+
+// keyNamespace is the namespace of the session IDs that come from a key. A
+// change of it lets a repeated request add a second session.
+const keyNamespace = "0c3ad86d-c734-4375-9f71-2d2d6b400ea5"
 
 const NoLimit = math.MaxInt
 
@@ -218,6 +223,18 @@ func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Tim
 	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, "", now)
 }
 
+// NewRequestedSession returns the pending session that an agent asks for.
+// Its ID is the one that SessionIDFromKey returns for the key. workDir
+// replaces the directory of the request. The name is one that none of the
+// sessions of the ticket has. A ticket without an ID gives a free session
+// without a name.
+func NewRequestedSession(event model.SessionRequestedEvent, workDir string, ticket model.Ticket, ticketSessions []model.Session) (model.Session, error) {
+	return model.NewPendingSession(
+		SessionIDFromKey(event.Request.Key), workDir, ticket.ID, newSessionName(ticket, ticketSessions),
+		event.Request.InitialPrompt, event.SessionID, event.Time,
+	)
+}
+
 // StartPending starts a pending session in a new instance and returns the
 // instance. For a live session it opens no window and returns the instance
 // of the session. If maxLive or more sessions are live, the error wraps
@@ -379,7 +396,22 @@ func checkHostPath(name, path string) error {
 func newSessionID() model.SessionID {
 	var uuid [16]byte
 	_, _ = rand.Read(uuid[:])
-	uuid[6] = uuid[6]&0x0f | 0x40
+	return sessionIDFromUUID(uuid, 4)
+}
+
+// SessionIDFromKey returns the ID of the session that a request with this
+// key adds. The same key always gives the same ID.
+func SessionIDFromKey(key string) model.SessionID {
+	namespace, err := hex.DecodeString(strings.ReplaceAll(keyNamespace, "-", ""))
+	if err != nil {
+		panic(err)
+	}
+	hash := sha1.Sum(append(namespace, key...))
+	return sessionIDFromUUID([16]byte(hash[:16]), 5)
+}
+
+func sessionIDFromUUID(uuid [16]byte, version byte) model.SessionID {
+	uuid[6] = uuid[6]&0x0f | version<<4
 	uuid[8] = uuid[8]&0x3f | 0x80
 	text := hex.EncodeToString(uuid[:])
 	return model.SessionID(text[0:8] + "-" + text[8:12] + "-" + text[12:16] + "-" + text[16:20] + "-" + text[20:32])

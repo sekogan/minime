@@ -299,9 +299,31 @@ func TestBadSessionCommandNamesItsItem(t *testing.T) {
 	}
 }
 
+func TestAllowedDirectoriesAreAbsoluteOrUnderHome(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string][]string{
+		"":                                       {},
+		"allowed-directories:\n":                 {},
+		"allowed-directories: []\n":              {},
+		"allowed-directories: [/]\n":             {"/"},
+		"allowed-directories: [~/]\n":            {"/home/user/"},
+		"allowed-directories: [/srv/a, ~/src]\n": {"/srv/a", "/home/user/src"},
+	} {
+		require.Equal(t, want, mustParseConfig(t, jiraConfigText+text).allowedDirs, "%q", text)
+	}
+	for _, entry := range []string{`""`, "~", "src", "./src", "~other/src", "$HOME/src", ""} {
+		_, err := parseConfigText(jiraConfigText + "allowed-directories:\n  - /srv/a\n  - " + entry + "\n")
+		require.ErrorIs(t, err, errBadDirectory, "%q", entry)
+		require.ErrorContains(t, err, allowedDirectoriesKey+"[1]:", "%q", entry)
+	}
+	_, err := parseConfig(lookupIn(nil), []byte(jiraConfigText+"allowed-directories: [~/src]\n"))
+	require.ErrorIs(t, err, errUnsetVariable)
+	require.ErrorContains(t, err, allowedDirectoriesKey+"[0]:")
+}
+
 func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	t.Parallel()
-	settings, err := readPickerSettings(settingsLookup(t, jiraConfigText+"new-session-commands:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
+	settings, err := readPickerSettings(settingsLookup(t, jiraConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
@@ -310,6 +332,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
 	require.Equal(t, []string{"develop", ticketCommand.Name()}, commandNames(settings.sessionCommands))
+	require.Equal(t, []string{"/home/user/src"}, settings.allowedDirs)
 }
 
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {

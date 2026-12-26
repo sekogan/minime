@@ -61,7 +61,7 @@ func TestFirstRefreshAfterTheUpgradeStopsAllSessions(t *testing.T) {
 	t.Cleanup(func() { _ = modelStore.Close() })
 	root := bridge.NewRoot(filepath.Join(dir, bridgesDirName))
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{}}
-	require.NoError(t, track.New(modelStore, root, windows, discardingSink{}).Refresh(ctx, time.Now()))
+	require.NoError(t, track.New(modelStore, root, windows, newSessionRequests(nil), discardingSink{}).Refresh(ctx, time.Now()))
 
 	instances, err := modelStore.Instances(ctx)
 	require.NoError(t, err)

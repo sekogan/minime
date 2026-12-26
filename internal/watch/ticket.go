@@ -170,8 +170,8 @@ func (w *TicketWatcher) removeOutdatedSessions(ctx context.Context) (checkErrs [
 }
 
 // removePendingSession also removes the ticket if no other session is linked
-// to it. Only the watcher adds pending sessions, always together with
-// their ticket. So the user did not add the ticket.
+// to it. The session can also come from an agent. The watcher does not tell
+// the two apart.
 func (w *TicketWatcher) removePendingSession(ctx context.Context, sessionID model.SessionID) error {
 	return w.parts.Store.Update(ctx, func() error {
 		session, err := w.parts.Store.SessionByID(ctx, sessionID)

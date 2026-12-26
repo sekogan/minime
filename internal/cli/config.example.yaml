@@ -63,6 +63,20 @@ project-masks:
 #      Review the last commit.
 #    show-in: sessions
 
+# Optional. The directories in which an agent can add a pending session. A
+# directory below one of them is allowed too. Without this key minime rejects
+# every such request. Each entry must start with "/" or "~/". "~/" stands for
+# your home directory. minime resolves all symbolic links before it compares
+# the directories. An entry that does not exist allows nothing. The list does
+# not limit the sessions that you start or that a watcher adds. Remove the "#"
+# at the start of each line below to use the sample.
+#
+# Warning: a session in an allowed directory can start without you, with a
+# first message from an agent. So list only directories where this is safe.
+#allowed-directories:
+#  - ~/src/inbox
+#  - /srv/work
+
 # Optional. The watchers. "mm watcher install" installs a timer that runs
 # them every 5 minutes. Without this key the timer only refreshes the
 # sessions. Remove the "#" at the start of each line below to use the

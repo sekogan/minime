@@ -122,6 +122,14 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 	require.Equal(t, want, parsed.projectMasks)
 	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
 	require.Nil(t, parsed.watchers)
+	require.Empty(t, parsed.allowedDirs)
+}
+
+func TestExampleConfigSampleDirectoriesAreValid(t *testing.T) {
+	t.Parallel()
+	text := uncommentBlock(t, string(exampleConfig), "jira")
+	text = uncommentBlock(t, text, allowedDirectoriesKey)
+	require.Equal(t, []string{"/home/user/src/inbox", "/srv/work"}, mustParseConfig(t, text).allowedDirs)
 }
 
 func TestExampleConfigSampleCommandsAreValid(t *testing.T) {

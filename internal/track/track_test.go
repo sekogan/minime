@@ -160,7 +160,7 @@ type fixture struct {
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
 	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), errorSink: &fakeErrorSink{}}
-	f.tracker = New(f.store, f.logs, f.panes, f.errorSink)
+	f.tracker = New(f.store, f.logs, f.panes, fakeRequests(), f.errorSink)
 	return f
 }
 

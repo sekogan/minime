@@ -168,8 +168,9 @@ if its instance has no session in the model. Reason: the model then knows
 no directory for it.
 
 A session can also enter the model as pending, before it has an
-instance. Reason: a watcher can find work before there is room for one
-more instance. The store keeps the work until then.
+instance. A watcher adds it, or a tracked session asks for it. Reason: both
+can find work before there is room for one more instance. The store keeps the
+work until then.
 
 Background agents of Claude Code must be off in the container. Reason:
 the bridge log does not say whether a session runs in the window or in
@@ -234,6 +235,11 @@ data of any ticket. Reason: a ticket belongs to no instance, and an agent
 can read the tracker with its own tools. The container never reads or
 writes the store. It cannot change the binary or the plugin.
 
+The container can also request a pending session. The host checks the request
+and can refuse it. A repeated request adds no second session. Reason: an agent
+is not trusted, so only the host can limit it. The agent gets no answer, so it
+must be able to ask again.
+
 No log line is applied twice. The read offset is part of the
 model. It is written in the same locked change as the effects of the
 lines. Reason: many short "mm" processes refresh at the same time. Each
@@ -257,6 +263,7 @@ This breaks the shape:
 - a use of private data of the container on the host
 - a container side that reads the log
 - a line whose content decides which instance it belongs to
+- a request of a container that the host applies without its own checks
 - an offset kept outside the model
 - a refresh that fails on a bad line
 - a change of the model by a log line that was read before that locked
