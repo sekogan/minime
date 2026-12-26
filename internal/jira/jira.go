@@ -248,10 +248,14 @@ func ticketFromIssue(decoded issue) (model.Ticket, error) {
 	case ticket.Type == "":
 		return model.Ticket{}, fmt.Errorf("%w: %s has no issue type", errBadResponse, ticket.ID)
 	}
-	updatedAt, err := time.Parse(timeLayout, decoded.Fields.Updated)
+	var err error
+	ticket.UpdatedAt, err = time.Parse(timeLayout, decoded.Fields.Updated)
 	if err != nil {
 		return model.Ticket{}, fmt.Errorf("%w: the update time of %s: %w", errBadResponse, ticket.ID, err)
 	}
-	ticket.UpdatedAt = updatedAt
+	ticket.CreatedAt, err = time.Parse(timeLayout, decoded.Fields.Created)
+	if err != nil {
+		return model.Ticket{}, fmt.Errorf("%w: the creation time of %s: %w", errBadResponse, ticket.ID, err)
+	}
 	return ticket, nil
 }

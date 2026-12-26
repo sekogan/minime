@@ -141,10 +141,6 @@ func issueFromResponse(decoded issue) (Issue, error) {
 		return Issue{}, err
 	}
 	fields := decoded.Fields
-	ticket.CreatedAt, err = time.Parse(timeLayout, fields.Created)
-	if err != nil {
-		return Issue{}, fmt.Errorf("%w: the creation time of %s: %w", errBadResponse, ticket.ID, err)
-	}
 	switch {
 	case fields.Assignee.ID == "":
 		return Issue{}, fmt.Errorf("%w: %s has no assignee", errBadResponse, ticket.ID)
