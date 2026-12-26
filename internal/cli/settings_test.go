@@ -167,14 +167,21 @@ new-session-commands:
 func TestTokenPathExpandsOnlyTheHomePrefix(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]string{
-		"~/secrets/token":     "/home/user/secrets/token",
-		"/secrets/token":      "/secrets/token",
-		"/secrets/~/token":    "/secrets/~/token",
-		"~":                   "~",
-		"~other/token":        "~other/token",
-		"$HOME/secrets/token": "$HOME/secrets/token",
+		"~/secrets/token":  "/home/user/secrets/token",
+		"/secrets/token":   "/secrets/token",
+		"/secrets/~/token": "/secrets/~/token",
 	} {
 		require.Equal(t, want, mustParseConfig(t, jiraConfigFor(testJiraURL, testJiraUser, path)).jira.TokenPath, path)
+	}
+}
+
+func TestTokenPathThatIsNotAbsoluteIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"~", "~other/token", "$HOME/secrets/token", "secrets/token", "./token"} {
+		_, err := parseConfigText(jiraConfigFor(testJiraURL, testJiraUser, path))
+		require.ErrorIs(t, err, errRelativeTokenPath, path)
+		require.ErrorContains(t, err, jiraTokenPathKey, path)
+		require.ErrorContains(t, err, path)
 	}
 }
 
@@ -293,9 +300,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
-	require.Equal(t, testJiraURL, settings.launch.JiraURL)
-	require.Equal(t, testJiraUser, settings.launch.JiraUser)
-	require.Equal(t, testJiraTokenPath, settings.launch.JiraTokenPath)
+	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, settings.jira)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))

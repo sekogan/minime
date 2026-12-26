@@ -18,13 +18,11 @@ import (
 )
 
 // The paths inside the container of an instance. The launcher mounts
-// the bridge directory, the plugin directory, the "mm" binary and the
-// Jira token file there.
+// the bridge directory, the plugin directory and the "mm" binary there.
 const (
-	ContainerBridgeDir     = "/minime"
-	ContainerPluginDir     = "/opt/minime/plugin"
-	ContainerBinaryPath    = "/usr/local/bin/mm"
-	ContainerJiraTokenPath = "/opt/minime/jira-token"
+	ContainerBridgeDir  = "/minime"
+	ContainerPluginDir  = "/opt/minime/plugin"
+	ContainerBinaryPath = "/usr/local/bin/mm"
 )
 
 // The arguments of the instance command line. MountFlag takes one
@@ -79,18 +77,9 @@ type Store interface {
 // Bridges makes the bridge directories of new instances.
 type Bridges interface {
 	// CreateBridge creates the bridge directory of the instance with an
-	// empty log and the settings of the container. It returns the path of
-	// the directory on the host. An existing directory is an error.
-	CreateBridge(instanceID model.InstanceID, settings ContainerSettings) (string, error)
-}
-
-// ContainerSettings are the values that the commands inside the
-// container of an instance read from its bridge directory.
-type ContainerSettings struct {
-	// JiraURL is the base address for Jira API calls.
-	JiraURL string
-	// JiraUser is the account email that goes with the Jira token.
-	JiraUser string
+	// empty log. It returns the path of the directory on the host. An
+	// existing directory is an error.
+	CreateBridge(instanceID model.InstanceID) (string, error)
 }
 
 // Windows opens the tmux windows of instances.
@@ -126,12 +115,6 @@ type Config struct {
 	BinaryPath string
 	// PluginDir holds the files of the Claude Code plugin.
 	PluginDir string
-	// JiraTokenPath is the file that holds the Jira token.
-	JiraTokenPath string
-	// JiraURL is the base address for Jira API calls.
-	JiraURL string
-	// JiraUser is the account email that goes with the Jira token.
-	JiraUser string
 }
 
 // Launcher starts and resumes instances.
@@ -145,18 +128,12 @@ type Launcher struct {
 // New returns a launcher. Every value of the config is required. A host
 // path must be absolute and must not hold a colon.
 func New(config Config, store Store, bridges Bridges, windows Windows) (*Launcher, error) {
-	switch {
-	case len(config.InstanceCommand) == 0 || config.InstanceCommand[0] == "":
+	if len(config.InstanceCommand) == 0 || config.InstanceCommand[0] == "" {
 		return nil, fmt.Errorf("%w: instance command", model.ErrMissingInput)
-	case config.JiraURL == "":
-		return nil, fmt.Errorf("%w: Jira address", model.ErrMissingInput)
-	case config.JiraUser == "":
-		return nil, fmt.Errorf("%w: Jira account email", model.ErrMissingInput)
 	}
 	for _, setting := range []struct{ name, path string }{
 		{"binary path", config.BinaryPath},
 		{"plugin directory", config.PluginDir},
-		{"Jira token path", config.JiraTokenPath},
 	} {
 		err := checkHostPath(setting.name, setting.path)
 		if err != nil {
@@ -295,10 +272,7 @@ type claudeStart struct {
 }
 
 func (l *Launcher) openInstance(ctx context.Context, window Window, start claudeStart) error {
-	bridgeDir, err := l.bridges.CreateBridge(window.InstanceID, ContainerSettings{
-		JiraURL:  l.config.JiraURL,
-		JiraUser: l.config.JiraUser,
-	})
+	bridgeDir, err := l.bridges.CreateBridge(window.InstanceID)
 	if err != nil {
 		return err
 	}
@@ -320,7 +294,6 @@ func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) [
 		MountFlag, mount(bridgeDir, ContainerBridgeDir, ReadWriteMode),
 		MountFlag, mount(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
 		MountFlag, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
-		MountFlag, mount(l.config.JiraTokenPath, ContainerJiraTokenPath, ReadOnlyMode),
 		ArgumentSeparator,
 		PluginDirFlag, ContainerPluginDir,
 		sessionFlag, string(window.SessionID),

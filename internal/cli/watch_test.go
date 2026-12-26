@@ -225,7 +225,7 @@ func TestNewTicketBecomesOneRunningWindow(t *testing.T) {
 	watchers := mustParseConfig(t, rulesConfig(
 		fmt.Sprintf("{action: start, directory: %q, prompt: %q}", workDir, "do {ticket}"),
 	)).watchers
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, watchers: watchers}
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
 	run := func() error {
 		return runWatchers(ctx, f.store, settings, f.server, fakeJira{body: newIssue})
 	}
@@ -267,7 +267,7 @@ func TestMovedTicketKeepsOnePendingSession(t *testing.T) {
 	server, err := tmux.NewOnSocket(filepath.Join(t.TempDir(), "no-server"))
 	require.NoError(t, err)
 	watchers := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", t.TempDir()))).watchers
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, watchers: watchers}
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
 	movedIssue := strings.ReplaceAll(newIssue, "PROJ-1234", "OTHER-55")
 	for _, answer := range []struct {
 		body     string

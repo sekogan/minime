@@ -44,9 +44,6 @@ func testConfig() Config {
 		InstanceCommand: []string{"curb", "claude"},
 		BinaryPath:      "/home/user/.local/bin/mm",
 		PluginDir:       "/data/plugin",
-		JiraTokenPath:   "/home/user/.config/jira-token",
-		JiraURL:         "https://api.atlassian.com/ex/jira/cloud-id",
-		JiraUser:        "user@example.com",
 	}
 }
 
@@ -191,12 +188,11 @@ func (s *fakeStore) sessionOf(t *testing.T, instanceID model.InstanceID) model.S
 type fakeBridges struct {
 	store         *fakeStore
 	created       []model.InstanceID
-	settings      []ContainerSettings
 	isOutsideLock bool
 	err           error
 }
 
-func (b *fakeBridges) CreateBridge(instanceID model.InstanceID, settings ContainerSettings) (string, error) {
+func (b *fakeBridges) CreateBridge(instanceID model.InstanceID) (string, error) {
 	if !b.store.isUpdating {
 		b.isOutsideLock = true
 	}
@@ -204,7 +200,6 @@ func (b *fakeBridges) CreateBridge(instanceID model.InstanceID, settings Contain
 		return "", b.err
 	}
 	b.created = append(b.created, instanceID)
-	b.settings = append(b.settings, settings)
 	return filepath.Join(bridgesDir, string(instanceID)), nil
 }
 
@@ -297,17 +292,10 @@ func requireMounts(t *testing.T, command []string, bridgeDir string) {
 	t.Helper()
 	config := testConfig()
 	require.Equal(t, map[string]string{
-		ContainerBridgeDir:     bridgeDir + mountSeparator + ReadWriteMode,
-		ContainerPluginDir:     config.PluginDir + mountSeparator + ReadOnlyMode,
-		ContainerBinaryPath:    config.BinaryPath + mountSeparator + ReadOnlyMode,
-		ContainerJiraTokenPath: config.JiraTokenPath + mountSeparator + ReadOnlyMode,
+		ContainerBridgeDir:  bridgeDir + mountSeparator + ReadWriteMode,
+		ContainerPluginDir:  config.PluginDir + mountSeparator + ReadOnlyMode,
+		ContainerBinaryPath: config.BinaryPath + mountSeparator + ReadOnlyMode,
 	}, mounts(t, command))
-}
-
-func requireJiraSettings(t *testing.T, settings []ContainerSettings) {
-	t.Helper()
-	config := testConfig()
-	require.Equal(t, []ContainerSettings{{JiraURL: config.JiraURL, JiraUser: config.JiraUser}}, settings)
 }
 
 func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
@@ -325,7 +313,6 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Equal(t, "Fix timeout", session.Name)
 	require.Equal(t, at(5), session.LastSeenAt)
 	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
-	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
@@ -376,7 +363,6 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.True(t, session.IsLive())
 	require.NotEqual(t, liveInstance, instanceID)
 	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
-	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]
@@ -497,9 +483,6 @@ func TestNewRejectsAMissingOrBadSetting(t *testing.T) {
 		"empty program":     func(c *Config) { c.InstanceCommand = []string{""} },
 		"no binary":         func(c *Config) { c.BinaryPath = "" },
 		"no plugin":         func(c *Config) { c.PluginDir = "" },
-		"no token":          func(c *Config) { c.JiraTokenPath = "" },
-		"no Jira address":   func(c *Config) { c.JiraURL = "" },
-		"no Jira user":      func(c *Config) { c.JiraUser = "" },
 		"relative binary":   func(c *Config) { c.BinaryPath = "bin/mm" },
 		"colon in a plugin": func(c *Config) { c.PluginDir = "/data/a:b" },
 	} {
@@ -522,7 +505,7 @@ func TestBridgeDirectoryThatCannotBeMountedOpensNoWindow(t *testing.T) {
 
 type relativeBridges struct{}
 
-func (relativeBridges) CreateBridge(instanceID model.InstanceID, _ ContainerSettings) (string, error) {
+func (relativeBridges) CreateBridge(instanceID model.InstanceID) (string, error) {
 	return filepath.Join("bridges", string(instanceID)), nil
 }
 
@@ -720,7 +703,6 @@ func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
 	require.Equal(t, want, f.store.sessions[pendingSession])
 	require.Equal(t, model.Instance{ID: instanceID, ForegroundSessionID: pendingSession}, f.store.instances[instanceID])
 	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
-	requireJiraSettings(t, f.bridges.settings)
 
 	require.Len(t, f.windows.opened, 1)
 	window := f.windows.opened[0]

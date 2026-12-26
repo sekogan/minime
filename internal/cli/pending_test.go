@@ -103,10 +103,7 @@ func (f pendingFixture) newLauncher(t *testing.T, modelStore *store.Store) *laun
 		InstanceCommand: []string{"true"},
 		BinaryPath:      "/bin/mm",
 		PluginDir:       "/plugin",
-		JiraTokenPath:   "/jira-token",
-		JiraURL:         testJiraURL,
-		JiraUser:        testJiraUser,
-	}, modelStore, bridgeRoot{root: f.bridges}, f.windows)
+	}, modelStore, f.bridges, f.windows)
 	require.NoError(t, err)
 	return launcher
 }

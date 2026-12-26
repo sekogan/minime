@@ -62,6 +62,7 @@ var (
 	errUnsetVariable     = errors.New("required environment variable is unset")
 	errRelativeBaseDir   = errors.New("the base directory is not an absolute path")
 	errRelativeHome      = errors.New("the home directory is not an absolute path")
+	errRelativeTokenPath = errors.New("the path is not absolute")
 	errEmptyConfig       = errors.New("the config file is empty")
 	errMultipleDocuments = errors.New("the config file holds more than one YAML document")
 	errMissingConfigKey  = errors.New("required key of the config file is missing")
@@ -230,6 +231,9 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	jira.TokenPath, err = expandHome(lookupEnv, jira.TokenPath)
 	if err != nil {
 		return config{}, fmt.Errorf("%s: %w", jiraTokenPathKey, err)
+	}
+	if !filepath.IsAbs(jira.TokenPath) {
+		return config{}, fmt.Errorf("%s: %w: %q", jiraTokenPathKey, errRelativeTokenPath, jira.TokenPath)
 	}
 	if document.Tmux.Server == nil {
 		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, tmuxServerKey)

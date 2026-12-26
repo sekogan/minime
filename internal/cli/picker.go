@@ -57,6 +57,7 @@ type pickerSettings struct {
 	homeDir           string
 	pluginVersionsDir string
 	launch            launch.Config
+	jira              jiraConfig
 	tmuxServer        tmux.ServerName
 	sessionCommands   []picker.SessionCommand
 	// watchers is nil if the config file has no section "watchers".
@@ -87,10 +88,8 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		launch: launch.Config{
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      programPath,
-			JiraTokenPath:   settings.jira.TokenPath,
-			JiraURL:         settings.jira.URL,
-			JiraUser:        settings.jira.User,
 		},
+		jira:            settings.jira,
 		tmuxServer:      settings.tmuxServer,
 		sessionCommands: settings.sessionCommands,
 		watchers:        settings.watchers,
@@ -269,9 +268,9 @@ func newPicker(modelStore *store.Store, settings pickerSettings, programPath str
 		return nil, err
 	}
 	tickets, err := jira.New(jira.Config{
-		URL:       settings.launch.JiraURL,
-		User:      settings.launch.JiraUser,
-		TokenPath: settings.launch.JiraTokenPath,
+		URL:       settings.jira.URL,
+		User:      settings.jira.User,
+		TokenPath: settings.jira.TokenPath,
 	})
 	if err != nil {
 		return nil, err

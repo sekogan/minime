@@ -181,7 +181,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 		require.NoError(t, err, "the picker tests need %s", program)
 	}
 	f := pickerFixture{launchFixture: newLaunchFixture(t)}
-	f.configHomeDir = writeConfig(t, jiraConfigFor(f.config.JiraURL, f.config.JiraUser, f.config.JiraTokenPath))
+	f.configHomeDir = writeConfig(t, jiraConfigFor(f.jira.URL, f.jira.User, f.jira.TokenPath))
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{

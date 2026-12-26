@@ -214,9 +214,9 @@ func runWatchers(ctx context.Context, modelStore *store.Store, settings pickerSe
 	var others []watch.Watcher
 	if watchers.ticketMatcher != nil {
 		client, err := jira.New(jira.Config{
-			URL:       settings.launch.JiraURL,
-			User:      settings.launch.JiraUser,
-			TokenPath: settings.launch.JiraTokenPath,
+			URL:       settings.jira.URL,
+			User:      settings.jira.User,
+			TokenPath: settings.jira.TokenPath,
 			Transport: transport,
 		})
 		if err != nil {

@@ -17,7 +17,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
@@ -222,6 +221,7 @@ type launchFixture struct {
 	server      *tmux.Server
 	socketPath  string
 	config      launch.Config
+	jira        jiraConfig
 	dataHomeDir string
 	dataDir     string
 	recordDir   string
@@ -248,14 +248,12 @@ func newLaunchFixture(t *testing.T) launchFixture {
 		dataHomeDir: dataHomeDir,
 		dataDir:     filepath.Join(dataHomeDir, dataDirName),
 		recordDir:   t.TempDir(),
+		jira:        jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: tokenPath},
 	}
 	f.config = launch.Config{
 		InstanceCommand: []string{standInPath, standInMarker, f.recordDir, hooksDir},
 		BinaryPath:      buildProgram(t),
 		PluginDir:       pluginDir,
-		JiraTokenPath:   tokenPath,
-		JiraURL:         testJiraURL,
-		JiraUser:        testJiraUser,
 	}
 	f.store, err = store.Open(context.Background(), f.dataDir)
 	require.NoError(t, err)
@@ -295,10 +293,9 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
 	require.Equal(t, map[string][2]string{
-		launch.ContainerBridgeDir:     {filepath.Join(f.dataDir, bridgesDirName, string(instanceID)), launch.ReadWriteMode},
-		launch.ContainerPluginDir:     {f.config.PluginDir, launch.ReadOnlyMode},
-		launch.ContainerBinaryPath:    {f.config.BinaryPath, launch.ReadOnlyMode},
-		launch.ContainerJiraTokenPath: {f.config.JiraTokenPath, launch.ReadOnlyMode},
+		launch.ContainerBridgeDir:  {filepath.Join(f.dataDir, bridgesDirName, string(instanceID)), launch.ReadWriteMode},
+		launch.ContainerPluginDir:  {f.config.PluginDir, launch.ReadOnlyMode},
+		launch.ContainerBinaryPath: {f.config.BinaryPath, launch.ReadOnlyMode},
 	}, mounts)
 
 	separator := slices.Index(record.Arguments, launch.ArgumentSeparator)
@@ -318,10 +315,6 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 		otherFlag = launch.ResumeFlag
 	}
 	require.NotContains(t, claudeArgs, otherFlag)
-
-	settings, err := bridge.ReadSettings(mounts[launch.ContainerBridgeDir][0])
-	require.NoError(t, err)
-	require.Equal(t, bridge.Settings{JiraURL: f.config.JiraURL, JiraUser: f.config.JiraUser}, settings)
 }
 
 // requirePaneShows checks that the pane of the instance shows the text.
