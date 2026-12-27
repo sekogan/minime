@@ -29,8 +29,9 @@ func NewStarter(sessions SessionReader, launcher Launcher) *Starter {
 	return &Starter{sessions: sessions, launcher: launcher}
 }
 
-// Start starts pending sessions until a limit allows no more. A limit is no
-// error. A failed start does not stop the next one.
+// Start starts pending sessions until a limit allows no more. A session whose
+// last start failed may have to wait. It holds up no other session. A limit is
+// no error. A failed start does not stop the next one.
 func (s *Starter) Start(ctx context.Context, now time.Time) error {
 	summaries, err := s.sessions.SessionSummaries(ctx)
 	if err != nil {

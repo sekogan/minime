@@ -57,6 +57,7 @@ type fakeStore struct {
 	instances  map[model.InstanceID]model.Instance
 	sessions   map[model.SessionID]model.Session
 	bucket     model.StartBucket
+	failures   model.StartFailures
 	isUpdating bool
 	// writeErr fails each write. commitErr fails the end of an Update.
 	writeErr  error
@@ -95,6 +96,15 @@ func (s *fakeStore) StartBucket(context.Context) (model.StartBucket, error) {
 
 func (s *fakeStore) UpdateStartBucket(_ context.Context, bucket model.StartBucket) error {
 	s.bucket = bucket
+	return s.writeErr
+}
+
+func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) {
+	return s.failures, nil
+}
+
+func (s *fakeStore) UpdateStartFailures(_ context.Context, failures model.StartFailures) error {
+	s.failures = failures
 	return s.writeErr
 }
 
@@ -852,6 +862,83 @@ func TestClockThatWentBackStopsTheStartsOnlyForAWhile(t *testing.T) {
 		_, err = f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(6))
 		require.NoError(t, err)
 	}
+}
+
+func pausedAt(failedAt time.Time) model.StartFailures {
+	var failures model.StartFailures
+	for _, sessionID := range []model.SessionID{"a", "b", "c"} {
+		failures = failures.Add(sessionID, failedAt)
+	}
+	return failures
+}
+
+func TestPauseStopsOnlyAnAutomaticStart(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t)
+	f.store.failures = pausedAt(at(4))
+	_, err := f.launcher.StartPending(ctx, pendingSession, limitsOf(9), at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Empty(t, f.windows.opened)
+	require.Zero(t, f.store.bucket)
+
+	_, err = f.launcher.StartPending(ctx, pendingSession, nil, at(5))
+	require.NoError(t, err)
+	_, err = f.launcher.Resume(ctx, stoppedSession, at(5))
+	require.NoError(t, err)
+	_, err = f.launcher.Start(ctx, testWorkDir, model.NoTicket, "", at(5))
+	require.NoError(t, err)
+	require.Equal(t, pausedAt(at(4)), f.store.failures, "a start by the user is no trial")
+}
+
+func TestTrialIsUsedUpOnlyByAnOpenWindow(t *testing.T) {
+	t.Parallel()
+	for name, fail := range map[string]func(fixture){
+		"window": func(f fixture) { f.windows.err = errInjected },
+		"commit": func(f fixture) { f.store.commitErr = errInjected },
+	} {
+		f := newFixture(t)
+		f.store.failures = pausedAt(at(0))
+		fail(f)
+		_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(60))
+		require.ErrorIs(t, err, errInjected, name)
+		require.Equal(t, pausedAt(at(0)), f.store.failures, name)
+	}
+	f := newFixture(t)
+	f.store.failures = pausedAt(at(0))
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(60))
+	require.NoError(t, err)
+	require.Equal(t, at(120), f.store.failures.RetryAt)
+	require.True(t, f.store.failures.IsPaused())
+	require.Equal(t, at(61), f.store.bucket.FullAt, "a trial takes a token")
+}
+
+func TestEmptyBucketUsesUpNoTrial(t *testing.T) {
+	t.Parallel()
+	for name, limits := range map[string]*model.StartLimits{"token": limitsOf(9), "running windows": limitsOf(1)} {
+		f := newFixture(t)
+		f.store.failures = pausedAt(at(0))
+		if name == "token" {
+			f.store.bucket = model.StartBucket{FullAt: at(62), PerHour: 60}
+		}
+		_, err := f.launcher.StartPending(context.Background(), pendingSession, limits, at(60))
+		require.ErrorIs(t, err, model.ErrSessionLimit, name)
+		require.Equal(t, pausedAt(at(0)), f.store.failures, name)
+	}
+}
+
+func TestHeldSessionStartsForTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	held := f.store.sessions[pendingSession]
+	held.StartFailedAt = at(4)
+	f.store.put(t, held)
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Zero(t, f.store.bucket)
+	_, err = f.launcher.StartPending(context.Background(), pendingSession, nil, at(5))
+	require.NoError(t, err)
+	require.Len(t, f.windows.opened, 1)
 }
 
 func TestManualStartKeepsThePendingSessionOfTheTicket(t *testing.T) {

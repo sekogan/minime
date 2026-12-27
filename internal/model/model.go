@@ -284,8 +284,8 @@ func (t Ticket) Update(next Ticket) Ticket {
 	return next
 }
 
-// maxClockSkew is how far a reported time may lie after now. A later update
-// time would block every real update of a ticket.
+// maxClockSkew is how far a stored or reported time may lie after now. A later
+// update time would block every real update of a ticket.
 const maxClockSkew = 5 * time.Minute
 
 // ValidateReportedTime accepts a time from outside that is not after now.
@@ -426,8 +426,9 @@ func (s SessionSummary) EffectivePriority() Priority {
 }
 
 // PendingSessions returns the pending sessions in the order of their
-// start. A higher effective priority comes first. Then an older ticket
-// comes first.
+// start. A session whose last start failed comes after all others. The one
+// with the oldest failure comes first among them. Then a higher effective
+// priority comes first. Then an older ticket comes first.
 func PendingSessions(summaries []SessionSummary) []SessionSummary {
 	var pending []SessionSummary
 	for _, summary := range summaries {
@@ -437,6 +438,7 @@ func PendingSessions(summaries []SessionSummary) []SessionSummary {
 	}
 	slices.SortStableFunc(pending, func(a, b SessionSummary) int {
 		return cmp.Or(
+			a.Session.StartFailedAt.Compare(b.Session.StartFailedAt),
 			ComparePriorities(b.EffectivePriority(), a.EffectivePriority()),
 			a.waitingSince().Compare(b.waitingSince()),
 		)

@@ -55,7 +55,7 @@ func TestPauseAllowsOneTrialPerHour(t *testing.T) {
 func TestClockThatWentBackDoesNotExtendThePause(t *testing.T) {
 	t.Parallel()
 	failures := addFailures(StartFailures{}, limitsNow, "a", "b", "c")
-	earlier := limitsNow.Add(-time.Millisecond)
+	earlier := limitsNow.Add(-maxClockSkew - time.Millisecond)
 	next, err := failures.TakeTrial(earlier)
 	require.NoError(t, err)
 	require.Equal(t, earlier.Add(time.Hour), next.RetryAt)
@@ -74,5 +74,49 @@ func TestFailuresNeedASessionAndATime(t *testing.T) {
 		{RetryAt: limitsNow},
 	} {
 		require.ErrorIs(t, failures.Validate(), ErrInvalidStartFailures, "%v", failures)
+	}
+}
+
+func TestFailedSessionsWaitBehindAllOthers(t *testing.T) {
+	t.Parallel()
+	summary := func(id SessionID, priority Priority, failedAt time.Time) SessionSummary {
+		return SessionSummary{Session: Session{ID: id, State: StatePending, Priority: priority, StartFailedAt: failedAt}}
+	}
+	pending := PendingSessions([]SessionSummary{
+		summary("failed last", PriorityBlocker, limitsNow),
+		summary("failed first", PriorityMinor, limitsNow.Add(-time.Minute)),
+		summary("minor", PriorityMinor, time.Time{}),
+		summary("major", PriorityMajor, time.Time{}),
+	})
+	var ids []SessionID
+	for _, waiting := range pending {
+		ids = append(ids, waiting.Session.ID)
+	}
+	require.Equal(t, []SessionID{"major", "minor", "failed first", "failed last"}, ids)
+}
+
+func TestFailedSessionIsHeldForAnHour(t *testing.T) {
+	t.Parallel()
+	session := Session{ID: "a", State: StatePending}
+	require.NoError(t, session.CheckRetry(limitsNow), "no start failed")
+	session.StartFailedAt = limitsNow
+	for _, now := range []time.Time{limitsNow, limitsNow.Add(time.Hour - time.Millisecond)} {
+		require.ErrorIs(t, session.CheckRetry(now), ErrSessionLimit, now)
+	}
+	require.NoError(t, session.CheckRetry(limitsNow.Add(time.Hour)))
+	require.NoError(t, session.CheckRetry(limitsNow.Add(-maxClockSkew-time.Millisecond)), "the clock went back")
+	session.State = StateStopped
+	require.NoError(t, session.CheckRetry(limitsNow), "only a pending session is held")
+}
+
+func TestFailureJustAfterNowBlocksTheStart(t *testing.T) {
+	t.Parallel()
+	for _, delay := range []time.Duration{time.Millisecond, maxClockSkew} {
+		failedAt := limitsNow.Add(delay)
+		failures := addFailures(StartFailures{}, failedAt, "a", "b", "c")
+		_, err := failures.TakeTrial(limitsNow)
+		require.ErrorIs(t, err, ErrSessionLimit, delay)
+		session := Session{ID: "c", State: StatePending, StartFailedAt: failedAt}
+		require.ErrorIs(t, session.CheckRetry(limitsNow), ErrSessionLimit, delay)
 	}
 }

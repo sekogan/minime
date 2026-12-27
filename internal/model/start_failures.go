@@ -57,16 +57,34 @@ func (f StartFailures) IsPaused() bool {
 // pause nothing changes. During the pause the start is a trial, and the next one
 // is an hour away. If no trial is allowed yet, the error wraps ErrSessionLimit.
 //
-// A clock that went back can put RetryAt more than an hour after now. A trial is
-// then allowed.
+// A clock that went back can put RetryAt much more than an hour after now. A
+// trial is then allowed.
 func (f StartFailures) TakeTrial(now time.Time) (StartFailures, error) {
 	if !f.IsPaused() {
 		return f, nil
 	}
-	untilRetry := f.RetryAt.Sub(now)
-	if untilRetry > 0 && untilRetry <= startRetryPeriod {
+	if isBeforeRetry(f.RetryAt, now) {
 		return f, fmt.Errorf("%w: %d starts failed, no automatic start until %s", ErrSessionLimit, f.Count, f.RetryAt.Format(time.RFC3339))
 	}
 	f.RetryAt = now.Add(startRetryPeriod)
 	return f, nil
+}
+
+// CheckRetry returns an error that wraps ErrSessionLimit if the start of the
+// pending session failed less than an hour ago. An automatic start must then
+// wait. A session in any other state has no such limit.
+func (s Session) CheckRetry(now time.Time) error {
+	retryAt := s.StartFailedAt.Add(startRetryPeriod)
+	if s.State == StatePending && !s.StartFailedAt.IsZero() && isBeforeRetry(retryAt, now) {
+		return fmt.Errorf("%w: the last start failed, no automatic start until %s", ErrSessionLimit, retryAt.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// isBeforeRetry returns false if retryAt is too far away because the clock went
+// back. A small excess over startRetryPeriod is normal. Another process can
+// record a failure after the caller read now.
+func isBeforeRetry(retryAt, now time.Time) bool {
+	untilRetry := retryAt.Sub(now)
+	return untilRetry > 0 && untilRetry <= startRetryPeriod+maxClockSkew
 }

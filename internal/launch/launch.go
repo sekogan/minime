@@ -73,11 +73,14 @@ type Store interface {
 	Instances(ctx context.Context) ([]model.Instance, error)
 	// StartBucket returns the token bucket of the automatic starts.
 	StartBucket(ctx context.Context) (model.StartBucket, error)
+	// StartFailures returns the failed starts in a row.
+	StartFailures(ctx context.Context) (model.StartFailures, error)
 
 	AddInstance(ctx context.Context, instance model.Instance) error
 	AddSession(ctx context.Context, session model.Session) error
 	UpdateSession(ctx context.Context, session model.Session) error
 	UpdateStartBucket(ctx context.Context, bucket model.StartBucket) error
+	UpdateStartFailures(ctx context.Context, failures model.StartFailures) error
 }
 
 // Bridges makes the bridge directories of new instances.
@@ -236,8 +239,10 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 // of the session.
 //
 // If limits is nil, the start has no limit and takes no token. Any other start
-// takes a token of the bucket. A start that fails takes none. If a limit allows
-// no start, the error wraps model.ErrSessionLimit.
+// takes a token of the bucket. During a pause of the automatic starts it is also
+// the trial of the hour. A start that opens no window takes neither. If a limit,
+// the pause or an earlier failed start of the session allows no start, the error
+// wraps model.ErrSessionLimit.
 //
 // After an error a window can stay open without a session in the model. Such a
 // window counts for no limit. A later StartPending fails while the program in
@@ -256,7 +261,7 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 			return nil
 		}
 		if limits != nil {
-			limitErr, err = l.takeToken(ctx, *limits, now)
+			limitErr, err = l.takeAutomaticStart(ctx, session, *limits, now)
 			if err != nil || limitErr != nil {
 				return err
 			}
@@ -281,6 +286,26 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
 	}
 	return instanceID, nil
+}
+
+// takeAutomaticStart takes a token and the trial of a pause for an automatic
+// start of the session. The results are the same as in takeToken. A refused
+// token uses up no trial.
+func (l *Launcher) takeAutomaticStart(ctx context.Context, session model.Session, limits model.StartLimits, now time.Time) (limitErr, err error) {
+	failures, err := l.store.StartFailures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	next, limitErr := failures.TakeTrial(now)
+	limitErr = cmp.Or(limitErr, session.CheckRetry(now))
+	if limitErr != nil {
+		return limitErr, nil
+	}
+	limitErr, err = l.takeToken(ctx, limits, now)
+	if err != nil || limitErr != nil || next == failures {
+		return limitErr, err
+	}
+	return nil, l.store.UpdateStartFailures(ctx, next)
 }
 
 // takeToken takes a token for an automatic start. limitErr tells which limit
