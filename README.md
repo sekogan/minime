@@ -297,7 +297,7 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. Run "mm --version". If it prints a version before 0.16.0, follow
+3. Run "mm --version". If it prints a version before 0.17.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 4. Set "background-watcher: false" in the config file. Otherwise a pending
@@ -307,37 +307,8 @@ Leave out steps 1 and 2 if you checked out a tag.
 6. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
-8. If the config file has the key "max-live-sessions", replace it with this
-   section. Use your number in place of "5":
-
-   ```
-   automatic-starts:
-     max-running-sessions: 5
-   ```
-
-9. If your old version is 0.16.0, run "mm store upgrade". Run it too if "mm"
-   reports the wrong schema version 6. End all sessions and close every picker
-   first, as in steps 5 and 6. The command keeps the old database as
-   "model-v6.db" in the data directory. A second upgrade replaces this copy.
-   Move it to another place to keep it.
-10. Set "background-watcher: true" and open the picker. Leave out this step to
-    keep the background watcher off.
-
-To go back to the older version:
-
-1. Repeat steps 4 to 6.
-2. Run "tmux -L minime kill-server". Use your name in place of "minime" if
-   you set "tmux.server". With the name "default" this also ends your other
-   tmux sessions. Without this step the status line of tmux can make a new
-   empty database.
-3. Move "model.db" away together with its "-wal" and "-shm" files. Then
-   rename "model-v6.db" to "model.db".
-4. Remove the section "automatic-starts" from the config file. Version 0.16.0
-   does not know it. Add the key "max-live-sessions" at the top level with the
-   number of "max-running-sessions". Version 0.16.0 requires it.
-5. Install the older version.
-
-The changes since the upgrade are lost.
+8. Set "background-watcher: true" and open the picker. Leave out this step to
+   keep the background watcher off.
 
 ### Update from a much older version
 
@@ -357,11 +328,14 @@ help with such a change. So do not skip the versions of this list:
 - v0.16.0: the database gets schema version 6. The sections "jira" and
   "watchers" of the config file go away. The key "max-live-sessions" is
   required at the top level.
+- v0.17.0: the database gets schema version 7. The key "max-live-sessions"
+  of the config file becomes "max-running-sessions" in the section
+  "automatic-starts".
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.16.0" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.17.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -385,11 +359,9 @@ list this way:
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 10 of "Update".
-4. If you go on with v0.16.0, keep the changed file. Replace its section
-   "automatic-starts" with the key "max-live-sessions" at the top level. Use
-   the number of "max-running-sessions". Before you install an older version
-   of the list, put the copy back. Rename or remove the keys
+   sign go on with step 8 of "Update".
+4. Keep the changed file if you go on with v0.17.0. Before you install an
+   older version of the list, put the copy back. Rename or remove the keys
    that this version does not know. An unknown key is an error.
 
 | Key | Versions of the list that know it |
@@ -400,9 +372,9 @@ list this way:
 | "ticket-session-prompts" | before v0.14.0 |
 | "new-session-commands" and its "show-in" | v0.14.0 and later |
 | "allowed-directories" | v0.15.0 and later |
-| "background-watcher" | v0.16.0 |
+| "background-watcher" | v0.16.0 and later |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
-| "automatic-starts" | none |
+| "automatic-starts" | v0.17.0. Its key "max-running-sessions" is required |
 
 The signs are:
 
@@ -416,7 +388,8 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 5. Go on with v0.16.0 of the
   list.
-- "mm" reports the wrong schema version 6. Go on with step 9 of "Update".
+- "mm" reports the wrong schema version 6. Go on with v0.17.0 of the
+  list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of
