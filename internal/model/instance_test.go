@@ -89,6 +89,56 @@ func TestClearResumeAndForkStopOnlyTheForegroundSession(t *testing.T) {
 	}
 }
 
+func TestSwitchTakesTheLastNameOfThePreviousSession(t *testing.T) {
+	t.Parallel()
+	for _, source := range []StartSource{StartSourceClear, StartSourceResume, StartSourceFork} {
+		for name, test := range map[string]struct {
+			previous PreviousSession
+			want     string
+		}{
+			"new name":        {PreviousSession{ID: sessionA, Name: "last name"}, "last name"},
+			"no name":         {PreviousSession{ID: sessionA}, "stored name"},
+			"no report":       {PreviousSession{}, "stored name"},
+			"another session": {PreviousSession{ID: sessionB, Name: "last name", HasNoTranscript: true}, "stored name"},
+		} {
+			m := newSharedInstance(t)
+			apply(t, m, instanceA, PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 1), SessionName: "stored name"})
+			background := requireSession(t, m, sessionB)
+			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: source, Previous: test.previous})
+			previous := requireSession(t, m, sessionA)
+			require.Equal(t, StateStopped, previous.State, "%s, %s", name, source)
+			require.Equal(t, test.want, previous.Name, "%s, %s", name, source)
+			require.Equal(t, background, requireSession(t, m, sessionB), "%s, %s", name, source)
+			requireInvariants(t, m)
+		}
+	}
+}
+
+func TestSwitchRemovesAPreviousSessionWithoutATranscript(t *testing.T) {
+	t.Parallel()
+	for _, source := range []StartSource{StartSourceClear, StartSourceResume, StartSourceFork} {
+		m, err := newMemory([]Ticket{{ID: ticketA}}, nil, nil)
+		require.NoError(t, err)
+		require.NoError(t, m.StartSession(sessionA, workDirA, ticketA, "", instanceA, at(0)))
+		apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityMinor})
+		apply(t, m, instanceA, SessionStartedEvent{
+			EventHeader: headerWithState(StateReady, sessionB, 2),
+			Source:      source,
+			Previous:    PreviousSession{ID: sessionA, HasNoTranscript: true},
+		})
+		_, found := m.Session(sessionA)
+		require.False(t, found, source)
+		next := requireSession(t, m, sessionB)
+		require.Equal(t, workDirA, next.WorkDir, source)
+		if source != StartSourceResume {
+			require.Equal(t, ticketA, next.TicketID, source)
+			require.Equal(t, PriorityMinor, next.Priority, source)
+		}
+		require.Equal(t, sessionB, requireInstance(t, m, instanceA).ForegroundSessionID, source)
+		requireInvariants(t, m)
+	}
+}
+
 func TestResumeTakesTheForegroundSessionOfASharedInstance(t *testing.T) {
 	t.Parallel()
 	m := newSharedInstance(t)

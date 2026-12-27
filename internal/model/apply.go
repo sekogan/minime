@@ -46,6 +46,10 @@ type SessionChanges struct {
 // Its source must then be "clear", "resume" or "fork". Any other source is an
 // error that wraps ErrInvalidEvent.
 //
+// Such a start stops the foreground session of the instance. If Previous has
+// the ID of this session, the session also gets the name in Previous. It is
+// removed instead if Previous says that it has no transcript.
+//
 // sessionByID, instanceByID and ticketByID must return an error that wraps
 // ErrNotFound for an unknown ID. ApplyEvent returns any other error of them
 // as it is.
@@ -358,10 +362,18 @@ func switchSession(
 	next.applyState(event)
 	changes.setForeground(instance, next.ID)
 	changes.Sessions = []Session{next}
-	if hasForeground {
-		previous.stop(event.Time)
-		changes.Sessions = append(changes.Sessions, previous)
+	if !hasForeground {
+		return changes, nil
 	}
+	if event.Previous.ID == previous.ID {
+		if event.Previous.HasNoTranscript {
+			changes.RemovedSessionID = previous.ID
+			return changes, nil
+		}
+		previous.setNameIfSet(event.Previous.Name)
+	}
+	previous.stop(event.Time)
+	changes.Sessions = append(changes.Sessions, previous)
 	return changes, nil
 }
 

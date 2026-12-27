@@ -31,7 +31,7 @@ const (
 // The file is private to the reporter. Its format can change in any version.
 // A lost or damaged file is not an error. The state in the log can then be
 // wrong until the next prompt or turn end. An open dialog can be missing
-// for longer. Example:
+// for longer. The next start line can miss the previous session. Example:
 //
 //	{"session":"2ab00538-…","main-agent":"waiting","dialogs":["a297f25adbc9bb043"]}
 type reporterState struct {
@@ -40,6 +40,15 @@ type reporterState struct {
 	MainAgent model.SessionState `json:"main-agent"`
 	// DialogAgentIDs names each agent with an open dialog once.
 	DialogAgentIDs []string `json:"dialogs"`
+	// Left is nil while the session runs in the window.
+	Left *leftSession `json:"left,omitempty"`
+}
+
+// leftSession is what the reporter knows about a session that left the
+// window.
+type leftSession struct {
+	Name            string `json:"name"`
+	HasNoTranscript bool   `json:"no-transcript"`
 }
 
 // newReporterState returns the state of a session that the reporter knows
@@ -68,11 +77,26 @@ func (s *reporterState) isInTurn() bool {
 func (s *reporterState) startSession() {
 	s.MainAgent = model.StateReady
 	s.DialogAgentIDs = nil
+	s.Left = nil
+}
+
+func (s *reporterState) leaveWindow(name string, hasNoTranscript bool) {
+	s.Left = &leftSession{Name: name, HasNoTranscript: hasNoTranscript}
+}
+
+// previousSession returns an empty value if the session did not leave the
+// window.
+func (s *reporterState) previousSession() model.PreviousSession {
+	if s.Left == nil {
+		return model.PreviousSession{}
+	}
+	return model.PreviousSession{ID: s.SessionID, Name: s.Left.Name, HasNoTranscript: s.Left.HasNoTranscript}
 }
 
 func (s *reporterState) startTurn() {
 	s.MainAgent = model.StateWorking
 	s.closeDialogs(mainAgentID)
+	s.Left = nil
 }
 
 // endTurn closes the dialogs of the main agent and of each subagent that is

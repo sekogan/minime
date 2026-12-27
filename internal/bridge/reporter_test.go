@@ -3,6 +3,7 @@ package bridge
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,6 +207,72 @@ func TestTurnEndLineForStopAndInterrupt(t *testing.T) {
 			require.Equal(t, message, event.(model.TurnEndedEvent).TranscriptTail[0].Text, name)
 		}
 	}
+}
+
+func sessionEndHook(reason, transcriptPath string) string {
+	return fmt.Sprintf(`"hook_event_name":"SessionEnd","reason":%q,"transcript_path":%q`, reason, transcriptPath)
+}
+
+func (l reportedLog) lastStart(t *testing.T) model.SessionStartedEvent {
+	t.Helper()
+	events := l.events(t)
+	require.NotEmpty(t, events)
+	started, ok := events[len(events)-1].(model.SessionStartedEvent)
+	require.True(t, ok)
+	return started
+}
+
+func TestStartLineDescribesTheSessionThatLeftTheWindow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	renamedPath := filepath.Join(dir, "renamed.jsonl")
+	require.NoError(t, os.WriteFile(renamedPath, []byte(`{"type":"custom-title","customTitle":"design layout"}`+"\n"), 0o600))
+	missingPath := filepath.Join(dir, "missing.jsonl")
+	for _, reasons := range []struct{ end, source string }{{"clear", "clear"}, {"resume", "resume"}, {"resume", "fork"}} {
+		for name, test := range map[string]struct {
+			before         []string
+			transcriptPath string
+			want           model.PreviousSession
+		}{
+			"renamed after a turn": {[]string{startHook, promptHook, stopHook("Done.")}, renamedPath, model.PreviousSession{ID: otherSession, Name: "design layout"}},
+			"empty":                {[]string{startHook}, missingPath, model.PreviousSession{ID: otherSession, HasNoTranscript: true}},
+			"no private file":      {nil, renamedPath, model.PreviousSession{ID: otherSession, Name: "design layout"}},
+		} {
+			log := newReportedLog(t)
+			for _, fields := range test.before {
+				log.reportFields(t, otherSession, fields)
+			}
+			log.reportFields(t, otherSession, sessionEndHook(reasons.end, test.transcriptPath))
+			log.reportFields(t, testSession, `"hook_event_name":"SessionStart","source":"`+reasons.source+`"`)
+			require.Equal(t, test.want, log.lastStart(t).Previous, "%s, %s", name, reasons.source)
+		}
+	}
+}
+
+func TestStartLineHasNoPreviousSessionWithoutItsEnd(t *testing.T) {
+	t.Parallel()
+	missingPath := filepath.Join(t.TempDir(), "missing.jsonl")
+	for name, before := range map[string][]string{
+		"no end":              {startHook, promptHook},
+		"prompt after an end": {startHook, sessionEndHook("resume", missingPath), promptHook},
+		"start after an end":  {startHook, sessionEndHook("resume", missingPath), startHook},
+	} {
+		log := newReportedLog(t)
+		for _, fields := range before {
+			log.reportFields(t, otherSession, fields)
+		}
+		log.reportFields(t, testSession, clearHook)
+		require.Empty(t, log.lastStart(t).Previous, name)
+	}
+}
+
+func TestSessionThatReturnsToItsOwnWindowIsNotItsPreviousSession(t *testing.T) {
+	t.Parallel()
+	log := newReportedLog(t)
+	log.reportFields(t, testSession, startHook)
+	log.reportFields(t, testSession, sessionEndHook("resume", ""))
+	log.reportFields(t, testSession, `"hook_event_name":"SessionStart","source":"resume"`)
+	require.Empty(t, log.lastStart(t).Previous)
 }
 
 func TestEndLineForEveryReasonButClearAndResume(t *testing.T) {

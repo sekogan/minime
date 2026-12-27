@@ -107,6 +107,53 @@ func TestEndLineWithAStateDoesNotStopTheRefreshOfOtherInstances(t *testing.T) {
 	}
 }
 
+func TestClearKeepsTheLastNameAndDropsAnEmptySession(t *testing.T) {
+	t.Parallel()
+	const instanceID = model.InstanceID("k3f9")
+	ctx := context.Background()
+	start := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	modelStore, err := store.Open(ctx, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = modelStore.Close() })
+	session, instance, err := model.NewSession("renamed", "/work", model.NoTicket, "", instanceID, start)
+	require.NoError(t, err)
+	require.NoError(t, modelStore.Update(ctx, func() error {
+		return errors.Join(modelStore.AddInstance(ctx, instance), modelStore.AddSession(ctx, session))
+	}))
+	bridges := bridge.NewRoot(t.TempDir())
+	bridgeDir, err := bridges.CreateBridge(instanceID)
+	require.NoError(t, err)
+	transcriptPath := filepath.Join(dir, "renamed.jsonl")
+	require.NoError(t, os.WriteFile(transcriptPath, []byte(`{"type":"custom-title","customTitle":"design layout"}`+"\n"), 0o600))
+	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{instanceID: model.NoTicket}}
+	tracker := track.New(modelStore, bridges, windows, newSessionRequests(nil), discardingSink{})
+
+	for i, hook := range []string{
+		`{"hook_event_name":"SessionStart","session_id":"renamed","source":"startup"}`,
+		`{"hook_event_name":"UserPromptSubmit","session_id":"renamed","prompt":"go on"}`,
+		`{"hook_event_name":"SessionEnd","session_id":"renamed","reason":"clear","transcript_path":"` + transcriptPath + `"}`,
+		`{"hook_event_name":"SessionStart","session_id":"empty","source":"clear"}`,
+		`{"hook_event_name":"SessionEnd","session_id":"empty","reason":"clear","transcript_path":"` + filepath.Join(dir, "empty.jsonl") + `"}`,
+		`{"hook_event_name":"SessionStart","session_id":"last","source":"clear"}`,
+	} {
+		now := start.Add(time.Duration(i+1) * time.Minute)
+		require.NoError(t, reportHook(bridgeDir, strings.NewReader(hook), now))
+		require.NoError(t, tracker.Refresh(ctx, now))
+	}
+
+	renamed, err := modelStore.SessionByID(ctx, "renamed")
+	require.NoError(t, err)
+	require.Equal(t, model.StateStopped, renamed.State)
+	require.Equal(t, "design layout", renamed.Name)
+	_, err = modelStore.SessionByID(ctx, "empty")
+	require.ErrorIs(t, err, model.ErrNotFound)
+	last, err := modelStore.ForegroundSession(ctx, instanceID)
+	require.NoError(t, err)
+	require.Equal(t, model.SessionID("last"), last.ID)
+	require.Equal(t, "/work", last.WorkDir)
+}
+
 func TestHookProcessesThatRunAtOnceLoseNoDialog(t *testing.T) {
 	t.Parallel()
 	const agents = 12

@@ -42,6 +42,19 @@ type SessionStartedEvent struct {
 	EventHeader
 	Source      StartSource
 	SessionName string
+	// Previous is empty if the instance did not report the end of the
+	// session before.
+	Previous PreviousSession
+}
+
+// PreviousSession describes the session that left the window of its instance
+// because another session started there.
+type PreviousSession struct {
+	ID SessionID
+	// Name is the last name of the session. It can be empty.
+	Name string
+	// HasNoTranscript is the same as in SessionEndedEvent.
+	HasNoTranscript bool
 }
 
 // PromptSubmittedEvent says that the session got a prompt. The user or

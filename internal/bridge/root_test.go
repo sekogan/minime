@@ -38,6 +38,8 @@ func oneEventOfEachType() []model.SessionEvent {
 	return []model.SessionEvent{
 		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: model.StartSourceStartup, SessionName: "build logs"},
 		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: "compact"},
+		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: model.StartSourceClear, Previous: model.PreviousSession{ID: "previous", Name: "build logs"}},
+		model.SessionStartedEvent{EventHeader: headerWithState(1, model.StateReady, false), Source: model.StartSourceResume, Previous: model.PreviousSession{ID: "previous", HasNoTranscript: true}},
 		model.PromptSubmittedEvent{EventHeader: headerWithState(2, model.StateWorking, true), SessionName: "build logs", PromptHead: "triage the build logs"},
 		model.StateChangedEvent{EventHeader: headerWithState(3, model.StateAsking, true)},
 		model.StateChangedEvent{EventHeader: headerWithState(3, model.StateAsking, false)},
@@ -143,6 +145,7 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"unknown field":         `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","color":"red"}`,
 		"start, no source":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","state":"ready","in-turn":false}`,
 		"start, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","source":"startup"}`,
+		"start, odd previous":   `{"time":"2026-12-10T10:31:07Z","session":"s","event":"start","state":"ready","in-turn":false,"source":"clear","previous":{"name":"x"}}`,
 		"prompt, no state":      `{"time":"2026-12-10T10:31:07Z","session":"s","event":"prompt","prompt":"fix it"}`,
 		"end, in-turn":          `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","in-turn":false}`,
 		"state, no state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"state"}`,

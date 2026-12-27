@@ -13,7 +13,10 @@
 //     state of the session after the line. It is one of "working",
 //     "waiting", "ready" and "asking". "in-turn" is true while a turn runs.
 //     An asking session can be in a turn too.
-//   - "start" has "source" as Claude Code names it, and "name" if set.
+//   - "start" has "source" as Claude Code names it, and "name" if set. It
+//     has "previous" if another session left the window for this one. This
+//     is an object with "session", the ID of the other session. It has
+//     "name" and "no-transcript" as the line "end" has them.
 //   - "prompt" says that the session got a prompt. It has "prompt" if set.
 //     This is the start of the prompt. It has "name" if set.
 //   - "state" says only that the session has another state.
@@ -54,6 +57,7 @@
 // Example:
 //
 //	{"time":"2026-12-10T10:31:07Z","session":"2ab00538-…","event":"start","state":"ready","in-turn":false,"source":"startup"}
+//	{"time":"2026-12-10T10:34:12Z","session":"7c1e94aa-…","event":"start","state":"ready","in-turn":false,"source":"clear","previous":{"session":"2ab00538-…","name":"build logs"}}
 //	{"time":"2026-12-10T10:38:41Z","session":"2ab00538-…","event":"state","state":"asking","in-turn":true}
 //	{"time":"2026-12-10T10:38:55Z","session":"2ab00538-…","event":"turn-end","state":"waiting","in-turn":false,"transcript-tail":[{"role":"user","text":"triage the logs"},{"role":"assistant","text":"Started."}]}
 package bridge
@@ -97,6 +101,7 @@ type line struct {
 	InTurn         *bool               `json:"in-turn,omitempty"`
 	Source         model.StartSource   `json:"source,omitempty"`
 	Name           string              `json:"name,omitempty"`
+	Previous       *previousSession    `json:"previous,omitempty"`
 	Prompt         string              `json:"prompt,omitempty"`
 	Key            string              `json:"key,omitempty"`
 	Directory      string              `json:"directory,omitempty"`
@@ -109,6 +114,12 @@ type line struct {
 	Updated        time.Time           `json:"updated,omitzero"`
 	NoTranscript   bool                `json:"no-transcript,omitempty"`
 	TranscriptTail []transcriptMessage `json:"transcript-tail,omitempty"`
+}
+
+type previousSession struct {
+	Session      model.SessionID `json:"session"`
+	Name         string          `json:"name,omitempty"`
+	NoTranscript bool            `json:"no-transcript,omitempty"`
 }
 
 type transcriptMessage struct {
@@ -137,6 +148,9 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 		return newLine(typed.EventHeader, eventStart, func(encoded *line) {
 			encoded.Source = typed.Source
 			encoded.Name = typed.SessionName
+			if typed.Previous.ID != "" {
+				encoded.Previous = &previousSession{Session: typed.Previous.ID, Name: typed.Previous.Name, NoTranscript: typed.Previous.HasNoTranscript}
+			}
 		})
 	case model.PromptSubmittedEvent:
 		return newLine(typed.EventHeader, eventPrompt, func(encoded *line) {
@@ -269,7 +283,14 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 		if decoded.Source == "" {
 			return nil, fmt.Errorf("%w: no source in a %q line", errBadLine, decoded.Event)
 		}
-		return model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}, nil
+		started := model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}
+		if decoded.Previous != nil {
+			if decoded.Previous.Session == "" {
+				return nil, fmt.Errorf("%w: no session in \"previous\" of a %q line", errBadLine, decoded.Event)
+			}
+			started.Previous = model.PreviousSession{ID: decoded.Previous.Session, Name: decoded.Previous.Name, HasNoTranscript: decoded.Previous.NoTranscript}
+		}
+		return started, nil
 	case eventPrompt:
 		return model.PromptSubmittedEvent{EventHeader: header, SessionName: decoded.Name, PromptHead: decoded.Prompt}, nil
 	case eventState:

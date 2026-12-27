@@ -74,7 +74,7 @@ type hookEffect struct {
 	change func(*reporterState)
 	// newEvent is nil if the hook reports nothing but the state. It then
 	// writes a line only if the state changed.
-	newEvent func(model.EventHeader) model.SessionEvent
+	newEvent func(header model.EventHeader, previous model.PreviousSession) model.SessionEvent
 	// isOfWindow is true if only the session in the window runs this hook.
 	isOfWindow bool
 }
@@ -120,15 +120,19 @@ func (r *Reporter) reportEffect(effect hookEffect, header model.EventHeader) err
 // release it.
 func (r *Reporter) writeEffect(log *os.File, effect hookEffect, header model.EventHeader) error {
 	hasNewState := false
+	var previous model.PreviousSession
 	if effect.change != nil {
 		_ = lockFile(log)
-		before, after := r.changeState(effect, header.SessionID)
+		stored, before, after := r.changeState(effect, header.SessionID)
 		header.State, header.IsInTurn = after.sessionState(), after.isInTurn()
 		hasNewState = before.sessionState() != after.sessionState()
+		if stored.SessionID != header.SessionID {
+			previous = stored.previousSession()
+		}
 	}
 	switch {
 	case effect.newEvent != nil:
-		return writeEvent(log, effect.newEvent(header))
+		return writeEvent(log, effect.newEvent(header, previous))
 	case hasNewState:
 		return writeEvent(log, model.StateChangedEvent{EventHeader: header})
 	default:
@@ -136,17 +140,18 @@ func (r *Reporter) writeEffect(log *os.File, effect hookEffect, header model.Eve
 	}
 }
 
-// changeState returns the states before and after the effect. It also saves
-// the state after the effect in the private file. It does not report a
-// failed save. The caller should hold the lock on the log. Without the lock
-// a change by another hook can get lost.
+// changeState returns the state in the private file and the states before
+// and after the effect. The stored state can be of another session.
+// changeState also saves the state after the effect in the private file. It
+// does not report a failed save. The caller should hold the lock on the log.
+// Without the lock a change by another hook can get lost.
 //
-// A late hook of another session does not change the file. The returned
-// states of such a hook come from this hook alone.
-func (r *Reporter) changeState(effect hookEffect, sessionID model.SessionID) (before, after reporterState) {
+// A late hook of another session does not change the file. The states before
+// and after such a hook come from this hook alone.
+func (r *Reporter) changeState(effect hookEffect, sessionID model.SessionID) (stored, before, after reporterState) {
 	dir := filepath.Dir(r.logPath)
 	path := filepath.Join(dir, stateFileName)
-	stored := readReporterState(path)
+	stored = readReporterState(path)
 	before = stored
 	if stored.SessionID != sessionID {
 		before = newReporterState(sessionID)
@@ -159,7 +164,7 @@ func (r *Reporter) changeState(effect hookEffect, sessionID model.SessionID) (be
 	if effect.isOfWindow || stored.SessionID == "" || stored.SessionID == sessionID {
 		_ = after.write(path, filepath.Join(dir, temporaryStateFileName))
 	}
-	return before, after
+	return stored, before, after
 }
 
 // LinkTicket appends the "link-ticket" line of the session.
@@ -215,8 +220,8 @@ func effectOfHook(input hookInput) (hookEffect, error) {
 		if input.Source == startSourceCompact {
 			effect = hookEffect{change: func(*reporterState) {}}
 		}
-		effect.newEvent = func(header model.EventHeader) model.SessionEvent {
-			return model.SessionStartedEvent{EventHeader: header, Source: model.StartSource(input.Source), SessionName: input.SessionTitle}
+		effect.newEvent = func(header model.EventHeader, previous model.PreviousSession) model.SessionEvent {
+			return model.SessionStartedEvent{EventHeader: header, Source: model.StartSource(input.Source), SessionName: input.SessionTitle, Previous: previous}
 		}
 		return effect, nil
 	case hookUserPromptSubmit:
@@ -226,7 +231,7 @@ func effectOfHook(input hookInput) (hookEffect, error) {
 		return hookEffect{
 			change:     (*reporterState).startTurn,
 			isOfWindow: true,
-			newEvent: func(header model.EventHeader) model.SessionEvent {
+			newEvent: func(header model.EventHeader, _ model.PreviousSession) model.SessionEvent {
 				return model.PromptSubmittedEvent{EventHeader: header, SessionName: input.SessionTitle, PromptHead: model.PromptHead(*input.Prompt)}
 			},
 		}, nil
@@ -241,7 +246,7 @@ func effectOfHook(input hookInput) (hookEffect, error) {
 		tail := transcriptTail(input.TranscriptPath, input.LastAssistantMessage)
 		return hookEffect{
 			change: func(state *reporterState) { state.endTurn(mainAgent, subagentIDs) },
-			newEvent: func(header model.EventHeader) model.SessionEvent {
+			newEvent: func(header model.EventHeader, _ model.PreviousSession) model.SessionEvent {
 				return model.TurnEndedEvent{EventHeader: header, TranscriptTail: tail}
 			},
 		}, nil
@@ -249,11 +254,11 @@ func effectOfHook(input hookInput) (hookEffect, error) {
 		if input.Reason == "" {
 			return hookEffect{}, fmt.Errorf("%w: no reason", errBadHookInput)
 		}
-		if input.Reason == endReasonClear || input.Reason == endReasonResume {
-			return hookEffect{}, nil
-		}
 		name, transcriptMissing := readSessionName(input.TranscriptPath)
-		return hookEffect{newEvent: func(header model.EventHeader) model.SessionEvent {
+		if input.Reason == endReasonClear || input.Reason == endReasonResume {
+			return hookEffect{change: func(state *reporterState) { state.leaveWindow(name, transcriptMissing) }}, nil
+		}
+		return hookEffect{newEvent: func(header model.EventHeader, _ model.PreviousSession) model.SessionEvent {
 			return model.SessionEndedEvent{EventHeader: header, SessionName: name, HasNoTranscript: transcriptMissing}
 		}}, nil
 	default:

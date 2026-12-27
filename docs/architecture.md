@@ -225,10 +225,10 @@ of its own needs neither.
 Reason for the state in the line: only the hooks of Claude Code show what
 its agents do. The rules about them change with Claude Code. Such a change
 must not need a new log field or a change on the host. The container side
-may keep short-lived data in the bridge directory for these rules. Such
+may keep short-lived data for its hooks in the bridge directory. Such
 data belongs to a running instance and not to the store. A loss of it may
-harm only the shown state of that instance. The container side never reads
-the log back.
+harm only what "mm" shows about the sessions of that instance. The
+container side never reads the log back.
 
 The container reports facts about its own instance. It can also report the
 data of any ticket. Reason: a ticket belongs to no instance, and an agent
