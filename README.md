@@ -311,29 +311,11 @@ Leave out steps 1 and 2 if you checked out a tag.
    plugin. You can resume all sessions after the update.
 5. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
-6. Run "mm --version". If it prints a version before 0.14.0, follow
+6. Run "mm --version". If it prints a version before 0.15.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
-8. Run "mm store upgrade" if "mm" reports the wrong schema version 4. It
-   keeps the old database as "model-v4.db" in the data directory. A second
-   upgrade replaces this copy. Move it to another place to keep it.
-
-   To go back to the older version:
-
-   - Repeat steps 3 to 5.
-   - Run "tmux -L minime kill-server". Use your name in place of "minime"
-     if you set "tmux.server". With the name "default" this also ends your
-     other tmux sessions. Without this step the status line of tmux can
-     make a new empty database.
-   - Move "model.db" away together with its "-wal" and "-shm" files. Then
-     rename "model-v4.db" to "model.db".
-   - Remove "allowed-directories" from the config file. The older version
-     does not know this key.
-   - Install the older version. Then do step 9 with it.
-
-   The changes since the upgrade are lost.
-9. Run "mm watcher install" if you use the timer.
+8. Run "mm watcher install" if you use the timer.
 
 ### Update from a much older version
 
@@ -349,11 +331,12 @@ help with such a change. So do not skip the versions of this list:
 - v0.14.0: the database gets schema version 4. The key
   "ticket-session-prompts" of the config file becomes
   "new-session-commands".
+- v0.15.0: the database gets schema version 5.
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.14.0" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.15.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -370,6 +353,9 @@ The versions before v0.14.0 know only the old key and no "show-in". If you
 renamed the key, change it back before you go on with one of them. Remove
 "show-in" from its entries too.
 
+The versions before v0.15.0 do not know the key "allowed-directories".
+Remove it before you go on with one of them.
+
 Look for these signs:
 
 - "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
@@ -377,6 +363,8 @@ Look for these signs:
 - "mm" reports the wrong schema version 2. Go on with v0.11.0 of the
   list.
 - "mm" reports the wrong schema version 3. Go on with v0.14.0 of the
+  list.
+- "mm" reports the wrong schema version 4. Go on with v0.15.0 of the
   list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty

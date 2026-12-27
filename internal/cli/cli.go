@@ -49,7 +49,6 @@ var commandTable = []command{
 		summary: "Write an example config file. An existing file stays as it is.",
 		run:     runConfigInit,
 	},
-	storeUpgradeCommand,
 	{
 		topic:   "watcher",
 		word:    "install",
