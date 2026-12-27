@@ -18,11 +18,10 @@ in every container.
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
-| "internal/watch" | the watchers, the loop of the background watcher and the starter of pending sessions |
+| "internal/watch" | the loop of the background watcher and the starter of pending sessions |
 | "internal/match" | a generic matcher that picks an action by ordered rules |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
-| "internal/jira" | Jira client |
 | "internal/dirs" | finds directories in the file system |
 | "internal/notify" | reports changes of files |
 | "internal/process" | lock file, end of another process and restart of the own program |
@@ -37,11 +36,10 @@ in every container.
 | Package | May import, besides the standard library |
 |---|---|
 | "model" | nothing |
-| "bridge", "launch", "picker", "writeback" | "model" |
+| "bridge", "launch", "picker", "watch", "writeback" | "model" |
 | "track" | "model", "writeback" |
-| "watch" | "model", "match" |
 | "store" | "model", "modernc.org/sqlite" |
-| "tmux", "fzf", "jira" | "model" |
+| "tmux", "fzf" | "model" |
 | "dirs", "match", "notify", "process" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
@@ -112,7 +110,7 @@ detail of that package.
 ## Privacy
 
 - No tracked file and no commit names a company, its products, its
-  projects or its Jira keys.
+  projects or its ticket keys.
 - No tracked file and no commit holds a personal detail of a user.
   Examples are names, emails, hosts and local paths.
 - The copyright line of "LICENSE" is an exception. It names the author.

@@ -35,13 +35,7 @@ A session can be linked to a ticket of any tracker.
    place, as in "make install PREFIX=/usr/local". The command prints
    the next steps.
 
-2. Create a Jira API token with scopes. The scope "read:jira-work" is
-   enough. Put the token into a file that only you can read.
-
-3. Find the cloud ID of your Jira site. The address
-   "https://<site>.atlassian.net/_edge/tenant_info" returns it.
-
-4. Create the config file:
+2. Create the config file:
 
    ```
    mm config init
@@ -53,22 +47,16 @@ A session can be linked to a ticket of any tracker.
    "~/.config/minime/config.yaml". The command prints the path. It
    leaves an existing file as it is.
 
-   Fill in the "jira" keys with the values of steps 2 and 3. Remove the
-   "#" in front of them. Until then "mm" fails with a missing
-   "jira.url". The comments in the file explain each key.
+   The example works as it is. The comments in the file explain each key.
 
    | Key | Value |
    |---|---|
    | "max-live-sessions" | required. No session starts by itself while this many run. It never blocks a start by you |
-   | "jira.url" | required. "https://api.atlassian.com/ex/jira/<cloud ID>" |
-   | "jira.user" | required. The email of your Atlassian account |
-   | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
-   | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -88,7 +76,7 @@ A session can be linked to a ticket of any tracker.
    database. They are a part of it. Never delete or copy one of the
    files alone.
 
-5. Optional. Add these lines to "~/.tmux.conf". Use the path that "make
+3. Optional. Add these lines to "~/.tmux.conf". Use the path that "make
    install" printed if you set "PREFIX".
 
    ```
@@ -116,7 +104,7 @@ A session can be linked to a ticket of any tracker.
    "mm tmux setup" puts a counter in front of "status-right". Keep the
    line after any line that sets "status-right".
 
-6. Run "mm" in a terminal outside tmux. The start of the first session
+4. Run "mm" in a terminal outside tmux. The start of the first session
    creates the tmux server.
 
 ## Use
@@ -157,13 +145,9 @@ A session can be linked to a ticket of any tracker.
   starts the chosen one at once.
 - Ctrl-X forgets a pending or a stopped session. It works in the sessions
   view and in the list of a ticket. It does nothing on a live session.
-  The transcript of Claude Code stays. The ticket stays too, and the Jira
-  watcher adds no new session for it.
-- "forget this ticket" in the list of a ticket removes the ticket. The Jira
-  watcher can add it again with a new session after its next update in Jira.
-  It can also do so without a new update if the last one is less than about
-  36 minutes old. A sync by an agent adds it again too. To drop the work,
-  forget only the session and keep the ticket.
+  The transcript of Claude Code stays. The ticket stays too.
+- "forget this ticket" in the list of a ticket removes the ticket. A
+  sync by an agent adds it again.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.
@@ -177,8 +161,7 @@ A session can be linked to a ticket of any tracker.
   of the ticket. The agent fetches it with its own tools. So this works for
   any tracker that the agent can read. minime adds the ticket or updates it
   at its next refresh. It never replaces newer data with older data. The
-  skill does not link the session. The Jira watcher starts no session for a
-  ticket that you added this way.
+  skill does not link the session.
 - Inside a session, "/mm:add-session DESCRIPTION" adds a pending session. The
   section "Sessions from agents" explains it.
 
@@ -211,8 +194,6 @@ allowed too. minime follows all symbolic links before it checks the list.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold. Neither you nor the agent
   gets a message.
-- The Jira watcher removes a pending session of an agent if its ticket is done
-  or not assigned to you.
 - A request can have a key. The key names the work, such as "PROJ-1234 fix
   app". minime adds one session per key, whichever agent sends it. So a loop
   that sees the same message twice adds no second session. A request without a
@@ -258,33 +239,11 @@ there is nothing to install. It works on Linux only.
 It works after each event of a session and does this:
 
 1. It refreshes the sessions.
-2. At its start and every 5 minutes it adds new Jira tickets that are
-   assigned to you. Your rules decide which tickets it adds and which of
-   them get a pending session. It skips a ticket that matches no rule.
-   It ignores tickets that you created and done tickets. It removes a
-   pending session when its ticket is done or no longer assigned to you.
-   The ticket goes away too if it has no other session.
-3. It starts the pending sessions until "max-live-sessions" sessions run.
+2. It starts the pending sessions until "max-live-sessions" sessions run.
    Tickets with a higher priority come first, then older tickets.
 
-A ticket is new when "mm" does not hold it. So an old ticket is new too
-after any update, such as a comment or a bulk edit. Add rules with the
-action "skip" for the tickets that a later rule must not add.
-
-The section "watchers" of the config file holds the rules. Without the
-section no ticket arrives by itself. The pending sessions still start. The
-comments in the example config explain the keys. "mm config init" writes that
-example, but it leaves an existing file as it is. The example is also in
-"internal/cli/config.example.yaml".
-
-Warning: other people can write the title and the labels of a ticket. A
-pending session starts without you, and a rule can put such text into
-its prompt or its directory. So use only "{ticket}" in a prompt. Use a
-strict pattern for a part of a directory, such as "[a-z0-9-]+". "mm" does
-not check the text.
-
-While the tmux server of "mm" does not run, no new ticket arrives. The
-next start of the process finds the missed tickets.
+It also does this at its start and every 5 minutes. So it tries a failed
+start again.
 
 The process gets its environment from the tmux server. A session that
 starts by itself needs the "PATH" there to find "curb". Without "curb"
@@ -298,16 +257,13 @@ not check for a crash. Run "mm tmux setup" to start it.
 
 Errors go to the file "watcher.log" in the data directory.
 
-If the rules fail for a ticket, "mm" adds the ticket without a session.
-The log shows this error once. Start the session by hand then.
-
 To pause the background watcher, set "background-watcher: false" in the
 config file. The process ends at once. Set "true" and open the picker to
 start it again. The example config lists the effects.
 
 ### Remove an old timer
 
-Version 0.15.0 and older ran the watchers from a systemd user timer. If
+Version 0.15.0 and older did this work from a systemd user timer. If
 you installed it, "mm watcher uninstall" of the old version removes it.
 The new version does not have this command. The old timer then fails
 every 5 minutes. Remove it by hand:
@@ -342,21 +298,25 @@ Leave out steps 1 and 2 if you checked out a tag.
    helps if you already installed a version that is too new.
 7. Run "make install".
 8. If your old version is 0.15.0 or older, change the config file as
-   described in "Move the session limit" below. That also turns the
+   described in "Remove the Jira settings" below. That also turns the
    background watcher off.
 9. Open the picker. Forget the pending sessions that you do not want.
 10. Set "background-watcher: true" and open the picker again. The pending
     sessions then start by themselves. Leave out this step to start each one
     by hand.
 
-### Move the session limit
+### Remove the Jira settings
 
-Versions after 0.15.0 need the key "max-live-sessions" at the top level of
-the config file. "mm" fails until you change the file:
+Versions after 0.15.0 do not connect to Jira. An agent adds tickets and
+pending sessions instead. "mm" fails until you change the config file:
 
 1. Set "background-watcher: false". Step 10 of "Update" turns it on again.
-2. If the file has the section "watchers", move the key from there to the
-   top level. Otherwise add "max-live-sessions: 5" at the top level.
+2. Add the key "max-live-sessions" at the top level. If the file has the
+   section "watchers", take the value from there. Otherwise "5" is a good
+   start.
+3. Remove the sections "jira" and "watchers".
+4. Delete the file with the Jira API token if nothing else uses it. Revoke
+   the token in your Atlassian account too.
 
 Version 0.15.0 and older started pending sessions by themselves only with the
 timer and the section "watchers". The background watcher needs neither. It
@@ -389,23 +349,31 @@ the list:
 Then run "git switch master" and update as described above.
 
 Did you already install a version that is too new? "mm --version" does not
-help then, because it prints the new version. Run "mm" in a terminal
-outside tmux. If it reports the field "ticket-session-prompts", rename the
-key to "new-session-commands". Its entries stay the same. If it reports
-"max-live-sessions", follow "Move the session limit" above. Then run "mm"
-again.
+help then, because it prints the new version. Find the right version of the
+list this way:
 
-The versions before v0.14.0 know only the old key and no "show-in". If you
-renamed the key, change it back before you go on with one of them. Remove
-"show-in" from its entries too.
+1. Copy the config file. You need the copy in step 4.
+2. Follow steps 1 to 3 of "Remove the Jira settings". Keep the token. If the
+   file has the key "ticket-session-prompts", rename it to
+   "new-session-commands". Its entries stay the same.
+3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
+   sign go on with step 9 of "Update".
+4. Put the copy back before you install a version of the list. Rename or
+   remove the keys that this version does not know. An unknown key is an
+   error.
 
-The versions before v0.15.0 do not know the key "allowed-directories".
-Remove it before you go on with one of them. No version of the list knows
-the key "background-watcher". Remove it too. No version of the list knows
-"max-live-sessions" at the top level. Move it back into the section
-"watchers". If the file has no such section, remove the key.
+| Key | Versions of the list that know it |
+|---|---|
+| "jira" | all. It is required with "url", "user" and "token-path" |
+| "watchers" | v0.11.0 and later |
+| "tmux" | v0.14.0 and later |
+| "ticket-session-prompts" | before v0.14.0 |
+| "new-session-commands" and its "show-in" | v0.14.0 and later |
+| "allowed-directories" | v0.15.0 |
+| "background-watcher" | none |
+| "max-live-sessions" at the top level | none |
 
-Look for these signs:
+The signs are:
 
 - "mm" reports the wrong schema version 1. Go on with v0.10.2 of the
   list.

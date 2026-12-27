@@ -143,7 +143,7 @@ var commandTable = []command{
 	{
 		topic:      "watcher",
 		word:       "loop",
-		summary:    "Run the background watcher until the tmux server ends. It refreshes the sessions, runs the watchers and starts the pending sessions. A second copy ends at once.",
+		summary:    "Run the background watcher until the tmux server ends. It refreshes the sessions and starts the pending sessions. A second copy ends at once.",
 		isPlumbing: true,
 		run:        runWatcherLoop,
 	},

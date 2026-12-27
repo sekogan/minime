@@ -16,16 +16,12 @@ import (
 )
 
 // configKeys returns the keys of the config file. Each key is the YAML
-// tag of a field of the type or of a type inside it. An inline field has
-// no key of its own.
+// tag of a field of the type or of a type inside it.
 func configKeys(t *testing.T, of reflect.Type) []string {
 	t.Helper()
 	var keys []string
 	for field := range of.Fields() {
-		key, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-		if options == "inline" {
-			continue
-		}
+		key := field.Tag.Get("yaml")
 		require.NotEmpty(t, key, "the field %s has no YAML tag", field.Name)
 		keys = append(keys, key)
 		inner := field.Type
@@ -102,41 +98,26 @@ func TestConfigInitTakesNoArguments(t *testing.T) {
 	require.False(t, found.isPlumbing)
 }
 
-func TestExampleConfigNeedsTheJiraKeys(t *testing.T) {
+func TestExampleConfigGivesTheDefaults(t *testing.T) {
 	t.Parallel()
-	_, err := parseConfigText(string(exampleConfig))
-	require.ErrorIs(t, err, errMissingConfigKey)
-	require.ErrorContains(t, err, jiraURLKey)
-}
-
-func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
-	t.Parallel()
-	parsed := mustParseConfig(t, uncommentBlock(t, string(exampleConfig), "jira"))
-	require.Equal(t, jiraConfig{
-		URL:       "https://api.atlassian.com/ex/jira/<cloud ID>",
-		User:      "user@example.com",
-		TokenPath: "/home/user/.config/minime/jira-token",
-	}, parsed.jira)
+	parsed := mustParseConfig(t, string(exampleConfig))
+	require.Positive(t, parsed.maxLiveSessions)
 	want, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
 	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
-	require.Positive(t, parsed.maxLiveSessions)
-	require.Nil(t, parsed.ticketMatcher)
 	require.Empty(t, parsed.allowedDirs)
 }
 
 func TestExampleConfigSampleDirectoriesAreValid(t *testing.T) {
 	t.Parallel()
-	text := uncommentBlock(t, string(exampleConfig), "jira")
-	text = uncommentBlock(t, text, allowedDirectoriesKey)
+	text := uncommentBlock(t, string(exampleConfig), allowedDirectoriesKey)
 	require.Equal(t, []string{"/home/user/src/inbox", "/srv/work"}, mustParseConfig(t, text).allowedDirs)
 }
 
 func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	t.Parallel()
-	text := uncommentBlock(t, string(exampleConfig), "jira")
-	text = uncommentBlock(t, text, newSessionCommandsKey)
+	text := uncommentBlock(t, string(exampleConfig), newSessionCommandsKey)
 	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
 		{Name: "triage", Prompt: "Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.\nThen triage the ticket and propose a plan.\n"},
 		{Name: "review", Prompt: "Review the last commit.\n", ShowIn: new("sessions")},
@@ -145,16 +126,10 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	require.Equal(t, append(commands, ticketCommand), mustParseConfig(t, text).sessionCommands)
 }
 
-func TestExampleConfigSampleWatchersAreValid(t *testing.T) {
-	t.Parallel()
-	text := uncommentBlock(t, string(exampleConfig), "jira")
-	require.NotNil(t, mustParseConfig(t, uncommentBlock(t, text, "watchers")).ticketMatcher)
-}
-
 func TestExampleConfigNamesEveryKey(t *testing.T) {
 	t.Parallel()
 	keys := configKeys(t, reflect.TypeFor[configDocument]())
-	require.Contains(t, keys, "token-path")
+	require.Contains(t, keys, "show-in")
 	for _, key := range keys {
 		require.Regexp(t, `(?m)^#?\s*(- )?`+regexp.QuoteMeta(key)+`:`, string(exampleConfig))
 	}

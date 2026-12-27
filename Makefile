@@ -40,7 +40,7 @@ install: check-prefix build
 	@echo
 	@echo 'Next steps. Do them once.'
 	@echo
-	@echo '1. Run "$(PREFIX)/bin/mm config init". Then fill in the jira keys in the file that it prints.'
+	@echo '1. Run "$(PREFIX)/bin/mm config init". It prints the path of the new config file.'
 	@echo '   That file is $$XDG_CONFIG_HOME/minime/config.yaml, or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
@@ -49,9 +49,6 @@ install: check-prefix build
 	@echo
 	@echo '3. Run "$(PREFIX)/bin/mm" in a terminal outside tmux. It opens the picker.'
 	@echo '   The sessions run in the tmux server "minime". The key tmux.server in the config file changes the name.'
-	@echo
-	@echo '4. Optional. Fill in the watchers keys in the config file.'
-	@echo '   minime then adds new Jira tickets and starts sessions for them.'
 
 .PHONY: uninstall
 uninstall: check-prefix

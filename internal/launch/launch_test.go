@@ -764,34 +764,6 @@ func TestManualStartKeepsThePendingSessionOfTheTicket(t *testing.T) {
 	require.Equal(t, pending, f.store.sessions[pendingSession])
 }
 
-func TestNewPendingSessionGetsTheNameOfAStartByHand(t *testing.T) {
-	t.Parallel()
-	for _, title := range []string{"Fix timeout", " Fix\ta;", ";", strings.Repeat("a", maxNameRunes+10)} {
-		f := withTitle(newFixture(t), title)
-		clear(f.store.instances)
-		clear(f.store.sessions)
-		session, err := NewPendingSession(f.store.tickets[testTicketID], testWorkDir, "do it", at(5))
-		require.NoError(t, err)
-		require.Regexp(t, uuidPattern, string(session.ID))
-		require.Equal(t, model.Session{
-			ID: session.ID, TicketID: testTicketID, WorkDir: testWorkDir, Name: startedName(t, f),
-			State: model.StatePending, StateSince: at(5), PromptHead: "do it", InitialPrompt: "do it", CreatedAt: at(5),
-		}, session)
-	}
-}
-
-func TestNewPendingSessionTakesAnyPromptAndNeedsADirectory(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: testTicketID}
-	for _, prompt := range []string{"", "do it;", ";"} {
-		session, err := NewPendingSession(ticket, testWorkDir, prompt, at(5))
-		require.NoError(t, err, "%q", prompt)
-		require.Equal(t, prompt, session.InitialPrompt)
-	}
-	_, err := NewPendingSession(ticket, "", "do it", at(5))
-	require.ErrorIs(t, err, model.ErrMissingInput)
-}
-
 func TestKeyGivesOneSessionID(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, model.SessionID("9a9e9163-4d89-5cda-b7b6-29bab0d82e36"), SessionIDFromKey("PROJ-1234 fix"), "a stored session keeps its key after an update")

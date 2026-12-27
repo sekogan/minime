@@ -227,7 +227,6 @@ type launchFixture struct {
 	server      *tmux.Server
 	socketPath  string
 	config      launch.Config
-	jira        jiraConfig
 	dataHomeDir string
 	dataDir     string
 	recordDir   string
@@ -243,8 +242,6 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	require.NoError(t, err)
 	hooksDir, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
 	require.NoError(t, err)
-	tokenPath := filepath.Join(t.TempDir(), "jira-token")
-	require.NoError(t, os.WriteFile(tokenPath, []byte("token"), 0o600))
 	pluginDir, err := plugin.Install(t.TempDir())
 	require.NoError(t, err)
 
@@ -254,7 +251,6 @@ func newLaunchFixture(t *testing.T) launchFixture {
 		dataHomeDir: dataHomeDir,
 		dataDir:     filepath.Join(dataHomeDir, dataDirName),
 		recordDir:   t.TempDir(),
-		jira:        jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: tokenPath},
 	}
 	f.config = launch.Config{
 		InstanceCommand: []string{standInPath, standInMarker, f.recordDir, hooksDir},

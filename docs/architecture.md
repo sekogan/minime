@@ -26,8 +26,8 @@ Terms:
 - watcher: a part that watches one data source and brings the model up
   to date
 - starter: the part that starts pending sessions without the user
-- background watcher: the "mm" process that runs the refresh, the watchers
-  and the starter
+- background watcher: the "mm" process that runs the refresh and the
+  starter
 - bridge directory: a directory on the host, mounted read-write into
   the container of one instance
 - store: the SQLite database on the host that keeps the model
@@ -86,13 +86,13 @@ hand. An instance can hold several sessions. At most one of them is the
 foreground session.
 
 Reason: several parts of the code change sessions. Examples are the
-refresh, the ticket watcher and the picker. If each held its own
-copy of a rule, the copies would start to differ. The model keeps each
-rule in one place. The model is kept apart from its presentation. So
-the look of the picker can change without a change of a rule. A model
-without I/O is tested with plain values. minime exists to take work
-off the user. An object that the user must create, track and remove by
-hand adds work instead.
+refresh, the starter and the picker. If each held its own copy of a
+rule, the copies would start to differ. The model keeps each rule in one
+place. The model is kept apart from its presentation. So the look of the
+picker can change without a change of a rule. A model without I/O is
+tested with plain values. minime exists to take work off the user. An
+object that the user must create, track and remove by hand adds work
+instead.
 
 This breaks the shape:
 
@@ -113,7 +113,7 @@ have these roles:
 - the adapter "store" for the database of the model
 - "writeback", a cache of the objects that one transaction changes
 - the adapter "bridge" for the bridge directories
-- the adapters "tmux", "fzf" and "jira" for programs and Jira
+- the adapters "tmux" and "fzf" for programs
 - the adapter "dirs" for the directories of the user
 - the adapter "notify" for changes of files
 - the adapter "process" for locks and other processes
@@ -123,9 +123,9 @@ have these roles:
 
 An application package declares the interfaces it needs. These
 interfaces are its ports. It imports only the model. Only "track" also
-imports "writeback". Only "watch" also imports "match". An adapter
-implements ports and imports at most the model. "writeback" imports only
-the model. "match" imports nothing of minime.
+imports "writeback". An adapter implements ports and imports at most the
+model. "writeback" imports only the model. "match" imports nothing of
+minime.
 
 The application layer runs no program, opens no file and reads no
 environment variable. It does not read the system clock. Neither does
@@ -172,9 +172,9 @@ if its instance has no session in the model. Reason: the model then knows
 no directory for it.
 
 A session can also enter the model as pending, before it has an
-instance. A watcher adds it, or a tracked session asks for it. Reason: both
-can find work before there is room for one more instance. The store keeps the
-work until then.
+instance. A tracked session asks for it. Reason: an agent can find work
+before there is room for one more instance. The store keeps the work until
+then.
 
 Background agents of Claude Code must be off in the container. Reason:
 the bridge log does not say whether a session runs in the window or in
@@ -190,9 +190,9 @@ This breaks the shape:
 
 ## Watchers
 
-A watcher starts no session. It can add a pending one. The logic of a
-watcher lives in the application layer. An adapter only gives access to
-the data source. The refresh is a watcher too.
+A watcher starts no session. The logic of a watcher lives in the
+application layer. An adapter only gives access to the data source. The
+refresh is a watcher.
 
 Only the starter and the user start a pending session. The starter keeps
 to a limit of live sessions. The limit never blocks the user. Only the
@@ -205,6 +205,20 @@ This breaks the shape:
 - a watcher that starts a session
 - the logic of a watcher inside an adapter
 - a limit that blocks a start by the user
+
+## No issue tracker
+
+minime knows no issue tracker. An agent reads the tracker with its own
+tools. It gives minime the tickets and the pending sessions through the
+bridge.
+
+Reason: each user has another tracker and other rules for new work. The
+agent gets such rules as instructions.
+
+This breaks the shape:
+
+- a client of an issue tracker in "mm"
+- a rule in the config that depends on a tracker
 
 ## The bridge
 
@@ -334,10 +348,6 @@ bridge directory. The next refresh must work whether the commit or the
 action is lost. Reason: a commit that waits for the disk makes every
 change slower. A lost change costs the user little.
 
-The store also keeps the time of the last successful sync of a watcher.
-This time is not a part of the model. Reason: no rule about sessions or
-tickets needs it.
-
 This breaks the shape:
 
 - a second database or a second lock for a part of the model
@@ -366,7 +376,7 @@ This breaks the shape:
 
 - a window opened outside the change that writes its session
 - a locked change that trusts an earlier load without a check
-- a Jira call or a show of a window inside a locked change
+- a network call or a show of a window inside a locked change
 
 ## The picker
 
@@ -415,11 +425,11 @@ followed by the old behavior is such a fallback too.
 
 ## Text from outside
 
-Text from Claude Code, Jira, the window of an instance and the names
-of directories is untrusted. It can hold line breaks, control characters and escape
-sequences. The picker cleans such text at one place. It does so just
-before the text goes to the terminal. The model and the store do not
-clean text.
+Text from Claude Code, agents, the window of an instance and the names
+of directories is untrusted. It can hold line breaks, control characters
+and escape sequences. The picker cleans such text at one place. It does
+so just before the text goes to the terminal. The model and the store do
+not clean text.
 
 Reason: a row of fzf is one line with hidden fields. Outside text
 could break a row or change the terminal. One place for the cleaning

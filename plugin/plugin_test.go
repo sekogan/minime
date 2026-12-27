@@ -155,7 +155,6 @@ func TestEachSkillRunsItsCommand(t *testing.T) {
 		text := string(content)
 		require.True(t, strings.HasPrefix(text, "---\nname: "+name+"\n"), name)
 		require.Contains(t, text, command, name)
-		require.NotContains(t, text, "Jira", name)
 	}
 }
 

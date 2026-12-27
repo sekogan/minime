@@ -12,7 +12,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sekogan/minime/internal/match"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/plugin"
@@ -51,32 +50,27 @@ const defaultTmuxServer = "minime"
 
 // The keys of the config file that the errors name.
 const (
-	jiraURLKey            = "jira.url"
-	jiraUserKey           = "jira.user"
-	jiraTokenPathKey      = "jira.token-path"
 	tmuxServerKey         = "tmux.server"
 	backgroundWatcherKey  = "background-watcher"
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
 	allowedDirectoriesKey = "allowed-directories"
 	maxLiveSessionsKey    = "max-live-sessions"
-	jiraRulesKey          = "watchers.jira.rules"
 )
 
 var (
 	errUnsetVariable     = errors.New("required environment variable is unset")
 	errRelativeBaseDir   = errors.New("the base directory is not an absolute path")
 	errRelativeHome      = errors.New("the home directory is not an absolute path")
-	errRelativeTokenPath = errors.New("the path is not absolute")
 	errEmptyConfig       = errors.New("the config file is empty")
 	errMultipleDocuments = errors.New("the config file holds more than one YAML document")
 	errMissingConfigKey  = errors.New("required key of the config file is missing")
 	errBadLimit          = errors.New("the limit is not positive")
+	errBadDirectory      = errors.New(`the directory starts with neither "/" nor "~/"`)
 )
 
 // config holds the checked settings of the config file.
 type config struct {
-	jira                  jiraConfig
 	tmuxServer            tmux.ServerName
 	isBackgroundWatcherOn bool
 	projectMasks          []picker.ProjectMask
@@ -87,8 +81,6 @@ type config struct {
 	allowedDirs []string
 	// maxLiveSessions limits only the automatic starts. It is positive.
 	maxLiveSessions int
-	// ticketMatcher is nil if the Jira watcher is off.
-	ticketMatcher *match.Matcher
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time
 }
@@ -96,7 +88,6 @@ type config struct {
 // configDocument is the content of the config file. Its format is YAML.
 // Every key is listed here. An unknown key is an error.
 type configDocument struct {
-	Jira jiraConfig `yaml:"jira"`
 	Tmux tmuxConfig `yaml:"tmux"`
 	// BackgroundWatcher is nil if the key has no value. It points to true if
 	// the key is absent.
@@ -108,15 +99,7 @@ type configDocument struct {
 	// a plain "~" as such an entry.
 	AllowedDirectories []*string `yaml:"allowed-directories"`
 	// MaxLiveSessions is nil if the key is absent or null.
-	MaxLiveSessions *int           `yaml:"max-live-sessions"`
-	Watchers        watchersConfig `yaml:"watchers"`
-}
-
-// jiraConfig holds the access to Jira. Every key is required.
-type jiraConfig struct {
-	URL       string `yaml:"url"`
-	User      string `yaml:"user"`
-	TokenPath string `yaml:"token-path"`
+	MaxLiveSessions *int `yaml:"max-live-sessions"`
 }
 
 type tmuxConfig struct {
@@ -243,25 +226,6 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if !errors.Is(err, io.EOF) {
 		return config{}, errMultipleDocuments
 	}
-	for _, required := range []struct {
-		key, value string
-	}{
-		{key: jiraURLKey, value: document.Jira.URL},
-		{key: jiraUserKey, value: document.Jira.User},
-		{key: jiraTokenPathKey, value: document.Jira.TokenPath},
-	} {
-		if required.value == "" {
-			return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, required.key)
-		}
-	}
-	jira := document.Jira
-	jira.TokenPath, err = expandHome(lookupEnv, jira.TokenPath)
-	if err != nil {
-		return config{}, fmt.Errorf("%s: %w", jiraTokenPathKey, err)
-	}
-	if !filepath.IsAbs(jira.TokenPath) {
-		return config{}, fmt.Errorf("%s: %w: %q", jiraTokenPathKey, errRelativeTokenPath, jira.TokenPath)
-	}
 	if document.Tmux.Server == nil {
 		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, tmuxServerKey)
 	}
@@ -288,19 +252,13 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	ticketMatcher, err := parseWatchers(lookupEnv, document.Watchers)
-	if err != nil {
-		return config{}, err
-	}
 	return config{
-		jira:                  jira,
 		tmuxServer:            tmuxServer,
 		isBackgroundWatcherOn: *document.BackgroundWatcher,
 		projectMasks:          masks,
 		sessionCommands:       commands,
 		allowedDirs:           allowedDirs,
 		maxLiveSessions:       maxLiveSessions,
-		ticketMatcher:         ticketMatcher,
 	}, nil
 }
 

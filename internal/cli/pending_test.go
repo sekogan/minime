@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -82,8 +83,8 @@ func newPendingFixture(t *testing.T, count int) pendingFixture {
 	f.tracker = track.New(modelStore, f.bridges, f.windows, newSessionRequests(nil), discardingSink{})
 	ticket := model.Ticket{ID: pendingTicketID, Title: "Fix timeout"}
 	require.NoError(t, modelStore.AddTicket(ctx, ticket))
-	for range count {
-		session, err := launch.NewPendingSession(ticket, "/work", "do it", time.Now())
+	for i := range count {
+		session, err := model.NewPendingSession(launch.SessionIDFromKey(strconv.Itoa(i)), "/work", ticket.ID, ticket.Title, "do it", "", time.Now())
 		require.NoError(t, err)
 		require.NoError(t, modelStore.AddSession(ctx, session))
 		stored, err := modelStore.SessionByID(ctx, session.ID)

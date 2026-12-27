@@ -14,7 +14,6 @@ import (
 	"github.com/sekogan/minime/internal/dirs"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/launch"
-	"github.com/sekogan/minime/internal/match"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/store"
@@ -47,14 +46,13 @@ var (
 )
 
 // pickerSettings are the settings of the picker, of the start of an
-// instance and of the watchers. The plugin directory of the launch config
-// is empty. pluginVersionsDir holds one plugin directory per version.
+// instance and of the background watcher. The plugin directory of the launch
+// config is empty. pluginVersionsDir holds one plugin directory per version.
 type pickerSettings struct {
 	dataDir               string
 	homeDir               string
 	pluginVersionsDir     string
 	launch                launch.Config
-	jira                  jiraConfig
 	tmuxServer            tmux.ServerName
 	isBackgroundWatcherOn bool
 	configModTime         time.Time
@@ -62,8 +60,6 @@ type pickerSettings struct {
 	sessionCommands       []picker.SessionCommand
 	allowedDirs           []string
 	maxLiveSessions       int
-	// ticketMatcher is nil if the Jira watcher is off.
-	ticketMatcher *match.Matcher
 }
 
 // readPickerSettings also checks the project masks and the session
@@ -91,7 +87,6 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 			InstanceCommand: []string{instanceProgram, instanceArgument},
 			BinaryPath:      programPath,
 		},
-		jira:                  settings.jira,
 		tmuxServer:            settings.tmuxServer,
 		isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
 		configModTime:         settings.modTime,
@@ -99,7 +94,6 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		sessionCommands:       settings.sessionCommands,
 		allowedDirs:           settings.allowedDirs,
 		maxLiveSessions:       settings.maxLiveSessions,
-		ticketMatcher:         settings.ticketMatcher,
 	}, nil
 }
 

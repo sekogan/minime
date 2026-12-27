@@ -213,9 +213,9 @@ func TestPreviewOfAWaitingOrStoppedSessionSaysWhoAddedItAndWhen(t *testing.T) {
 func TestPreviewOfASessionWithoutACreatorHasNoLineAboutOne(t *testing.T) {
 	t.Parallel()
 	for _, state := range []model.SessionState{model.StatePending, model.StateStopped} {
-		byWatcher := session("by watcher", model.NoTicket, state, time.Minute, false)
-		byWatcher.CreatedAt = testNow.Add(-time.Hour)
-		f := newFixture(t, nil, []model.Session{byWatcher})
-		require.NotContains(t, strings.Join(previewOf(t, f, sessionRowID(byWatcher.ID), testWidth), "\n"), "Added")
+		withoutCreator := session("without creator", model.NoTicket, state, time.Minute, false)
+		withoutCreator.CreatedAt = testNow.Add(-time.Hour)
+		f := newFixture(t, nil, []model.Session{withoutCreator})
+		require.NotContains(t, strings.Join(previewOf(t, f, sessionRowID(withoutCreator.ID), testWidth), "\n"), "Added")
 	}
 }

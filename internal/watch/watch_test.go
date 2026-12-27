@@ -23,15 +23,14 @@ func pendingSession(id model.SessionID, ticketID model.TicketID, minute int) mod
 }
 
 type fakeWatcher struct {
-	name  string
 	err   error
 	calls *[]string
 }
 
-func (w fakeWatcher) Name() string { return w.name }
+func (fakeWatcher) Name() string { return "refresh" }
 
 func (w fakeWatcher) Watch(context.Context, time.Time) error {
-	*w.calls = append(*w.calls, w.name)
+	*w.calls = append(*w.calls, "refresh")
 	return w.err
 }
 
@@ -71,36 +70,21 @@ func newFakeStarter(calls *[]string, maxLive int) (*Starter, *fakeLauncher) {
 	return NewStarter(sessions, launcher), launcher
 }
 
-func TestRunCallsTheRefresherThenTheWatchersThenTheStarter(t *testing.T) {
+func TestRunCallsTheRefresherThenTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	watchers := []Watcher{fakeWatcher{name: "one", calls: &calls}, fakeWatcher{name: "two", calls: &calls}}
-	err := Run(context.Background(), fakeWatcher{name: "refresh", calls: &calls}, watchers, starter, time.Now)
-	require.NoError(t, err)
-	require.Equal(t, []string{"refresh", "one", "two", "start urgent", "start old", "start young"}, calls)
+	require.NoError(t, Run(context.Background(), fakeWatcher{calls: &calls}, starter, time.Now))
+	require.Equal(t, []string{"refresh", "start urgent", "start old", "start young"}, calls)
 }
 
-func TestFailedWatcherStopsNeitherTheOthersNorTheStarter(t *testing.T) {
-	t.Parallel()
-	var calls []string
-	starter, launcher := newFakeStarter(&calls, 1)
-	watchers := []Watcher{fakeWatcher{name: "one", err: errInjected, calls: &calls}, fakeWatcher{name: "two", calls: &calls}}
-	err := Run(context.Background(), fakeWatcher{name: "refresh", calls: &calls}, watchers, starter, time.Now)
-	require.ErrorIs(t, err, errInjected)
-	require.ErrorContains(t, err, "one")
-	require.Contains(t, calls, "two")
-	require.Len(t, launcher.started, 1)
-}
-
-func TestFailedRefresherStopsOnlyTheStarter(t *testing.T) {
+func TestFailedRefresherStopsTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	watchers := []Watcher{fakeWatcher{name: "one", calls: &calls}}
-	err := Run(context.Background(), fakeWatcher{name: "refresh", err: errInjected, calls: &calls}, watchers, starter, time.Now)
+	err := Run(context.Background(), fakeWatcher{err: errInjected, calls: &calls}, starter, time.Now)
 	require.ErrorIs(t, err, errInjected)
-	require.Equal(t, []string{"refresh", "one"}, calls)
+	require.Equal(t, []string{"refresh"}, calls)
 }
 
 func TestStarterStopsAtTheLimitWithoutAnError(t *testing.T) {

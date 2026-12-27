@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -111,7 +110,7 @@ func runWatcherLoop(ctx context.Context, args []string) (err error) {
 	l := &loop{programPath: programPath, serverName: settings.tmuxServer, configPath: configPath, changes: changes, end: cancel}
 	defer func() { err = errors.Join(err, l.close()) }()
 	watch.Loop(ctx, changes.Changes(), time.After, func(ctx context.Context, isFull bool) {
-		err := l.pass(ctx, isFull)
+		err := l.pass(ctx)
 		if ctx.Err() == nil {
 			log.reportPass(err, isFull)
 		}
@@ -147,11 +146,11 @@ type loop struct {
 
 	// store is nil while the config or the database cannot be used.
 	store      *store.Store
-	watchers   watcherSet
+	work       backgroundWork
 	configInfo os.FileInfo
 }
 
-func (l *loop) pass(ctx context.Context, isFull bool) error {
+func (l *loop) pass(ctx context.Context) error {
 	isReplaced, programErr := process.IsReplaced(l.programPath)
 	if isReplaced {
 		return errors.Join(l.close(), process.Restart(l.programPath))
@@ -163,7 +162,7 @@ func (l *loop) pass(ctx context.Context, isFull bool) error {
 	rescanErr := l.changes.Rescan()
 	err := errors.Join(programErr, l.reopen(ctx))
 	if err == nil && l.store != nil {
-		err = l.watchers.run(ctx, isFull)
+		err = l.work.run(ctx)
 	}
 	return errors.Join(rescanErr, err)
 }
@@ -202,11 +201,11 @@ func (l *loop) reopen(ctx context.Context) error {
 		return err
 	}
 	server := tmux.New(settings.tmuxServer)
-	watchers, err := newWatcherSet(modelStore, settings, server, http.DefaultTransport)
+	work, err := newBackgroundWork(modelStore, settings, server)
 	if err != nil {
 		return errors.Join(err, modelStore.Close())
 	}
-	l.store, l.watchers, l.configInfo = modelStore, watchers, configInfo
+	l.store, l.work, l.configInfo = modelStore, work, configInfo
 	return nil
 }
 

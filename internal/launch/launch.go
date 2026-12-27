@@ -217,12 +217,6 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 	return instanceID, nil
 }
 
-// NewPendingSession returns a pending session for a new ticket. A ticket
-// without an ID gives a free session. The prompt can be empty.
-func NewPendingSession(ticket model.Ticket, workDir, prompt string, now time.Time) (model.Session, error) {
-	return model.NewPendingSession(newSessionID(), workDir, ticket.ID, newSessionName(ticket, nil), prompt, "", now)
-}
-
 // NewRequestedSession returns the pending session that an agent asks for.
 // Its ID is the one that SessionIDFromKey returns for the key. workDir
 // replaces the directory of the request. The name is one that none of the

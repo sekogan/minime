@@ -11,16 +11,14 @@ import (
 )
 
 // The modes of the config file and of its directory. Only the user can
-// read them. The file names the account of the user and the path of the
-// token.
+// read them. The prompts and the paths of the user are private.
 const (
 	configDirPerm  os.FileMode = 0o700
 	configFilePerm os.FileMode = 0o600
 )
 
-// exampleConfig is the config file that "mm config init" writes. Its
-// "jira" keys are commented out. So "mm" fails until the user fills
-// them in.
+// exampleConfig is the config file that "mm config init" writes. "mm" works
+// with it as it is.
 //
 //go:embed config.example.yaml
 var exampleConfig []byte
@@ -52,6 +50,6 @@ func initConfig(lookupEnv func(string) (string, bool), stdout io.Writer) error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("write the config file %s: %w", path, err), os.Remove(path))
 	}
-	_, err = fmt.Fprintf(stdout, "Wrote %s. Fill in the jira keys.\n", path)
+	_, err = fmt.Fprintf(stdout, "Wrote %s.\n", path)
 	return err
 }
