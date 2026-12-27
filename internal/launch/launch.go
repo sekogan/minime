@@ -91,8 +91,9 @@ type Bridges interface {
 // Windows opens the tmux windows of instances.
 type Windows interface {
 	// OpenWindow opens a tagged window that runs the command of the
-	// window. The window stays open if the command fails. An open window
-	// of the same instance is an error.
+	// window. The window stays open if the command fails. If such a window
+	// of the same instance is still open, the command runs in it. A window of
+	// the same instance whose command still runs is an error.
 	OpenWindow(ctx context.Context, window Window) error
 }
 
@@ -239,8 +240,9 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 // no start, the error wraps model.ErrSessionLimit.
 //
 // After an error a window can stay open without a session in the model. Such a
-// window counts for no limit. A later StartPending fails while that window is
-// open.
+// window counts for no limit. A later StartPending fails while the program in
+// that window runs. After the program failed, a later StartPending uses the
+// window again.
 func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, limits *model.StartLimits, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	var limitErr error

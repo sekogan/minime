@@ -112,7 +112,7 @@ var (
 	errBadProgram   = errors.New("bad program path")
 	errNoServer     = errors.New("no tmux server")
 	errSharedTag    = errors.New("several panes carry the tag")
-	errTagInUse     = errors.New("a pane carries the tag already")
+	errTagInUse     = errors.New("a running pane carries the tag already")
 	errBadOutput    = errors.New("unexpected output of tmux")
 	errNotDirectory = errors.New("work directory is not a directory")
 	errNoPane       = errors.New("no pane carries the tag")
@@ -198,10 +198,13 @@ type Pane struct {
 }
 
 // OpenWindow opens a window for the instance in the tmux session of its
-// ticket. A work directory that is missing is an error. So is a pane that
-// carries the tag already, also when it is dead. The window stays open as
-// a dead pane if its command fails. tmux then scrolls the top row of the
+// ticket. A work directory that is missing is an error. The window stays open
+// as a dead pane if its command fails. tmux then scrolls the top row of the
 // pane out of view.
+//
+// If a dead pane carries the tag already, the command runs in that pane. Its
+// window stays where it is and keeps its recorded ticket. A pane with the tag
+// whose command still runs is an error.
 func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	err := checkName(window.InstanceID, errBadInstance)
 	if err != nil {
@@ -220,14 +223,19 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 	if !info.IsDir() {
 		return fmt.Errorf("%w: %s", errNotDirectory, window.WorkDir)
 	}
-	_, found, err := s.FindPane(ctx, window.InstanceID)
+	pane, found, err := s.FindPane(ctx, window.InstanceID)
 	if err != nil {
 		return err
 	}
-	if found {
+	if found && !pane.IsDead {
 		return fmt.Errorf("%w %q", errTagInUse, window.InstanceID)
 	}
 	workDir := strings.ReplaceAll(window.WorkDir, formatMarker, formatMarker+formatMarker)
+	if found {
+		respawnPane := []string{"respawn-pane", "-t", pane.ID, "-c", workDir, "--"}
+		_, err = s.run(ctx, append(respawnPane, window.Command...)...)
+		return err
+	}
 	sessionName, hasSession, err := s.targetSession(ctx, window.TicketID)
 	if err != nil {
 		return err
@@ -290,6 +298,16 @@ func (s *Server) FindPane(ctx context.Context, instanceID model.InstanceID) (Pan
 		TicketID:    decodeTicketID(fields[4]),
 		SessionName: fields[5],
 	}, true, nil
+}
+
+// HasDeadPane reports whether the window of the instance is still open after
+// its command failed.
+func (s *Server) HasDeadPane(ctx context.Context, instanceID model.InstanceID) (bool, error) {
+	pane, found, err := s.FindPane(ctx, instanceID)
+	if err != nil {
+		return false, err
+	}
+	return found && pane.IsDead, nil
 }
 
 // LiveInstances returns the recorded ticket of each instance whose tagged

@@ -451,26 +451,114 @@ func TestCommandThatFailsAtOnceLeavesADeadPane(t *testing.T) {
 	require.Empty(t, live)
 }
 
-func TestOpenWindowRejectsATagThatAPaneCarries(t *testing.T) {
+func (s testServer) waitForDeadPane(instanceID model.InstanceID) {
+	s.t.Helper()
+	require.Eventually(s.t, func() bool {
+		isDead, err := s.HasDeadPane(testContext(s.t), instanceID)
+		require.NoError(s.t, err)
+		return isDead
+	}, waitTimeout, waitInterval)
+}
+
+func TestOpenWindowStartsAgainInTheDeadPane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, "sh", "-c", "exit 3")
+	server.waitForDeadPane(testInstance)
+	dead := server.pane(testInstance)
+	options := server.tmux("show-options", "-w", "-t", dead.ID) + server.tmux("show-options", "-p", "-t", dead.ID)
+
+	workDir := filepath.Join(t.TempDir(), "a#b ##c #{session_name} #S;")
+	require.NoError(t, os.Mkdir(workDir, 0o700))
+	command := []string{"sh", "-c", "sleep 300; :", "sh", "#{session_name}", "a;"}
+	require.NoError(t, server.OpenWindow(testContext(t), Window{InstanceID: testInstance, TicketID: testTicket, WorkDir: workDir, Command: command}))
+
+	want := dead
+	want.IsDead = false
+	require.Equal(t, want, server.pane(testInstance))
+	require.Equal(t, 1, server.windowCount(testSessionName))
+	require.Equal(t, options, server.tmux("show-options", "-w", "-t", dead.ID)+server.tmux("show-options", "-p", "-t", dead.ID))
+	pid := server.tmux("display-message", "-p", "-t", dead.ID, "#{pane_pid}")
+	currentDir, err := os.Readlink(filepath.Join("/proc", pid, "cwd"))
+	require.NoError(t, err)
+	wantedDir, err := filepath.EvalSymlinks(workDir)
+	require.NoError(t, err)
+	require.Equal(t, wantedDir, currentDir)
+	require.Eventually(t, func() bool {
+		commandLine, err := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
+		return err == nil && string(commandLine) == strings.Join(command, "\x00")+"\x00"
+	}, waitTimeout, waitInterval)
+}
+
+func TestSecondFailureLeavesTheDeadPaneToo(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	reportPath := filepath.Join(t.TempDir(), "report")
+	for count := range 3 {
+		server.open(testInstance, model.NoTicket, "sh", "-c", `echo started >>"$0"; exit 3`, reportPath)
+		waitForReportLines(t, reportPath, count+1)
+		server.waitForDeadPane(testInstance)
+	}
+	require.Equal(t, 1, server.windowCount(freeSessionName))
+}
+
+func TestOpenWindowRejectsATagThatALivePaneCarries(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, model.NoTicket, longCommand...)
+	pid := server.tmux("display-message", "-p", "-t", server.pane(testInstance).ID, "#{pane_pid}")
+	err := server.OpenWindow(testContext(t), Window{
+		InstanceID: testInstance,
+		TicketID:   testTicket,
+		WorkDir:    t.TempDir(),
+		Command:    longCommand,
+	})
+	require.ErrorIs(t, err, errTagInUse)
+	pane := server.pane(testInstance)
+	require.Equal(t, freeSessionName, pane.SessionName, "no second window")
+	require.Equal(t, pid, server.tmux("display-message", "-p", "-t", pane.ID, "#{pane_pid}"), "the program still runs")
+}
+
+func TestOnlyAFailedProgramLeavesADeadPane(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	for instanceID, test := range map[model.InstanceID]struct {
+		script   string
+		wantDead bool
+	}{
+		"good":   {"exit 0", false},
+		"failed": {"exit 3", true},
+		"killed": {"kill -9 $$", true},
+	} {
+		server.open(instanceID, model.NoTicket, "sh", "-c", test.script)
+		require.Eventually(t, func() bool {
+			live, err := server.LiveInstances(testContext(t))
+			require.NoError(t, err)
+			_, isLive := live[instanceID]
+			return !isLive
+		}, waitTimeout, waitInterval, instanceID)
+		isDead, err := server.HasDeadPane(testContext(t), instanceID)
+		require.NoError(t, err)
+		require.Equal(t, test.wantDead, isDead, instanceID)
+	}
+	server.open(testInstance, model.NoTicket, longCommand...)
+	isDead, err := server.HasDeadPane(testContext(t), testInstance)
+	require.NoError(t, err)
+	require.False(t, isDead, "the program runs")
+}
+
+func TestTerminalStaysOnTheWindowThatStartsAgain(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
 	server.open(testInstance, model.NoTicket, "sh", "-c", "exit 3")
-	server.open(otherInstance, model.NoTicket, longCommand...)
-	names := map[model.InstanceID]string{testInstance: freeSessionName, otherInstance: "mm-free-2"}
-	require.Eventually(t, func() bool {
-		return server.pane(testInstance).IsDead
-	}, waitTimeout, waitInterval)
+	server.waitForDeadPane(testInstance)
+	pane := server.pane(testInstance)
+	terminal := attachClient(t, server, freeSessionName)
+	require.Equal(t, pane.ID, server.shownPane(terminal))
 
-	for _, instanceID := range []model.InstanceID{testInstance, otherInstance} {
-		err := server.OpenWindow(testContext(t), Window{
-			InstanceID: instanceID,
-			TicketID:   testTicket,
-			WorkDir:    t.TempDir(),
-			Command:    longCommand,
-		})
-		require.ErrorIs(t, err, errTagInUse, instanceID)
-		require.Equal(t, names[instanceID], server.pane(instanceID).SessionName, "no second window")
-	}
+	server.open(testInstance, model.NoTicket, longCommand...)
+	require.Equal(t, pane.ID, server.shownPane(terminal))
+	require.True(t, isVisible(t, server, testInstance))
 }
 
 func TestCommandThatEndsWellClosesItsWindow(t *testing.T) {
