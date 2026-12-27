@@ -50,6 +50,9 @@ type Store interface {
 
 	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)
 	UpdateRequestRefusals(ctx context.Context, refusals model.RequestRefusals) error
+	// StartFailures returns the failed starts in a row.
+	StartFailures(ctx context.Context) (model.StartFailures, error)
+	UpdateStartFailures(ctx context.Context, failures model.StartFailures) error
 }
 
 // Logs reads the bridge logs of the instances.
@@ -73,6 +76,9 @@ type Panes interface {
 	// moved by MoveToTicket. It is NoTicket for a free session. A move by
 	// the user does not change it.
 	LiveInstances(ctx context.Context) (map[model.InstanceID]model.TicketID, error)
+	// HasDeadPane reports whether the window of the instance is still open
+	// after its program failed.
+	HasDeadPane(ctx context.Context, instanceID model.InstanceID) (bool, error)
 	// IsVisible reports whether an attached client shows the window of
 	// the instance now.
 	IsVisible(ctx context.Context, instanceID model.InstanceID) (bool, error)
@@ -108,6 +114,12 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSin
 // a live pane. It adds a pending session for each valid request of a
 // session within the limits of the pending sessions. It counts the requests
 // over a limit in the store.
+//
+// The start of a pending session failed if its first instance has no live pane
+// and never wrote a line to its log. The session is then pending again. Refresh
+// counts the failure if the window still shows it. The first state in the log
+// of any instance clears the count. An unreadable log is no failed start, and
+// neither is a missing bridge directory.
 //
 // Refresh skips a line that is not a valid event and an event that the
 // model rejects. It reports each of them once to the error sink, after the
@@ -149,7 +161,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		err = t.stopInstancesWithoutPane(ctx, work, live, now)
+		err = t.stopInstancesWithoutPane(ctx, work, bridges, live, now)
 		if err != nil {
 			return err
 		}
@@ -254,6 +266,12 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 		if err != nil {
 			return nil, nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
+		if instance.LogOffset == 0 && model.HasReported(events) {
+			err = work.clearStartFailures(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
 		badLines = slices.Concat(badLines, undecoded, rejected)
 	}
 	return unreadable, badLines, nil
@@ -296,15 +314,43 @@ func (t *Tracker) applyEvents(ctx context.Context, work *unitOfWork, instanceID 
 }
 
 // stopInstancesWithoutPane does not report a log that it cannot read.
-// applyLogs must run first and report it.
-func (t *Tracker) stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, live map[model.InstanceID]model.TicketID, now time.Time) error {
+// applyLogs must run first and report it. The pane scan must be older than the
+// read of the log here. Otherwise a program could write its first line and end
+// in between.
+func (t *Tracker) stopInstancesWithoutPane(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID, now time.Time) error {
 	hasNoPane := func(instance model.Instance) bool {
 		_, ok := live[instance.ID]
 		return !ok
 	}
-	for _, instance := range work.instances.Select(hasNoPane) {
-		events, _, _, _ := t.logs.Events(instance.ID, 0)
-		err := work.apply(ctx, model.StopInstance(instance, work.sessionsByInstance(instance.ID), events, now))
+	for _, instance := range work.sortedInstances(hasNoPane) {
+		sessions := work.sessionsByInstance(instance.ID)
+		events, _, next, err := t.logs.Events(instance.ID, 0)
+		isLogEmpty := next == 0 && (err == nil || errors.Is(err, fs.ErrNotExist) && slices.Contains(bridges, instance.ID))
+		if instance.IsPendingStart && instance.LogOffset == 0 && isLogEmpty {
+			err = t.failStart(ctx, work, instance, sessions, now)
+		} else {
+			err = work.apply(ctx, model.StopInstance(instance, sessions, events, now))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// failStart counts no failure if the window is gone. The user may have closed
+// it.
+func (t *Tracker) failStart(ctx context.Context, work *unitOfWork, instance model.Instance, sessions []model.Session, now time.Time) error {
+	err := work.apply(ctx, model.FailStart(instance, sessions, now))
+	if err != nil {
+		return err
+	}
+	hasDeadPane, err := t.panes.HasDeadPane(ctx, instance.ID)
+	if err != nil || !hasDeadPane {
+		return err
+	}
+	for _, session := range sessions {
+		err = work.addStartFailure(ctx, session.ID, now)
 		if err != nil {
 			return err
 		}

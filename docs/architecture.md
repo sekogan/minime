@@ -192,11 +192,20 @@ The limit of instances counts each one until its window has no live pane. It
 does not count live sessions. Reason: a container can report a false end of its
 session. It cannot hide its window.
 
+A start of a pending session fails if its program ends before the log has a
+line. The session then waits again. The starter pauses after several failed
+starts in a row. The pause does not block the user. Reason: a fault of the host
+must not use up the waiting sessions.
+
+A session with a line in its log never waits again. Reason: it may have done
+work. A second run could repeat that work.
+
 This breaks the shape:
 
 - another part that starts a session without the user
 - a limit that blocks a start by the user
 - a count of running instances that a line of the bridge log can change
+- a session that waits again after its log had a line
 
 ## No issue tracker
 

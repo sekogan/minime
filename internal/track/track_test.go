@@ -101,13 +101,14 @@ func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {
 type fakePanes struct {
 	ticketOf map[model.InstanceID]model.TicketID
 	visible  map[model.InstanceID]bool
+	dead     map[model.InstanceID]bool
 	calls    []string
 	moveErr  error
 	scanErr  error
 }
 
 func newFakePanes(live ...model.InstanceID) *fakePanes {
-	panes := &fakePanes{ticketOf: map[model.InstanceID]model.TicketID{}, visible: map[model.InstanceID]bool{}}
+	panes := &fakePanes{ticketOf: map[model.InstanceID]model.TicketID{}, visible: map[model.InstanceID]bool{}, dead: map[model.InstanceID]bool{}}
 	for _, instanceID := range live {
 		panes.ticketOf[instanceID] = model.NoTicket
 	}
@@ -120,6 +121,11 @@ func (p *fakePanes) LiveInstances(context.Context) (map[model.InstanceID]model.T
 		return nil, p.scanErr
 	}
 	return maps.Clone(p.ticketOf), nil
+}
+
+func (p *fakePanes) HasDeadPane(_ context.Context, instanceID model.InstanceID) (bool, error) {
+	p.calls = append(p.calls, "has-dead-pane "+string(instanceID))
+	return p.dead[instanceID], nil
 }
 
 func (p *fakePanes) IsVisible(_ context.Context, instanceID model.InstanceID) (bool, error) {

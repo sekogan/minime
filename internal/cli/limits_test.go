@@ -42,9 +42,19 @@ func (f pendingFixture) liveSessions(t *testing.T) []model.Session {
 // appendEnd writes an "end" line as an agent can do it by hand.
 func (f pendingFixture) appendEnd(t *testing.T, session model.Session, now time.Time) {
 	t.Helper()
+	f.appendLine(t, session, now, `"event":"end"`)
+}
+
+func (f pendingFixture) appendStart(t *testing.T, session model.Session, now time.Time) {
+	t.Helper()
+	f.appendLine(t, session, now, `"event":"start","state":"ready","in-turn":false,"source":"startup"`)
+}
+
+func (f pendingFixture) appendLine(t *testing.T, session model.Session, now time.Time, fields string) {
+	t.Helper()
 	log, err := os.OpenFile(filepath.Join(f.bridgesDir, string(session.InstanceID), bridge.LogFileName), os.O_WRONLY|os.O_APPEND, 0)
 	require.NoError(t, err)
-	_, err = fmt.Fprintf(log, `{"time":%q,"session":%q,"event":"end"}`+"\n", now.Format(time.RFC3339Nano), session.ID)
+	_, err = fmt.Fprintf(log, `{"time":%q,"session":%q,%s}`+"\n", now.Format(time.RFC3339Nano), session.ID, fields)
 	require.NoError(t, err)
 	require.NoError(t, log.Close())
 }
@@ -73,9 +83,13 @@ func TestForgedEndOfASessionFreesNoPlace(t *testing.T) {
 	require.Equal(t, maxInstances+1, f.windows.opened, "a closed window frees its place")
 }
 
-// closeWindows closes each window as the end of its program does.
+// closeWindows closes each window as the good end of a program that started
+// does.
 func (f pendingFixture) closeWindows(t *testing.T, now time.Time) {
 	t.Helper()
+	for _, session := range f.liveSessions(t) {
+		f.appendStart(t, session, now)
+	}
 	clear(f.windows.live)
 	require.NoError(t, f.tracker.Refresh(context.Background(), now))
 }

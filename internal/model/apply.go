@@ -188,6 +188,26 @@ func StopInstance(instance Instance, sessions []Session, events []SessionEvent, 
 	return changes
 }
 
+// FailStart returns the changes when the first instance of a pending session
+// is gone and its program never started. The session waits again and keeps its
+// data. sessions must hold all sessions of the instance.
+func FailStart(instance Instance, sessions []Session, now time.Time) SessionChanges {
+	changes := SessionChanges{RemovedInstanceID: instance.ID}
+	for _, session := range sessions {
+		session.InstanceID = ""
+		session.StartFailedAt = now
+		session.setState(StatePending, now)
+		changes.Sessions = append(changes.Sessions, session)
+	}
+	return changes
+}
+
+// HasReported reports whether an event has a state. Claude Code then runs in
+// the instance.
+func HasReported(events []SessionEvent) bool {
+	return slices.ContainsFunc(events, func(event SessionEvent) bool { return event.header().State != "" })
+}
+
 func isInTurn(session Session, events []SessionEvent) bool {
 	for _, event := range slices.Backward(events) {
 		header := event.header()

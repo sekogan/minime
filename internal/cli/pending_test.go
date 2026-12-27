@@ -29,6 +29,7 @@ var errNoWindow = errors.New("no window")
 type fakeWindows struct {
 	mutex     sync.Mutex
 	live      map[model.InstanceID]model.TicketID
+	dead      map[model.InstanceID]bool
 	opened    int
 	err       error
 	afterOpen func()
@@ -40,6 +41,7 @@ func (w *fakeWindows) OpenWindow(_ context.Context, window launch.Window) error 
 	}
 	w.mutex.Lock()
 	w.live[window.InstanceID] = window.TicketID
+	delete(w.dead, window.InstanceID)
 	w.opened++
 	w.mutex.Unlock()
 	if w.afterOpen != nil {
@@ -50,6 +52,10 @@ func (w *fakeWindows) OpenWindow(_ context.Context, window launch.Window) error 
 
 func (w *fakeWindows) LiveInstances(context.Context) (map[model.InstanceID]model.TicketID, error) {
 	return w.live, nil
+}
+
+func (w *fakeWindows) HasDeadPane(_ context.Context, instanceID model.InstanceID) (bool, error) {
+	return w.dead[instanceID], nil
 }
 
 func (w *fakeWindows) IsVisible(context.Context, model.InstanceID) (bool, error) {
@@ -81,7 +87,7 @@ func newPendingFixture(t *testing.T, count int) pendingFixture {
 		store:      modelStore,
 		bridgesDir: bridgesDir,
 		bridges:    bridge.NewRoot(bridgesDir),
-		windows:    &fakeWindows{live: map[model.InstanceID]model.TicketID{}},
+		windows:    &fakeWindows{live: map[model.InstanceID]model.TicketID{}, dead: map[model.InstanceID]bool{}},
 	}
 	f.tracker = track.New(modelStore, f.bridges, f.windows, newSessionRequests(nil, defaultMaxPending), discardingSink{})
 	ticket := model.Ticket{ID: pendingTicketID, Title: "Fix timeout"}

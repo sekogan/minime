@@ -25,6 +25,7 @@ type fakeStore struct {
 	sessions  map[model.SessionID]model.Session
 	tails     map[model.SessionID][]model.TranscriptMessage
 	refusals  model.RequestRefusals
+	failures  model.StartFailures
 	updates   int
 	// pendingReads counts the calls of PendingByCreator. readSessionIDs holds
 	// the ID of each call of SessionByID.
@@ -140,6 +141,15 @@ func (s *fakeStore) RequestRefusals(context.Context) (model.RequestRefusals, err
 func (s *fakeStore) UpdateRequestRefusals(_ context.Context, refusals model.RequestRefusals) error {
 	s.refusals = refusals
 	return s.wrote("refusals", refusals.Count)
+}
+
+func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) {
+	return s.failures, nil
+}
+
+func (s *fakeStore) UpdateStartFailures(_ context.Context, failures model.StartFailures) error {
+	s.failures = failures
+	return s.wrote("failures", failures.Count)
 }
 
 func (s *fakeStore) TicketByID(_ context.Context, id model.TicketID) (model.Ticket, error) {

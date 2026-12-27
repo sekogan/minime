@@ -260,10 +260,18 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	f.store, err = store.Open(context.Background(), f.dataDir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.store.Close() })
-	f.launcher, err = newLauncher(f.store, pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(pluginDir), launch: f.config}, server)
-	require.NoError(t, err)
+	f.launcher = f.launcherOf(t, f.store, f.config.InstanceCommand)
 	f.tracker = newTracker(f.store, f.dataDir, nil, defaultMaxPending, server)
 	return f
+}
+
+func (f launchFixture) launcherOf(t *testing.T, modelStore *store.Store, command []string) *launch.Launcher {
+	t.Helper()
+	config := f.config
+	config.InstanceCommand = command
+	launcher, err := newLauncher(modelStore, pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(config.PluginDir), launch: config}, f.server)
+	require.NoError(t, err)
+	return launcher
 }
 
 func (f launchFixture) waitForRecord(t *testing.T, instanceID model.InstanceID) standInRecord {

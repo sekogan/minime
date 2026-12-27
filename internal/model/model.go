@@ -54,6 +54,7 @@ type LogOffset int64
 //   - ApplyEvent applies one event of its log.
 //   - ReturnLastSession gives the last session of its log back to it.
 //   - StopInstance ends it when its window is gone.
+//   - FailStart ends it when its program never started.
 type Instance struct {
 	ID InstanceID
 	// LogOffset is the offset up to which the bridge log is applied.
@@ -108,6 +109,7 @@ var LiveStates = []SessionState{StateWorking, StateWaiting, StateReady, StateAsk
 //   - ApplyEvent applies one event of the log of an instance.
 //   - ReturnLastSession gives a session back to its instance.
 //   - StopInstance stops it when the window of its instance is gone.
+//   - FailStart makes it pending again when its program never started.
 //
 // Only the store builds a session from single values. Tests may do so too.
 type Session struct {

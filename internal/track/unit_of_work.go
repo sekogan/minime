@@ -24,6 +24,10 @@ type unitOfWork struct {
 	transcriptTails map[model.SessionID][]model.TranscriptMessage
 	// refusals is nil until a request is refused.
 	refusals *model.RequestRefusals
+	// startFailures is nil until a start fails or an instance reports its first
+	// state.
+	startFailures       *model.StartFailures
+	hasNewStartFailures bool
 	// pendingTotal and pendingByCreator count the present pending sessions.
 	// Without areStoredPendingCounted they hold only the changes of this
 	// refresh. The store keeps the counts from before this refresh until flush.
@@ -162,6 +166,32 @@ func (w *unitOfWork) addRefusal(ctx context.Context, creatorID model.SessionID, 
 	return nil
 }
 
+func (w *unitOfWork) addStartFailure(ctx context.Context, sessionID model.SessionID, now time.Time) error {
+	return w.changeStartFailures(ctx, func(failures model.StartFailures) model.StartFailures {
+		return failures.Add(sessionID, now)
+	})
+}
+
+func (w *unitOfWork) clearStartFailures(ctx context.Context) error {
+	return w.changeStartFailures(ctx, func(model.StartFailures) model.StartFailures { return model.StartFailures{} })
+}
+
+func (w *unitOfWork) changeStartFailures(ctx context.Context, change func(model.StartFailures) model.StartFailures) error {
+	if w.startFailures == nil {
+		stored, err := w.store.StartFailures(ctx)
+		if err != nil {
+			return err
+		}
+		w.startFailures = &stored
+	}
+	next := change(*w.startFailures)
+	if next != *w.startFailures {
+		*w.startFailures = next
+		w.hasNewStartFailures = true
+	}
+	return nil
+}
+
 // sortedInstances returns the matching instances ordered by ID. Two
 // instances can claim the same session. The order decides which one gets
 // it.
@@ -227,6 +257,12 @@ func (w *unitOfWork) flush(ctx context.Context) error {
 	}
 	if w.refusals != nil {
 		err := w.store.UpdateRequestRefusals(ctx, *w.refusals)
+		if err != nil {
+			return err
+		}
+	}
+	if w.hasNewStartFailures {
+		err := w.store.UpdateStartFailures(ctx, *w.startFailures)
 		if err != nil {
 			return err
 		}
