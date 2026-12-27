@@ -78,7 +78,9 @@ func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, 
 	if s.State != StatePending {
 		return Instance{}, fmt.Errorf("%w %q: %s and not pending", ErrInvalidSession, s.ID, s.State)
 	}
-	return s.start(instanceID, now), nil
+	instance := s.start(instanceID, now)
+	instance.IsPendingStart = true
+	return instance, nil
 }
 
 // Resume runs the stopped session in a new instance and returns the

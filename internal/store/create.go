@@ -97,7 +97,13 @@ func writeNewDatabase(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	_, err = os.Lstat(path + walSuffix)
+	return syncClosedDatabase(path)
+}
+
+// syncClosedDatabase syncs a database that is ready to get its final name. A
+// WAL file is an error, because it would stay under the old name.
+func syncClosedDatabase(path string) error {
+	_, err := os.Lstat(path + walSuffix)
 	if err == nil {
 		return errWALLeft
 	}

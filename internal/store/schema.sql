@@ -4,12 +4,19 @@
 -- A NULL in created_at or updated_at means that the time is not known.
 -- updated_at is the time of the last update in the tracker.
 -- creator_session_id is no reference. The session that it names can be
--- gone. The same holds for last_refusal_creator_id.
+-- gone. The same holds for last_refusal_creator_id and
+-- last_failed_session_id.
+-- is_pending_start is 1 for the first instance of a pending session.
+-- start_failed_at is the time of the last failed start of the session. NULL
+-- means that none failed.
 -- The table limits has one row. starts_full_at is the time when all
 -- automatic starts are available again. NULL means that they are.
--- starts_per_hour is the rate that this time belongs to. The other columns
--- tell which session requests were refused. last_refusal_at and
--- last_refusal_creator_id are NULL if none was.
+-- starts_per_hour is the rate that this time belongs to. The columns with
+-- "refusal" tell which session requests were refused. last_refusal_at and
+-- last_refusal_creator_id are NULL if none was. start_failure_count is the
+-- number of failed starts in a row. last_failed_session_id names the session
+-- of the last one. start_retry_at is the earliest time of the next trial.
+-- Both are NULL if the count is 0.
 CREATE TABLE tickets (
   id         TEXT PRIMARY KEY CHECK (id <> ''),
   title      TEXT NOT NULL,
@@ -23,6 +30,7 @@ CREATE TABLE instances (
   id                    TEXT PRIMARY KEY CHECK (id <> ''),
   log_offset            INTEGER NOT NULL CHECK (log_offset >= 0),
   foreground_session_id TEXT,
+  is_pending_start      INTEGER NOT NULL CHECK (is_pending_start IN (0, 1)),
   FOREIGN KEY (foreground_session_id, id) REFERENCES sessions (id, instance_id)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE sessions (
@@ -41,6 +49,7 @@ CREATE TABLE sessions (
   initial_prompt          TEXT CHECK (initial_prompt <> ''),
   creator_session_id      TEXT CHECK (creator_session_id <> ''),
   created_at              INTEGER,
+  start_failed_at         INTEGER,
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
@@ -51,7 +60,10 @@ CREATE TABLE limits (
   starts_per_hour         INTEGER CHECK (starts_per_hour > 0),
   refusal_count           INTEGER NOT NULL CHECK (refusal_count >= 0),
   last_refusal_at         INTEGER,
-  last_refusal_creator_id TEXT CHECK (last_refusal_creator_id <> '')
+  last_refusal_creator_id TEXT CHECK (last_refusal_creator_id <> ''),
+  start_failure_count     INTEGER NOT NULL CHECK (start_failure_count >= 0),
+  last_failed_session_id  TEXT CHECK (last_failed_session_id <> ''),
+  start_retry_at          INTEGER
 ) STRICT;
-INSERT INTO limits (id, refusal_count) VALUES (1, 0);
-PRAGMA user_version = 7;
+INSERT INTO limits (id, refusal_count, start_failure_count) VALUES (1, 0, 0);
+PRAGMA user_version = 8;

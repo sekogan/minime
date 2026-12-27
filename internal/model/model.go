@@ -61,6 +61,8 @@ type Instance struct {
 	// ForegroundSessionID names the session that the window of the
 	// instance shows. It is empty if the model does not know it.
 	ForegroundSessionID SessionID
+	// IsPendingStart is true for the first instance of a pending session.
+	IsPendingStart bool
 }
 
 func (i Instance) Validate() error {
@@ -137,6 +139,9 @@ type Session struct {
 	// CreatedAt is the time when the session was added as pending. It is
 	// zero if it is not known. A session with a creator has it.
 	CreatedAt time.Time
+	// StartFailedAt is the time of the last failed start of the session as a
+	// pending one. It is zero if none failed.
+	StartFailedAt time.Time
 }
 
 // IsFree reports whether the session is linked to no ticket.

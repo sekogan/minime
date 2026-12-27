@@ -706,7 +706,7 @@ func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
 	require.Equal(t, model.InstanceID("7cd11649"), instanceID)
 	want.State, want.StateSince, want.LastSeenAt, want.InstanceID = model.StateReady, at(5), at(5), instanceID
 	require.Equal(t, want, f.store.sessions[pendingSession])
-	require.Equal(t, model.Instance{ID: instanceID, ForegroundSessionID: pendingSession}, f.store.instances[instanceID])
+	require.Equal(t, model.Instance{ID: instanceID, ForegroundSessionID: pendingSession, IsPendingStart: true}, f.store.instances[instanceID])
 	require.Equal(t, []model.InstanceID{instanceID}, f.bridges.created)
 
 	require.Len(t, f.windows.opened, 1)

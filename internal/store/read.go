@@ -12,14 +12,14 @@ import (
 
 const (
 	ticketColumns   = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0), coalesce(t.created_at, 0), coalesce(t.updated_at, 0)`
-	instanceColumns = `i.id, i.log_offset, coalesce(i.foreground_session_id, '')`
+	instanceColumns = `i.id, i.log_offset, coalesce(i.foreground_session_id, ''), i.is_pending_start`
 	// sessionColumns hold no NULL. So they also fit a LEFT JOIN that finds
 	// no session.
 	sessionColumns = `coalesce(s.id, ''), coalesce(s.ticket_id, ''), coalesce(s.work_dir, ''), coalesce(s.name, ''),
   coalesce(s.prompt_head, ''), coalesce(s.state, ''), coalesce(s.state_since, 0),
   coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
   coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, ''),
-  coalesce(s.creator_session_id, ''), coalesce(s.created_at, 0)`
+  coalesce(s.creator_session_id, ''), coalesce(s.created_at, 0), coalesce(s.start_failed_at, 0)`
 
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`
 	selectForegroundSession = `SELECT ` + sessionColumns + `

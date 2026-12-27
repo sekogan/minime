@@ -364,7 +364,7 @@ func TestStartedPendingSessionKeepsItsData(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, session)
 	require.NoError(t, session.Validate())
-	require.Equal(t, Instance{ID: instanceA, ForegroundSessionID: sessionA}, instance)
+	require.Equal(t, Instance{ID: instanceA, ForegroundSessionID: sessionA, IsPendingStart: true}, instance)
 }
 
 func TestOnlyAPendingSessionStartsAsPendingAndItDoesNotResume(t *testing.T) {

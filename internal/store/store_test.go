@@ -115,14 +115,14 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime}
-	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID}
+	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID, IsPendingStart: true}
 	live := model.Session{
 		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
 		State: model.StateAsking, StateSince: startTime,
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
-	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute)}
+	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
 	requireEveryFieldSet(t, live, stopped, pending)
@@ -747,9 +747,9 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 8": "Install a newer",
-		"PRAGMA user_version = 6": "version 6: this \"mm\" needs version 7",
-		"PRAGMA user_version = 0": "needs version 7",
+		"PRAGMA user_version = 9": "Install a newer",
+		"PRAGMA user_version = 6": "version 6: this \"mm\" needs version 8",
+		"PRAGMA user_version = 0": "needs version 8",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)
@@ -757,6 +757,7 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 		require.ErrorIs(t, err, errSchemaVersion)
 		require.ErrorContains(t, err, dir)
 		require.ErrorContains(t, err, wanted)
+		require.NotContains(t, err.Error(), "mm store upgrade")
 	}
 }
 
@@ -857,9 +858,11 @@ func TestStoreKeepsTheStateOfTheLimits(t *testing.T) {
 	store := newStore(t, dir)
 	bucket := model.StartBucket{FullAt: startTime, PerHour: 2}
 	refusals := model.RequestRefusals{Count: 3, LastAt: startTime.Add(time.Hour), LastCreatorID: "gone"}
+	failures := model.StartFailures{Count: 2, LastSessionID: "gone", RetryAt: startTime.Add(2 * time.Hour)}
 	requireEveryFieldSet(t, bucket)
 	requireEveryFieldSet(t, refusals)
-	requireStored := func(wantBucket model.StartBucket, wantRefusals model.RequestRefusals) {
+	requireEveryFieldSet(t, failures)
+	requireStored := func(wantBucket model.StartBucket, wantRefusals model.RequestRefusals, wantFailures model.StartFailures) {
 		t.Helper()
 		reader := newStore(t, dir)
 		storedBucket, err := reader.StartBucket(ctx)
@@ -868,21 +871,28 @@ func TestStoreKeepsTheStateOfTheLimits(t *testing.T) {
 		storedRefusals, err := reader.RequestRefusals(ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantRefusals, storedRefusals)
+		storedFailures, err := reader.StartFailures(ctx)
+		require.NoError(t, err)
+		require.Equal(t, wantFailures, storedFailures)
 	}
-	requireStored(model.StartBucket{}, model.RequestRefusals{})
+	requireStored(model.StartBucket{}, model.RequestRefusals{}, model.StartFailures{})
 	require.NoError(t, store.UpdateStartBucket(ctx, bucket))
-	requireStored(bucket, model.RequestRefusals{})
+	requireStored(bucket, model.RequestRefusals{}, model.StartFailures{})
 	require.NoError(t, store.UpdateRequestRefusals(ctx, refusals))
-	requireStored(bucket, refusals)
+	requireStored(bucket, refusals, model.StartFailures{})
+	require.NoError(t, store.UpdateStartFailures(ctx, failures))
+	requireStored(bucket, refusals, failures)
 	require.ErrorIs(t, store.Update(ctx, func() error {
 		require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
 		require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
+		require.NoError(t, store.UpdateStartFailures(ctx, model.StartFailures{}))
 		return errChange
 	}), errChange)
-	requireStored(bucket, refusals)
+	requireStored(bucket, refusals, failures)
 	require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
 	require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
-	requireStored(model.StartBucket{}, model.RequestRefusals{})
+	require.NoError(t, store.UpdateStartFailures(ctx, model.StartFailures{}))
+	requireStored(model.StartBucket{}, model.RequestRefusals{}, model.StartFailures{})
 }
 
 func TestStoreRejectsAnInvalidStartBucket(t *testing.T) {
@@ -903,6 +913,16 @@ func TestStoreRejectsInvalidRefusals(t *testing.T) {
 	executeRaw(t, store, "UPDATE limits SET refusal_count = 1")
 	_, err := store.RequestRefusals(ctx)
 	require.ErrorIs(t, err, model.ErrInvalidRefusals)
+}
+
+func TestBadStartFailuresAreAnError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t, t.TempDir())
+	require.ErrorIs(t, store.UpdateStartFailures(ctx, model.StartFailures{Count: 1}), model.ErrInvalidStartFailures)
+	executeRaw(t, store, "UPDATE limits SET start_failure_count = 1")
+	_, err := store.StartFailures(ctx)
+	require.ErrorIs(t, err, model.ErrInvalidStartFailures)
 }
 
 func TestPendingByCreatorCountsOnlyTheWaitingSessions(t *testing.T) {

@@ -35,12 +35,13 @@ type instanceRow struct {
 	id                  string
 	logOffset           int64
 	foregroundSessionID string
+	isPendingStart      bool
 }
 
 // sessionRow is a row of the table "sessions" without the column
 // "transcript_tail". In ticketID, instanceID, initialPrompt and
-// creatorSessionID an empty text stands for NULL. In priority and createdAt
-// a 0 stands for NULL.
+// creatorSessionID an empty text stands for NULL. In priority, createdAt and
+// startFailedAt a 0 stands for NULL.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -52,6 +53,7 @@ type sessionRow struct {
 	initialPrompt                           string
 	creatorSessionID                        string
 	createdAt                               int64
+	startFailedAt                           int64
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -133,7 +135,7 @@ func (r *sessionRow) columns() []any {
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
-		&r.creatorSessionID, &r.createdAt,
+		&r.creatorSessionID, &r.createdAt, &r.startFailedAt,
 	}
 }
 
@@ -157,6 +159,7 @@ func (r sessionRow) toSession() (model.Session, error) {
 		InitialPrompt:        r.initialPrompt,
 		CreatorSessionID:     model.SessionID(r.creatorSessionID),
 		CreatedAt:            optionalTimeFromMillis(r.createdAt),
+		StartFailedAt:        optionalTimeFromMillis(r.startFailedAt),
 	}
 	return session, session.Validate()
 }
@@ -185,13 +188,14 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		initialPrompt:        session.InitialPrompt,
 		creatorSessionID:     string(session.CreatorSessionID),
 		createdAt:            optionalMillisFromTime(session.CreatedAt),
+		startFailedAt:        optionalMillisFromTime(session.StartFailedAt),
 	}, nil
 }
 
 // columns returns pointers to the fields in the order of the columns in
 // instanceColumns.
 func (r *instanceRow) columns() []any {
-	return []any{&r.id, &r.logOffset, &r.foregroundSessionID}
+	return []any{&r.id, &r.logOffset, &r.foregroundSessionID, &r.isPendingStart}
 }
 
 func (r instanceRow) toInstance() (model.Instance, error) {
@@ -199,6 +203,7 @@ func (r instanceRow) toInstance() (model.Instance, error) {
 		ID:                  model.InstanceID(r.id),
 		LogOffset:           model.LogOffset(r.logOffset),
 		ForegroundSessionID: model.SessionID(r.foregroundSessionID),
+		IsPendingStart:      r.isPendingStart,
 	}
 	return instance, instance.Validate()
 }
@@ -212,6 +217,7 @@ func newInstanceRow(instance model.Instance) (instanceRow, error) {
 		id:                  string(instance.ID),
 		logOffset:           int64(instance.LogOffset),
 		foregroundSessionID: string(instance.ForegroundSessionID),
+		isPendingStart:      instance.IsPendingStart,
 	}, nil
 }
 
