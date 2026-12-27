@@ -1,3 +1,3 @@
 package cli
 
-const version = "0.17.0"
+const version = "0.18.0"
