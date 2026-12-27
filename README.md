@@ -285,64 +285,18 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. Stop the automatic starts. Otherwise a pending session starts when you
-   end another one. If your old version is 0.15.0 or older, run
-   "mm watcher uninstall" if its timer is installed. With a newer version
-   set "background-watcher: false" in the config file.
-4. End all sessions. A running container keeps the older "mm" and its
-   plugin. You can resume all sessions after the update.
-5. Run the installed "mm" once in a terminal outside tmux. It reads the last
-   events of the ended sessions. Then close every open picker.
-6. Run "mm --version". If it prints a version before 0.15.0, follow
+3. Run "mm --version". If it prints a version before 0.16.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
+4. Set "background-watcher: false" in the config file. Otherwise a pending
+   session starts when you end another one.
+5. End all sessions. A running container keeps the older "mm" and its
+   plugin. You can resume all sessions after the update.
+6. Run the installed "mm" once in a terminal outside tmux. It reads the last
+   events of the ended sessions. Then close every open picker.
 7. Run "make install".
-8. If your old version is 0.15.0 or older, change the config file as
-   described in "Remove the Jira settings" below. That also turns the
-   background watcher off.
-9. If your old version is 0.15.0 or older, run "mm store upgrade". Run it
-   too if "mm" reports the wrong schema version 5. End all sessions and close
-   every picker first, as in steps 4 and 5. The command keeps the old database
-   as "model-v5.db" in the data directory. A second upgrade replaces this
-   copy. Move it to another place to keep it.
-10. Open the picker. Forget the pending sessions that you do not want.
-11. Set "background-watcher: true" and open the picker again. The pending
-    sessions then start by themselves. Leave out this step to start each one
-    by hand.
-
-To go back to the older version:
-
-1. Repeat steps 3 to 5.
-2. Run "tmux -L minime kill-server". Use your name in place of "minime" if
-   you set "tmux.server". With the name "default" this also ends your other
-   tmux sessions. Without this step the status line of tmux can make a new
-   empty database.
-3. Move "model.db" away together with its "-wal" and "-shm" files. Then
-   rename "model-v5.db" to "model.db".
-4. Change the config file back. Version 0.15.0 needs the section "jira" and
-   a valid token. It does not know "background-watcher" and the top-level
-   "max-live-sessions".
-5. Install the older version. If you used its timer, run
-   "mm watcher install" with it.
-
-The changes since the upgrade are lost.
-
-### Remove the Jira settings
-
-Versions after 0.15.0 do not connect to Jira. An agent adds tickets and
-pending sessions instead. "mm" fails until you change the config file:
-
-1. Set "background-watcher: false". Step 11 of "Update" turns it on again.
-2. Add the key "max-live-sessions" at the top level. If the file has the
-   section "watchers", take the value from there. Otherwise "5" is a good
-   start.
-3. Remove the sections "jira" and "watchers".
-4. Delete the file with the Jira API token if nothing else uses it. Revoke
-   the token in your Atlassian account too.
-
-Version 0.15.0 and older started pending sessions by themselves only with the
-timer and the section "watchers". The background watcher needs neither. It
-also starts pending sessions from before the update.
+8. Set "background-watcher: true" and open the picker. Leave out this step to
+   keep the background watcher off.
 
 ### Update from a much older version
 
@@ -359,11 +313,14 @@ help with such a change. So do not skip the versions of this list:
   "ticket-session-prompts" of the config file becomes
   "new-session-commands".
 - v0.15.0: the database gets schema version 5.
+- v0.16.0: the database gets schema version 6. The sections "jira" and
+  "watchers" of the config file go away. The key "max-live-sessions" is
+  required at the top level.
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.15.0" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.16.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -375,25 +332,31 @@ help then, because it prints the new version. Find the right version of the
 list this way:
 
 1. Copy the config file. You need the copy in step 4.
-2. Follow steps 1 to 3 of "Remove the Jira settings". Keep the token. If the
-   file has the key "ticket-session-prompts", rename it to
-   "new-session-commands". Its entries stay the same.
+2. Change the config file for the new version:
+   - If the file has the key "ticket-session-prompts", rename it to
+     "new-session-commands". Its entries stay the same.
+   - Set "background-watcher: false".
+   - Add the key "max-live-sessions" at the top level if it is missing. If
+     the file has the section "watchers", take the value from there.
+     Otherwise "5" is a good start.
+   - Remove the sections "jira" and "watchers". Keep the file with the Jira
+     API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 10 of "Update".
-4. Put the copy back before you install a version of the list. Rename or
-   remove the keys that this version does not know. An unknown key is an
-   error.
+   sign go on with step 8 of "Update".
+4. Keep the changed file if you go on with v0.16.0. Before you install an
+   older version of the list, put the copy back. Rename or remove the keys
+   that this version does not know. An unknown key is an error.
 
 | Key | Versions of the list that know it |
 |---|---|
-| "jira" | all. It is required with "url", "user" and "token-path" |
-| "watchers" | v0.11.0 and later |
+| "jira" | before v0.16.0. It is required with "url", "user" and "token-path" |
+| "watchers" | v0.11.0 to v0.15.0 |
 | "tmux" | v0.14.0 and later |
 | "ticket-session-prompts" | before v0.14.0 |
 | "new-session-commands" and its "show-in" | v0.14.0 and later |
-| "allowed-directories" | v0.15.0 |
-| "background-watcher" | none |
-| "max-live-sessions" at the top level | none |
+| "allowed-directories" | v0.15.0 and later |
+| "background-watcher" | v0.16.0 |
+| "max-live-sessions" at the top level | v0.16.0. It is required |
 
 The signs are:
 
@@ -405,7 +368,8 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 4. Go on with v0.15.0 of the
   list.
-- "mm" reports the wrong schema version 5. Go on with step 9 of "Update".
+- "mm" reports the wrong schema version 5. Go on with v0.16.0 of the
+  list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of
