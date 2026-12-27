@@ -25,17 +25,17 @@ import (
 
 const parallelStarts = 20
 
-var backgroundWatcherOffConfig = jiraConfigText + "background-watcher: false\n"
+var backgroundWatcherOffConfig = minimalConfigText + "background-watcher: false\n"
 
 func TestBackgroundWatcherIsOnUnlessTheConfigTurnsItOff(t *testing.T) {
 	t.Parallel()
-	require.True(t, mustParseConfig(t, jiraConfigText).isBackgroundWatcherOn)
-	require.True(t, mustParseConfig(t, jiraConfigText+"background-watcher: true\n").isBackgroundWatcherOn)
+	require.True(t, mustParseConfig(t, minimalConfigText).isBackgroundWatcherOn)
+	require.True(t, mustParseConfig(t, minimalConfigText+"background-watcher: true\n").isBackgroundWatcherOn)
 	require.False(t, mustParseConfig(t, backgroundWatcherOffConfig).isBackgroundWatcherOn)
-	_, err := parseConfigText(jiraConfigText + "background-watcher:\n")
+	_, err := parseConfigText(minimalConfigText + "background-watcher:\n")
 	require.ErrorIs(t, err, errMissingConfigKey)
 	for _, value := range []string{"maybe", "1", "[true]"} {
-		_, err = parseConfigText(jiraConfigText + "background-watcher: " + value + "\n")
+		_, err = parseConfigText(minimalConfigText + "background-watcher: " + value + "\n")
 		require.ErrorContains(t, err, "bool", value)
 	}
 }
@@ -98,7 +98,7 @@ func (h serverHost) removeTmuxConf(t *testing.T) {
 
 func TestOneOfManyLoopsStays(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	first := h.waitForLoops(t, 1)
 	h.waitForLock(t)
@@ -123,7 +123,7 @@ func TestOneOfManyLoopsStays(t *testing.T) {
 
 func TestLoopEndsWithTheTmuxServer(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	for _, end := range []func(serverPID int){
 		func(int) { h.tmux(t, defaultTmuxServer, "kill-server") },
 		func(serverPID int) { require.NoError(t, syscall.Kill(serverPID, syscall.SIGKILL)) },
@@ -141,7 +141,7 @@ func TestLoopEndsWithTheTmuxServer(t *testing.T) {
 
 func TestLoopRunsTheNewProgramAfterASwapOfTheFile(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	pid := h.waitForLoops(t, 1)[0]
 	runsInstalledProgram := func() bool {
@@ -181,7 +181,7 @@ func (h serverHost) waitForLog(t *testing.T, text string) {
 func TestLoopEndsAtOnceWhenTheConfigDoesNotWantItAnyMore(t *testing.T) {
 	t.Parallel()
 	for _, config := range []string{tmuxServerConfig(otherServerName), backgroundWatcherOffConfig} {
-		h := newServerHost(t, jiraConfigText)
+		h := newServerHost(t, minimalConfigText)
 		h.startServer(t, defaultTmuxServer)
 		h.waitForLoops(t, 1)
 		h.waitForLock(t)
@@ -200,18 +200,18 @@ func TestSetupStartsTheLoopOnlyIfTheConfigWantsIt(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(h.dataHomeDir, dataDirName, loopLockFileName))
 	require.Contains(t, h.hooks(t, defaultTmuxServer), markSeenCommand)
 
-	h.replaceConfig(t, jiraConfigText)
+	h.replaceConfig(t, minimalConfigText)
 	h.setupTmux(t)
 	h.waitForLoops(t, 1)
 }
 
 func TestLoopGoesOnAfterTheRepairOfABrokenConfig(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	pids := h.waitForLoops(t, 1)
 	h.waitForLock(t)
-	h.replaceConfig(t, jiraConfigText+"no-such-key: 1\n")
+	h.replaceConfig(t, minimalConfigText+"no-such-key: 1\n")
 	h.waitForLog(t, "no-such-key")
 	require.Equal(t, pids, h.loopPIDs(t))
 	h.replaceConfig(t, backgroundWatcherOffConfig)
@@ -220,7 +220,7 @@ func TestLoopGoesOnAfterTheRepairOfABrokenConfig(t *testing.T) {
 
 func TestLoopEndsAfterTheRemovalOfItsProgram(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	h.waitForLoops(t, 1)
 	h.waitForLock(t)
@@ -231,7 +231,7 @@ func TestLoopEndsAfterTheRemovalOfItsProgram(t *testing.T) {
 
 func TestLoopWaitsForTheEndOfACopyForAnEarlierServer(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.lockPath()), 0o700))
 	earlier, _, err := process.TryLock(h.lockPath(), "earlier")
 	require.NoError(t, err)
@@ -251,7 +251,7 @@ func TestLoopWaitsForTheEndOfACopyForAnEarlierServer(t *testing.T) {
 
 func TestLoopWritesTheTextOfItsCrashToTheLog(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	pid := h.waitForLoops(t, 1)[0]
 	h.waitForLock(t)
@@ -261,7 +261,7 @@ func TestLoopWritesTheTextOfItsCrashToTheLog(t *testing.T) {
 
 func TestLoopWatchesTheConfigAgainAfterAReplacementOfItsDirectory(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	h.waitForLoops(t, 1)
 	h.waitForLock(t)
@@ -269,7 +269,7 @@ func TestLoopWatchesTheConfigAgainAfterAReplacementOfItsDirectory(t *testing.T) 
 	configDir := filepath.Dir(h.configPath())
 	require.NoError(t, os.Rename(configDir, configDir+".old"))
 	require.NoError(t, os.Mkdir(configDir, 0o700))
-	h.replaceConfig(t, jiraConfigText+"no-such-key: 1\n")
+	h.replaceConfig(t, minimalConfigText+"no-such-key: 1\n")
 	h.wake(t)
 	h.waitForLog(t, "no-such-key")
 	h.replaceConfig(t, tmuxServerConfig(otherServerName))
@@ -286,7 +286,7 @@ func TestCommandsOfTheOldTimerAreUnknown(t *testing.T) {
 
 func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
 	binDir := installStandInAsCurb(t, []string{"sh", "-c", "exec sleep 100"})
 	h.environment = append(h.environment, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -341,7 +341,7 @@ func (h serverHost) requireNextPickerSkipsSetup(t *testing.T) {
 
 func TestPickerSetsUpEachServerOnce(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
 	for range 2 {
 		h.startServer(t, defaultTmuxServer)
@@ -356,7 +356,7 @@ func TestPickerSetsUpEachServerOnce(t *testing.T) {
 
 func TestTmuxSetupAlwaysRunsAndCountsForThePicker(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
 	h.startServer(t, defaultTmuxServer)
 	for range 2 {
@@ -368,7 +368,7 @@ func TestTmuxSetupAlwaysRunsAndCountsForThePicker(t *testing.T) {
 
 func TestPickerStartsTheLoopAfterTwoEditsOfTheConfig(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
 	h.startServer(t, defaultTmuxServer)
 	h.openPicker(t)
@@ -376,7 +376,7 @@ func TestPickerStartsTheLoopAfterTwoEditsOfTheConfig(t *testing.T) {
 	h.waitForLock(t)
 	h.replaceConfig(t, backgroundWatcherOffConfig)
 	h.waitForLoops(t, 0)
-	h.replaceConfig(t, jiraConfigText)
+	h.replaceConfig(t, minimalConfigText)
 
 	h.openPicker(t)
 	h.waitForLoops(t, 1)
@@ -384,7 +384,7 @@ func TestPickerStartsTheLoopAfterTwoEditsOfTheConfig(t *testing.T) {
 
 func TestPickerStartsTheLoopAfterANewInstallationOfTheSameProgram(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
 	h.startServer(t, defaultTmuxServer)
 	h.openPicker(t)
@@ -428,7 +428,7 @@ func (h serverHost) requireLoopUsesDatabase(t *testing.T, dataDir string) {
 
 func TestLoopUsesANewDatabaseAfterAReplacement(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	dataDir := filepath.Join(h.dataHomeDir, dataDirName)
 	h.startServer(t, defaultTmuxServer)
 	h.waitForLock(t)
@@ -459,7 +459,7 @@ func (h serverHost) addLiveSession(t *testing.T, modelStore *store.Store) model.
 
 func TestLoopStopsTheSessionOfAKilledWindowAtOnce(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, defaultTmuxServer)
 	h.waitForLoops(t, 1)
 	ctx := context.Background()
@@ -479,8 +479,7 @@ func TestLoopStopsTheSessionOfAKilledWindowAtOnce(t *testing.T) {
 
 func TestLoopStartsTheSessionThatAnAgentRequests(t *testing.T) {
 	t.Parallel()
-	config := jiraConfigText + "watchers:\n  max-live-sessions: 2\n"
-	h := newServerHost(t, config)
+	h := newServerHost(t, minimalConfigText)
 	binDir := installStandInAsCurb(t, []string{"sh", "-c", "exec sleep 100"})
 	h.environment = append(h.environment, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h.startServer(t, defaultTmuxServer)
@@ -503,7 +502,7 @@ func TestLoopStartsTheSessionThatAnAgentRequests(t *testing.T) {
 		return err == nil && instance.LogOffset > 0
 	}, tmuxTimeout, recordWaitPeriod)
 
-	h.replaceConfig(t, config+"allowed-directories: [\""+allowedDir+"\"]\n")
+	h.replaceConfig(t, minimalConfigText+"allowed-directories: [\""+allowedDir+"\"]\n")
 	require.Eventually(t, func() bool {
 		request("after the edit")
 		session, err := modelStore.SessionByID(ctx, launch.SessionIDFromKey("after the edit"))

@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sekogan/minime/internal/match"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/plugin"
@@ -58,7 +59,7 @@ const (
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
 	allowedDirectoriesKey = "allowed-directories"
-	maxLiveSessionsKey    = "watchers.max-live-sessions"
+	maxLiveSessionsKey    = "max-live-sessions"
 	jiraRulesKey          = "watchers.jira.rules"
 )
 
@@ -70,6 +71,7 @@ var (
 	errEmptyConfig       = errors.New("the config file is empty")
 	errMultipleDocuments = errors.New("the config file holds more than one YAML document")
 	errMissingConfigKey  = errors.New("required key of the config file is missing")
+	errBadLimit          = errors.New("the limit is not positive")
 )
 
 // config holds the checked settings of the config file.
@@ -83,8 +85,10 @@ type config struct {
 	// allowedDirs holds absolute paths. An agent can add a session only in
 	// one of them or below it.
 	allowedDirs []string
-	// watchers is nil if the config file has no section "watchers".
-	watchers *watcherSettings
+	// maxLiveSessions limits only the automatic starts. It is positive.
+	maxLiveSessions int
+	// ticketMatcher is nil if the Jira watcher is off.
+	ticketMatcher *match.Matcher
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time
 }
@@ -103,8 +107,9 @@ type configDocument struct {
 	// AllowedDirectories holds nil for an entry without a value. YAML reads
 	// a plain "~" as such an entry.
 	AllowedDirectories []*string `yaml:"allowed-directories"`
-	// Watchers is nil if the key is absent or null.
-	Watchers *watchersConfig `yaml:"watchers"`
+	// MaxLiveSessions is nil if the key is absent or null.
+	MaxLiveSessions *int           `yaml:"max-live-sessions"`
+	Watchers        watchersConfig `yaml:"watchers"`
 }
 
 // jiraConfig holds the access to Jira. Every key is required.
@@ -279,7 +284,11 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	watchers, err := parseWatchers(lookupEnv, document.Watchers)
+	maxLiveSessions, err := parseMaxLiveSessions(document.MaxLiveSessions)
+	if err != nil {
+		return config{}, err
+	}
+	ticketMatcher, err := parseWatchers(lookupEnv, document.Watchers)
 	if err != nil {
 		return config{}, err
 	}
@@ -290,7 +299,8 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		projectMasks:          masks,
 		sessionCommands:       commands,
 		allowedDirs:           allowedDirs,
-		watchers:              watchers,
+		maxLiveSessions:       maxLiveSessions,
+		ticketMatcher:         ticketMatcher,
 	}, nil
 }
 
@@ -323,6 +333,16 @@ func parseAllowedDirectories(lookupEnv func(string) (string, bool), entries []*s
 		allowedDirs = append(allowedDirs, allowedDir)
 	}
 	return allowedDirs, nil
+}
+
+func parseMaxLiveSessions(limit *int) (int, error) {
+	if limit == nil {
+		return 0, fmt.Errorf("%w: %s", errMissingConfigKey, maxLiveSessionsKey)
+	}
+	if *limit < 1 {
+		return 0, fmt.Errorf("%s: %w: %d", maxLiveSessionsKey, errBadLimit, *limit)
+	}
+	return *limit, nil
 }
 
 func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionCommand, error) {

@@ -1,6 +1,11 @@
 # The config file of minime. Each "mm" reads it when it needs a setting.
 # A missing required key is an error. So is an unknown key.
 
+# Required. The limit of live sessions. No pending session starts by itself
+# while this many sessions run. Sessions that you start count too. The limit
+# never blocks a start by you. It must be at least 1.
+max-live-sessions: 5
+
 # Required. The access to Jira. Remove the "#" at the start of each
 # "jira" line below. Then fill in your values.
 #jira:
@@ -97,12 +102,8 @@ project-masks:
 #  - /srv/work
 
 # Optional. The watchers. The background watcher runs them at its start and
-# every 5 minutes. Without this key it only refreshes the sessions. Remove
-# the "#" at the start of each line below to use the sample.
-#
-# "max-live-sessions" is required. No session starts by itself while this
-# many sessions run. Sessions that you start count too. The limit never
-# blocks a start by you.
+# every 5 minutes. Without this key no ticket arrives by itself. Remove the
+# "#" at the start of each line below to use the sample.
 #
 # "jira" is optional. It adds the tickets that are assigned to you. It
 # leaves out done tickets and tickets that you created. "rules" says what
@@ -155,7 +156,6 @@ project-masks:
 # a prompt. Use a strict pattern for a part of a directory, such as
 # "[a-z0-9-]+". "mm" does not check the text.
 #watchers:
-#  max-live-sessions: 5
 #  jira:
 #    rules:
 #      - when:

@@ -24,11 +24,11 @@ const (
 // commands.
 var ticketCommand = picker.NewTicketCommand(plugin.LinkTicketSkill)
 
-// jiraConfigText is a "jira" section with every required key.
-var jiraConfigText = jiraConfigFor(testJiraURL, testJiraUser, testJiraTokenPath)
+// minimalConfigText holds every required key and no other one.
+var minimalConfigText = minimalConfigFor(testJiraURL, testJiraUser, testJiraTokenPath)
 
-func jiraConfigFor(url, user, tokenPath string) string {
-	return fmt.Sprintf("jira:\n  url: %q\n  user: %q\n  token-path: %q\n", url, user, tokenPath)
+func minimalConfigFor(url, user, tokenPath string) string {
+	return fmt.Sprintf("max-live-sessions: 5\njira:\n  url: %q\n  user: %q\n  token-path: %q\n", url, user, tokenPath)
 }
 
 // writeConfig returns the config home of the new config file.
@@ -127,8 +127,8 @@ func TestEveryConfigErrorNamesThePath(t *testing.T) {
 		"jira: [",
 		"",
 		"project-masks: []\n",
-		jiraConfigText + "project-masks: [acme]\n",
-		jiraConfigText + "new-session-commands:\n  - name: develop\n",
+		minimalConfigText + "project-masks: [acme]\n",
+		minimalConfigText + "new-session-commands:\n  - name: develop\n",
 	} {
 		configHomeDir := writeConfig(t, content)
 		_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}))
@@ -138,7 +138,7 @@ func TestEveryConfigErrorNamesThePath(t *testing.T) {
 
 func TestConfigGivesItsValues(t *testing.T) {
 	t.Parallel()
-	parsed := mustParseConfig(t, jiraConfigText+`project-masks:
+	parsed := mustParseConfig(t, minimalConfigText+`project-masks:
   - "acme-*.repo"
   - "*"
 new-session-commands:
@@ -156,6 +156,7 @@ new-session-commands:
     show-in:
 `)
 	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, parsed.jira)
+	require.Equal(t, 5, parsed.maxLiveSessions)
 	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
 	require.NoError(t, err)
 	require.Equal(t, masks, parsed.projectMasks)
@@ -176,14 +177,14 @@ func TestTokenPathExpandsOnlyTheHomePrefix(t *testing.T) {
 		"/secrets/token":   "/secrets/token",
 		"/secrets/~/token": "/secrets/~/token",
 	} {
-		require.Equal(t, want, mustParseConfig(t, jiraConfigFor(testJiraURL, testJiraUser, path)).jira.TokenPath, path)
+		require.Equal(t, want, mustParseConfig(t, minimalConfigFor(testJiraURL, testJiraUser, path)).jira.TokenPath, path)
 	}
 }
 
 func TestTokenPathThatIsNotAbsoluteIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"~", "~other/token", "$HOME/secrets/token", "secrets/token", "./token"} {
-		_, err := parseConfigText(jiraConfigFor(testJiraURL, testJiraUser, path))
+		_, err := parseConfigText(minimalConfigFor(testJiraURL, testJiraUser, path))
 		require.ErrorIs(t, err, errRelativeTokenPath, path)
 		require.ErrorContains(t, err, jiraTokenPathKey, path)
 		require.ErrorContains(t, err, path)
@@ -192,9 +193,9 @@ func TestTokenPathThatIsNotAbsoluteIsAnError(t *testing.T) {
 
 func TestOnlyAPathUnderHomeNeedsTheHomeDirectory(t *testing.T) {
 	t.Parallel()
-	_, err := parseConfig(lookupIn(nil), []byte(jiraConfigText))
+	_, err := parseConfig(lookupIn(nil), []byte(minimalConfigText))
 	require.NoError(t, err)
-	content := []byte(jiraConfigFor(testJiraURL, testJiraUser, "~/token"))
+	content := []byte(minimalConfigFor(testJiraURL, testJiraUser, "~/token"))
 	_, err = parseConfig(lookupIn(nil), content)
 	require.ErrorIs(t, err, errUnsetVariable)
 	require.ErrorContains(t, err, jiraTokenPathKey)
@@ -218,12 +219,29 @@ func TestMissingRequiredKeyIsAnErrorThatNamesIt(t *testing.T) {
 	}
 }
 
+func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
+	t.Parallel()
+	const limit = "max-live-sessions: 5\n"
+	for text, want := range map[string]error{
+		"":                          errMissingConfigKey,
+		"max-live-sessions:\n":      errMissingConfigKey,
+		"max-live-sessions: null\n": errMissingConfigKey,
+		"max-live-sessions: 0\n":    errBadLimit,
+		"max-live-sessions: -1\n":   errBadLimit,
+	} {
+		_, err := parseConfigText(strings.Replace(minimalConfigText, limit, text, 1))
+		require.ErrorIs(t, err, want, "%q", text)
+		require.ErrorContains(t, err, maxLiveSessionsKey, "%q", text)
+	}
+	require.Equal(t, 1, mustParseConfig(t, strings.Replace(minimalConfigText, limit, "max-live-sessions: 1\n", 1)).maxLiveSessions)
+}
+
 func TestUnknownKeyIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{
-		jiraConfigText + "unknown: 1\n",
-		jiraConfigText + "  unknown: 1\n",
-		jiraConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n    unknown: c\n",
+		minimalConfigText + "unknown: 1\n",
+		minimalConfigText + "  unknown: 1\n",
+		minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n    unknown: c\n",
 	} {
 		_, err := parseConfigText(content)
 		require.ErrorContains(t, err, "unknown", "%q", content)
@@ -233,9 +251,9 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 func TestOldKeyOfTheSessionCommandsIsAnUnknownKey(t *testing.T) {
 	t.Parallel()
 	const entries = ":\n  - name: develop\n    prompt: go\n"
-	_, unknownErr := parseConfigText(jiraConfigText + "unknown" + entries)
+	_, unknownErr := parseConfigText(minimalConfigText + "unknown" + entries)
 	require.Error(t, unknownErr)
-	_, err := parseConfigText(jiraConfigText + "ticket-session-prompts" + entries)
+	_, err := parseConfigText(minimalConfigText + "ticket-session-prompts" + entries)
 	require.EqualError(t, err, strings.ReplaceAll(unknownErr.Error(), "unknown", "ticket-session-prompts"))
 }
 
@@ -249,8 +267,8 @@ func TestEmptyConfigIsAnError(t *testing.T) {
 
 func TestSecondYAMLDocumentIsAnError(t *testing.T) {
 	t.Parallel()
-	for _, second := range []string{"---\n" + jiraConfigText, "---\nunknown: 1\n", "---\n"} {
-		_, err := parseConfigText(jiraConfigText + second)
+	for _, second := range []string{"---\n" + minimalConfigText, "---\nunknown: 1\n", "---\n"} {
+		_, err := parseConfigText(minimalConfigText + second)
 		require.ErrorIs(t, err, errMultipleDocuments, "%q", second)
 	}
 }
@@ -259,12 +277,12 @@ func TestOptionalKeysHaveTheirDefaults(t *testing.T) {
 	t.Parallel()
 	defaults, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
-	for _, content := range []string{jiraConfigText, jiraConfigText + "project-masks:\n"} {
+	for _, content := range []string{minimalConfigText, minimalConfigText + "project-masks:\n"} {
 		parsed := mustParseConfig(t, content)
 		require.Equal(t, defaults, parsed.projectMasks, "%q", content)
 		require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands, "%q", content)
 	}
-	require.Empty(t, mustParseConfig(t, jiraConfigText+"project-masks: []\n").projectMasks, "an empty list gives no masks")
+	require.Empty(t, mustParseConfig(t, minimalConfigText+"project-masks: []\n").projectMasks, "an empty list gives no masks")
 }
 
 func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
@@ -274,11 +292,11 @@ func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
 		"project-masks: [\"*.git\", \"\"]\n",
 		"project-masks: [\"a*b*\"]\n",
 	} {
-		_, err := parseConfigText(jiraConfigText + content)
+		_, err := parseConfigText(minimalConfigText + content)
 		require.ErrorContains(t, err, projectMasksKey, "%q", content)
 	}
 	for _, content := range []string{"project-masks: \"*.git\"\n", "project-masks: {a: b}\n"} {
-		_, err := parseConfigText(jiraConfigText + content)
+		_, err := parseConfigText(minimalConfigText + content)
 		require.ErrorContains(t, err, "cannot unmarshal", "the decoder rejects a value that is not a list: %q", content)
 	}
 }
@@ -294,7 +312,7 @@ func TestBadSessionCommandNamesItsItem(t *testing.T) {
 		"  - name: develop\n    prompt: go\n    show-in: both\n",
 		"  - name: develop\n    prompt: go\n    show-in: \"\"\n",
 	} {
-		_, err := parseConfigText(jiraConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n" + item)
+		_, err := parseConfigText(minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n" + item)
 		require.ErrorContains(t, err, newSessionCommandsKey+"[1]:", "%q", item)
 	}
 }
@@ -309,25 +327,26 @@ func TestAllowedDirectoriesAreAbsoluteOrUnderHome(t *testing.T) {
 		"allowed-directories: [~/]\n":            {"/home/user/"},
 		"allowed-directories: [/srv/a, ~/src]\n": {"/srv/a", "/home/user/src"},
 	} {
-		require.Equal(t, want, mustParseConfig(t, jiraConfigText+text).allowedDirs, "%q", text)
+		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).allowedDirs, "%q", text)
 	}
 	for _, entry := range []string{`""`, "~", "src", "./src", "~other/src", "$HOME/src", ""} {
-		_, err := parseConfigText(jiraConfigText + "allowed-directories:\n  - /srv/a\n  - " + entry + "\n")
+		_, err := parseConfigText(minimalConfigText + "allowed-directories:\n  - /srv/a\n  - " + entry + "\n")
 		require.ErrorIs(t, err, errBadDirectory, "%q", entry)
 		require.ErrorContains(t, err, allowedDirectoriesKey+"[1]:", "%q", entry)
 	}
-	_, err := parseConfig(lookupIn(nil), []byte(jiraConfigText+"allowed-directories: [~/src]\n"))
+	_, err := parseConfig(lookupIn(nil), []byte(minimalConfigText+"allowed-directories: [~/src]\n"))
 	require.ErrorIs(t, err, errUnsetVariable)
 	require.ErrorContains(t, err, allowedDirectoriesKey+"[0]:")
 }
 
 func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	t.Parallel()
-	settings, err := readPickerSettings(settingsLookup(t, jiraConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
+	settings, err := readPickerSettings(settingsLookup(t, minimalConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, jiraConfig{URL: testJiraURL, User: testJiraUser, TokenPath: testJiraTokenPath}, settings.jira)
+	require.Equal(t, 5, settings.maxLiveSessions)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
@@ -338,9 +357,9 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {
 	t.Parallel()
 	for content, key := range map[string]string{
-		"jira:\n  url: " + testJiraURL + "\n":                         jiraUserKey,
-		jiraConfigText + "project-masks: [acme]\n":                    projectMasksKey,
-		jiraConfigText + "new-session-commands:\n  - name: develop\n": newSessionCommandsKey,
+		"jira:\n  url: " + testJiraURL + "\n":                            jiraUserKey,
+		minimalConfigText + "project-masks: [acme]\n":                    projectMasksKey,
+		minimalConfigText + "new-session-commands:\n  - name: develop\n": newSessionCommandsKey,
 	} {
 		_, err := readPickerSettings(settingsLookup(t, content), "/bin/mm")
 		require.ErrorContains(t, err, key, "%q", content)

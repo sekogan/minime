@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,28 +46,13 @@ func (j fakeJira) RoundTrip(request *http.Request) (*http.Response, error) {
 // rulesConfig returns a config text with the rules. Each rule is a YAML
 // map on one line.
 func rulesConfig(rules ...string) string {
-	return jiraConfigText + "watchers:\n  max-live-sessions: 2\n  jira:\n    rules:\n      - " + strings.Join(rules, "\n      - ") + "\n"
+	return minimalConfigText + "watchers:\n  jira:\n    rules:\n      - " + strings.Join(rules, "\n      - ") + "\n"
 }
 
-func TestWatchersAreOffWithoutTheirSection(t *testing.T) {
+func TestJiraWatcherIsOffWithoutItsSection(t *testing.T) {
 	t.Parallel()
-	require.Nil(t, mustParseConfig(t, jiraConfigText).watchers)
-	settings := mustParseConfig(t, jiraConfigText+"watchers: {max-live-sessions: 2}\n").watchers
-	require.Equal(t, &watcherSettings{maxLiveSessions: 2}, settings)
-}
-
-func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
-	t.Parallel()
-	for section, want := range map[string]error{
-		"{}":                        errMissingConfigKey,
-		"{jira: {rules: []}}":       errMissingConfigKey,
-		"{max-live-sessions: 0}":    errBadLimit,
-		"{max-live-sessions: -1}":   errBadLimit,
-		"{max-live-sessions: null}": errMissingConfigKey,
-	} {
-		_, err := parseConfigText(jiraConfigText + "watchers: " + section + "\n")
-		require.ErrorIs(t, err, want, section)
-		require.ErrorContains(t, err, maxLiveSessionsKey, section)
+	for _, section := range []string{"", "watchers:\n", "watchers: {}\n"} {
+		require.Nil(t, mustParseConfig(t, minimalConfigText+section).ticketMatcher, section)
 	}
 }
 
@@ -84,7 +70,7 @@ func TestRuleTakesEachKindOfCondition(t *testing.T) {
 		`{when: {title: {glob: "*[DRAFT]*"}}, action: skip}`,
 		`{when: {labels: {regexp: '.*repo:(?P<repo>[a-z]+).*'}}, action: start, directory: "/src/{repo}"}`,
 		`{action: start, directory: /inbox, prompt: "do {ticket}"}`,
-	)).watchers.ticketMatcher
+	)).ticketMatcher
 	require.Equal(t, "add", mustMatch(t, matcher, match.Subject{"type": "Bug", "project": "PROJ"}).Action)
 	require.Equal(t, 3, mustMatch(t, matcher, match.Subject{"type": "Bug", "project": "OTHER"}).RuleIndex)
 	require.Equal(t, "skip", mustMatch(t, matcher, match.Subject{"title": "a [DRAFT] b"}).Action)
@@ -113,7 +99,7 @@ func TestBadRuleIsAnErrorThatNamesIt(t *testing.T) {
 	}
 	_, err := parseConfigText(rulesConfig(last, `{when: {type: Bug}, action: add}`))
 	require.ErrorContains(t, err, jiraRulesKey+"[0]:")
-	_, err = parseConfigText(jiraConfigText + "watchers: {max-live-sessions: 2, jira: {}}\n")
+	_, err = parseConfigText(minimalConfigText + "watchers: {jira: {}}\n")
 	require.ErrorContains(t, err, jiraRulesKey+":")
 }
 
@@ -128,7 +114,7 @@ func TestDirectoryOfARuleExpandsOnlyTheHomePrefixOfTheConfig(t *testing.T) {
 		{dir: "{title}", title: "~/web", want: "~/web"},
 		{dir: "~/{title}", title: "~/web", want: "/home/user/~/web"},
 	} {
-		matcher := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", test.dir))).watchers.ticketMatcher
+		matcher := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", test.dir))).ticketMatcher
 		params, err := mustMatch(t, matcher, match.Subject{"title": test.title}).Expand()
 		require.NoError(t, err, test.dir)
 		require.Equal(t, test.want, params["directory"], test.dir)
@@ -155,7 +141,7 @@ func TestDirectoryOfARuleUnderHomeNeedsTheHomeDirectory(t *testing.T) {
 
 func TestLastRuleMayHaveConditions(t *testing.T) {
 	t.Parallel()
-	matcher := mustParseConfig(t, rulesConfig(`{when: {type: Bug}, action: add}`)).watchers.ticketMatcher
+	matcher := mustParseConfig(t, rulesConfig(`{when: {type: Bug}, action: add}`)).ticketMatcher
 	_, ok := matcher.Match(match.Subject{"type": "Epic"})
 	require.False(t, ok)
 }
@@ -180,8 +166,8 @@ func TestBadConditionIsAnError(t *testing.T) {
 	mustParseConfig(t, rulesConfig(`{when: {type: ""}, action: add}`, `{action: skip}`))
 	for _, content := range []string{
 		rulesConfig(`{when: {type: {glob: [x]}}, action: add}`, `{action: skip}`),
-		jiraConfigText + "watchers: {max-live-sessions: 2, unknown: 1}\n",
-		jiraConfigText + "watchers: {max-live-sessions: 2, jira: {unknown: 1}}\n",
+		minimalConfigText + "watchers: {unknown: 1}\n",
+		minimalConfigText + "watchers: {jira: {unknown: 1}}\n",
 	} {
 		_, err := parseConfigText(content)
 		require.Error(t, err, content)
@@ -212,8 +198,8 @@ func TestSubjectHoldsTheFieldsThatAreNotEmpty(t *testing.T) {
 	require.Equal(t, match.Subject{"ticket": "PROJ-1234"}, subjectFromIssue(jira.Issue{Ticket: model.Ticket{ID: "PROJ-1234"}}))
 }
 
-func runWatchers(ctx context.Context, f launchFixture, watchers *watcherSettings, server *tmux.Server, jiraBody string) error {
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, watchers: watchers}
+func runWatchers(ctx context.Context, f launchFixture, matcher *match.Matcher, server *tmux.Server, jiraBody string) error {
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, jira: f.jira, maxLiveSessions: 2, ticketMatcher: matcher}
 	set, err := newWatcherSet(f.store, settings, server, fakeJira{body: jiraBody})
 	if err != nil {
 		return err
@@ -228,11 +214,11 @@ func TestNewTicketBecomesOneRunningWindow(t *testing.T) {
 	defer cancel()
 	workDir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	watchers := mustParseConfig(t, rulesConfig(
+	matcher := mustParseConfig(t, rulesConfig(
 		fmt.Sprintf("{action: start, directory: %q, prompt: %q}", workDir, "do {ticket}"),
-	)).watchers
+	)).ticketMatcher
 	run := func() error {
-		return runWatchers(ctx, f, watchers, f.server, newIssue)
+		return runWatchers(ctx, f, matcher, f.server, newIssue)
 	}
 
 	require.NoError(t, run())
@@ -271,13 +257,13 @@ func TestMovedTicketKeepsOnePendingSession(t *testing.T) {
 	defer cancel()
 	server, err := tmux.NewOnSocket(filepath.Join(t.TempDir(), "no-server"))
 	require.NoError(t, err)
-	watchers := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", t.TempDir()))).watchers
+	matcher := mustParseConfig(t, rulesConfig(fmt.Sprintf("{action: start, directory: %q}", t.TempDir()))).ticketMatcher
 	movedIssue := strings.ReplaceAll(newIssue, "PROJ-1234", "OTHER-55")
 	for _, answer := range []struct {
 		body     string
 		ticketID model.TicketID
 	}{{newIssue, "PROJ-1234"}, {movedIssue, "OTHER-55"}} {
-		require.ErrorIs(t, runWatchers(ctx, f, watchers, server, answer.body), errNoAnswer)
+		require.ErrorIs(t, runWatchers(ctx, f, matcher, server, answer.body), errNoAnswer)
 		sessions, err := f.store.SessionSummaries(ctx)
 		require.NoError(t, err)
 		require.Len(t, sessions, 1)
@@ -320,4 +306,28 @@ func TestWatcherEndsAtItsDeadline(t *testing.T) {
 	watcher := deadlineWatcher{Watcher: silentWatcher{}, timeout: time.Millisecond}
 	require.ErrorIs(t, watcher.Watch(ctx, time.Now()), context.DeadlineExceeded)
 	require.NoError(t, ctx.Err())
+}
+
+func addPendingSession(t *testing.T, ctx context.Context, f launchFixture, id model.SessionID, ticketID model.TicketID, workDir string) {
+	t.Helper()
+	session, err := model.NewPendingSession(id, workDir, ticketID, "Login timeout", "do it", "", time.Now())
+	require.NoError(t, err)
+	require.NoError(t, f.store.AddSession(ctx, session))
+}
+
+func TestPendingSessionWaitsForAMissingInstanceProgram(t *testing.T) {
+	t.Parallel()
+	const sessionID = model.SessionID("5b0d1c2e-0000-4000-8000-000000000001")
+	f := newLaunchFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
+	defer cancel()
+	addPendingSession(t, ctx, f, sessionID, model.NoTicket, t.TempDir())
+
+	broken := f
+	broken.config.InstanceCommand = []string{"no-such-program"}
+	require.ErrorIs(t, runWatchers(ctx, broken, nil, f.server, newIssue), exec.ErrNotFound)
+	require.Equal(t, model.StatePending, f.loadSession(t, ctx, sessionID).State)
+
+	require.NoError(t, runWatchers(ctx, f, nil, f.server, newIssue))
+	require.True(t, f.loadSession(t, ctx, sessionID).IsLive())
 }

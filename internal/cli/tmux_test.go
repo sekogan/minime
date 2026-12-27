@@ -116,7 +116,7 @@ func startTmuxServer(t *testing.T) (*tmux.Server, string, string) {
 	command := exec.CommandContext(ctx, "tmux", "-S", socketPath, "-f", os.DevNull, "new-session", "-d", "cat")
 	command.Env = append(os.Environ(),
 		dataHomeVariable+"="+dataHomeDir,
-		configHomeVariable+"="+writeConfig(t, jiraConfigText),
+		configHomeVariable+"="+writeConfig(t, minimalConfigText),
 		tmuxTmpDirVariable+"="+tmuxTmpDirOf(socketPath))
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)

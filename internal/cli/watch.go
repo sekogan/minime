@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -59,13 +60,11 @@ var ticketSchema = match.Schema{
 var (
 	errBadCondition = errors.New("bad condition")
 	errNoValue      = errors.New("the condition has no value")
-	errBadLimit     = errors.New("the limit is not positive")
 	errBadDirectory = errors.New(`the directory starts with neither "/" nor "~/"`)
 	errNoAnswer     = errors.New("the tmux server does not answer on its socket")
 )
 
 type watchersConfig struct {
-	MaxLiveSessions *int `yaml:"max-live-sessions"`
 	// Jira is nil if the key is absent or null.
 	Jira *jiraWatcherConfig `yaml:"jira"`
 }
@@ -110,33 +109,12 @@ func (c *conditionConfig) UnmarshalYAML(node *yaml.Node) error {
 	return node.Content[1].Decode(&c.pattern)
 }
 
-type watcherSettings struct {
-	maxLiveSessions int
-	// ticketMatcher is nil if the Jira watcher is off.
-	ticketMatcher *match.Matcher
-}
-
-// parseWatchers returns nil if the section is absent or null.
-func parseWatchers(lookupEnv func(string) (string, bool), section *watchersConfig) (*watcherSettings, error) {
-	if section == nil {
+// parseWatchers returns nil if the Jira watcher is off.
+func parseWatchers(lookupEnv func(string) (string, bool), section watchersConfig) (*match.Matcher, error) {
+	if section.Jira == nil {
 		return nil, nil
 	}
-	if section.MaxLiveSessions == nil {
-		return nil, fmt.Errorf("%w: %s", errMissingConfigKey, maxLiveSessionsKey)
-	}
-	if *section.MaxLiveSessions < 1 {
-		return nil, fmt.Errorf("%s: %w: %d", maxLiveSessionsKey, errBadLimit, *section.MaxLiveSessions)
-	}
-	settings := &watcherSettings{maxLiveSessions: *section.MaxLiveSessions}
-	if section.Jira == nil {
-		return settings, nil
-	}
-	matcher, err := parseRules(lookupEnv, section.Jira.Rules)
-	if err != nil {
-		return nil, err
-	}
-	settings.ticketMatcher = matcher
-	return settings, nil
+	return parseRules(lookupEnv, section.Jira.Rules)
 }
 
 func parseRules(lookupEnv func(string) (string, bool), entries []ruleConfig) (*match.Matcher, error) {
@@ -187,25 +165,24 @@ func parseRuleDirectory(lookupEnv func(string) (string, bool), dir string) (stri
 type watcherSet struct {
 	refresher watch.Watcher
 	// others run only in a full pass.
-	others []watch.Watcher
-	// starter is nil without watcher settings.
+	others  []watch.Watcher
 	starter *watch.Starter
 }
 
-// newWatcherSet returns only the refresher if there are no watcher settings.
 func newWatcherSet(modelStore *store.Store, settings pickerSettings, server *tmux.Server, transport http.RoundTripper) (watcherSet, error) {
-	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})
-	set := watcherSet{refresher: deadlineWatcher{Watcher: tracker, timeout: lockedTmuxTimeout}}
-	watchers := settings.watchers
-	if watchers == nil {
-		return set, nil
-	}
 	launcher, err := newLauncher(modelStore, settings, server)
 	if err != nil {
 		return watcherSet{}, err
 	}
-	set.starter = watch.NewStarter(modelStore, deadlineLauncher{launcher: launcher, maxLive: watchers.maxLiveSessions})
-	if watchers.ticketMatcher != nil {
+	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})
+	set := watcherSet{
+		refresher: deadlineWatcher{Watcher: tracker, timeout: lockedTmuxTimeout},
+		starter: watch.NewStarter(modelStore, checkedLauncher{
+			deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: settings.maxLiveSessions},
+			program:          settings.launch.InstanceCommand[0],
+		}),
+	}
+	if settings.ticketMatcher != nil {
 		client, err := jira.New(jira.Config{
 			URL:       settings.jira.URL,
 			User:      settings.jira.User,
@@ -218,7 +195,7 @@ func newWatcherSet(modelStore *store.Store, settings pickerSettings, server *tmu
 		ticketWatcher := watch.NewTicketWatcher(watch.TicketWatcherParts{
 			Store:       modelStore,
 			Fetcher:     ticketFetcher{client: client},
-			Matcher:     watchers.ticketMatcher,
+			Matcher:     settings.ticketMatcher,
 			Directories: fileDirectories{},
 			NewSession:  launch.NewPendingSession,
 		})
@@ -233,6 +210,21 @@ func (s watcherSet) run(ctx context.Context, isFull bool) error {
 		others = s.others
 	}
 	return watch.Run(ctx, s.refresher, others, s.starter, time.Now)
+}
+
+// checkedLauncher starts no session if the program of an instance is
+// missing. The session then stays pending.
+type checkedLauncher struct {
+	deadlineLauncher
+	program string
+}
+
+func (l checkedLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	_, err := exec.LookPath(l.program)
+	if err != nil {
+		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
+	}
+	return l.deadlineLauncher.StartPending(ctx, sessionID, now)
 }
 
 // runningPanes are the panes of a tmux server that is known to run.

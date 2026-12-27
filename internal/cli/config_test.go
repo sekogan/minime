@@ -81,7 +81,7 @@ func TestConfigInitWritesTheExample(t *testing.T) {
 
 func TestConfigInitLeavesAnExistingFile(t *testing.T) {
 	t.Parallel()
-	configHomeDir := writeConfig(t, jiraConfigText)
+	configHomeDir := writeConfig(t, minimalConfigText)
 	path := filepath.Join(configHomeDir, relativeConfigPath)
 	var output bytes.Buffer
 	err := initConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}), &output)
@@ -90,7 +90,7 @@ func TestConfigInitLeavesAnExistingFile(t *testing.T) {
 	require.Empty(t, output.String())
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Equal(t, jiraConfigText, string(content))
+	require.Equal(t, minimalConfigText, string(content))
 }
 
 func TestConfigInitTakesNoArguments(t *testing.T) {
@@ -121,7 +121,8 @@ func TestExampleConfigWithJiraGivesTheDefaults(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
 	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
-	require.Nil(t, parsed.watchers)
+	require.Positive(t, parsed.maxLiveSessions)
+	require.Nil(t, parsed.ticketMatcher)
 	require.Empty(t, parsed.allowedDirs)
 }
 
@@ -147,9 +148,7 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 func TestExampleConfigSampleWatchersAreValid(t *testing.T) {
 	t.Parallel()
 	text := uncommentBlock(t, string(exampleConfig), "jira")
-	watchers := mustParseConfig(t, uncommentBlock(t, text, "watchers")).watchers
-	require.Positive(t, watchers.maxLiveSessions)
-	require.NotNil(t, watchers.ticketMatcher)
+	require.NotNil(t, mustParseConfig(t, uncommentBlock(t, text, "watchers")).ticketMatcher)
 }
 
 func TestExampleConfigNamesEveryKey(t *testing.T) {

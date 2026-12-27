@@ -59,6 +59,7 @@ A session can be linked to a ticket of any tracker.
 
    | Key | Value |
    |---|---|
+   | "max-live-sessions" | required. No session starts by itself while this many run. It never blocks a start by you |
    | "jira.url" | required. "https://api.atlassian.com/ex/jira/<cloud ID>" |
    | "jira.user" | required. The email of your Atlassian account |
    | "jira.token-path" | required. The path of the token file. "~/" at the start stands for your home directory |
@@ -67,7 +68,6 @@ A session can be linked to a ticket of any tracker.
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
-   | "watchers.max-live-sessions" | required in the section "watchers". No session starts by itself while this many run |
    | "watchers.jira.rules" | optional. What to do with a Jira ticket that "mm" does not hold yet. It turns the Jira watcher on |
 
    Each "mm" reads the file when it needs it. A change takes effect
@@ -205,7 +205,7 @@ allowed too. minime follows all symbolic links before it checks the list.
 
 - minime applies the request at its next refresh. The background watcher
   refreshes soon after the request. It then starts the session within
-  "watchers.max-live-sessions". You can also start it in the picker.
+  "max-live-sessions". You can also start it in the picker.
 - With "background-watcher: false" the next "mm" command applies the request.
   Only you can then start the session.
 - minime drops a request if its directory is not allowed or does not exist. It
@@ -264,16 +264,16 @@ It works after each event of a session and does this:
    It ignores tickets that you created and done tickets. It removes a
    pending session when its ticket is done or no longer assigned to you.
    The ticket goes away too if it has no other session.
-3. It starts the pending sessions until the session limit is reached.
+3. It starts the pending sessions until "max-live-sessions" sessions run.
    Tickets with a higher priority come first, then older tickets.
 
 A ticket is new when "mm" does not hold it. So an old ticket is new too
 after any update, such as a comment or a bulk edit. Add rules with the
 action "skip" for the tickets that a later rule must not add.
 
-The section "watchers" of the config file holds the limit and the rules.
-Without the section the process only refreshes the sessions. The comments
-in the example config explain the keys. "mm config init" writes that
+The section "watchers" of the config file holds the rules. Without the
+section no ticket arrives by itself. The pending sessions still start. The
+comments in the example config explain the keys. "mm config init" writes that
 example, but it leaves an existing file as it is. The example is also in
 "internal/cli/config.example.yaml".
 
@@ -287,10 +287,11 @@ While the tmux server of "mm" does not run, no new ticket arrives. The
 next start of the process finds the missed tickets.
 
 The process gets its environment from the tmux server. A session that
-starts by itself needs the "PATH" there to find "curb". "SSH_AUTH_SOCK"
-is the path of the socket of your SSH agent. Such a session gets the
-value from the start of the process. Some systems change this path at
-each login. Restart the tmux server then.
+starts by itself needs the "PATH" there to find "curb". Without "curb"
+the session stays pending and "watcher.log" names the cause.
+"SSH_AUTH_SOCK" is the path of the socket of your SSH agent. Such a
+session gets the value from the start of the process. Some systems change
+this path at each login. Restart the tmux server then.
 
 After a crash nothing starts the process again by itself. The picker does
 not check for a crash. Run "mm tmux setup" to start it.
@@ -340,8 +341,26 @@ Leave out steps 1 and 2 if you checked out a tag.
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 7. Run "make install".
-8. If step 3 turned the background watcher off, set
-   "background-watcher: true". Then open the picker.
+8. If your old version is 0.15.0 or older, change the config file as
+   described in "Move the session limit" below. That also turns the
+   background watcher off.
+9. Open the picker. Forget the pending sessions that you do not want.
+10. Set "background-watcher: true" and open the picker again. The pending
+    sessions then start by themselves. Leave out this step to start each one
+    by hand.
+
+### Move the session limit
+
+Versions after 0.15.0 need the key "max-live-sessions" at the top level of
+the config file. "mm" fails until you change the file:
+
+1. Set "background-watcher: false". Step 10 of "Update" turns it on again.
+2. If the file has the section "watchers", move the key from there to the
+   top level. Otherwise add "max-live-sessions: 5" at the top level.
+
+Version 0.15.0 and older started pending sessions by themselves only with the
+timer and the section "watchers". The background watcher needs neither. It
+also starts pending sessions from before the update.
 
 ### Update from a much older version
 
@@ -372,7 +391,8 @@ Then run "git switch master" and update as described above.
 Did you already install a version that is too new? "mm --version" does not
 help then, because it prints the new version. Run "mm" in a terminal
 outside tmux. If it reports the field "ticket-session-prompts", rename the
-key to "new-session-commands". Its entries stay the same. Then run "mm"
+key to "new-session-commands". Its entries stay the same. If it reports
+"max-live-sessions", follow "Move the session limit" above. Then run "mm"
 again.
 
 The versions before v0.14.0 know only the old key and no "show-in". If you
@@ -381,7 +401,9 @@ renamed the key, change it back before you go on with one of them. Remove
 
 The versions before v0.15.0 do not know the key "allowed-directories".
 Remove it before you go on with one of them. No version of the list knows
-the key "background-watcher". Remove it too.
+the key "background-watcher". Remove it too. No version of the list knows
+"max-live-sessions" at the top level. Move it back into the section
+"watchers". If the file has no such section, remove the key.
 
 Look for these signs:
 

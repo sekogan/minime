@@ -21,13 +21,13 @@ const (
 )
 
 func tmuxServerConfig(name string) string {
-	return jiraConfigText + "tmux:\n  server: " + name + "\n"
+	return minimalConfigText + "tmux:\n  server: " + name + "\n"
 }
 
 func TestTmuxServerComesFromTheConfig(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]tmux.ServerName{
-		jiraConfigText:              "minime",
+		minimalConfigText:           "minime",
 		tmuxServerConfig("default"): "default",
 		tmuxServerConfig("work"):    "work",
 	} {
@@ -103,7 +103,7 @@ func (h serverHost) hooks(t *testing.T, serverName string) string {
 func TestTmuxConfSetsUpOnlyTheServerOfTheConfig(t *testing.T) {
 	t.Parallel()
 	for config, names := range map[string][2]string{
-		jiraConfigText:              {"minime", "default"},
+		minimalConfigText:           {"minime", "default"},
 		tmuxServerConfig("default"): {"default", "minime"},
 	} {
 		h := newServerHost(t, config)
@@ -123,7 +123,7 @@ func TestTmuxConfSetsUpOnlyTheServerOfTheConfig(t *testing.T) {
 
 func TestPickerInsideAnotherServerStopsBeforeItChangesAnything(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	h.startServer(t, otherServerName)
 	terminal := h.terminalOf(t, otherServerName)
 	requireError := func() {
@@ -171,7 +171,7 @@ func TestCommandsInsideAnotherServerUseTheServerOfTheConfig(t *testing.T) {
 
 func TestMissingConfigStopsTheCommandsOfTmuxWithoutOutput(t *testing.T) {
 	t.Parallel()
-	h := newServerHost(t, jiraConfigText)
+	h := newServerHost(t, minimalConfigText)
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	for _, args := range [][]string{

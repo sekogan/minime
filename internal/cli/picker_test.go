@@ -182,7 +182,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 		require.NoError(t, err, "the picker tests need %s", program)
 	}
 	f := pickerFixture{launchFixture: newLaunchFixture(t)}
-	f.configHomeDir = writeConfig(t, jiraConfigFor(f.jira.URL, f.jira.User, f.jira.TokenPath))
+	f.configHomeDir = writeConfig(t, backgroundWatcherOffConfig)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	for name, value := range map[string]string{
@@ -213,7 +213,7 @@ func newPickerFixture(t *testing.T) pickerFixture {
 	defer cancel()
 	f.attachTerminal(t)
 	f.homePane = f.clientPane(t)
-	require.NoError(t, f.server.Setup(ctx, tmux.SetupConfig{ProgramPath: f.config.BinaryPath, IsBackgroundWatcherOn: true}))
+	require.NoError(t, f.server.Setup(ctx, tmux.SetupConfig{ProgramPath: f.config.BinaryPath}))
 	return f
 }
 

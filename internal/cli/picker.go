@@ -14,6 +14,7 @@ import (
 	"github.com/sekogan/minime/internal/dirs"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/launch"
+	"github.com/sekogan/minime/internal/match"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/store"
@@ -60,8 +61,9 @@ type pickerSettings struct {
 	projectMasks          []picker.ProjectMask
 	sessionCommands       []picker.SessionCommand
 	allowedDirs           []string
-	// watchers is nil if the config file has no section "watchers".
-	watchers *watcherSettings
+	maxLiveSessions       int
+	// ticketMatcher is nil if the Jira watcher is off.
+	ticketMatcher *match.Matcher
 }
 
 // readPickerSettings also checks the project masks and the session
@@ -96,7 +98,8 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		projectMasks:          settings.projectMasks,
 		sessionCommands:       settings.sessionCommands,
 		allowedDirs:           settings.allowedDirs,
-		watchers:              settings.watchers,
+		maxLiveSessions:       settings.maxLiveSessions,
+		ticketMatcher:         settings.ticketMatcher,
 	}, nil
 }
 

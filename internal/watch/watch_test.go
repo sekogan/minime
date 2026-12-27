@@ -103,13 +103,6 @@ func TestFailedRefresherStopsOnlyTheStarter(t *testing.T) {
 	require.Equal(t, []string{"refresh", "one"}, calls)
 }
 
-func TestRefresherRunsWithoutOtherWatchers(t *testing.T) {
-	t.Parallel()
-	var calls []string
-	require.NoError(t, Run(context.Background(), fakeWatcher{name: "refresh", calls: &calls}, nil, nil, time.Now))
-	require.Equal(t, []string{"refresh"}, calls)
-}
-
 func TestStarterStopsAtTheLimitWithoutAnError(t *testing.T) {
 	t.Parallel()
 	var calls []string

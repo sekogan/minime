@@ -30,7 +30,7 @@ const (
 func openTicketFlow(t *testing.T, ctx context.Context) pickerFixture {
 	t.Helper()
 	f := newPickerFixture(t)
-	config := jiraConfigFor(f.jira.URL, f.jira.User, f.jira.TokenPath) +
+	config := backgroundWatcherOffConfig +
 		"new-session-commands:\n  - name: handle\n    prompt: " + flowPrompt + "\n"
 	require.NoError(t, os.WriteFile(filepath.Join(f.configHomeDir, relativeConfigPath), []byte(config), 0o600))
 	require.NoError(t, f.store.AddTicket(ctx, model.Ticket{ID: storedTicketID, Title: "Long one", Type: "Bug", Kind: model.TicketKindBug}))

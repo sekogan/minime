@@ -17,14 +17,13 @@ type Watcher interface {
 
 // Run runs the refresher, then the watchers and then the starter. A failed
 // watcher does not stop the others. A failed refresher stops the starter.
-// The starter can be nil.
 func Run(ctx context.Context, refresher Watcher, watchers []Watcher, starter *Starter, now func() time.Time) error {
 	refreshErr := watch(ctx, refresher, now())
 	errs := []error{refreshErr}
 	for _, watcher := range watchers {
 		errs = append(errs, watch(ctx, watcher, now()))
 	}
-	if refreshErr == nil && starter != nil {
+	if refreshErr == nil {
 		errs = append(errs, starter.Start(ctx, now()))
 	}
 	return errors.Join(errs...)
