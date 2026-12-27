@@ -109,7 +109,6 @@ have these roles:
 
 - the domain model "model"
 - the application layer "track", "launch", "picker" and "watch"
-- "match", a generic matcher that picks an action by ordered rules
 - the adapter "store" for the database of the model
 - "writeback", a cache of the objects that one transaction changes
 - the adapter "bridge" for the bridge directories
@@ -124,8 +123,7 @@ have these roles:
 An application package declares the interfaces it needs. These
 interfaces are its ports. It imports only the model. Only "track" also
 imports "writeback". An adapter implements ports and imports at most the
-model. "writeback" imports only the model. "match" imports nothing of
-minime.
+model. "writeback" imports only the model.
 
 The application layer runs no program, opens no file and reads no
 environment variable. It does not read the system clock. Neither does
@@ -141,9 +139,6 @@ The picker calls the refresh only through an interface that it
 declares. Reason: the refresh must work without the picker. A tmux
 hook uses "track" without the picker.
 
-"match" knows no watcher, no ticket and no session. Reason: each watcher
-has its own fields and actions. A new watcher must not change the matcher.
-
 This breaks the shape:
 
 - an application package that imports an adapter
@@ -152,7 +147,6 @@ This breaks the shape:
 - a call of the clock or of the environment inside the model or the
   application layer
 - a concern of the picker inside "track"
-- a field or an action of one watcher inside "match"
 
 ## What mm tracks
 

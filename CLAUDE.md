@@ -19,7 +19,6 @@ in every container.
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
 | "internal/watch" | the loop of the background watcher and the starter of pending sessions |
-| "internal/match" | a generic matcher that picks an action by ordered rules |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
 | "internal/dirs" | finds directories in the file system |
@@ -40,7 +39,7 @@ in every container.
 | "track" | "model", "writeback" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf" | "model" |
-| "dirs", "match", "notify", "process" | nothing |
+| "dirs", "notify", "process" | nothing |
 | "plugin" | nothing |
 | "cli" | every package above, "go.yaml.in/yaml/v3" |
 | "cmd/mm" | "cli" |
