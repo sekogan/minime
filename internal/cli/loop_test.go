@@ -528,33 +528,23 @@ func TestErrorLogStaysSmallWhileItIsOpen(t *testing.T) {
 	}
 }
 
-func TestErrorLogGetsOneEntryUntilAGoodPassOfTheSameKind(t *testing.T) {
+func TestErrorLogGetsOneEntryUntilAGoodPass(t *testing.T) {
 	t.Parallel()
 	config, refresh := errors.New("no config"), errors.New("no refresh")
-	jira := errors.New("no Jira")
-	type pass struct {
-		err    error
-		isFull bool
-	}
 	for name, test := range map[string]struct {
-		passes []pass
+		passes []error
 		want   []error
 	}{
-		"repeated in both kinds":      {[]pass{{config, true}, {config, false}, {config, false}, {config, true}}, []error{config, config}},
-		"back after a good pass":      {[]pass{{config, false}, {nil, false}, {config, false}}, []error{config, config}},
-		"kept after a good full pass": {[]pass{{config, false}, {nil, true}, {config, false}}, []error{config}},
-		"first in a full pass":        {[]pass{{config, true}, {nil, false}, {config, false}}, []error{config, config}},
-		"found only by full passes":   {[]pass{{jira, true}, {nil, false}, {jira, true}, {nil, false}, {jira, true}}, []error{jira}},
-		"back after a good Jira":      {[]pass{{jira, true}, {nil, false}, {nil, true}, {jira, true}}, []error{jira, jira}},
-		"two that last":               {[]pass{{refresh, false}, {errors.Join(refresh, jira), true}, {refresh, false}, {errors.Join(refresh, jira), true}}, []error{refresh, errors.Join(refresh, jira)}},
-		"another error in between":    {[]pass{{config, false}, {refresh, false}}, []error{config, refresh}},
-		"good passes write nothing":   {[]pass{{nil, true}, {nil, false}}, nil},
+		"repeated":                  {[]error{config, config, config}, []error{config}},
+		"back after a good pass":    {[]error{config, nil, config}, []error{config, config}},
+		"another error in between":  {[]error{config, refresh, config}, []error{config, refresh, config}},
+		"good passes write nothing": {[]error{nil, nil}, nil},
 	} {
 		path := filepath.Join(t.TempDir(), loopLogFileName)
 		log, err := openErrorLog(path)
 		require.NoError(t, err)
 		for _, pass := range test.passes {
-			log.reportPass(pass.err, pass.isFull)
+			log.reportPass(pass)
 			log.report(nil)
 		}
 		require.NoError(t, log.Close())

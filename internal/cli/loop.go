@@ -109,10 +109,10 @@ func runWatcherLoop(ctx context.Context, args []string) (err error) {
 	defer func() { err = errors.Join(err, changes.Close()) }()
 	l := &loop{programPath: programPath, serverName: settings.tmuxServer, configPath: configPath, changes: changes, end: cancel}
 	defer func() { err = errors.Join(err, l.close()) }()
-	watch.Loop(ctx, changes.Changes(), time.After, func(ctx context.Context, isFull bool) {
+	watch.Loop(ctx, changes.Changes(), time.After, func(ctx context.Context) {
 		err := l.pass(ctx)
 		if ctx.Err() == nil {
-			log.reportPass(err, isFull)
+			log.reportPass(err)
 		}
 		debug.FreeOSMemory()
 	})
@@ -146,7 +146,7 @@ type loop struct {
 
 	// store is nil while the config or the database cannot be used.
 	store      *store.Store
-	work       backgroundWork
+	work       func(context.Context) error
 	configInfo os.FileInfo
 }
 
@@ -162,7 +162,7 @@ func (l *loop) pass(ctx context.Context) error {
 	rescanErr := l.changes.Rescan()
 	err := errors.Join(programErr, l.reopen(ctx))
 	if err == nil && l.store != nil {
-		err = l.work.run(ctx)
+		err = l.work(ctx)
 	}
 	return errors.Join(rescanErr, err)
 }
@@ -201,7 +201,7 @@ func (l *loop) reopen(ctx context.Context) error {
 		return err
 	}
 	server := tmux.New(settings.tmuxServer)
-	work, err := newBackgroundWork(modelStore, settings, server)
+	work, err := newBackgroundPass(modelStore, settings, server)
 	if err != nil {
 		return errors.Join(err, modelStore.Close())
 	}
@@ -226,11 +226,9 @@ func isSameContent(before, after os.FileInfo) bool {
 // time in RFC 3339. The file also gets the text of a crash of the background
 // watcher.
 type errorLog struct {
-	file  *os.File
-	mutex sync.Mutex
-	// lastQuick and lastFull are the results of the last pass of each kind.
-	lastQuick error
-	lastFull  error
+	file        *os.File
+	mutex       sync.Mutex
+	lastPassErr error
 }
 
 func openErrorLog(path string) (*errorLog, error) {
@@ -252,19 +250,15 @@ func (l *errorLog) report(err error) {
 	l.write(err)
 }
 
-// reportPass writes the error of a pass, but not if the last pass of the
-// same kind had the same one. An error of both kinds gets two entries.
-func (l *errorLog) reportPass(err error, isFull bool) {
+// reportPass writes the error of a pass, but not if the pass before had the
+// same one.
+func (l *errorLog) reportPass(err error) {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
-	last := &l.lastQuick
-	if isFull {
-		last = &l.lastFull
-	}
-	if !isSameError(err, *last) {
+	if !isSameError(err, l.lastPassErr) {
 		l.write(err)
 	}
-	*last = err
+	l.lastPassErr = err
 }
 
 func isSameError(first, second error) bool {

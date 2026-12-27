@@ -9,31 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type recordedPass struct {
-	after  time.Duration
-	isFull bool
-}
-
-func runLoop(t *testing.T, duration time.Duration, write func(changes chan struct{})) []recordedPass {
+func runLoop(t *testing.T, duration time.Duration, write func(changes chan struct{})) []time.Duration {
 	t.Helper()
-	var passes []recordedPass
+	var passes []time.Duration
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), duration)
 		defer cancel()
 		changes := make(chan struct{}, 1)
 		started := time.Now()
 		go write(changes)
-		Loop(ctx, changes, time.After, func(_ context.Context, isFull bool) {
-			passes = append(passes, recordedPass{after: time.Since(started), isFull: isFull})
+		Loop(ctx, changes, time.After, func(context.Context) {
+			passes = append(passes, time.Since(started))
 		})
 	})
 	return passes
 }
 
-func TestLoopRunsAFullPassAtItsStartAndAfterEachInterval(t *testing.T) {
+func TestLoopRunsAPassAtItsStartAndAfterEachInterval(t *testing.T) {
 	t.Parallel()
-	passes := runLoop(t, 2*FullPassInterval+time.Second, func(chan struct{}) {})
-	require.Equal(t, []recordedPass{{0, true}, {FullPassInterval, true}, {2 * FullPassInterval, true}}, passes)
+	passes := runLoop(t, 2*PassInterval+time.Second, func(chan struct{}) {})
+	require.Equal(t, []time.Duration{0, PassInterval, 2 * PassInterval}, passes)
 }
 
 func TestLoopReactsAtOnceAndGroupsTheChangesOfOneSecond(t *testing.T) {
@@ -49,5 +44,5 @@ func TestLoopReactsAtOnceAndGroupsTheChangesOfOneSecond(t *testing.T) {
 		}
 	})
 	const first = 10 * time.Second
-	require.Equal(t, []recordedPass{{0, true}, {first, false}, {first + PassPause, false}, {first + 2*PassPause, false}, {first + 3*PassPause, false}}, passes)
+	require.Equal(t, []time.Duration{0, first, first + PassPause, first + 2*PassPause, first + 3*PassPause}, passes)
 }

@@ -16,11 +16,11 @@ import (
 
 func runBackgroundWork(ctx context.Context, f launchFixture, server *tmux.Server, maxLive int) error {
 	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, maxLiveSessions: maxLive}
-	work, err := newBackgroundWork(f.store, settings, server)
+	work, err := newBackgroundPass(f.store, settings, server)
 	if err != nil {
 		return err
 	}
-	return work.run(ctx)
+	return work(ctx)
 }
 
 func addPendingSession(t *testing.T, ctx context.Context, f launchFixture, id model.SessionID, ticketID model.TicketID, workDir string) {
@@ -81,24 +81,6 @@ func TestBackgroundWorkChangesNoSessionWhenTheServerDoesNotAnswer(t *testing.T) 
 	require.ErrorIs(t, runBackgroundWork(ctx, f, server, 2), errNoAnswer)
 	require.True(t, f.loadSession(t, ctx, liveID).IsLive())
 	require.Equal(t, model.StatePending, f.loadSession(t, ctx, pendingID).State)
-}
-
-type silentWatcher struct{}
-
-func (silentWatcher) Name() string { return "silent" }
-
-func (silentWatcher) Watch(ctx context.Context, _ time.Time) error {
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func TestWatcherEndsAtItsDeadline(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), recordWaitTimeout)
-	defer cancel()
-	watcher := deadlineWatcher{Watcher: silentWatcher{}, timeout: time.Millisecond}
-	require.ErrorIs(t, watcher.Watch(ctx, time.Now()), context.DeadlineExceeded)
-	require.NoError(t, ctx.Err())
 }
 
 func TestPendingSessionWaitsForAMissingInstanceProgram(t *testing.T) {

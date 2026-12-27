@@ -862,12 +862,3 @@ func TestPendingInstancesNameAnInstanceWithoutBridge(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, pending)
 }
-
-func TestWatchRefreshes(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.startSession(t, firstSession, firstInstance)
-	require.NoError(t, f.tracker.Watch(context.Background(), at(1)))
-	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
-	require.Equal(t, []model.InstanceID{firstInstance}, f.logs.removed)
-}

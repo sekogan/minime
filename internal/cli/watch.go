@@ -15,29 +15,20 @@ import (
 
 var errNoAnswer = errors.New("the tmux server does not answer on its socket")
 
-// backgroundWork is the work of one pass of the background watcher.
-type backgroundWork struct {
-	refresher watch.Watcher
-	starter   *watch.Starter
-}
-
-func newBackgroundWork(modelStore *store.Store, settings pickerSettings, server *tmux.Server) (backgroundWork, error) {
+// newBackgroundPass returns the work of one pass of the background watcher.
+func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server *tmux.Server) (func(context.Context) error, error) {
 	launcher, err := newLauncher(modelStore, settings, server)
 	if err != nil {
-		return backgroundWork{}, err
+		return nil, err
 	}
-	tracker := newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})
-	return backgroundWork{
-		refresher: deadlineWatcher{Watcher: tracker, timeout: lockedTmuxTimeout},
-		starter: watch.NewStarter(modelStore, checkedLauncher{
-			deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: settings.maxLiveSessions},
-			program:          settings.launch.InstanceCommand[0],
-		}),
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})}
+	starter := watch.NewStarter(modelStore, checkedLauncher{
+		deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: settings.maxLiveSessions},
+		program:          settings.launch.InstanceCommand[0],
+	})
+	return func(ctx context.Context) error {
+		return watch.Run(ctx, refresher, starter, time.Now)
 	}, nil
-}
-
-func (w backgroundWork) run(ctx context.Context) error {
-	return watch.Run(ctx, w.refresher, w.starter, time.Now)
 }
 
 // checkedLauncher starts no session if the program of an instance is
@@ -67,15 +58,4 @@ func (p runningPanes) LiveInstances(ctx context.Context) (map[model.InstanceID]m
 		return nil, errNoAnswer
 	}
 	return live, err
-}
-
-type deadlineWatcher struct {
-	watch.Watcher
-	timeout time.Duration
-}
-
-func (w deadlineWatcher) Watch(ctx context.Context, now time.Time) error {
-	ctx, cancel := context.WithTimeout(ctx, w.timeout)
-	defer cancel()
-	return w.Watcher.Watch(ctx, now)
 }

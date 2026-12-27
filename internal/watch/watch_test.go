@@ -22,16 +22,14 @@ func pendingSession(id model.SessionID, ticketID model.TicketID, minute int) mod
 	return model.Session{ID: id, TicketID: ticketID, WorkDir: "/work", State: model.StatePending, StateSince: at(minute)}
 }
 
-type fakeWatcher struct {
+type fakeRefresher struct {
 	err   error
 	calls *[]string
 }
 
-func (fakeWatcher) Name() string { return "refresh" }
-
-func (w fakeWatcher) Watch(context.Context, time.Time) error {
-	*w.calls = append(*w.calls, "refresh")
-	return w.err
+func (r fakeRefresher) Refresh(context.Context, time.Time) error {
+	*r.calls = append(*r.calls, "refresh")
+	return r.err
 }
 
 type fakeSessions []model.SessionSummary
@@ -74,7 +72,7 @@ func TestRunCallsTheRefresherThenTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	require.NoError(t, Run(context.Background(), fakeWatcher{calls: &calls}, starter, time.Now))
+	require.NoError(t, Run(context.Background(), fakeRefresher{calls: &calls}, starter, time.Now))
 	require.Equal(t, []string{"refresh", "start urgent", "start old", "start young"}, calls)
 }
 
@@ -82,7 +80,7 @@ func TestFailedRefresherStopsTheStarter(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	err := Run(context.Background(), fakeWatcher{err: errInjected, calls: &calls}, starter, time.Now)
+	err := Run(context.Background(), fakeRefresher{err: errInjected, calls: &calls}, starter, time.Now)
 	require.ErrorIs(t, err, errInjected)
 	require.Equal(t, []string{"refresh"}, calls)
 }

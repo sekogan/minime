@@ -23,8 +23,6 @@ Terms:
 - ticket link: the connection of a session to one ticket
 - free session: a session linked to no ticket
 - pending session: a session that waits for its first start
-- watcher: a part that watches one data source and brings the model up
-  to date
 - starter: the part that starts pending sessions without the user
 - background watcher: the "mm" process that runs the refresh and the
   starter
@@ -182,11 +180,7 @@ This breaks the shape:
 - a session that enters the model in another way
 - a container with background agents turned on
 
-## Watchers
-
-A watcher starts no session. The logic of a watcher lives in the
-application layer. An adapter only gives access to the data source. The
-refresh is a watcher.
+## Automatic starts
 
 Only the starter and the user start a pending session. The starter keeps
 to a limit of live sessions. The limit never blocks the user. Only the
@@ -196,8 +190,7 @@ Reason: one place then decides how many sessions start without the user.
 
 This breaks the shape:
 
-- a watcher that starts a session
-- the logic of a watcher inside an adapter
+- another part that starts a session without the user
 - a limit that blocks a start by the user
 
 ## No issue tracker

@@ -15,8 +15,6 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-const watcherName = "refresh"
-
 var errMissingBridge = errors.New("live instance without a bridge directory")
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
@@ -96,14 +94,6 @@ type Tracker struct {
 
 func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSink ErrorSink) *Tracker {
 	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, errorSink: errorSink}
-}
-
-func (t *Tracker) Name() string {
-	return watcherName
-}
-
-func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
-	return t.Refresh(ctx, now)
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
