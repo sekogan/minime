@@ -183,13 +183,13 @@ This breaks the shape:
 ## Automatic starts
 
 Only the starter and the user start a pending session. The starter keeps
-to a limit of instances. The limit never blocks the user. Only the
-background watcher runs the starter.
+to a limit of instances and to a limit of starts in a period of time. No
+limit blocks the user. Only the background watcher runs the starter.
 
 Reason: one place then decides how many sessions start without the user.
 
-The limit counts each instance until its window has no live pane. It does
-not count live sessions. Reason: a container can report a false end of its
+The limit of instances counts each one until its window has no live pane. It
+does not count live sessions. Reason: a container can report a false end of its
 session. It cannot hide its window.
 
 This breaks the shape:

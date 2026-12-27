@@ -92,3 +92,14 @@ background-watcher: true
 # count too. So does a window whose session shows as stopped. The limit never
 # blocks a start by you. It must be at least 1.
 max-live-sessions: 5
+
+# Optional. The limit of automatic starts in a period of time. "burst" is the
+# most sessions that start by themselves in quick succession. "per-hour" is
+# the number of starts that you get back each hour. Unused starts add up again
+# to at most "burst". The other sessions stay pending. The limit never blocks
+# a start by you. Such a start does not count. Each value must be at least 1.
+# Without a key its value is the one below. So at most 40 sessions start by
+# themselves in 10 hours.
+automatic-starts:
+  burst: 20
+  per-hour: 2

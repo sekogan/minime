@@ -60,6 +60,7 @@ type pickerSettings struct {
 	sessionCommands       []picker.SessionCommand
 	allowedDirs           []string
 	maxLiveSessions       int
+	automaticStartRate    model.StartRate
 }
 
 // readPickerSettings also checks the project masks and the session
@@ -94,6 +95,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		sessionCommands:       settings.sessionCommands,
 		allowedDirs:           settings.allowedDirs,
 		maxLiveSessions:       settings.maxLiveSessions,
+		automaticStartRate:    settings.automaticStartRate,
 	}, nil
 }
 
@@ -249,7 +251,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 		Store:     modelStore,
 		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
 		Launcher: setupLauncher{
-			deadlineLauncher: deadlineLauncher{launcher: launcher, maxInstances: launch.NoLimit},
+			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,
 			setup:            setup,
 			logPath:          filepath.Join(settings.dataDir, loopLogFileName),
@@ -360,8 +362,8 @@ func (r deadlineRefresher) PendingInstances(ctx context.Context) ([]model.Instan
 
 type deadlineLauncher struct {
 	launcher *launch.Launcher
-	// maxInstances limits only the starts of pending sessions.
-	maxInstances int
+	// limits limit only the starts of pending sessions. Nil means no limit.
+	limits *model.StartLimits
 }
 
 func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
@@ -379,5 +381,5 @@ func (l deadlineLauncher) Resume(ctx context.Context, sessionID model.SessionID,
 func (l deadlineLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
-	return l.launcher.StartPending(ctx, sessionID, l.maxInstances, now)
+	return l.launcher.StartPending(ctx, sessionID, l.limits, now)
 }

@@ -57,6 +57,8 @@ A session can be linked to a ticket of any tracker.
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
    | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
    | "max-live-sessions" | required. No session starts by itself while the program of this many windows runs. A window counts also if its session shows as stopped. It never blocks a start by you |
+   | "automatic-starts.burst" | optional. The most sessions that start by themselves in quick succession. Without the key it is 20 |
+   | "automatic-starts.per-hour" | optional. The number of automatic starts that you get back each hour, up to the burst. Without the key it is 2. A start by you does not count |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -188,7 +190,8 @@ allowed too. minime follows all symbolic links before it checks the list.
 
 - minime applies the request at its next refresh. The background watcher
   refreshes soon after the request. It then starts the session within
-  "max-live-sessions". You can also start it in the picker.
+  "max-live-sessions" and "automatic-starts". You can also start it in the
+  picker.
 - With "background-watcher: false" the next "mm" command applies the request.
   Only you can then start the session.
 - minime drops a request if its directory is not allowed or does not exist. It
@@ -239,7 +242,8 @@ there is nothing to install. It works on Linux only.
 It works after each event of a session and does this:
 
 1. It refreshes the sessions.
-2. It starts the pending sessions until "max-live-sessions" windows run.
+2. It starts the pending sessions until "max-live-sessions" windows run or
+   until "automatic-starts" allows no more.
    Tickets with a higher priority come first, then older tickets.
 
 It also does this at its start and every 5 minutes. So it tries a failed
@@ -312,7 +316,9 @@ To go back to the older version:
    empty database.
 3. Move "model.db" away together with its "-wal" and "-shm" files. Then
    rename "model-v6.db" to "model.db".
-4. Install the older version.
+4. Remove the key "automatic-starts" from the config file. Version 0.16.0
+   does not know it.
+5. Install the older version.
 
 The changes since the upgrade are lost.
 
@@ -375,6 +381,7 @@ list this way:
 | "allowed-directories" | v0.15.0 and later |
 | "background-watcher" | v0.16.0 |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
+| "automatic-starts" | none |
 
 The signs are:
 

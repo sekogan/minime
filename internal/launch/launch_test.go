@@ -56,6 +56,7 @@ type fakeStore struct {
 	tickets    map[model.TicketID]model.Ticket
 	instances  map[model.InstanceID]model.Instance
 	sessions   map[model.SessionID]model.Session
+	bucket     model.StartBucket
 	isUpdating bool
 	// writeErr fails each write. commitErr fails the end of an Update.
 	writeErr  error
@@ -86,6 +87,15 @@ func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Se
 
 func (s *fakeStore) Instances(context.Context) ([]model.Instance, error) {
 	return slices.Collect(maps.Values(s.instances)), nil
+}
+
+func (s *fakeStore) StartBucket(context.Context) (model.StartBucket, error) {
+	return s.bucket, nil
+}
+
+func (s *fakeStore) UpdateStartBucket(_ context.Context, bucket model.StartBucket) error {
+	s.bucket = bucket
+	return s.writeErr
 }
 
 func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
@@ -393,7 +403,7 @@ func TestWindowThatFailsToOpenWritesNothing(t *testing.T) {
 			return l.Resume(context.Background(), stoppedSession, at(5))
 		},
 		"start pending": func(l *Launcher) (model.InstanceID, error) {
-			return l.StartPending(context.Background(), pendingSession, NoLimit, at(5))
+			return l.StartPending(context.Background(), pendingSession, nil, at(5))
 		},
 	} {
 		f := newFixture(t)
@@ -417,7 +427,7 @@ func TestFailedWriteOpensNoWindowAndFailedCommitWritesNothing(t *testing.T) {
 			return l.Resume(context.Background(), stoppedSession, at(5))
 		},
 		"start pending": func(l *Launcher) (model.InstanceID, error) {
-			return l.StartPending(context.Background(), pendingSession, NoLimit, at(5))
+			return l.StartPending(context.Background(), pendingSession, nil, at(5))
 		},
 	} {
 		failedWrite, failedCommit := newFixture(t), newFixture(t)
@@ -690,7 +700,7 @@ func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	want := f.store.sessions[pendingSession]
-	instanceID, err := f.launcher.StartPending(context.Background(), pendingSession, NoLimit, at(5))
+	instanceID, err := f.launcher.StartPending(context.Background(), pendingSession, nil, at(5))
 	require.NoError(t, err)
 	f.requireBridgeAndWindowInsideTheUpdate(t)
 	require.Equal(t, model.InstanceID("7cd11649"), instanceID)
@@ -715,7 +725,7 @@ func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
 func TestStartPendingOfALiveSessionReturnsItsInstanceAlsoAtTheLimit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	instanceID, err := f.launcher.StartPending(context.Background(), liveSession, 1, at(5))
+	instanceID, err := f.launcher.StartPending(context.Background(), liveSession, limitsOf(0), at(5))
 	require.NoError(t, err)
 	require.Equal(t, liveInstance, instanceID)
 	require.Empty(t, f.windows.opened)
@@ -724,9 +734,9 @@ func TestStartPendingOfALiveSessionReturnsItsInstanceAlsoAtTheLimit(t *testing.T
 func TestStartPendingRejectsAStoppedOrUnknownSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	_, err := f.launcher.StartPending(context.Background(), stoppedSession, NoLimit, at(5))
+	_, err := f.launcher.StartPending(context.Background(), stoppedSession, nil, at(5))
 	require.ErrorIs(t, err, model.ErrInvalidSession)
-	_, err = f.launcher.StartPending(context.Background(), "2ab00538-0000-4000-8000-000000000009", NoLimit, at(5))
+	_, err = f.launcher.StartPending(context.Background(), "2ab00538-0000-4000-8000-000000000009", nil, at(5))
 	require.ErrorIs(t, err, model.ErrNotFound)
 	require.Empty(t, f.bridges.created)
 	require.Empty(t, f.windows.opened)
@@ -736,12 +746,12 @@ func TestLimitStopsOnlyAPendingStartThatPassesIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	before := maps.Clone(f.store.sessions)
-	_, err := f.launcher.StartPending(context.Background(), pendingSession, 1, at(5))
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(1), at(5))
 	require.ErrorIs(t, err, model.ErrSessionLimit)
 	require.Equal(t, before, f.store.sessions)
 	require.Empty(t, f.bridges.created)
 	require.Empty(t, f.windows.opened)
-	_, err = f.launcher.StartPending(context.Background(), pendingSession, 2, at(5))
+	_, err = f.launcher.StartPending(context.Background(), pendingSession, limitsOf(2), at(5))
 	require.NoError(t, err)
 	_, err = f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.NoError(t, err)
@@ -752,9 +762,96 @@ func TestLimitCountsAnInstanceWithoutASession(t *testing.T) {
 	f := newFixture(t)
 	f.store.sessions[liveSession] = newSession(liveSession, "")
 	f.store.instances[liveInstance] = model.Instance{ID: liveInstance}
-	_, err := f.launcher.StartPending(context.Background(), pendingSession, 1, at(5))
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(1), at(5))
 	require.ErrorIs(t, err, model.ErrSessionLimit)
 	require.Empty(t, f.windows.opened)
+}
+
+// limitsOf returns limits with a bucket of two tokens. One comes back each
+// minute.
+func limitsOf(maxInstances int) *model.StartLimits {
+	return &model.StartLimits{MaxInstances: maxInstances, Rate: model.StartRate{Burst: 2, PerHour: 60}}
+}
+
+func TestOnlyAnAutomaticStartTakesAToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	empty := model.StartBucket{FullAt: at(7), PerHour: 60}
+	for name, start := range map[string]func(*Launcher) (model.InstanceID, error){
+		"start": func(l *Launcher) (model.InstanceID, error) {
+			return l.Start(ctx, testWorkDir, model.NoTicket, "", at(5))
+		},
+		"resume":        func(l *Launcher) (model.InstanceID, error) { return l.Resume(ctx, stoppedSession, at(5)) },
+		"start pending": func(l *Launcher) (model.InstanceID, error) { return l.StartPending(ctx, pendingSession, nil, at(5)) },
+	} {
+		f := newFixture(t)
+		f.store.bucket = empty
+		_, err := start(f.launcher)
+		require.NoError(t, err, name)
+		require.Equal(t, empty, f.store.bucket, name)
+	}
+	f := newFixture(t)
+	_, err := f.launcher.StartPending(ctx, pendingSession, limitsOf(9), at(5))
+	require.NoError(t, err)
+	require.Equal(t, model.StartBucket{FullAt: at(6), PerHour: 60}, f.store.bucket)
+}
+
+func TestEmptyBucketStopsAnAutomaticStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	before := maps.Clone(f.store.sessions)
+	f.store.bucket = model.StartBucket{FullAt: at(7), PerHour: 60}
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Equal(t, before, f.store.sessions)
+	require.Empty(t, f.windows.opened)
+	_, err = f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(6))
+	require.NoError(t, err)
+}
+
+func TestRefusedStartStoresTheBucketForANewRate(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.store.bucket = model.StartBucket{FullAt: at(7), PerHour: 60}
+	limits := &model.StartLimits{MaxInstances: 9, Rate: model.StartRate{Burst: 1, PerHour: 30}}
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limits, at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Equal(t, model.StartBucket{FullAt: at(7), PerHour: 30}, f.store.bucket)
+}
+
+func TestStartThatOpensNoWindowTakesNoToken(t *testing.T) {
+	t.Parallel()
+	for name, fail := range map[string]func(fixture) (*model.StartLimits, model.SessionID){
+		"window": func(f fixture) (*model.StartLimits, model.SessionID) {
+			f.windows.err = errInjected
+			return limitsOf(9), pendingSession
+		},
+		"commit": func(f fixture) (*model.StartLimits, model.SessionID) {
+			f.store.commitErr = errInjected
+			return limitsOf(9), pendingSession
+		},
+		"live limit":      func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(1), pendingSession },
+		"live session":    func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(9), liveSession },
+		"stopped session": func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(9), stoppedSession },
+	} {
+		f := newFixture(t)
+		limits, sessionID := fail(f)
+		_, _ = f.launcher.StartPending(context.Background(), sessionID, limits, at(5))
+		require.Zero(t, f.store.bucket, name)
+	}
+}
+
+func TestClockThatWentBackStopsTheStartsOnlyForAWhile(t *testing.T) {
+	t.Parallel()
+	for _, maxInstances := range []int{1, 9} {
+		f := newFixture(t)
+		f.store.bucket = model.StartBucket{FullAt: at(5).AddDate(1, 0, 0), PerHour: 60}
+		_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(maxInstances), at(5))
+		require.ErrorIs(t, err, model.ErrSessionLimit)
+		require.Equal(t, model.StartBucket{FullAt: at(7), PerHour: 60}, f.store.bucket)
+		_, err = f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(6))
+		require.NoError(t, err)
+	}
 }
 
 func TestManualStartKeepsThePendingSessionOfTheTicket(t *testing.T) {

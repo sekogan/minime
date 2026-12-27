@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/plugin"
 )
@@ -174,11 +176,37 @@ func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
 	require.Equal(t, 1, mustParseConfig(t, "max-live-sessions: 1\n").maxLiveSessions)
 }
 
+func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]model.StartRate{
+		"":                                  {Burst: 20, PerHour: 2},
+		"automatic-starts:\n":               {Burst: 20, PerHour: 2},
+		"automatic-starts: {burst: 1}\n":    {Burst: 1, PerHour: 2},
+		"automatic-starts: {per-hour: 7}\n": {Burst: 20, PerHour: 7},
+		"automatic-starts: {per-hour: 1, burst: 3}\n": {Burst: 3, PerHour: 1},
+	} {
+		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).automaticStartRate, "%q", text)
+	}
+	for text, key := range map[string]string{
+		"automatic-starts: {burst: %s}\n":    startBurstKey,
+		"automatic-starts: {per-hour: %s}\n": startsPerHourKey,
+	} {
+		for value, want := range map[string]error{"0": errBadLimit, "-1": errBadLimit, "": errMissingConfigKey, "null": errMissingConfigKey} {
+			_, err := parseConfigText(minimalConfigText + fmt.Sprintf(text, value))
+			require.ErrorIs(t, err, want, "%s: %q", key, value)
+			require.ErrorContains(t, err, key, "%q", value)
+		}
+		_, err := parseConfigText(minimalConfigText + fmt.Sprintf(text, "many"))
+		require.ErrorContains(t, err, "cannot unmarshal", key)
+	}
+}
+
 func TestUnknownKeyIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{
 		minimalConfigText + "unknown: 1\n",
 		minimalConfigText + "tmux:\n  unknown: 1\n",
+		minimalConfigText + "automatic-starts:\n  unknown: 1\n",
 		minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n    unknown: c\n",
 	} {
 		_, err := parseConfigText(content)
@@ -288,6 +316,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, 5, settings.maxLiveSessions)
+	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.automaticStartRate)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))

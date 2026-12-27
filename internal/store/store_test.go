@@ -886,6 +886,16 @@ func TestStoreKeepsTheStateOfTheLimits(t *testing.T) {
 	requireStored(model.StartBucket{}, model.RequestRefusals{})
 }
 
+func TestStoreRejectsAnInvalidStartBucket(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t, t.TempDir())
+	require.ErrorIs(t, store.UpdateStartBucket(ctx, model.StartBucket{FullAt: startTime}), model.ErrInvalidStartBucket)
+	executeRaw(t, store, "UPDATE limits SET starts_full_at = 1")
+	_, err := store.StartBucket(ctx)
+	require.ErrorIs(t, err, model.ErrInvalidStartBucket)
+}
+
 func TestStoreRejectsInvalidRefusals(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -21,12 +21,21 @@ func (s *Store) StartBucket(ctx context.Context) (model.StartBucket, error) {
 	if err != nil {
 		return model.StartBucket{}, s.withPath(err)
 	}
-	return model.StartBucket{FullAt: optionalTimeFromMillis(fullAt), PerHour: perHour}, nil
+	bucket := model.StartBucket{FullAt: optionalTimeFromMillis(fullAt), PerHour: perHour}
+	err = bucket.Validate()
+	if err != nil {
+		return model.StartBucket{}, s.withPath(err)
+	}
+	return bucket, nil
 }
 
 // UpdateStartBucket replaces the token bucket of the automatic starts.
 func (s *Store) UpdateStartBucket(ctx context.Context, bucket model.StartBucket) error {
-	_, err := s.write(ctx, updateStartBucket, optionalMillisFromTime(bucket.FullAt), bucket.PerHour)
+	err := bucket.Validate()
+	if err != nil {
+		return err
+	}
+	_, err = s.write(ctx, updateStartBucket, optionalMillisFromTime(bucket.FullAt), bucket.PerHour)
 	return err
 }
 

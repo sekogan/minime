@@ -12,12 +12,23 @@ import (
 
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/model"
+	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/internal/watch"
 )
 
-func (f pendingFixture) startWithin(t *testing.T, maxInstances int, now time.Time) {
+// limitsOf returns limits whose bucket does not get empty in a test.
+func limitsOf(maxInstances int) *model.StartLimits {
+	return &model.StartLimits{MaxInstances: maxInstances, Rate: model.StartRate{Burst: 1000, PerHour: 1}}
+}
+
+// startWithin runs the starter on a connection of its own, as a new process
+// does.
+func (f pendingFixture) startWithin(t *testing.T, limits *model.StartLimits, now time.Time) {
 	t.Helper()
-	starter := watch.NewStarter(f.store, deadlineLauncher{launcher: f.newLauncher(t, f.store), maxInstances: maxInstances})
+	modelStore, err := f.store.Clone(context.Background())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, modelStore.Close()) }()
+	starter := watch.NewStarter(modelStore, deadlineLauncher{launcher: f.newLauncher(t, modelStore), limits: limits})
 	require.NoError(t, starter.Start(context.Background(), now))
 }
 
@@ -44,7 +55,7 @@ func TestForgedEndOfASessionFreesNoPlace(t *testing.T) {
 	ctx := context.Background()
 	f := newPendingFixture(t, 5)
 	now := time.Now()
-	f.startWithin(t, maxInstances, now)
+	f.startWithin(t, limitsOf(maxInstances), now)
 	started := f.liveSessions(t)
 	require.Len(t, started, maxInstances)
 
@@ -53,11 +64,58 @@ func TestForgedEndOfASessionFreesNoPlace(t *testing.T) {
 	}
 	require.NoError(t, f.tracker.Refresh(ctx, now))
 	require.Empty(t, f.liveSessions(t))
-	f.startWithin(t, maxInstances, now)
+	f.startWithin(t, limitsOf(maxInstances), now)
 	require.Equal(t, maxInstances, f.windows.opened)
 
 	delete(f.windows.live, started[0].InstanceID)
 	require.NoError(t, f.tracker.Refresh(ctx, now))
-	f.startWithin(t, maxInstances, now)
+	f.startWithin(t, limitsOf(maxInstances), now)
 	require.Equal(t, maxInstances+1, f.windows.opened, "a closed window frees its place")
+}
+
+// closeWindows closes each window as the end of its program does.
+func (f pendingFixture) closeWindows(t *testing.T, now time.Time) {
+	t.Helper()
+	clear(f.windows.live)
+	require.NoError(t, f.tracker.Refresh(context.Background(), now))
+}
+
+func TestShortSessionsDoNotPassTheRateOfTheStarts(t *testing.T) {
+	t.Parallel()
+	const hours = 3
+	limits := &model.StartLimits{MaxInstances: 2, Rate: model.StartRate{Burst: 4, PerHour: 2}}
+	f := newPendingFixture(t, 20)
+	now := time.Now()
+	for minute := 0; minute < 60*hours; minute += 5 {
+		passTime := now.Add(time.Duration(minute) * time.Minute)
+		f.startWithin(t, limits, passTime)
+		f.closeWindows(t, passTime)
+	}
+	require.Equal(t, limits.Rate.Burst+hours*limits.Rate.PerHour-1, f.windows.opened)
+
+	pending := f.countByState(t, context.Background())[model.StatePending]
+	opened := f.windows.opened
+	f.startWithin(t, nil, now)
+	require.Equal(t, opened+pending, f.windows.opened, "no limit stops the user")
+}
+
+func TestChainOfCreatorsDoesNotPassTheRateOfTheStarts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	limits := &model.StartLimits{MaxInstances: 5, Rate: model.StartRate{Burst: 3, PerHour: 1}}
+	f := newPendingFixture(t, 1)
+	workDir := t.TempDir()
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}), discardingSink{})
+	now := time.Now()
+	for link := range 6 {
+		f.startWithin(t, limits, now)
+		for _, session := range f.liveSessions(t) {
+			reporter := bridge.NewReporter(filepath.Join(f.bridgesDir, string(session.InstanceID), bridge.LogFileName))
+			require.NoError(t, reporter.AddSession(session.ID, model.SessionRequest{Key: fmt.Sprintf("link %d", link), WorkDir: workDir, InitialPrompt: "go on"}, now))
+		}
+		require.NoError(t, tracker.Refresh(ctx, now))
+		f.closeWindows(t, now)
+	}
+	require.Equal(t, limits.Rate.Burst, f.windows.opened)
+	require.Equal(t, 1, f.countByState(t, ctx)[model.StatePending], "the next link waits")
 }

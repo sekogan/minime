@@ -123,7 +123,7 @@ type startResult struct {
 	err        error
 }
 
-func (f pendingFixture) startAtOnce(t *testing.T, sessionIDs []model.SessionID, maxLive int) []startResult {
+func (f pendingFixture) startAtOnce(t *testing.T, sessionIDs []model.SessionID, limits *model.StartLimits) []startResult {
 	t.Helper()
 	results := make([]startResult, len(sessionIDs))
 	begin := make(chan struct{})
@@ -135,7 +135,7 @@ func (f pendingFixture) startAtOnce(t *testing.T, sessionIDs []model.SessionID, 
 		group.Go(func() {
 			defer func() { _ = clone.Close() }()
 			<-begin
-			results[i].instanceID, results[i].err = launcher.StartPending(context.Background(), sessionID, maxLive, time.Now())
+			results[i].instanceID, results[i].err = launcher.StartPending(context.Background(), sessionID, limits, time.Now())
 		})
 	}
 	close(begin)
@@ -151,7 +151,7 @@ func TestStartsAtOnceOpenOneWindowForAPendingSession(t *testing.T) {
 		for i := range ids {
 			ids[i] = f.pending[0].ID
 		}
-		for _, result := range f.startAtOnce(t, ids, 1) {
+		for _, result := range f.startAtOnce(t, ids, limitsOf(1)) {
 			require.NoError(t, result.err)
 			require.Contains(t, f.windows.live, result.instanceID)
 		}
@@ -159,28 +159,30 @@ func TestStartsAtOnceOpenOneWindowForAPendingSession(t *testing.T) {
 	}
 }
 
-func TestStartsAtOnceDoNotPassTheLimit(t *testing.T) {
+func TestStartsAtOnceDoNotPassALimit(t *testing.T) {
 	t.Parallel()
-	const maxLive = 2
-	for range concurrencyRounds {
-		f := newPendingFixture(t, concurrentStarts)
-		var ids []model.SessionID
-		for _, session := range f.pending {
-			ids = append(ids, session.ID)
-		}
-		started := 0
-		for _, result := range f.startAtOnce(t, ids, maxLive) {
-			if result.err == nil {
-				started++
-				continue
+	for want, limits := range map[int]*model.StartLimits{
+		2: limitsOf(2),
+		3: {MaxInstances: concurrentStarts, Rate: model.StartRate{Burst: 3, PerHour: 1}},
+	} {
+		for range concurrencyRounds {
+			f := newPendingFixture(t, concurrentStarts)
+			var ids []model.SessionID
+			for _, session := range f.pending {
+				ids = append(ids, session.ID)
 			}
-			require.ErrorIs(t, result.err, model.ErrSessionLimit)
+			started := 0
+			for _, result := range f.startAtOnce(t, ids, limits) {
+				if result.err == nil {
+					started++
+					continue
+				}
+				require.ErrorIs(t, result.err, model.ErrSessionLimit)
+			}
+			require.Equal(t, want, started)
+			require.Equal(t, want, f.windows.opened)
+			require.Len(t, f.liveSessions(t), want)
 		}
-		require.Equal(t, maxLive, started)
-		require.Equal(t, maxLive, f.windows.opened)
-		live, err := f.store.LiveSessions(context.Background())
-		require.NoError(t, err)
-		require.Len(t, live, maxLive)
 	}
 }
 
@@ -194,7 +196,7 @@ func TestSecondStartWaitsForTheOpenWindowOfTheFirst(t *testing.T) {
 	results := make(chan startResult, 1)
 	f.windows.afterOpen = func() {
 		go func() {
-			instanceID, err := second.StartPending(context.Background(), f.pending[0].ID, 1, time.Now())
+			instanceID, err := second.StartPending(context.Background(), f.pending[0].ID, limitsOf(1), time.Now())
 			results <- startResult{instanceID: instanceID, err: err}
 		}()
 		select {
@@ -203,7 +205,7 @@ func TestSecondStartWaitsForTheOpenWindowOfTheFirst(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	first, err := f.newLauncher(t, f.store).StartPending(context.Background(), f.pending[0].ID, 1, time.Now())
+	first, err := f.newLauncher(t, f.store).StartPending(context.Background(), f.pending[0].ID, limitsOf(1), time.Now())
 	require.NoError(t, err)
 	result := <-results
 	require.NoError(t, result.err)
@@ -217,14 +219,14 @@ func TestFailedWindowLeavesTheSessionPendingUntilTheNextTry(t *testing.T) {
 	f := newPendingFixture(t, 1)
 	launcher := f.newLauncher(t, f.store)
 	f.windows.err = errNoWindow
-	_, err := launcher.StartPending(ctx, f.pending[0].ID, 1, time.Now())
+	_, err := launcher.StartPending(ctx, f.pending[0].ID, limitsOf(1), time.Now())
 	require.ErrorIs(t, err, errNoWindow)
 	f.requireStillPending(t)
 
 	f.windows.err = nil
 	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
 	f.requireStillPending(t)
-	_, err = launcher.StartPending(ctx, f.pending[0].ID, 1, time.Now())
+	_, err = launcher.StartPending(ctx, f.pending[0].ID, limitsOf(1), time.Now())
 	require.NoError(t, err)
 	require.Equal(t, 1, f.windows.opened)
 }
@@ -249,7 +251,7 @@ func TestLostCommitAfterTheWindowOpensLeadsToNoSecondWindow(t *testing.T) {
 			f := newPendingFixture(t, 1)
 			launcher := f.newLauncher(t, f.store)
 			startPending := func() error {
-				_, err := launcher.StartPending(ctx, f.pending[0].ID, 1, time.Now())
+				_, err := launcher.StartPending(ctx, f.pending[0].ID, limitsOf(1), time.Now())
 				return err
 			}
 			start(t, f, startPending)

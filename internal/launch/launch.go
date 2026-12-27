@@ -3,13 +3,13 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -49,8 +49,6 @@ const instanceIDBytes = 4
 // change of it lets a repeated request add a second session.
 const keyNamespace = "0c3ad86d-c734-4375-9f71-2d2d6b400ea5"
 
-const NoLimit = math.MaxInt
-
 // maxNameRunes is the most runes in a session name, the number included.
 // nameEllipsis ends a title that is cut to fit.
 const (
@@ -73,10 +71,13 @@ type Store interface {
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 	// Instances returns all instances, also those without a session.
 	Instances(ctx context.Context) ([]model.Instance, error)
+	// StartBucket returns the token bucket of the automatic starts.
+	StartBucket(ctx context.Context) (model.StartBucket, error)
 
 	AddInstance(ctx context.Context, instance model.Instance) error
 	AddSession(ctx context.Context, session model.Session) error
 	UpdateSession(ctx context.Context, session model.Session) error
+	UpdateStartBucket(ctx context.Context, bucket model.StartBucket) error
 }
 
 // Bridges makes the bridge directories of new instances.
@@ -231,13 +232,18 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 
 // StartPending starts a pending session in a new instance and returns the
 // instance. For a live session it opens no window and returns the instance
-// of the session. If the store holds maxInstances or more instances, the error
-// wraps model.ErrSessionLimit.
+// of the session.
 //
-// After an error a window can stay open without a session in the model. A
-// later StartPending fails while that window is open.
-func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, maxInstances int, now time.Time) (model.InstanceID, error) {
+// If limits is nil, the start has no limit and takes no token. Any other start
+// takes a token of the bucket. A start that fails takes none. If a limit allows
+// no start, the error wraps model.ErrSessionLimit.
+//
+// After an error a window can stay open without a session in the model. Such a
+// window counts for no limit. A later StartPending fails while that window is
+// open.
+func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, limits *model.StartLimits, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
+	var limitErr error
 	err := l.store.Update(ctx, func() error {
 		session, err := l.store.SessionByID(ctx, sessionID)
 		if err != nil {
@@ -247,12 +253,11 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 			instanceID = session.InstanceID
 			return nil
 		}
-		instances, err := l.store.Instances(ctx)
-		if err != nil {
-			return err
-		}
-		if len(instances) >= maxInstances {
-			return fmt.Errorf("%w: %d running windows, at most %d allowed", model.ErrSessionLimit, len(instances), maxInstances)
+		if limits != nil {
+			limitErr, err = l.takeToken(ctx, *limits, now)
+			if err != nil || limitErr != nil {
+				return err
+			}
 		}
 		instanceID = firstInstanceID(sessionID)
 		instance, err := session.StartPending(instanceID, now)
@@ -269,10 +274,33 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 		}
 		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID}, claudeStart{name: session.Name, prompt: session.InitialPrompt})
 	})
+	err = cmp.Or(err, limitErr)
 	if err != nil {
 		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
 	}
 	return instanceID, nil
+}
+
+// takeToken takes a token for an automatic start. limitErr tells which limit
+// allows no start. The changes of the store must stay also then. err must undo
+// them.
+func (l *Launcher) takeToken(ctx context.Context, limits model.StartLimits, now time.Time) (limitErr, err error) {
+	instances, err := l.store.Instances(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bucket, err := l.store.StartBucket(ctx)
+	if err != nil {
+		return nil, err
+	}
+	next, limitErr := bucket.TakeToken(limits.Rate, now)
+	if limitErr == nil && len(instances) >= limits.MaxInstances {
+		return fmt.Errorf("%w: %d running windows, at most %d allowed", model.ErrSessionLimit, len(instances), limits.MaxInstances), nil
+	}
+	if next.FullAt.Equal(bucket.FullAt) && next.PerHour == bucket.PerHour {
+		return limitErr, nil
+	}
+	return limitErr, l.store.UpdateStartBucket(ctx, next)
 }
 
 // claudeStart holds the session name and the first message that a new

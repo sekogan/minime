@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
 	"github.com/sekogan/minime/plugin"
@@ -48,6 +49,12 @@ var defaultProjectMasks = []string{"*.git"}
 // has no key "tmux.server".
 const defaultTmuxServer = "minime"
 
+// The limits when the config file does not have their keys.
+const (
+	defaultStartBurst    = 20
+	defaultStartsPerHour = 2
+)
+
 // The keys of the config file that the errors name.
 const (
 	tmuxServerKey         = "tmux.server"
@@ -56,6 +63,8 @@ const (
 	allowedDirectoriesKey = "allowed-directories"
 	backgroundWatcherKey  = "background-watcher"
 	maxLiveSessionsKey    = "max-live-sessions"
+	startBurstKey         = "automatic-starts.burst"
+	startsPerHourKey      = "automatic-starts.per-hour"
 )
 
 var (
@@ -82,6 +91,8 @@ type config struct {
 	// maxLiveSessions stops the automatic starts while this many windows
 	// run. It is positive.
 	maxLiveSessions int
+	// automaticStartRate is valid.
+	automaticStartRate model.StartRate
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time
 }
@@ -100,13 +111,21 @@ type configDocument struct {
 	// the key is absent.
 	BackgroundWatcher *bool `yaml:"background-watcher"`
 	// MaxLiveSessions is nil if the key is absent or null.
-	MaxLiveSessions *int `yaml:"max-live-sessions"`
+	MaxLiveSessions *int                  `yaml:"max-live-sessions"`
+	AutomaticStarts automaticStartsConfig `yaml:"automatic-starts"`
 }
 
 type tmuxConfig struct {
 	// Server points to defaultTmuxServer before the decoding. So it is nil
 	// only if the key has no value.
 	Server *string `yaml:"server"`
+}
+
+// automaticStartsConfig holds the defaults before the decoding. So a field is
+// nil only if its key has no value.
+type automaticStartsConfig struct {
+	Burst   *int `yaml:"burst"`
+	PerHour *int `yaml:"per-hour"`
 }
 
 // sessionCommandConfig is one session command of the config file.
@@ -214,7 +233,11 @@ func readConfig(lookupEnv func(string) (string, bool)) (config, error) {
 func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
-	document := configDocument{Tmux: tmuxConfig{Server: new(defaultTmuxServer)}, BackgroundWatcher: new(true)}
+	document := configDocument{
+		Tmux:              tmuxConfig{Server: new(defaultTmuxServer)},
+		BackgroundWatcher: new(true),
+		AutomaticStarts:   automaticStartsConfig{Burst: new(defaultStartBurst), PerHour: new(defaultStartsPerHour)},
+	}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
 		return config{}, errEmptyConfig
@@ -249,7 +272,15 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	maxLiveSessions, err := parseMaxLiveSessions(document.MaxLiveSessions)
+	maxLiveSessions, err := parseLimit(maxLiveSessionsKey, document.MaxLiveSessions)
+	if err != nil {
+		return config{}, err
+	}
+	startBurst, err := parseLimit(startBurstKey, document.AutomaticStarts.Burst)
+	if err != nil {
+		return config{}, err
+	}
+	startsPerHour, err := parseLimit(startsPerHourKey, document.AutomaticStarts.PerHour)
 	if err != nil {
 		return config{}, err
 	}
@@ -260,6 +291,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		sessionCommands:       commands,
 		allowedDirs:           allowedDirs,
 		maxLiveSessions:       maxLiveSessions,
+		automaticStartRate:    model.StartRate{Burst: startBurst, PerHour: startsPerHour},
 	}, nil
 }
 
@@ -294,12 +326,13 @@ func parseAllowedDirectories(lookupEnv func(string) (string, bool), entries []*s
 	return allowedDirs, nil
 }
 
-func parseMaxLiveSessions(limit *int) (int, error) {
+// parseLimit takes nil for a key without a value. That is an error.
+func parseLimit(key string, limit *int) (int, error) {
 	if limit == nil {
-		return 0, fmt.Errorf("%w: %s", errMissingConfigKey, maxLiveSessionsKey)
+		return 0, fmt.Errorf("%w: %s", errMissingConfigKey, key)
 	}
 	if *limit < 1 {
-		return 0, fmt.Errorf("%s: %w: %d", maxLiveSessionsKey, errBadLimit, *limit)
+		return 0, fmt.Errorf("%s: %w: %d", key, errBadLimit, *limit)
 	}
 	return *limit, nil
 }

@@ -16,7 +16,7 @@ type SessionReader interface {
 
 type Launcher interface {
 	// StartPending returns an error that wraps model.ErrSessionLimit if
-	// the limit allows no start.
+	// a limit allows no start.
 	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 
@@ -29,8 +29,8 @@ func NewStarter(sessions SessionReader, launcher Launcher) *Starter {
 	return &Starter{sessions: sessions, launcher: launcher}
 }
 
-// Start starts pending sessions until the limit allows no more. The limit
-// is no error. A failed start does not stop the next one.
+// Start starts pending sessions until a limit allows no more. A limit is no
+// error. A failed start does not stop the next one.
 func (s *Starter) Start(ctx context.Context, now time.Time) error {
 	summaries, err := s.sessions.SessionSummaries(ctx)
 	if err != nil {
