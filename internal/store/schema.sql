@@ -4,7 +4,12 @@
 -- A NULL in created_at or updated_at means that the time is not known.
 -- updated_at is the time of the last update in the tracker.
 -- creator_session_id is no reference. The session that it names can be
--- gone.
+-- gone. The same holds for last_refusal_creator_id.
+-- The table limits has one row. starts_full_at is the time when all
+-- automatic starts are available again. NULL means that they are.
+-- starts_per_hour is the rate that this time belongs to. The other columns
+-- tell which session requests were refused. last_refusal_at and
+-- last_refusal_creator_id are NULL if none was.
 CREATE TABLE tickets (
   id         TEXT PRIMARY KEY CHECK (id <> ''),
   title      TEXT NOT NULL,
@@ -40,4 +45,13 @@ CREATE TABLE sessions (
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
 CREATE INDEX sessions_by_instance ON sessions (instance_id);
-PRAGMA user_version = 6;
+CREATE TABLE limits (
+  id                      INTEGER PRIMARY KEY CHECK (id = 1),
+  starts_full_at          INTEGER,
+  starts_per_hour         INTEGER CHECK (starts_per_hour > 0),
+  refusal_count           INTEGER NOT NULL CHECK (refusal_count >= 0),
+  last_refusal_at         INTEGER,
+  last_refusal_creator_id TEXT CHECK (last_refusal_creator_id <> '')
+) STRICT;
+INSERT INTO limits (id, refusal_count) VALUES (1, 0);
+PRAGMA user_version = 7;

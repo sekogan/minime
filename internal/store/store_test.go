@@ -747,9 +747,9 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 7": "Install a newer",
-		"PRAGMA user_version = 5": "version 5: this \"mm\" needs version 6",
-		"PRAGMA user_version = 0": "needs version 6",
+		"PRAGMA user_version = 8": "Install a newer",
+		"PRAGMA user_version = 5": "version 5: this \"mm\" needs version 7",
+		"PRAGMA user_version = 0": "needs version 7",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)
@@ -757,6 +757,7 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 		require.ErrorIs(t, err, errSchemaVersion)
 		require.ErrorContains(t, err, dir)
 		require.ErrorContains(t, err, wanted)
+		require.NotContains(t, err.Error(), "mm store upgrade")
 	}
 }
 
@@ -848,4 +849,49 @@ func TestVersionChangesOnlyAfterACommitOfAnotherStore(t *testing.T) {
 	requireChange(true, "commit")
 	require.NoError(t, addTicket(other, "PROJ-3"))
 	requireChange(true, "second commit")
+}
+
+func TestStoreKeepsTheStateOfTheLimits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	store := newStore(t, dir)
+	bucket := model.StartBucket{FullAt: startTime, PerHour: 2}
+	refusals := model.RequestRefusals{Count: 3, LastAt: startTime.Add(time.Hour), LastCreatorID: "gone"}
+	requireEveryFieldSet(t, bucket)
+	requireEveryFieldSet(t, refusals)
+	requireStored := func(wantBucket model.StartBucket, wantRefusals model.RequestRefusals) {
+		t.Helper()
+		reader := newStore(t, dir)
+		storedBucket, err := reader.StartBucket(ctx)
+		require.NoError(t, err)
+		require.Equal(t, wantBucket, storedBucket)
+		storedRefusals, err := reader.RequestRefusals(ctx)
+		require.NoError(t, err)
+		require.Equal(t, wantRefusals, storedRefusals)
+	}
+	requireStored(model.StartBucket{}, model.RequestRefusals{})
+	require.NoError(t, store.UpdateStartBucket(ctx, bucket))
+	requireStored(bucket, model.RequestRefusals{})
+	require.NoError(t, store.UpdateRequestRefusals(ctx, refusals))
+	requireStored(bucket, refusals)
+	require.ErrorIs(t, store.Update(ctx, func() error {
+		require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
+		require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
+		return errChange
+	}), errChange)
+	requireStored(bucket, refusals)
+	require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
+	require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
+	requireStored(model.StartBucket{}, model.RequestRefusals{})
+}
+
+func TestStoreRejectsInvalidRefusals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t, t.TempDir())
+	require.ErrorIs(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{Count: 1}), model.ErrInvalidRefusals)
+	executeRaw(t, store, "UPDATE limits SET refusal_count = 1")
+	_, err := store.RequestRefusals(ctx)
+	require.ErrorIs(t, err, model.ErrInvalidRefusals)
 }
