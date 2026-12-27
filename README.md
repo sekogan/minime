@@ -146,6 +146,11 @@ A session can be linked to a ticket of any tracker.
 - A pending session waits for its first start. The pending sessions stand
   between the live and the stopped ones. The top one starts next. Enter
   starts the chosen one at once.
+- A pending session waits again if its program fails before Claude Code starts.
+  It then stands behind the other pending ones. Its old window stays open and
+  shows the error. The next start uses the same window.
+- A pending session also waits again if you close its window before Claude Code
+  starts. Forget the session with Ctrl-X if you do not want it.
 - Ctrl-X forgets a pending or a stopped session. It works in the sessions
   view and in the list of a ticket. It does nothing on a live session.
   The transcript of Claude Code stays. The ticket stays too.
@@ -212,9 +217,10 @@ allowed too. minime follows all symbolic links before it checks the list.
   must always give the same key. So a key holds no date, no time and no random
   value.
 - After you forget the session, a repeated request with its key adds it again.
-  If the session has already run, it then fails to start. Claude Code still has
-  its transcript and refuses the ID. Name another key for such work or ask for
-  a request without a key.
+  If the session has already run, each start of it fails. Claude Code still has
+  its transcript and refuses the ID. The session stays pending, so forget it
+  with Ctrl-X. Name another key for such work or ask for a request without a
+  key.
 - The first message can have at most 8192 bytes.
 - The preview of a pending or stopped session shows which session added it and
   when.
@@ -254,8 +260,23 @@ It works after each event of a session and does this:
    shows when the next one can start.
    Tickets with a higher priority come first, then older tickets.
 
-It also does this at its start and every 5 minutes. So it tries a failed
-start again.
+It also does this at its start and every 5 minutes.
+
+A start can fail before Claude Code runs. An example is an error in the
+configuration of "curb". The session then stays pending. It does not start by
+itself again in the next hour.
+
+Three failed starts in a row pause the automatic starts. If the same session
+fails several times in a row, this counts once. The top of the session list
+shows during the pause when the next try is. The background watcher tries one
+session each hour. The pause ends when Claude Code starts in any session.
+
+To end the pause earlier:
+
+1. Look at the error in the window of a failed session.
+2. Repair the fault.
+3. Press Enter on a pending session in the picker. The pause does not block
+   you.
 
 The process gets its environment from the tmux server. A session that
 starts by itself needs the "PATH" there to find "curb". Without "curb"

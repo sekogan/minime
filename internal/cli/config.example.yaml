@@ -88,7 +88,8 @@ project-masks:
 background-watcher: true
 
 # The limits of the sessions that start without you. No limit blocks a start
-# by you. Each value must be at least 1.
+# by you. Each value must be at least 1. Three failed starts in a row pause the
+# automatic starts, see the README.
 automatic-starts:
   # Required. No pending session starts by itself while this many sessions
   # run. A session counts until the program in its window ends. So it can
