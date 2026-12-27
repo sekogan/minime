@@ -37,7 +37,6 @@ func runSessionLinkTicket(_ context.Context, args []string) error {
 	return linkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
 }
 
-// linkTicket cannot know whether minime holds the ticket.
 func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID string, now time.Time) error {
 	ticketID, err := model.ParseTicketID(typedID)
 	if err != nil {
@@ -48,7 +47,7 @@ func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID 
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The link to ticket %q is recorded. minime applies it at its next refresh, if it holds the ticket.\n", ticketID)
+	_, err = fmt.Fprintf(stdout, "Requested a link to ticket %q.\n", ticketID)
 	return err
 }
 
@@ -69,7 +68,7 @@ func unlinkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string,
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stdout, "The session is free now.")
+	_, err = fmt.Fprintln(stdout, "Requested to unlink this session from its ticket.")
 	return err
 }
 
@@ -98,6 +97,6 @@ func setSessionPriority(stdout io.Writer, sessionID model.SessionID, bridgeDir, 
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The session has the priority %s now.\n", priority)
+	_, err = fmt.Fprintf(stdout, "Requested the priority %s for this session.\n", priority)
 	return err
 }

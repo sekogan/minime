@@ -1006,7 +1006,7 @@ func TestEachLineOfThePreviewOfACommandIsWholeSentences(t *testing.T) {
 			require.True(t, strings.HasSuffix(line, "."), "%q", row)
 		}
 	}
-	require.Contains(t, strings.Join(previewOf(t, f, forgetTicketRowID(ticket.ID), testWidth), "\n"), "watcher")
+	require.Contains(t, strings.Join(previewOf(t, f, forgetTicketRowID(ticket.ID), testWidth), "\n"), "tracker")
 	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, testNow)
 	require.ErrorIs(t, err, errBadRow)
 }

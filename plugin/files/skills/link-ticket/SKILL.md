@@ -17,4 +17,4 @@ Then run this command with the Bash tool. Replace `PROJ-1234` with exactly the t
 /usr/local/bin/mm session link-ticket 'PROJ-1234'
 ```
 
-Tell the user in one line that the link is recorded. If the command fails, show its error message. Do not try another ID.
+Tell the user what the command printed. If the command fails, show its error message. Do not try another ID.

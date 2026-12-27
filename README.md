@@ -159,8 +159,8 @@ A session can be linked to a ticket of any tracker.
 - "forget this ticket" in the list of a ticket removes the ticket. The Jira
   watcher can add it again with a new session after its next update in Jira.
   It can also do so without a new update if the last one is less than about
-  36 minutes old. To drop the work, forget only the session and keep the
-  ticket.
+  36 minutes old. A sync by an agent adds it again too. To drop the work,
+  forget only the session and keep the ticket.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the session that
   the terminal shows.
@@ -168,6 +168,8 @@ A session can be linked to a ticket of any tracker.
   to the ticket.
 - Inside a session, "/mm:unlink-ticket" unlinks the session
   from its ticket.
+- Inside a session, "/mm:set-priority major" sets the priority of the session.
+  The priority of a linked ticket wins over it.
 - Inside a session, "/mm:sync-ticket PROJ-1234" gives minime the current data
   of the ticket. The agent fetches it with its own tools. So this works for
   any tracker that the agent can read. minime adds the ticket or updates it

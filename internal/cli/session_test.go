@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +68,7 @@ func TestLinkTicketRecordsEachCharacterOfTheID(t *testing.T) {
 		f := newLinkFixture(t)
 		var output bytes.Buffer
 		require.NoError(t, linkTicket(&output, linkSessionID, f.bridgeDir, id, time.Now()))
-		require.Contains(t, output.String(), id)
-		require.Contains(t, output.String(), "recorded")
+		require.Equal(t, fmt.Sprintf("Requested a link to ticket %q.\n", id), output.String())
 
 		events := f.events(t)
 		require.Len(t, events, 2)
@@ -109,7 +109,7 @@ func TestUnlinkTicketAppendsTheUnlinkTicketLineOfTheSession(t *testing.T) {
 	f := newLinkFixture(t)
 	var output bytes.Buffer
 	require.NoError(t, unlinkTicket(&output, linkSessionID, f.bridgeDir, time.Now()))
-	require.NotEmpty(t, output.String())
+	require.Equal(t, "Requested to unlink this session from its ticket.\n", output.String())
 
 	events := f.events(t)
 	require.Len(t, events, 2)
@@ -134,7 +134,7 @@ func TestPriorityAppendsThePriorityLineOfTheSession(t *testing.T) {
 	f := newLinkFixture(t)
 	var output bytes.Buffer
 	require.NoError(t, setSessionPriority(&output, linkSessionID, f.bridgeDir, "critical", time.Now()))
-	require.Contains(t, output.String(), string(model.PriorityCritical))
+	require.Equal(t, "Requested the priority critical for this session.\n", output.String())
 
 	events := f.events(t)
 	require.Len(t, events, 2)

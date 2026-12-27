@@ -66,7 +66,7 @@ var commandTable = []command{
 		topic:     "session",
 		word:      "link-ticket",
 		arguments: "TICKET",
-		summary:   "Link the current session to a ticket that minime holds. Works inside the container of an instance.",
+		summary:   "Link the current session to a ticket. Works inside the container of an instance.",
 		run:       runSessionLinkTicket,
 	},
 	{
@@ -94,7 +94,7 @@ var commandTable = []command{
 		topic:      "ticket",
 		word:       "sync",
 		arguments:  "TICKET FLAGS",
-		summary:    "Add the ticket to minime or update its data. The flags --title, --type, --kind, --created and --updated are required. The flag --priority is optional. Works inside the container of an instance.",
+		summary:    "Add a ticket to minime or update its data. The flags --title, --type, --kind, --created and --updated are required. The flag --priority is optional. Works inside the container of an instance.",
 		isPlumbing: true,
 		run:        runTicketSync,
 	},
@@ -164,7 +164,7 @@ var commandTable = []command{
 	{
 		topic:      "bridge",
 		word:       "check",
-		summary:    "Print the instances that the next refresh has work for. Print nothing if there are none.",
+		summary:    "Print the instances that need a refresh. Print nothing if there are none.",
 		isPlumbing: true,
 		run:        runBridgeCheck,
 	},

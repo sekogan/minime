@@ -207,8 +207,7 @@ func TestSyncedTicketIsCreatedAndThenUpdatedInTheStore(t *testing.T) {
 		require.NoError(t, err)
 		var stdout bytes.Buffer
 		require.NoError(t, syncTicket(&stdout, linkSessionID, bridgeDir, ticket, syncNow))
-		require.Contains(t, stdout.String(), linkKey)
-		require.Contains(t, stdout.String(), "next refresh")
+		require.Equal(t, "Requested a sync of ticket \"PROJ-1234\".\n", stdout.String())
 		require.NoError(t, tracker.Refresh(ctx, syncNow))
 		stored, err := modelStore.TicketByID(ctx, linkKey)
 		require.NoError(t, err)

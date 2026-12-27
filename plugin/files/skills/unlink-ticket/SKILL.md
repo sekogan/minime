@@ -10,4 +10,4 @@ Run this command with the Bash tool:
 /usr/local/bin/mm session unlink-ticket
 ```
 
-Tell the user the result in one line. If the command fails, show its error message.
+Tell the user what the command printed. If the command fails, show its error message.

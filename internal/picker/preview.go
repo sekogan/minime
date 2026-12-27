@@ -33,11 +33,7 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	case sessionCommandRow:
 		lines, err = l.sessionCommandPreview(value)
 	case forgetTicketRow:
-		lines = []string{
-			fmt.Sprintf("Remove the ticket %s from mm. The tracker keeps it. A sync by an agent adds it again.", cleanLine(value)),
-			"The Jira watcher can add it again too, with a new session.",
-			"Keep the ticket to prevent this.",
-		}
+		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. This does not change the tracker.", cleanLine(value))}
 	}
 	if err != nil {
 		return err

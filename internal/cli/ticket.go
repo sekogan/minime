@@ -62,7 +62,7 @@ func syncTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, t
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The data of ticket %q is recorded. minime applies it at its next refresh, unless it already has newer data.\n", ticket.ID)
+	_, err = fmt.Fprintf(stdout, "Requested a sync of ticket %q.\n", ticket.ID)
 	return err
 }
 

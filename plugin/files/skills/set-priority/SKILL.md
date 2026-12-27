@@ -15,6 +15,4 @@ Otherwise run this command with the Bash tool:
 /usr/local/bin/mm session priority $ARGUMENTS
 ```
 
-Tell the user the result in one line. If the command fails, show its error message. Do not try another value.
-
-Also tell the user that the priority of a linked ticket wins over the priority of the session.
+Tell the user what the command printed. If the command fails, show its error message. Do not try another value.
