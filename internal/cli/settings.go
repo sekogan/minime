@@ -51,10 +51,10 @@ const defaultTmuxServer = "minime"
 // The keys of the config file that the errors name.
 const (
 	tmuxServerKey         = "tmux.server"
-	backgroundWatcherKey  = "background-watcher"
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
 	allowedDirectoriesKey = "allowed-directories"
+	backgroundWatcherKey  = "background-watcher"
 	maxLiveSessionsKey    = "max-live-sessions"
 )
 
@@ -89,15 +89,15 @@ type config struct {
 // Every key is listed here. An unknown key is an error.
 type configDocument struct {
 	Tmux tmuxConfig `yaml:"tmux"`
-	// BackgroundWatcher is nil if the key has no value. It points to true if
-	// the key is absent.
-	BackgroundWatcher *bool `yaml:"background-watcher"`
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks       *[]string              `yaml:"project-masks"`
 	NewSessionCommands []sessionCommandConfig `yaml:"new-session-commands"`
 	// AllowedDirectories holds nil for an entry without a value. YAML reads
 	// a plain "~" as such an entry.
 	AllowedDirectories []*string `yaml:"allowed-directories"`
+	// BackgroundWatcher is nil if the key has no value. It points to true if
+	// the key is absent.
+	BackgroundWatcher *bool `yaml:"background-watcher"`
 	// MaxLiveSessions is nil if the key is absent or null.
 	MaxLiveSessions *int `yaml:"max-live-sessions"`
 }

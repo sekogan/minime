@@ -51,12 +51,12 @@ A session can be linked to a ticket of any tracker.
 
    | Key | Value |
    |---|---|
-   | "max-live-sessions" | required. No session starts by itself while this many run. It never blocks a start by you |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
-   | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
+   | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
+   | "max-live-sessions" | required. No session starts by itself while this many run. It never blocks a start by you |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -225,9 +225,9 @@ skills in the settings of Claude Code in the container:
 
 The agent also needs the permission for the tools that read your tracker.
 
-Warning: such a session starts without you. Its first message comes from an
-agent, and that agent can have read text of other people. So list only
-directories where this is safe.
+Warning: minime does not ask you before it starts such a session. An agent
+writes the first message, and that agent may have read text from untrusted
+sources. So list only directories where this is safe.
 
 ## Background watcher
 

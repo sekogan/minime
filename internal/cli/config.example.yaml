@@ -1,10 +1,7 @@
 # The config file of minime. Each "mm" reads it when it needs a setting.
 # A missing required key is an error. So is an unknown key.
 
-# Required. The limit of live sessions. No pending session starts by itself
-# while this many sessions run. Sessions that you start count too. The limit
-# never blocks a start by you. It must be at least 1.
-max-live-sessions: 5
+# === The tmux server ===
 
 # Optional. The tmux server. "server" is the name for "tmux -L". The name
 # "default" is the server of a plain "tmux". Another name keeps the sessions
@@ -14,23 +11,7 @@ max-live-sessions: 5
 tmux:
   server: minime
 
-# Optional. Turns the background watcher on or off. This process refreshes
-# the sessions and starts the pending sessions. The first opening of the
-# picker or "mm tmux setup" starts it. It ends with the tmux server. Without
-# this key the value is "true".
-#
-# "false" ends the process at once. After a change back to "true" the next
-# opening of the picker starts it again. So does "mm tmux setup".
-#
-# The effects of "false":
-# - No pending session starts by itself. You can still start each one in the
-#   picker.
-# - A session that changes while no "mm" command runs is updated later. The
-#   next command does it. The same holds for a session that an agent
-#   requests.
-# - The picker, an open list and the counter in the status line work as
-#   before. They update the sessions themselves.
-background-watcher: true
+# === The picker ===
 
 # Optional. The project masks, in order. The picker shows the project of
 # each session. The project comes from the last part of the session
@@ -71,6 +52,8 @@ project-masks:
 #      Review the last commit.
 #    show-in: sessions
 
+# === Agent-created sessions ===
+
 # Optional. The directories in which an agent can add a pending session. A
 # directory below one of them is allowed too. Without this key minime rejects
 # every such request. Each entry must start with "/" or "~/". "~/" stands for
@@ -79,8 +62,32 @@ project-masks:
 # not limit the sessions that you start. Remove the "#" at the start of each
 # line below to use the sample.
 #
-# Warning: a session in an allowed directory can start without you, with a
-# first message from an agent. So list only directories where this is safe.
+# Warning: minime does not ask you before it starts a session that an agent
+# added. The agent also writes the first message. So list only directories
+# where this is safe.
 #allowed-directories:
 #  - ~/src/inbox
 #  - /srv/work
+
+# Optional. Turns the background watcher on or off. This process refreshes
+# the sessions and starts the pending sessions. The first opening of the
+# picker or "mm tmux setup" starts it. It ends with the tmux server. Without
+# this key the value is "true".
+#
+# "false" ends the process at once. After a change back to "true" the next
+# opening of the picker starts it again. So does "mm tmux setup".
+#
+# The effects of "false":
+# - No pending session starts by itself. You can still start each one in the
+#   picker.
+# - A session that changes while no "mm" command runs is updated later. The
+#   next command does it. The same holds for a session that an agent
+#   requests.
+# - The picker, an open list and the counter in the status line work as
+#   before. They update the sessions themselves.
+background-watcher: true
+
+# Required. The limit of live sessions. No pending session starts by itself
+# while this many sessions run. Sessions that you start count too. The limit
+# never blocks a start by you. It must be at least 1.
+max-live-sessions: 5
