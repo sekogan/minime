@@ -300,17 +300,39 @@ Leave out steps 1 and 2 if you checked out a tag.
 8. If your old version is 0.15.0 or older, change the config file as
    described in "Remove the Jira settings" below. That also turns the
    background watcher off.
-9. Open the picker. Forget the pending sessions that you do not want.
-10. Set "background-watcher: true" and open the picker again. The pending
+9. If your old version is 0.15.0 or older, run "mm store upgrade". Run it
+   too if "mm" reports the wrong schema version 5. End all sessions and close
+   every picker first, as in steps 4 and 5. The command keeps the old database
+   as "model-v5.db" in the data directory. A second upgrade replaces this
+   copy. Move it to another place to keep it.
+10. Open the picker. Forget the pending sessions that you do not want.
+11. Set "background-watcher: true" and open the picker again. The pending
     sessions then start by themselves. Leave out this step to start each one
     by hand.
+
+To go back to the older version:
+
+1. Repeat steps 3 to 5.
+2. Run "tmux -L minime kill-server". Use your name in place of "minime" if
+   you set "tmux.server". With the name "default" this also ends your other
+   tmux sessions. Without this step the status line of tmux can make a new
+   empty database.
+3. Move "model.db" away together with its "-wal" and "-shm" files. Then
+   rename "model-v5.db" to "model.db".
+4. Change the config file back. Version 0.15.0 needs the section "jira" and
+   a valid token. It does not know "background-watcher" and the top-level
+   "max-live-sessions".
+5. Install the older version. If you used its timer, run
+   "mm watcher install" with it.
+
+The changes since the upgrade are lost.
 
 ### Remove the Jira settings
 
 Versions after 0.15.0 do not connect to Jira. An agent adds tickets and
 pending sessions instead. "mm" fails until you change the config file:
 
-1. Set "background-watcher: false". Step 10 of "Update" turns it on again.
+1. Set "background-watcher: false". Step 11 of "Update" turns it on again.
 2. Add the key "max-live-sessions" at the top level. If the file has the
    section "watchers", take the value from there. Otherwise "5" is a good
    start.
@@ -357,7 +379,7 @@ list this way:
    file has the key "ticket-session-prompts", rename it to
    "new-session-commands". Its entries stay the same.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 9 of "Update".
+   sign go on with step 10 of "Update".
 4. Put the copy back before you install a version of the list. Rename or
    remove the keys that this version does not know. An unknown key is an
    error.
@@ -383,6 +405,7 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 4. Go on with v0.15.0 of the
   list.
+- "mm" reports the wrong schema version 5. Go on with step 9 of "Update".
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of

@@ -40,8 +40,4 @@ CREATE TABLE sessions (
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
 CREATE INDEX sessions_by_instance ON sessions (instance_id);
-CREATE TABLE watchers (
-  name      TEXT PRIMARY KEY CHECK (name <> ''),
-  synced_at INTEGER NOT NULL
-) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

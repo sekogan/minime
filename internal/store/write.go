@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"modernc.org/sqlite"
 
@@ -35,9 +34,6 @@ VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, ?8, nullif(?9, ''), '[]', ?10, n
 WHERE id = ?1`
 	updateTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
 	deleteSession        = `DELETE FROM sessions WHERE id = ?`
-
-	upsertSyncedAt = `INSERT INTO watchers (name, synced_at) VALUES (?1, ?2)
-ON CONFLICT (name) DO UPDATE SET synced_at = excluded.synced_at`
 )
 
 // The extended result codes of SQLite for a broken constraint.
@@ -153,11 +149,6 @@ func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 // that wraps model.ErrInUse.
 func (s *Store) RemoveTicket(ctx context.Context, ticketID model.TicketID) error {
 	return s.remove(ctx, deleteTicket, "ticket", string(ticketID))
-}
-
-func (s *Store) SetSyncedAt(ctx context.Context, watcherName string, syncedAt time.Time) error {
-	_, err := s.write(ctx, upsertSyncedAt, watcherName, syncedAt.UnixMilli())
-	return err
 }
 
 func (s *Store) add(ctx context.Context, query, kind, id string, columns []any) error {

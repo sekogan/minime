@@ -1,5 +1,5 @@
 // Package store keeps the sessions, the tickets and the instances in a
-// SQLite database. It also keeps the time of the last sync of each watcher.
+// SQLite database.
 //
 // The database is the file "model.db" in the directory of the store. It
 // uses the WAL mode of SQLite. The files "model.db-wal" and
@@ -30,7 +30,7 @@ const (
 	databaseFileName   = "model.db"
 	driverName         = "sqlite"
 	connectionValues   = "?mode=rw&_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	schemaVersion      = 5
+	schemaVersion      = 6
 	schemaVersionQuery = "PRAGMA user_version"
 	beginUpdate        = "BEGIN IMMEDIATE; PRAGMA defer_foreign_keys = ON"
 )
@@ -240,6 +240,9 @@ func checkSchemaVersion(row *sql.Row) error {
 	}
 	if version > schemaVersion {
 		return fmt.Errorf("%w %d: this \"mm\" knows version %d. Install a newer \"mm\"", errSchemaVersion, version, schemaVersion)
+	}
+	if version == oldSchemaVersion {
+		return fmt.Errorf("%w %d: this \"mm\" needs version %d. Run \"mm store upgrade\"", errSchemaVersion, version, schemaVersion)
 	}
 	if version != schemaVersion {
 		return fmt.Errorf("%w %d: this \"mm\" needs version %d", errSchemaVersion, version, schemaVersion)

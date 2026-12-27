@@ -313,22 +313,6 @@ func TestConcurrentTicketUpdatesKeepTheNewestData(t *testing.T) {
 	require.Equal(t, model.Ticket{ID: ticketID, Title: "0s", UpdatedAt: startTime}, read)
 }
 
-func TestEachWatcherHasItsOwnSyncTime(t *testing.T) {
-	t.Parallel()
-	store := newStore(t, t.TempDir())
-	ctx := context.Background()
-	_, err := store.SyncedAt(ctx, "a")
-	require.ErrorIs(t, err, model.ErrNotFound)
-	require.NoError(t, store.SetSyncedAt(ctx, "a", startTime))
-	require.NoError(t, store.SetSyncedAt(ctx, "b", startTime))
-	require.NoError(t, store.SetSyncedAt(ctx, "a", startTime.Add(time.Hour)))
-	for name, want := range map[string]time.Time{"a": startTime.Add(time.Hour), "b": startTime} {
-		syncedAt, err := store.SyncedAt(ctx, name)
-		require.NoError(t, err)
-		require.Equal(t, want, syncedAt, name)
-	}
-}
-
 func TestDatabaseSortsPrioritiesAsTheModelDoes(t *testing.T) {
 	t.Parallel()
 	previous := priorityNumbers[model.NoPriority]
@@ -763,8 +747,9 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 6": "Install a newer",
-		"PRAGMA user_version = 0": "needs version 5",
+		"PRAGMA user_version = 7": "Install a newer",
+		"PRAGMA user_version = 4": "needs version 6",
+		"PRAGMA user_version = 0": "needs version 6",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)
@@ -772,6 +757,7 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 		require.ErrorIs(t, err, errSchemaVersion)
 		require.ErrorContains(t, err, dir)
 		require.ErrorContains(t, err, wanted)
+		require.NotContains(t, err.Error(), "mm store upgrade")
 	}
 }
 

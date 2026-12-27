@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/sekogan/minime/internal/model"
 )
@@ -41,7 +40,6 @@ FROM tickets t LEFT JOIN sessions s ON s.ticket_id = t.id GROUP BY t.id ORDER BY
 	selectWorkDirs = `SELECT work_dir, coalesce(ticket_id, ''), max(state_since)
 FROM sessions GROUP BY work_dir, ticket_id ORDER BY work_dir, ticket_id`
 	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
-	selectSyncedAt       = `SELECT synced_at FROM watchers WHERE name = ?`
 )
 
 // SessionByID returns the session with this ID. An unknown ID is an error
@@ -247,20 +245,6 @@ func (s *Store) TranscriptTail(ctx context.Context, sessionID model.SessionID) (
 		return nil, s.withPath(fmt.Errorf("transcript tail of session %q: %w", sessionID, err))
 	}
 	return tail, nil
-}
-
-// SyncedAt returns the time of the last successful sync of the watcher. A
-// watcher without one is an error that wraps model.ErrNotFound.
-func (s *Store) SyncedAt(ctx context.Context, watcherName string) (time.Time, error) {
-	var syncedAt int64
-	err := s.conn.QueryRowContext(ctx, selectSyncedAt, watcherName).Scan(&syncedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, fmt.Errorf("last sync of watcher %q: %w", watcherName, model.ErrNotFound)
-	}
-	if err != nil {
-		return time.Time{}, s.withPath(err)
-	}
-	return timeFromMillis(syncedAt), nil
 }
 
 func (s *Store) readSession(ctx context.Context, query, id string) (model.Session, error) {
