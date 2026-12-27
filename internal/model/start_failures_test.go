@@ -61,6 +61,18 @@ func TestClockThatWentBackDoesNotExtendThePause(t *testing.T) {
 	require.Equal(t, earlier.Add(time.Hour), next.RetryAt)
 }
 
+func TestNextTrialIsNowUnlessThePauseHoldsItUp(t *testing.T) {
+	t.Parallel()
+	failures := addFailures(StartFailures{}, limitsNow, "a", "b")
+	require.Equal(t, limitsNow, failures.NextTrialAt(limitsNow), "no pause")
+	failures = failures.Add("c", limitsNow)
+	retryAt := limitsNow.Add(time.Hour)
+	require.Equal(t, retryAt, failures.NextTrialAt(limitsNow))
+	for _, now := range []time.Time{retryAt, retryAt.Add(time.Minute), limitsNow.Add(-time.Hour)} {
+		require.Equal(t, now, failures.NextTrialAt(now))
+	}
+}
+
 func TestFailuresNeedASessionAndATime(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, StartFailures{}.Validate())
@@ -103,6 +115,7 @@ func TestFailedSessionIsHeldForAnHour(t *testing.T) {
 	for _, now := range []time.Time{limitsNow, limitsNow.Add(time.Hour - time.Millisecond)} {
 		require.ErrorIs(t, session.CheckRetry(now), ErrSessionLimit, now)
 	}
+	require.Equal(t, limitsNow.Add(time.Hour), session.NextRetryAt(limitsNow))
 	require.NoError(t, session.CheckRetry(limitsNow.Add(time.Hour)))
 	require.NoError(t, session.CheckRetry(limitsNow.Add(-maxClockSkew-time.Millisecond)), "the clock went back")
 	session.State = StateStopped

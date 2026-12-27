@@ -83,6 +83,8 @@ type Store interface {
 	TranscriptTail(ctx context.Context, sessionID model.SessionID) ([]model.TranscriptMessage, error)
 	// StartBucket returns the token bucket of the automatic starts.
 	StartBucket(ctx context.Context) (model.StartBucket, error)
+	// StartFailures returns the failed starts in a row.
+	StartFailures(ctx context.Context) (model.StartFailures, error)
 	// RequestRefusals returns the refusals of session requests. They can be
 	// old.
 	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)

@@ -51,7 +51,7 @@ func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, he
 		if err != nil {
 			return nil, err
 		}
-		return pendingSessionLines(session, origin, width), nil
+		return pendingSessionLines(session, origin, width, now), nil
 	}
 	if !session.IsLive() {
 		origin, err := l.originLines(ctx, session, width, now)
@@ -88,9 +88,12 @@ func (l *List) originLines(ctx context.Context, session model.Session, width int
 	return lines, nil
 }
 
-func pendingSessionLines(session model.Session, origin []string, width int) []string {
+func pendingSessionLines(session model.Session, origin []string, width int, now time.Time) []string {
 	lines := []string{paint(quietColor, "Enter starts this session.")}
 	lines = append(lines, wrap("Directory: "+cleanLine(session.WorkDir), max(width, 1))...)
+	if !session.StartFailedAt.IsZero() {
+		lines = append(lines, wrap(fmt.Sprintf("The last start failed %s ago.", age(session.StartFailedAt, now)), max(width, 1))...)
+	}
 	lines = append(lines, origin...)
 	if session.InitialPrompt == "" {
 		return lines

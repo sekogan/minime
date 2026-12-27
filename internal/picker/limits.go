@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sekogan/minime/internal/model"
@@ -19,9 +20,10 @@ const (
 )
 
 // limitLines tells about the limits that stopped a session. It returns no line
-// if no limit matters at now. The limit of the starts matters only while the
-// background watcher is on. A text takes two lines, so a list with a width of
-// errorWidth cuts only a long name.
+// if no limit matters at now. The limit and the pause of the starts matter only
+// while the background watcher is on. The text about the pause replaces the one
+// about the limit of the starts. A list with a width of errorWidth cuts only a
+// long name.
 func (p *Picker) limitLines(ctx context.Context, now time.Time) ([]string, error) {
 	var lines []string
 	refusals, err := p.store.RequestRefusals(ctx)
@@ -46,18 +48,37 @@ func (p *Picker) limitLines(ctx context.Context, now time.Time) ([]string, error
 	if err != nil {
 		return nil, err
 	}
+	failures, err := p.store.StartFailures(ctx)
+	if err != nil {
+		return nil, err
+	}
 	nextAt := bucket.NextTokenAt(p.startRate, now)
-	if !nextAt.After(now) {
+	if !nextAt.After(now) && !failures.IsPaused() {
 		return lines, nil
 	}
 	summaries, err := p.store.SessionSummaries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(model.PendingSessions(summaries)) > 0 {
-		lines = append(lines, "No automatic session starts", "until "+clockTime(nextAt, now)+".")
+	pending := model.PendingSessions(summaries)
+	switch {
+	case len(pending) == 0:
+		return lines, nil
+	case failures.IsPaused():
+		nextAt = slices.MaxFunc([]time.Time{nextAt, failures.NextTrialAt(now), pending[0].Session.NextRetryAt(now)}, time.Time.Compare)
+		return append(lines, pauseLine(failures.Count, nextAt, now)), nil
 	}
-	return lines, nil
+	return append(lines, "No automatic session starts", "until "+clockTime(nextAt, now)+"."), nil
+}
+
+// pauseLine tells when the next session starts during the pause. The line shows
+// no date, so nextAt must be less than a day after now.
+func pauseLine(failureCount int, nextAt, now time.Time) string {
+	nextTry := "is due"
+	if nextAt.After(now) {
+		nextTry = "at " + wholeMinute(nextAt, now).Format(clockLayout)
+	}
+	return fmt.Sprintf("%d starts failed, next try %s.", failureCount, nextTry)
 }
 
 // creatorName returns the clean name of the session. A title in paneTitles
@@ -86,10 +107,16 @@ func refusalLines(refusals model.RequestRefusals, creatorName string, now time.T
 	}
 }
 
+// wholeMinute rounds the time up to a whole minute. The result is in the time
+// zone of now.
+func wholeMinute(at, now time.Time) time.Time {
+	return at.In(now.Location()).Add(time.Minute - time.Nanosecond).Truncate(time.Minute)
+}
+
 // clockTime returns the time in the time zone of now. It rounds up to a whole
 // minute. The date stands before the time if it is not the date of now.
 func clockTime(at, now time.Time) string {
-	at = at.In(now.Location()).Add(time.Minute - time.Nanosecond).Truncate(time.Minute)
+	at = wholeMinute(at, now)
 	if at.Format(time.DateOnly) == now.Format(time.DateOnly) {
 		return at.Format(clockLayout)
 	}

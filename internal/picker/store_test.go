@@ -25,6 +25,7 @@ type fakeStore struct {
 	tailErr      error
 	bucket       model.StartBucket
 	refusals     model.RequestRefusals
+	failures     model.StartFailures
 	limitsErr    error
 	beforeUpdate func()
 }
@@ -135,6 +136,10 @@ func (s *fakeStore) SessionSummaries(context.Context) ([]model.SessionSummary, e
 
 func (s *fakeStore) StartBucket(context.Context) (model.StartBucket, error) {
 	return s.bucket, s.limitsErr
+}
+
+func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) {
+	return s.failures, s.limitsErr
 }
 
 func (s *fakeStore) RequestRefusals(context.Context) (model.RequestRefusals, error) {

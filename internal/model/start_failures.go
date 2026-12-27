@@ -63,22 +63,41 @@ func (f StartFailures) TakeTrial(now time.Time) (StartFailures, error) {
 	if !f.IsPaused() {
 		return f, nil
 	}
-	if isBeforeRetry(f.RetryAt, now) {
+	if f.NextTrialAt(now).After(now) {
 		return f, fmt.Errorf("%w: %d starts failed, no automatic start until %s", ErrSessionLimit, f.Count, f.RetryAt.Format(time.RFC3339))
 	}
 	f.RetryAt = now.Add(startRetryPeriod)
 	return f, nil
 }
 
+// NextTrialAt returns the time when the pause allows the next trial. It is now if
+// a trial is allowed already or if there is no pause.
+func (f StartFailures) NextTrialAt(now time.Time) time.Time {
+	if f.IsPaused() && isBeforeRetry(f.RetryAt, now) {
+		return f.RetryAt
+	}
+	return now
+}
+
 // CheckRetry returns an error that wraps ErrSessionLimit if the start of the
 // pending session failed less than an hour ago. An automatic start must then
 // wait. A session in any other state has no such limit.
 func (s Session) CheckRetry(now time.Time) error {
-	retryAt := s.StartFailedAt.Add(startRetryPeriod)
-	if s.State == StatePending && !s.StartFailedAt.IsZero() && isBeforeRetry(retryAt, now) {
+	retryAt := s.NextRetryAt(now)
+	if retryAt.After(now) {
 		return fmt.Errorf("%w: the last start failed, no automatic start until %s", ErrSessionLimit, retryAt.Format(time.RFC3339))
 	}
 	return nil
+}
+
+// NextRetryAt returns the time when CheckRetry allows an automatic start. It is
+// now if CheckRetry allows one already.
+func (s Session) NextRetryAt(now time.Time) time.Time {
+	retryAt := s.StartFailedAt.Add(startRetryPeriod)
+	if s.State == StatePending && !s.StartFailedAt.IsZero() && isBeforeRetry(retryAt, now) {
+		return retryAt
+	}
+	return now
 }
 
 // isBeforeRetry returns false if retryAt is too far away because the clock went
