@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/writeback"
@@ -13,7 +14,7 @@ import (
 
 // unitOfWork holds what one Refresh reads and changes. It holds all
 // instances and all live sessions from the start. So the sessions of an
-// instance are always in memory. It loads stopped sessions and tickets
+// instance are always in memory. It loads the other sessions and the tickets
 // when somebody asks for them.
 type unitOfWork struct {
 	store           Store
@@ -21,6 +22,16 @@ type unitOfWork struct {
 	sessions        *writeback.Cache[model.SessionID, model.Session]
 	instances       *writeback.Cache[model.InstanceID, model.Instance]
 	transcriptTails map[model.SessionID][]model.TranscriptMessage
+	// refusals is nil until a request is refused.
+	refusals *model.RequestRefusals
+	// pendingTotal and pendingByCreator count the present pending sessions.
+	// Without areStoredPendingCounted they hold only the changes of this
+	// refresh. The store keeps the counts from before this refresh until flush.
+	// They can be added at any time before. One read of them is enough for all
+	// requests of a refresh.
+	pendingTotal            int
+	pendingByCreator        map[model.SessionID]int
+	areStoredPendingCounted bool
 }
 
 func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
@@ -38,7 +49,8 @@ func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
 			ID:   func(instance model.Instance) model.InstanceID { return instance.ID },
 			Load: store.InstanceByID, Add: store.AddInstance, Update: store.UpdateInstance, Remove: store.RemoveInstance,
 		}),
-		transcriptTails: map[model.SessionID][]model.TranscriptMessage{},
+		transcriptTails:  map[model.SessionID][]model.TranscriptMessage{},
+		pendingByCreator: map[model.SessionID]int{},
 	}
 	instances, err := store.Instances(ctx)
 	if err != nil {
@@ -78,6 +90,78 @@ func (w *unitOfWork) sessionsByTicket(ctx context.Context, id model.TicketID) ([
 	return w.sessions.Select(func(session model.Session) bool { return session.TicketID == id }), nil
 }
 
+// countPending returns the number of the present pending sessions and how many
+// of them have this creator.
+func (w *unitOfWork) countPending(ctx context.Context, creatorID model.SessionID) (total, byCreator int, err error) {
+	if !w.areStoredPendingCounted {
+		stored, err := w.store.PendingByCreator(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+		for id, count := range stored {
+			w.addPending(id, count)
+		}
+		w.areStoredPendingCounted = true
+	}
+	return w.pendingTotal, w.pendingByCreator[creatorID], nil
+}
+
+func (w *unitOfWork) addPending(creatorID model.SessionID, count int) {
+	w.pendingTotal += count
+	w.pendingByCreator[creatorID] += count
+}
+
+func (w *unitOfWork) setSession(ctx context.Context, session model.Session) error {
+	err := w.uncountPending(ctx, session.ID)
+	if err != nil {
+		return err
+	}
+	if session.State == model.StatePending {
+		w.addPending(session.CreatorSessionID, 1)
+	}
+	w.sessions.Set(session)
+	return nil
+}
+
+func (w *unitOfWork) removeSession(ctx context.Context, id model.SessionID) error {
+	err := w.uncountPending(ctx, id)
+	if err != nil {
+		return err
+	}
+	w.sessions.Remove(id)
+	w.transcriptTails[id] = nil
+	return nil
+}
+
+// uncountPending must run before the session changes. An unknown session is no
+// error.
+func (w *unitOfWork) uncountPending(ctx context.Context, id model.SessionID) error {
+	session, err := w.sessions.Get(ctx, id)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if session.State == model.StatePending {
+		w.addPending(session.CreatorSessionID, -1)
+	}
+	return nil
+}
+
+// addRefusal counts a refused request of the creator.
+func (w *unitOfWork) addRefusal(ctx context.Context, creatorID model.SessionID, now time.Time) error {
+	if w.refusals == nil {
+		stored, err := w.store.RequestRefusals(ctx)
+		if err != nil {
+			return err
+		}
+		w.refusals = &stored
+	}
+	*w.refusals = w.refusals.Add(creatorID, now)
+	return nil
+}
+
 // sortedInstances returns the matching instances ordered by ID. Two
 // instances can claim the same session. The order decides which one gets
 // it.
@@ -96,15 +180,20 @@ func (w *unitOfWork) apply(ctx context.Context, changes model.SessionChanges) er
 		}
 	}
 	for _, session := range changes.Sessions {
-		w.sessions.Set(session)
+		err := w.setSession(ctx, session)
+		if err != nil {
+			return err
+		}
 	}
 	for _, instance := range changes.Instances {
 		w.instances.Set(instance)
 	}
 	maps.Copy(w.transcriptTails, changes.TranscriptTails)
 	if changes.RemovedSessionID != "" {
-		w.sessions.Remove(changes.RemovedSessionID)
-		w.transcriptTails[changes.RemovedSessionID] = nil
+		err := w.removeSession(ctx, changes.RemovedSessionID)
+		if err != nil {
+			return err
+		}
 	}
 	if changes.RemovedInstanceID != "" {
 		w.instances.Remove(changes.RemovedInstanceID)
@@ -132,6 +221,12 @@ func (w *unitOfWork) applyTicket(ctx context.Context, next model.Ticket) error {
 func (w *unitOfWork) flush(ctx context.Context) error {
 	for _, flush := range []func(context.Context) error{w.tickets.Flush, w.sessions.Flush, w.instances.Flush} {
 		err := flush(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if w.refusals != nil {
+		err := w.store.UpdateRequestRefusals(ctx, *w.refusals)
 		if err != nil {
 			return err
 		}

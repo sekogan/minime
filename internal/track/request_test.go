@@ -15,6 +15,8 @@ import (
 const (
 	testKey         = "PROJ-1234 fix"
 	requestedPrompt = "fix it"
+	testMaxPending  = 6
+	testShare       = 3
 )
 
 type fakeDirectories struct{}
@@ -38,7 +40,7 @@ func newRequestedSession(event model.SessionRequestedEvent, dir string, ticket m
 }
 
 func fakeRequests() SessionRequests {
-	return SessionRequests{Directories: fakeDirectories{}, SessionIDFromKey: sessionIDFromKey, NewSession: newRequestedSession}
+	return SessionRequests{Directories: fakeDirectories{}, MaxPending: testMaxPending, SessionIDFromKey: sessionIDFromKey, NewSession: newRequestedSession}
 }
 
 func request(minute int, key string, ticketID model.TicketID) model.SessionRequestedEvent {
@@ -155,6 +157,7 @@ func TestRejectedRequestIsReportedOnceAndLaterLinesApply(t *testing.T) {
 			require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
 			require.Len(t, f.store.sessions, 3)
 			require.Contains(t, f.store.sessions, sessionIDFromKey(testKey))
+			require.Zero(t, f.store.refusals)
 		})
 	}
 }

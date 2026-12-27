@@ -15,7 +15,7 @@ import (
 )
 
 func runBackgroundWork(ctx context.Context, f launchFixture, server *tmux.Server, maxLive int) error {
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, maxLiveSessions: maxLive, automaticStartRate: model.StartRate{Burst: 9, PerHour: 1}}
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, maxLiveSessions: maxLive, maxPending: defaultMaxPending, automaticStartRate: model.StartRate{Burst: 9, PerHour: 1}}
 	work, err := newBackgroundPass(f.store, settings, server)
 	if err != nil {
 		return err

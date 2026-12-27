@@ -187,9 +187,12 @@ func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
 	} {
 		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).automaticStartRate, "%q", text)
 	}
+	require.Equal(t, 50, mustParseConfig(t, minimalConfigText).maxPending)
+	require.Equal(t, 1, mustParseConfig(t, minimalConfigText+"max-pending-sessions: 1\n").maxPending)
 	for text, key := range map[string]string{
 		"automatic-starts: {burst: %s}\n":    startBurstKey,
 		"automatic-starts: {per-hour: %s}\n": startsPerHourKey,
+		"max-pending-sessions: %s\n":         maxPendingKey,
 	} {
 		for value, want := range map[string]error{"0": errBadLimit, "-1": errBadLimit, "": errMissingConfigKey, "null": errMissingConfigKey} {
 			_, err := parseConfigText(minimalConfigText + fmt.Sprintf(text, value))
@@ -317,6 +320,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
 	require.Equal(t, 5, settings.maxLiveSessions)
 	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.automaticStartRate)
+	require.Equal(t, 50, settings.maxPending)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))

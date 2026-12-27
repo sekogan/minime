@@ -24,7 +24,12 @@ type fakeStore struct {
 	instances map[model.InstanceID]model.Instance
 	sessions  map[model.SessionID]model.Session
 	tails     map[model.SessionID][]model.TranscriptMessage
+	refusals  model.RequestRefusals
 	updates   int
+	// pendingReads counts the calls of PendingByCreator. readSessionIDs holds
+	// the ID of each call of SessionByID.
+	pendingReads   int
+	readSessionIDs []model.SessionID
 	// writes names the object of each write.
 	writes []string
 	// sessionErr fails each read of one session. ticketErr fails each read of
@@ -117,6 +122,26 @@ func (s *fakeStore) LiveSessions(context.Context) ([]model.Session, error) {
 	return live, nil
 }
 
+func (s *fakeStore) PendingByCreator(context.Context) (map[model.SessionID]int, error) {
+	s.pendingReads++
+	counts := map[model.SessionID]int{}
+	for _, session := range s.sessions {
+		if session.State == model.StatePending {
+			counts[session.CreatorSessionID]++
+		}
+	}
+	return counts, nil
+}
+
+func (s *fakeStore) RequestRefusals(context.Context) (model.RequestRefusals, error) {
+	return s.refusals, nil
+}
+
+func (s *fakeStore) UpdateRequestRefusals(_ context.Context, refusals model.RequestRefusals) error {
+	s.refusals = refusals
+	return s.wrote("refusals", refusals.Count)
+}
+
 func (s *fakeStore) TicketByID(_ context.Context, id model.TicketID) (model.Ticket, error) {
 	if s.ticketErr != nil {
 		return model.Ticket{}, s.ticketErr
@@ -143,6 +168,7 @@ func (s *fakeStore) ForegroundSession(_ context.Context, id model.InstanceID) (m
 }
 
 func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {
+	s.readSessionIDs = append(s.readSessionIDs, id)
 	if s.sessionErr != nil {
 		return model.Session{}, s.sessionErr
 	}

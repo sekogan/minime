@@ -46,7 +46,7 @@
 //     and the joiners U+200C and U+200D. Some scripts and emoji need the
 //     joiners. The line has "ticket" if the new session is for a ticket. The
 //     host skips the line if it does not hold the ticket or does not allow
-//     the directory.
+//     the directory. It also does so while too many sessions wait.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and

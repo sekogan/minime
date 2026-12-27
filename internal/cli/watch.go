@@ -21,7 +21,7 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	if err != nil {
 		return nil, err
 	}
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})}
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server})}
 	limits := &model.StartLimits{MaxInstances: settings.maxLiveSessions, Rate: settings.automaticStartRate}
 	starter := watch.NewStarter(modelStore, checkedLauncher{
 		deadlineLauncher: deadlineLauncher{launcher: launcher, limits: limits},

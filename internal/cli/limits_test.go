@@ -105,7 +105,7 @@ func TestChainOfCreatorsDoesNotPassTheRateOfTheStarts(t *testing.T) {
 	limits := &model.StartLimits{MaxInstances: 5, Rate: model.StartRate{Burst: 3, PerHour: 1}}
 	f := newPendingFixture(t, 1)
 	workDir := t.TempDir()
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}), discardingSink{})
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), discardingSink{})
 	now := time.Now()
 	for link := range 6 {
 		f.startWithin(t, limits, now)
@@ -118,4 +118,27 @@ func TestChainOfCreatorsDoesNotPassTheRateOfTheStarts(t *testing.T) {
 	}
 	require.Equal(t, limits.Rate.Burst, f.windows.opened)
 	require.Equal(t, 1, f.countByState(t, ctx)[model.StatePending], "the next link waits")
+}
+
+func TestStatusCommandKeepsToTheCapOfTheConfig(t *testing.T) {
+	t.Parallel()
+	f := newPickerServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	allowedDir := t.TempDir()
+	config := fmt.Sprintf("%sallowed-directories: [%q]\nmax-pending-sessions: 1\n", minimalConfigText, allowedDir)
+	require.NoError(t, os.WriteFile(filepath.Join(f.configHomeDir, relativeConfigPath), []byte(config), 0o600))
+	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
+	for _, key := range []string{"first", "second", "third"} {
+		require.NoError(t, reporter.AddSession(f.sessionID, model.SessionRequest{Key: key, WorkDir: allowedDir, InitialPrompt: key}, time.Now()))
+	}
+	_, errorText, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err, errorText)
+	pending, err := f.store.PendingByCreator(ctx)
+	require.NoError(t, err)
+	require.Equal(t, map[model.SessionID]int{f.sessionID: 1}, pending)
+	refusals, err := f.store.RequestRefusals(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, refusals.Count)
+	require.Equal(t, f.sessionID, refusals.LastCreatorID)
 }

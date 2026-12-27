@@ -24,8 +24,9 @@ const (
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`
 	selectForegroundSession = `SELECT ` + sessionColumns + `
 FROM instances i JOIN sessions s ON s.id = i.foreground_session_id WHERE i.id = ?`
-	selectLiveSessions = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.instance_id IS NOT NULL ORDER BY s.id`
-	selectSummaries    = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0), coalesce(t.created_at, 0)
+	selectLiveSessions     = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.instance_id IS NOT NULL ORDER BY s.id`
+	selectPendingByCreator = `SELECT coalesce(creator_session_id, ''), count(*) FROM sessions WHERE state = ? GROUP BY creator_session_id`
+	selectSummaries        = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0), coalesce(t.created_at, 0)
 FROM sessions s LEFT JOIN tickets t ON t.id = s.ticket_id ORDER BY s.id`
 
 	selectInstanceByID = `SELECT ` + instanceColumns + ` FROM instances i WHERE i.id = ?`
@@ -77,6 +78,20 @@ func (s *Store) LiveSessions(ctx context.Context) ([]model.Session, error) {
 		return err
 	})
 	return sessions, err
+}
+
+// PendingByCreator returns the number of pending sessions of each creator. The
+// empty ID stands for the sessions without a creator.
+func (s *Store) PendingByCreator(ctx context.Context) (map[model.SessionID]int, error) {
+	counts := map[model.SessionID]int{}
+	err := s.readEach(ctx, selectPendingByCreator, []any{string(model.StatePending)}, func(result *sql.Rows) error {
+		var creatorID string
+		var count int
+		err := result.Scan(&creatorID, &count)
+		counts[model.SessionID(creatorID)] = count
+		return err
+	})
+	return counts, err
 }
 
 // SessionSummaries returns all sessions with the priority and the creation

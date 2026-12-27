@@ -109,6 +109,7 @@ func TestExampleConfigGivesTheDefaults(t *testing.T) {
 	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
 	require.Empty(t, parsed.allowedDirs)
 	require.Equal(t, model.StartRate{Burst: defaultStartBurst, PerHour: defaultStartsPerHour}, parsed.automaticStartRate)
+	require.Equal(t, defaultMaxPending, parsed.maxPending)
 }
 
 func TestExampleConfigSampleDirectoriesAreValid(t *testing.T) {

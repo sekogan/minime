@@ -905,3 +905,21 @@ func TestStoreRejectsInvalidRefusals(t *testing.T) {
 	_, err := store.RequestRefusals(ctx)
 	require.ErrorIs(t, err, model.ErrInvalidRefusals)
 }
+
+func TestPendingByCreatorCountsOnlyTheWaitingSessions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newSharedStore(t)
+	require.NoError(t, store.AddSession(ctx, newSession("stopped", "")))
+	counts, err := store.PendingByCreator(ctx)
+	require.NoError(t, err)
+	require.Empty(t, counts)
+	for id, creatorID := range map[model.SessionID]model.SessionID{"a": linkedID, "b": linkedID, "c": ""} {
+		session, err := model.NewPendingSession(id, "/work", ticketID, "", "do it", creatorID, startTime)
+		require.NoError(t, err)
+		require.NoError(t, store.AddSession(ctx, session))
+	}
+	counts, err = store.PendingByCreator(ctx)
+	require.NoError(t, err)
+	require.Equal(t, map[model.SessionID]int{linkedID: 2, "": 1}, counts)
+}

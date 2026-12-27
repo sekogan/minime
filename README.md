@@ -59,6 +59,7 @@ A session can be linked to a ticket of any tracker.
    | "max-live-sessions" | required. No session starts by itself while the program of this many windows runs. A window counts also if its session shows as stopped. It never blocks a start by you |
    | "automatic-starts.burst" | optional. The most sessions that start by themselves in quick succession. Without the key it is 20 |
    | "automatic-starts.per-hour" | optional. The number of automatic starts that you get back each hour, up to the burst. Without the key it is 2. A start by you does not count |
+   | "max-pending-sessions" | optional. minime drops a request of an agent while this many sessions are pending. One session can fill at most half of the places. Without the key it is 50 |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -197,10 +198,14 @@ allowed too. minime follows all symbolic links before it checks the list.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold. Neither you nor the agent
   gets a message.
+- minime also drops a request while 50 sessions are pending or while 25
+  pending ones come from the same session. The key "max-pending-sessions"
+  changes the number. minime does not try a dropped request again. So ask for
+  at most 25 sessions at once.
 - A request can have a key. The key names the work, such as "PROJ-1234 fix
   app". minime adds one session per key, whichever agent sends it. So a loop
   that sees the same message twice adds no second session. A request without a
-  key always adds a session.
+  key never counts as a repeated one.
 - The agent chooses the key, or you name one in the description. The same work
   must always give the same key. So a key holds no date, no time and no random
   value.
@@ -316,8 +321,8 @@ To go back to the older version:
    empty database.
 3. Move "model.db" away together with its "-wal" and "-shm" files. Then
    rename "model-v6.db" to "model.db".
-4. Remove the key "automatic-starts" from the config file. Version 0.16.0
-   does not know it.
+4. Remove the keys "automatic-starts" and "max-pending-sessions" from the
+   config file. Version 0.16.0 does not know them.
 5. Install the older version.
 
 The changes since the upgrade are lost.
@@ -382,6 +387,7 @@ list this way:
 | "background-watcher" | v0.16.0 |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
 | "automatic-starts" | none |
+| "max-pending-sessions" | none |
 
 The signs are:
 

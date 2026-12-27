@@ -122,6 +122,53 @@ func (b StartBucket) convertedTo(rate StartRate, now time.Time) StartBucket {
 	return StartBucket{FullAt: now.Add(min(untilFull, fillPeriod)), PerHour: rate.PerHour}
 }
 
+// PendingLimit is a limit of pending sessions.
+type PendingLimit struct {
+	// Max is the most sessions that can wait.
+	Max int
+	// IsPerCreator is true if only the sessions of one creator count.
+	IsPerCreator bool
+}
+
+// ReachedPendingLimit returns the limit that lets no further session of a
+// creator wait. It returns false if there is none. total is the number of all
+// pending sessions and byCreator the number of those of this creator. At most
+// maxPending sessions can wait. One creator gets half of them, rounded up. So
+// one faulty session cannot take all places if there are two or more.
+func ReachedPendingLimit(total, byCreator, maxPending int) (PendingLimit, bool) {
+	if total >= maxPending {
+		return PendingLimit{Max: maxPending}, true
+	}
+	share := maxPending/2 + maxPending%2
+	return PendingLimit{Max: share, IsPerCreator: true}, byCreator >= share
+}
+
+// RequestRefusedError is the error for a session request that a limit of the
+// pending sessions refused. It wraps ErrInvalidEvent.
+type RequestRefusedError struct {
+	// Event holds the whole request, its creator and its time.
+	Event SessionRequestedEvent
+	// InstanceID names the instance whose log holds the request.
+	InstanceID InstanceID
+	Limit      PendingLimit
+}
+
+func (e *RequestRefusedError) Error() string {
+	counted := "pending sessions"
+	if e.Limit.IsPerCreator {
+		counted += " of one creator"
+	}
+	return fmt.Sprintf("%v: session request with the key %q of the session %q: at most %d %s are allowed",
+		ErrInvalidEvent, e.Event.Request.Key, e.Event.SessionID, e.Limit.Max, counted)
+}
+
+func (e *RequestRefusedError) Unwrap() error {
+	return ErrInvalidEvent
+}
+
+// refusalPeriod is the time after which a refusal no longer matters.
+const refusalPeriod = 24 * time.Hour
+
 // RequestRefusals tells how many session requests a limit refused. The zero
 // value means none.
 type RequestRefusals struct {
@@ -131,6 +178,21 @@ type RequestRefusals struct {
 	// LastCreatorID names the session that sent the last refused request. It
 	// can be gone from the model.
 	LastCreatorID SessionID
+}
+
+// Add returns the refusals with one more of now. The count starts again if the
+// last refusal is not recent.
+func (r RequestRefusals) Add(creatorID SessionID, now time.Time) RequestRefusals {
+	if !r.IsRecent(now) {
+		r.Count = 0
+	}
+	return RequestRefusals{Count: r.Count + 1, LastAt: now, LastCreatorID: creatorID}
+}
+
+// IsRecent reports whether the last refusal is less than 24 hours away from
+// now. A clock that went back can put it after now.
+func (r RequestRefusals) IsRecent(now time.Time) bool {
+	return r.Count > 0 && now.Sub(r.LastAt).Abs() < refusalPeriod
 }
 
 func (r RequestRefusals) Validate() error {

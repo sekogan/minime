@@ -53,6 +53,7 @@ const defaultTmuxServer = "minime"
 const (
 	defaultStartBurst    = 20
 	defaultStartsPerHour = 2
+	defaultMaxPending    = 50
 )
 
 // The keys of the config file that the errors name.
@@ -65,6 +66,7 @@ const (
 	maxLiveSessionsKey    = "max-live-sessions"
 	startBurstKey         = "automatic-starts.burst"
 	startsPerHourKey      = "automatic-starts.per-hour"
+	maxPendingKey         = "max-pending-sessions"
 )
 
 var (
@@ -93,6 +95,9 @@ type config struct {
 	maxLiveSessions int
 	// automaticStartRate is valid.
 	automaticStartRate model.StartRate
+	// maxPending is the most sessions that can wait after a request of an
+	// agent. It is positive.
+	maxPending int
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time
 }
@@ -113,6 +118,9 @@ type configDocument struct {
 	// MaxLiveSessions is nil if the key is absent or null.
 	MaxLiveSessions *int                  `yaml:"max-live-sessions"`
 	AutomaticStarts automaticStartsConfig `yaml:"automatic-starts"`
+	// MaxPendingSessions is nil if the key has no value. It points to
+	// defaultMaxPending if the key is absent.
+	MaxPendingSessions *int `yaml:"max-pending-sessions"`
 }
 
 type tmuxConfig struct {
@@ -234,9 +242,10 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
 	document := configDocument{
-		Tmux:              tmuxConfig{Server: new(defaultTmuxServer)},
-		BackgroundWatcher: new(true),
-		AutomaticStarts:   automaticStartsConfig{Burst: new(defaultStartBurst), PerHour: new(defaultStartsPerHour)},
+		Tmux:               tmuxConfig{Server: new(defaultTmuxServer)},
+		BackgroundWatcher:  new(true),
+		AutomaticStarts:    automaticStartsConfig{Burst: new(defaultStartBurst), PerHour: new(defaultStartsPerHour)},
+		MaxPendingSessions: new(defaultMaxPending),
 	}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
@@ -284,6 +293,10 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
+	maxPending, err := parseLimit(maxPendingKey, document.MaxPendingSessions)
+	if err != nil {
+		return config{}, err
+	}
 	return config{
 		tmuxServer:            tmuxServer,
 		isBackgroundWatcherOn: *document.BackgroundWatcher,
@@ -292,6 +305,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		allowedDirs:           allowedDirs,
 		maxLiveSessions:       maxLiveSessions,
 		automaticStartRate:    model.StartRate{Burst: startBurst, PerHour: startsPerHour},
+		maxPending:            maxPending,
 	}, nil
 }
 

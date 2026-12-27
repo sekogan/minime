@@ -26,6 +26,9 @@ type Store interface {
 
 	Instances(ctx context.Context) ([]model.Instance, error)
 	LiveSessions(ctx context.Context) ([]model.Session, error)
+	// PendingByCreator counts the pending sessions of each creator. The empty
+	// ID stands for the sessions without a creator.
+	PendingByCreator(ctx context.Context) (map[model.SessionID]int, error)
 	ForegroundSession(ctx context.Context, instanceID model.InstanceID) (model.Session, error)
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	InstanceByID(ctx context.Context, instanceID model.InstanceID) (model.Instance, error)
@@ -44,6 +47,9 @@ type Store interface {
 	// not an error.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
+
+	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)
+	UpdateRequestRefusals(ctx context.Context, refusals model.RequestRefusals) error
 }
 
 // Logs reads the bridge logs of the instances.
@@ -100,7 +106,8 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSin
 // the model. It moves a live window if the ticket of its foreground
 // session changed. It removes the bridge directory of an instance without
 // a live pane. It adds a pending session for each valid request of a
-// session.
+// session within the limits of the pending sessions. It counts the requests
+// over a limit in the store.
 //
 // Refresh skips a line that is not a valid event and an event that the
 // model rejects. It reports each of them once to the error sink, after the

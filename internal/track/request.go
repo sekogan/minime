@@ -20,6 +20,9 @@ type Directories interface {
 // All are required.
 type SessionRequests struct {
 	Directories Directories
+	// MaxPending is the most sessions that can wait. One creator gets half of
+	// them, rounded up.
+	MaxPending int
 	// SessionIDFromKey returns the same ID for the same key.
 	SessionIDFromKey func(key string) model.SessionID
 	// NewSession returns the pending session of the request with the ID of
@@ -32,7 +35,8 @@ type SessionRequests struct {
 // applyRequest returns the change that adds the requested session. The
 // first request with a key wins. A later one changes nothing and is no
 // error, also with other parameters. A request that is not valid is an error
-// that wraps model.ErrInvalidEvent.
+// that wraps model.ErrInvalidEvent. A request over a limit of the pending
+// sessions is a model.RequestRefusedError. applyRequest counts it.
 func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, event model.SessionRequestedEvent, now time.Time) (model.SessionChanges, error) {
 	err := model.CheckSessionRequest(event, work.sessionsByInstance(instanceID), now)
 	if err != nil {
@@ -44,6 +48,18 @@ func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID
 	}
 	if !errors.Is(err, model.ErrNotFound) {
 		return model.SessionChanges{}, err
+	}
+	total, byCreator, err := work.countPending(ctx, event.SessionID)
+	if err != nil {
+		return model.SessionChanges{}, err
+	}
+	limit, isReached := model.ReachedPendingLimit(total, byCreator, t.requests.MaxPending)
+	if isReached {
+		err = work.addRefusal(ctx, event.SessionID, now)
+		if err != nil {
+			return model.SessionChanges{}, err
+		}
+		return model.SessionChanges{}, &model.RequestRefusedError{Event: event, InstanceID: instanceID, Limit: limit}
 	}
 	workDir, err := t.requests.Directories.ResolveAllowed(event.Request.WorkDir)
 	if err != nil {

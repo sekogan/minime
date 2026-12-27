@@ -94,7 +94,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, server).MarkSeen(ctx, instanceID, time.Now())
+	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
@@ -123,7 +123,7 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, server)}.Refresh(ctx, time.Now())
+	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server)}.Refresh(ctx, time.Now())
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
@@ -149,16 +149,17 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 	return model.CountAttention(sessions, foreground.ID), nil
 }
 
-// newTracker needs the allowed directories for every refresh. A refresh
-// reads each request of an agent only once.
-func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, panes track.Panes) *track.Tracker {
+// newTracker needs the allowed directories and the most pending sessions for
+// every refresh. A refresh reads each request of an agent only once.
+func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs), discardingSink{})
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), discardingSink{})
 }
 
-func newSessionRequests(allowedDirs []string) track.SessionRequests {
+func newSessionRequests(allowedDirs []string, maxPending int) track.SessionRequests {
 	return track.SessionRequests{
 		Directories:      allowedDirectories(allowedDirs),
+		MaxPending:       maxPending,
 		SessionIDFromKey: launch.SessionIDFromKey,
 		NewSession:       launch.NewRequestedSession,
 	}

@@ -158,3 +158,41 @@ func TestRateNeedsPositiveNumbers(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidStartRate, "%v", rate)
 	}
 }
+
+func TestCreatorGetsHalfOfThePlacesRoundedUp(t *testing.T) {
+	t.Parallel()
+	for maxPending, share := range map[int]int{1: 1, 2: 1, 3: 2, 50: 25, 51: 26, math.MaxInt: math.MaxInt/2 + 1} {
+		_, isReached := ReachedPendingLimit(share-1, share-1, maxPending)
+		require.False(t, isReached, maxPending)
+		limit, isReached := ReachedPendingLimit(min(share, maxPending-1), share, maxPending)
+		require.True(t, isReached, maxPending)
+		if maxPending > 1 {
+			require.Equal(t, PendingLimit{Max: share, IsPerCreator: true}, limit)
+		}
+	}
+}
+
+func TestAllCreatorsShareThePlaces(t *testing.T) {
+	t.Parallel()
+	_, isReached := ReachedPendingLimit(3, 0, 4)
+	require.False(t, isReached)
+	limit, isReached := ReachedPendingLimit(4, 0, 4)
+	require.True(t, isReached)
+	require.Equal(t, PendingLimit{Max: 4}, limit)
+}
+
+func TestCountOfRefusalsStartsAgainAfterADay(t *testing.T) {
+	t.Parallel()
+	require.False(t, RequestRefusals{}.IsRecent(limitsNow))
+	refusals := RequestRefusals{}.Add("a", limitsNow)
+	require.Equal(t, RequestRefusals{Count: 1, LastAt: limitsNow, LastCreatorID: "a"}, refusals)
+	later := limitsNow.Add(24*time.Hour - time.Second)
+	require.True(t, refusals.IsRecent(later))
+	refusals = refusals.Add("b", later)
+	require.Equal(t, RequestRefusals{Count: 2, LastAt: later, LastCreatorID: "b"}, refusals)
+	for _, now := range []time.Time{later.Add(24 * time.Hour), later.Add(-24 * time.Hour), later.AddDate(-1000, 0, 0)} {
+		require.False(t, refusals.IsRecent(now), now)
+		require.Equal(t, 1, refusals.Add("a", now).Count, now)
+	}
+	require.True(t, refusals.IsRecent(later.Add(-time.Hour)), "a clock that went back a little")
+}

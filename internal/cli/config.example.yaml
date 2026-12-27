@@ -103,3 +103,9 @@ max-live-sessions: 5
 automatic-starts:
   burst: 20
   per-hour: 2
+
+# Optional. The most sessions that can wait for their first start. minime
+# drops a request of an agent while this many sessions are pending. One session
+# can fill at most half of the places with its requests. An odd number is
+# rounded up. The value must be at least 1. Without this key it is 50.
+max-pending-sessions: 50

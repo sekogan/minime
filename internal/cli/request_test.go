@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,7 +34,7 @@ func TestSessionsOfAnAgentWaitAtTheLiveLimitAndStartUnderIt(t *testing.T) {
 	ctx := context.Background()
 	f := newPendingFixture(t, 0)
 	workDir := t.TempDir()
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}), discardingSink{})
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), discardingSink{})
 	creator, instance, err := model.NewSession("creator", "/work", model.NoTicket, "", creatorInstance, time.Now())
 	require.NoError(t, err)
 	require.NoError(t, f.store.Update(ctx, func() error {
@@ -72,7 +73,8 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	require.NoError(t, err)
 	file, err := os.OpenFile(filepath.Join(f.configHomeDir, relativeConfigPath), os.O_WRONLY|os.O_APPEND, 0)
 	require.NoError(t, err)
-	_, err = file.WriteString("allowed-directories: [\"" + allowedDir + "\"]\n")
+	const share = 3
+	_, err = fmt.Fprintf(file, "allowed-directories: [%q]\nmax-pending-sessions: %d\n", allowedDir, 2*share)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
@@ -99,4 +101,11 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 		f.waitForTexts(t, key)
 		requireAdded(key)
 	}
+	request("over the share")
+	require.Eventually(t, func() bool {
+		refusals, err := f.store.RequestRefusals(ctx)
+		return err == nil && refusals.Count > 0
+	}, popupWaitTimeout, recordWaitPeriod)
+	_, err = f.store.SessionByID(ctx, launch.SessionIDFromKey("over the share"))
+	require.ErrorIs(t, err, model.ErrNotFound)
 }

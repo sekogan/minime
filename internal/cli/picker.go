@@ -61,6 +61,7 @@ type pickerSettings struct {
 	allowedDirs           []string
 	maxLiveSessions       int
 	automaticStartRate    model.StartRate
+	maxPending            int
 }
 
 // readPickerSettings also checks the project masks and the session
@@ -96,6 +97,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		allowedDirs:           settings.allowedDirs,
 		maxLiveSessions:       settings.maxLiveSessions,
 		automaticStartRate:    settings.automaticStartRate,
+		maxPending:            settings.maxPending,
 	}, nil
 }
 
@@ -249,7 +251,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
+		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server)},
 		Launcher: setupLauncher{
 			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,
