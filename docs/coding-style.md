@@ -12,6 +12,8 @@ A variable with the path of a directory is "dir" or ends in "Dir". Any
 other path is "path" or ends in "Path". This includes a path that can be
 a file or a directory.
 
+Separate the words of a file name with underscores.
+
 | Do | Don't |
 |---|---|
 | "session, ok := sessions[id]" | "session, exists := sessions[id]" |
@@ -25,3 +27,4 @@ a file or a directory.
 | "homeDir", "dataDir" for a directory | "home", "dataPath" |
 | "socketPath", "logPath" for a file | "socket", "logFile" |
 | "dir", "perm", "max" | "directory", "permissions", "maximum" |
+| "unit_of_work.go" | "unitofwork.go" |
