@@ -23,6 +23,9 @@ type fakeStore struct {
 	version      int64
 	isUpdating   bool
 	tailErr      error
+	bucket       model.StartBucket
+	refusals     model.RequestRefusals
+	limitsErr    error
 	beforeUpdate func()
 }
 
@@ -128,6 +131,14 @@ func (s *fakeStore) SessionSummaries(context.Context) ([]model.SessionSummary, e
 		summaries = append(summaries, model.SessionSummary{Session: session, TicketPriority: s.tickets[session.TicketID].Priority, TicketCreatedAt: s.tickets[session.TicketID].CreatedAt})
 	}
 	return summaries, nil
+}
+
+func (s *fakeStore) StartBucket(context.Context) (model.StartBucket, error) {
+	return s.bucket, s.limitsErr
+}
+
+func (s *fakeStore) RequestRefusals(context.Context) (model.RequestRefusals, error) {
+	return s.refusals, s.limitsErr
 }
 
 func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {

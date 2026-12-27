@@ -81,6 +81,11 @@ type Store interface {
 	// TranscriptTail returns the last messages of the transcript at the
 	// last end of a turn, oldest first. It can be empty.
 	TranscriptTail(ctx context.Context, sessionID model.SessionID) ([]model.TranscriptMessage, error)
+	// StartBucket returns the token bucket of the automatic starts.
+	StartBucket(ctx context.Context) (model.StartBucket, error)
+	// RequestRefusals returns the refusals of session requests. They can be
+	// old.
+	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
@@ -329,6 +334,9 @@ type OpenList interface {
 	// FieldSeparator and the text that the user sees. The list cuts a long
 	// text. The typed text stays. The preview shows again too.
 	SetRows(ctx context.Context, rows string) error
+	// SetHeader shows the lines in place of the header lines of Run. It must
+	// come after the first SetRows. The list cuts a long line.
+	SetHeader(ctx context.Context, lines []string) error
 	// CurrentRow returns the row under the cursor. It is empty if no row
 	// matches the typed text.
 	CurrentRow(ctx context.Context) (RowID, error)
@@ -353,15 +361,17 @@ type Chooser interface {
 
 // Picker opens the picker and acts on the choice of the user.
 type Picker struct {
-	homeDir     string
-	store       Store
-	refresher   Refresher
-	launcher    Launcher
-	screen      Screen
-	directories Directories
-	chooser     Chooser
-	commands    []SessionCommand
-	list        *List
+	homeDir               string
+	store                 Store
+	refresher             Refresher
+	launcher              Launcher
+	screen                Screen
+	directories           Directories
+	chooser               Chooser
+	commands              []SessionCommand
+	startRate             model.StartRate
+	isBackgroundWatcherOn bool
+	list                  *List
 }
 
 // Parts are the parts that a picker works with.
@@ -377,6 +387,11 @@ type Parts struct {
 	// SessionCommands are the session commands of the sessions view and of
 	// the ticket lists. The list can be empty.
 	SessionCommands []SessionCommand
+	// StartRate is the limit of the automatic starts. The sessions view tells
+	// when it stops them.
+	StartRate model.StartRate
+	// IsBackgroundWatcherOn tells whether sessions start by themselves.
+	IsBackgroundWatcherOn bool
 }
 
 // New returns a picker. homeDir must be absolute. All parts except the
@@ -392,16 +407,22 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil {
 		return nil, errMissingPart
 	}
+	err := parts.StartRate.Validate()
+	if err != nil {
+		return nil, err
+	}
 	return &Picker{
-		homeDir:     homeDir,
-		store:       parts.Store,
-		refresher:   parts.Refresher,
-		launcher:    parts.Launcher,
-		screen:      parts.Screen,
-		directories: parts.Directories,
-		chooser:     parts.Chooser,
-		commands:    parts.SessionCommands,
-		list:        NewList(parts.Store, parts.Screen, parts.Directories, homeDir, parts.ProjectMasks, parts.SessionCommands),
+		homeDir:               homeDir,
+		store:                 parts.Store,
+		refresher:             parts.Refresher,
+		launcher:              parts.Launcher,
+		screen:                parts.Screen,
+		directories:           parts.Directories,
+		chooser:               parts.Chooser,
+		commands:              parts.SessionCommands,
+		startRate:             parts.StartRate,
+		isBackgroundWatcherOn: parts.IsBackgroundWatcherOn,
+		list:                  NewList(parts.Store, parts.Screen, parts.Directories, homeDir, parts.ProjectMasks, parts.SessionCommands),
 	}, nil
 }
 
@@ -411,7 +432,8 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 //
 // An open list follows the model and the preview of the current row. It also
 // follows the ages and the pane titles. It gets new rows only after a change
-// of their text.
+// of their text. The sessions view shows lines for each limit that stopped a
+// session. They come and go while the list is open.
 //
 // An error of a choice shows in the same menu, and the typed text stays. From
 // the first call of the launcher or of Screen.Show on, Open returns every error.

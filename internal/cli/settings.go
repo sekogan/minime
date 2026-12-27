@@ -90,11 +90,8 @@ type config struct {
 	// allowedDirs holds absolute paths. An agent can add a session only in
 	// one of them or below it.
 	allowedDirs []string
-	// maxLiveSessions stops the automatic starts while this many windows
-	// run. It is positive.
-	maxLiveSessions int
-	// automaticStartRate is valid.
-	automaticStartRate model.StartRate
+	// startLimits holds only positive numbers.
+	startLimits model.StartLimits
 	// maxPending is the most sessions that can wait after a request of an
 	// agent. It is positive.
 	maxPending int
@@ -303,8 +300,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		projectMasks:          masks,
 		sessionCommands:       commands,
 		allowedDirs:           allowedDirs,
-		maxLiveSessions:       maxLiveSessions,
-		automaticStartRate:    model.StartRate{Burst: startBurst, PerHour: startsPerHour},
+		startLimits:           model.StartLimits{MaxInstances: maxLiveSessions, Rate: model.StartRate{Burst: startBurst, PerHour: startsPerHour}},
 		maxPending:            maxPending,
 	}, nil
 }

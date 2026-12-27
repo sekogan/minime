@@ -20,10 +20,12 @@ type openList struct {
 	ticks chan time.Time
 
 	rows      []printedRow
+	header    []string
+	headers   int
 	current   RowID
 	loads     int
 	refreshes int
-	// err makes SetRows and RefreshPreview fail if it is set.
+	// err makes SetRows, SetHeader and RefreshPreview fail if it is set.
 	err error
 	t   *testing.T
 }
@@ -34,6 +36,16 @@ func (l *openList) SetRows(_ context.Context, rows string) error {
 	}
 	l.rows = parseRows(l.t, rows)[1:]
 	l.loads++
+	return nil
+}
+
+func (l *openList) SetHeader(_ context.Context, lines []string) error {
+	require.Positive(l.t, l.loads, "the header comes after the first rows")
+	if l.err != nil {
+		return l.err
+	}
+	l.header = lines
+	l.headers++
 	return nil
 }
 
@@ -270,7 +282,7 @@ func TestTicketMenuShowsATicketThatArrivesWhileItIsOpen(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "triage=look at {ticket}")
 	l := &openList{t: t}
-	u := &updater{list: f.list, refresher: f.refresher, menu: Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: "look at {ticket}"}}
+	u := &updater{picker: f.picker, menu: Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: "look at {ticket}"}}
 	require.True(t, u.updateRows(context.Background(), l, testNow))
 	require.Equal(t, []RowID{ticketRowID(commandTicket.ID)}, rowIDs(l.rows))
 	added := model.Ticket{ID: "PROJ-9", Title: "New", Type: "Task"}
@@ -286,7 +298,7 @@ func TestRefreshOfATicketListKeepsAnyTicketAsItIs(t *testing.T) {
 		linked := session("linked", ticketID, model.StateWorking, time.Minute, false)
 		f := newFixture(t, []model.Ticket{{ID: ticketID, Title: "Odd one", Type: "Bug"}}, []model.Session{linked})
 		l := &openList{t: t, fixture: f}
-		u := &updater{list: f.list, refresher: f.refresher, menu: ticketListOf(ticketID)}
+		u := &updater{picker: f.picker, menu: ticketListOf(ticketID)}
 		for _, state := range []model.SessionState{model.StateAsking, model.StateReady} {
 			l.setState(linked.ID, state)
 			require.True(t, u.updateRows(context.Background(), l, testNow))

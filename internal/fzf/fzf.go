@@ -325,9 +325,13 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 	}
 	args = append(args, menuArgs...)
 	if len(header) > 0 {
-		args = append(args, "--header="+strings.Join(header, "\n")+headerEnd)
+		args = append(args, "--header="+headerText(header))
 	}
 	return args, names, nil
+}
+
+func headerText(lines []string) string {
+	return strings.Join(lines, "\n") + headerEnd
 }
 
 func (r *Runner) listArguments(menu Menu) []string {

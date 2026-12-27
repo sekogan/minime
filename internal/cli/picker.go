@@ -59,8 +59,7 @@ type pickerSettings struct {
 	projectMasks          []picker.ProjectMask
 	sessionCommands       []picker.SessionCommand
 	allowedDirs           []string
-	maxLiveSessions       int
-	automaticStartRate    model.StartRate
+	startLimits           model.StartLimits
 	maxPending            int
 }
 
@@ -95,8 +94,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		projectMasks:          settings.projectMasks,
 		sessionCommands:       settings.sessionCommands,
 		allowedDirs:           settings.allowedDirs,
-		maxLiveSessions:       settings.maxLiveSessions,
-		automaticStartRate:    settings.automaticStartRate,
+		startLimits:           settings.startLimits,
 		maxPending:            settings.maxPending,
 	}, nil
 }
@@ -259,11 +257,13 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 			logPath:          filepath.Join(settings.dataDir, loopLogFileName),
 			timeout:          lockedTmuxTimeout,
 		},
-		Screen:          server,
-		Directories:     fileDirectories{},
-		Chooser:         fzfChooser{runner: runner},
-		ProjectMasks:    settings.projectMasks,
-		SessionCommands: settings.sessionCommands,
+		Screen:                server,
+		Directories:           fileDirectories{},
+		Chooser:               fzfChooser{runner: runner},
+		ProjectMasks:          settings.projectMasks,
+		SessionCommands:       settings.sessionCommands,
+		StartRate:             settings.startLimits.Rate,
+		IsBackgroundWatcherOn: settings.isBackgroundWatcherOn,
 	})
 }
 

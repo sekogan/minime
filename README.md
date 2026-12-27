@@ -201,7 +201,8 @@ allowed too. minime follows all symbolic links before it checks the list.
 - minime also drops a request while 50 sessions are pending or while 25
   pending ones come from the same session. The key "max-pending-sessions"
   changes the number. minime does not try a dropped request again. So ask for
-  at most 25 sessions at once.
+  at most 25 sessions at once. The top of the session list shows how many
+  requests this limit dropped. The text goes away 24 hours after the last one.
 - A request can have a key. The key names the work, such as "PROJ-1234 fix
   app". minime adds one session per key, whichever agent sends it. So a loop
   that sees the same message twice adds no second session. A request without a
@@ -248,7 +249,8 @@ It works after each event of a session and does this:
 
 1. It refreshes the sessions.
 2. It starts the pending sessions until "max-live-sessions" windows run or
-   until "automatic-starts" allows no more.
+   until "automatic-starts" allows no more. The top of the session list
+   then shows when the next one can start.
    Tickets with a higher priority come first, then older tickets.
 
 It also does this at its start and every 5 minutes. So it tries a failed

@@ -296,6 +296,11 @@ func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
 	t.Cleanup(func() { _ = modelStore.Close() })
 	session := model.Session{ID: "stopped", Name: "old topic", WorkDir: t.TempDir(), State: model.StateStopped, StateSince: time.Now(), LastSeenAt: time.Now()}
 	require.NoError(t, modelStore.AddSession(ctx, session))
+	pending, err := model.NewPendingSession("pending", t.TempDir(), model.NoTicket, "new topic", "do it", "", time.Now())
+	require.NoError(t, err)
+	require.NoError(t, modelStore.AddSession(ctx, pending))
+	emptyBucket := model.StartBucket{FullAt: time.Now().Add(1000 * time.Hour), PerHour: defaultStartsPerHour}
+	require.NoError(t, modelStore.UpdateStartBucket(ctx, emptyBucket))
 
 	t.Cleanup(func() { _, _ = h.run(t, nil, "tmux", "-L", defaultTmuxServer, "kill-server") })
 	outerSocketPath := filepath.Join(t.TempDir(), "outer")
@@ -303,7 +308,8 @@ func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
 	output, err := h.run(t, nil, "tmux", "-S", outerSocketPath, "-f", os.DevNull, "new-session", "-d", "-x", outerWindowWidth, "-y", outerWindowHeight, "env -u TMUX "+h.programPath+"; exec cat")
 	require.NoError(t, err, output)
 	require.Eventually(t, func() bool {
-		return strings.Contains(runTmux(t, outerSocketPath, "capture-pane", "-p"), session.Name)
+		screen := runTmux(t, outerSocketPath, "capture-pane", "-p")
+		return strings.Contains(screen, session.Name) && strings.Contains(screen, "No automatic session starts")
 	}, popupWaitTimeout, recordWaitPeriod)
 	require.Empty(t, h.loopPIDs(t))
 	runTmux(t, outerSocketPath, "send-keys", "-l", session.Name)

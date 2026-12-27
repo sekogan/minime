@@ -2,7 +2,6 @@ package picker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -78,13 +77,9 @@ func (l *List) originLines(ctx context.Context, session model.Session, width int
 	if session.CreatorSessionID == "" {
 		return nil, nil
 	}
-	creator, err := l.store.SessionByID(ctx, session.CreatorSessionID)
-	if err != nil && !errors.Is(err, model.ErrNotFound) {
+	name, err := l.creatorName(ctx, session.CreatorSessionID, nil)
+	if err != nil {
 		return nil, err
-	}
-	name := cleanLine(creator.DisplayName())
-	if name == "" {
-		name = cleanLine(string(session.CreatorSessionID))
 	}
 	var lines []string
 	for _, part := range wrap(fmt.Sprintf("Added %s ago by the session \"%s\".", age(session.CreatedAt, now), name), max(width, 1)) {

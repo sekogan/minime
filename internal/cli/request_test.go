@@ -79,15 +79,18 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	require.NoError(t, file.Close())
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
 	request := func(key string) {
-		for dir, suffix := range map[string]string{allowedDir: "", "/": " outside"} {
-			require.NoError(t, reporter.AddSession(f.sessionID, model.SessionRequest{Key: key + suffix, WorkDir: dir, InitialPrompt: key}, time.Now()))
-		}
+		outside := model.SessionRequest{Key: key + " outside", WorkDir: "/", InitialPrompt: key}
+		allowed := model.SessionRequest{Key: key, WorkDir: allowedDir, InitialPrompt: key}
+		require.NoError(t, reporter.AddSession(f.sessionID, outside, time.Now()))
+		require.NoError(t, reporter.AddSession(f.sessionID, allowed, time.Now()))
 	}
 	requireAdded := func(key string) {
 		require.Equal(t, allowedDir, f.loadSession(t, ctx, launch.SessionIDFromKey(key)).WorkDir, key)
 		_, err := f.store.SessionByID(ctx, launch.SessionIDFromKey(key+" outside"))
 		require.ErrorIs(t, err, model.ErrNotFound, key)
 	}
+	emptyBucket := model.StartBucket{FullAt: time.Now().Add(1000 * time.Hour), PerHour: defaultStartsPerHour}
+	require.NoError(t, f.store.UpdateStartBucket(ctx, emptyBucket))
 	request("status")
 	_, errorText, err := f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err, errorText)
@@ -102,10 +105,8 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 		requireAdded(key)
 	}
 	request("over the share")
-	require.Eventually(t, func() bool {
-		refusals, err := f.store.RequestRefusals(ctx)
-		return err == nil && refusals.Count > 0
-	}, popupWaitTimeout, recordWaitPeriod)
+	f.waitForTexts(t, "2 session requests were refused,", "the last ")
 	_, err = f.store.SessionByID(ctx, launch.SessionIDFromKey("over the share"))
 	require.ErrorIs(t, err, model.ErrNotFound)
+	require.NotContains(t, f.terminal(t), "No automatic session", "the background watcher is off")
 }

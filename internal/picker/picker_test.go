@@ -296,12 +296,14 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 
 func (f fixture) parts() Parts {
 	return Parts{
-		Store:       f.store,
-		Refresher:   f.refresher,
-		Launcher:    f.launcher,
-		Screen:      f.screen,
-		Directories: f.directories,
-		Chooser:     f.chooser,
+		Store:                 f.store,
+		Refresher:             f.refresher,
+		Launcher:              f.launcher,
+		Screen:                f.screen,
+		Directories:           f.directories,
+		Chooser:               f.chooser,
+		StartRate:             testStartRate,
+		IsBackgroundWatcherOn: true,
 	}
 }
 
@@ -377,6 +379,10 @@ func TestNewRejectsAMissingInput(t *testing.T) {
 	withoutDirectories.Directories = nil
 	_, err = New(testHomeDir, withoutDirectories)
 	require.ErrorIs(t, err, errMissingPart)
+	withoutRate := f.parts()
+	withoutRate.StartRate = model.StartRate{}
+	_, err = New(testHomeDir, withoutRate)
+	require.ErrorIs(t, err, model.ErrInvalidStartRate)
 }
 
 func TestOpenRefreshesMarksTheCurrentSessionSeenAndShowsTheMainList(t *testing.T) {

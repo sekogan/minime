@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,7 +23,7 @@ func (p *Picker) choose(ctx context.Context, prompt, hint string, header []strin
 	if menu.Kind == DirectoryMenu {
 		return p.chooser.Run(ctx, prompt, hint, header, keys, menu, nil)
 	}
-	u := &updater{list: p.list, refresher: p.refresher, menu: menu}
+	u := &updater{picker: p, menu: menu, header: header}
 	return p.chooser.Run(ctx, prompt, hint, header, keys, menu, func(ctx context.Context, open OpenList) {
 		u.run(ctx, open, now, after)
 	})
@@ -30,9 +31,11 @@ func (p *Picker) choose(ctx context.Context, prompt, hint string, header []strin
 
 // updater keeps an open list up to date.
 type updater struct {
-	list      *List
-	refresher Refresher
-	menu      Menu
+	picker *Picker
+	menu   Menu
+	// header holds the header lines that the list opened with. The limit lines
+	// stand below them.
+	header []string
 
 	// rows are the rows that the list shows. version is the version of the
 	// store before their build. ageTime is the time for which they show the
@@ -41,6 +44,10 @@ type updater struct {
 	rows    string
 	version int64
 	ageTime time.Time
+	// limitLines are the limit lines that the list shows.
+	limitLines []string
+	// areLimitLinesOld tells that the last update of the limit lines failed.
+	areLimitLinesOld bool
 
 	// preview is the text of the last compared preview. It belongs to
 	// previewRow.
@@ -65,18 +72,21 @@ func (u *updater) run(ctx context.Context, open OpenList, now func() time.Time, 
 // the rows show the stored model. After another failure the list keeps its rows
 // and the next call tries again.
 func (u *updater) updateRows(ctx context.Context, open OpenList, now time.Time) bool {
-	version, versionErr := u.list.store.Version(ctx)
-	pending, pendingErr := u.refresher.PendingInstances(ctx)
+	version, versionErr := u.picker.store.Version(ctx)
+	pending, pendingErr := u.picker.refresher.PendingInstances(ctx)
 	isSameModel := versionErr == nil && pendingErr == nil && version == u.version && len(pending) == 0
 	ageTime := u.ageTime
 	if now.Sub(ageTime) >= ageInterval {
 		ageTime = now
 	}
 	if isSameModel && ageTime.Equal(u.ageTime) {
+		if u.areLimitLinesOld {
+			u.updateLimitLines(ctx, open, now)
+		}
 		return false
 	}
-	_ = u.refresher.Refresh(ctx, now)
-	rows, err := u.list.menuRows(ctx, u.menu, ageTime)
+	_ = u.picker.refresher.Refresh(ctx, now)
+	rows, err := u.picker.list.menuRows(ctx, u.menu, ageTime)
 	if err != nil {
 		return false
 	}
@@ -85,7 +95,24 @@ func (u *updater) updateRows(ctx context.Context, open OpenList, now time.Time) 
 		return false
 	}
 	u.rows, u.version, u.ageTime = rows, version, ageTime
+	u.updateLimitLines(ctx, open, now)
 	return isNew
+}
+
+// updateLimitLines changes the header only in the sessions view. After a failure
+// the list keeps its lines and the next call tries again.
+func (u *updater) updateLimitLines(ctx context.Context, open OpenList, now time.Time) {
+	if u.menu.Kind != MainList || u.menu.Mode != SessionsView {
+		return
+	}
+	lines, err := u.picker.limitLines(ctx, now)
+	if err == nil && !slices.Equal(lines, u.limitLines) {
+		err = open.SetHeader(ctx, slices.Concat(u.header, lines))
+	}
+	u.areLimitLinesOld = err != nil
+	if err == nil {
+		u.limitLines = lines
+	}
 }
 
 // updatePreview refreshes the preview if it differs from the last one of the
@@ -101,7 +128,7 @@ func (u *updater) updatePreview(ctx context.Context, open OpenList) {
 		return
 	}
 	var preview strings.Builder
-	err = u.list.WritePreview(ctx, &preview, row, comparedWidth, comparedHeight, u.ageTime)
+	err = u.picker.list.WritePreview(ctx, &preview, row, comparedWidth, comparedHeight, u.ageTime)
 	if err != nil || row == u.previewRow && preview.String() == u.preview {
 		return
 	}

@@ -63,6 +63,9 @@ const (
 	// rowsFileName names a file in the record directory. The run helper gives
 	// its rows to the list and removes it.
 	rowsFileName = "rows"
+	// headerFileName names a file there. The run helper shows its lines as the
+	// header and removes it.
+	headerFileName = "new-header"
 	// refreshFileName names a file there. The run helper refreshes the
 	// preview and removes it.
 	refreshFileName = "refresh"
@@ -211,10 +214,18 @@ func waitForUnlock(t *testing.T, path string) {
 // until the context ends.
 func updateFromFiles(ctx context.Context, list *List, dir string) {
 	rowsPath := filepath.Join(dir, rowsFileName)
+	headerPath := filepath.Join(dir, headerFileName)
 	for ctx.Err() == nil {
 		rows, err := os.ReadFile(rowsPath)
 		if err == nil && os.Remove(rowsPath) == nil {
 			_ = list.SetRows(ctx, string(rows))
+		}
+		header, err := os.ReadFile(headerPath)
+		if err == nil && os.Remove(headerPath) == nil {
+			var lines []string
+			if json.Unmarshal(header, &lines) == nil {
+				_ = list.SetHeader(ctx, lines)
+			}
 		}
 		if os.Remove(filepath.Join(dir, refreshFileName)) == nil {
 			_ = list.RefreshPreview(ctx)
@@ -668,6 +679,51 @@ func TestHeaderLinesStandAboveTheColumnNames(t *testing.T) {
 	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
 }
 
+func TestOpenListChangesItsHeader(t *testing.T) {
+	t.Parallel()
+	const first, second = "FIRST-NEW-LINE", "SECOND-NEW-LINE"
+	for _, shown := range []Menu{testList, headerList} {
+		m := openMenu(t, shown, "beta row")
+		m.pressKey("Down")
+		m.waitForScreen(previewPrefix + "id-beta")
+		m.setHeader(first, second)
+		m.waitForScreen(second)
+		lines := screenLines(m.screen())
+		require.Contains(t, lines[1], first, "%q", lines)
+		require.Contains(t, lines[2], second, "%q", lines)
+		require.Contains(t, lines[3], testHeader, "the column names follow the header: %q", lines)
+		require.NotContains(t, m.screen(), infoHeader)
+
+		m.setRows(testRow("alpha"), testRow("beta"), testRow("gamma"))
+		m.waitForScreen("gamma row")
+		require.Contains(t, m.screen(), second, "new rows keep the header")
+		m.setHeader()
+		m.waitFor("no header", func(screen string) bool { return !strings.Contains(screen, first) })
+		lines = screenLines(m.screen())
+		require.Contains(t, lines[1], testHeader, "%q", lines)
+		m.pressKey("Enter")
+		require.Equal(t, "id-beta", m.waitForChoice().RowID, "the cursor stays")
+	}
+}
+
+func TestHeaderTextIsNoCommand(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testList, "beta row")
+	marker := filepath.Join(m.recordDir, "marker")
+	for _, text := range []string{
+		"a)+abort+execute(touch " + marker + ")",
+		"'; touch " + marker + "; '",
+		"$(touch " + marker + ") {q} {} {1}",
+		`back\slash \n "quoted"`,
+	} {
+		m.setHeader(text)
+		m.waitForScreen(text[:min(len(text), 30)])
+	}
+	require.NoFileExists(t, marker)
+	m.pressKey("Enter")
+	require.Equal(t, "id-alpha", m.waitForChoice().RowID)
+}
+
 func recentMenu(ticketID model.TicketID) Menu {
 	return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: recentMode}
 }
@@ -1032,6 +1088,16 @@ func (m menu) setRows(rows ...string) {
 	m.t.Helper()
 	path := filepath.Join(m.recordDir, rowsFileName)
 	require.NoError(m.t, os.WriteFile(path+".new", []byte(headerID+testSeparator+testHeader+"\n"+strings.Join(rows, "\n")+"\n"), 0o600))
+	require.NoError(m.t, os.Rename(path+".new", path))
+}
+
+// setHeader makes the run helper give the header lines to the list.
+func (m menu) setHeader(lines ...string) {
+	m.t.Helper()
+	content, err := json.Marshal(lines)
+	require.NoError(m.t, err)
+	path := filepath.Join(m.recordDir, headerFileName)
+	require.NoError(m.t, os.WriteFile(path+".new", content, 0o600))
 	require.NoError(m.t, os.Rename(path+".new", path))
 }
 

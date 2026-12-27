@@ -18,8 +18,9 @@ const (
 	listDirPattern = "mm-fzf-*"
 	socketName     = "fzf.sock"
 	rowsName       = "rows"
-	newRowsSuffix  = ".new"
-	rowsPerm       = 0o600
+	headerName     = "header"
+	newFileSuffix  = ".new"
+	filePerm       = 0o600
 	// maxSocketPathLength is the limit of Linux.
 	maxSocketPathLength = 107
 	// noAPIKey turns off a key of the user. fzf would ask for it.
@@ -34,7 +35,7 @@ var errRefused = errors.New("fzf refused a request")
 // List is an open list. It ends when its menu closes. Every method waits
 // until fzf answers or the context ends.
 type List struct {
-	// dir holds the rows and the socket of fzf. Only the user can open it.
+	// dir holds the rows, the header and the socket of fzf. Only the user can open it.
 	dir            string
 	fieldSeparator string
 	client         *http.Client
@@ -76,10 +77,6 @@ func (l *List) socketPath() string {
 	return filepath.Join(l.dir, socketName)
 }
 
-func (l *List) rowsPath() string {
-	return filepath.Join(l.dir, rowsName)
-}
-
 func (l *List) close() error {
 	return os.RemoveAll(l.dir)
 }
@@ -94,20 +91,40 @@ func (l *List) SetRows(ctx context.Context, rows string) error {
 		l.firstRows = nil
 		return err
 	}
+	return l.actOnText(ctx, "reload-sync", rowsName, rows)
+}
+
+// SetHeader shows the lines in place of the header lines of Run. No line
+// removes the header. It must come after the first SetRows. The cursor and the
+// preview stay.
+func (l *List) SetHeader(ctx context.Context, lines []string) error {
+	text := ""
+	if len(lines) > 0 {
+		text = headerText(lines)
+	}
+	return l.actOnText(ctx, "transform-header", headerName, text)
+}
+
+// actOnText runs an action of fzf that takes a text from a command. The text
+// goes through the file with this name in the directory of the list. fzf and
+// the shell replace nothing in the text. A running command never reads a half
+// text.
+func (l *List) actOnText(ctx context.Context, action, name, text string) error {
 	err := l.waitForLoad(ctx)
 	if err != nil {
 		return err
 	}
-	newPath := l.rowsPath() + newRowsSuffix
-	err = os.WriteFile(newPath, []byte(rows), rowsPerm)
+	path := filepath.Join(l.dir, name)
+	newPath := path + newFileSuffix
+	err = os.WriteFile(newPath, []byte(text), filePerm)
 	if err != nil {
 		return err
 	}
-	err = os.Rename(newPath, l.rowsPath())
+	err = os.Rename(newPath, path)
 	if err != nil {
 		return err
 	}
-	return l.act(ctx, "reload-sync:cat "+shellLine([]string{l.rowsPath()}))
+	return l.act(ctx, action+":cat "+shellLine([]string{path}))
 }
 
 // CurrentRow returns the ID of the row under the cursor. It is empty if no

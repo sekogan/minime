@@ -102,13 +102,13 @@ func TestConfigInitTakesNoArguments(t *testing.T) {
 func TestExampleConfigGivesTheDefaults(t *testing.T) {
 	t.Parallel()
 	parsed := mustParseConfig(t, string(exampleConfig))
-	require.Positive(t, parsed.maxLiveSessions)
+	require.Positive(t, parsed.startLimits.MaxInstances)
 	want, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
 	require.Equal(t, want, parsed.projectMasks)
 	require.Equal(t, []picker.SessionCommand{ticketCommand}, parsed.sessionCommands)
 	require.Empty(t, parsed.allowedDirs)
-	require.Equal(t, model.StartRate{Burst: defaultStartBurst, PerHour: defaultStartsPerHour}, parsed.automaticStartRate)
+	require.Equal(t, model.StartRate{Burst: defaultStartBurst, PerHour: defaultStartsPerHour}, parsed.startLimits.Rate)
 	require.Equal(t, defaultMaxPending, parsed.maxPending)
 }
 

@@ -146,7 +146,7 @@ new-session-commands:
     prompt: go
     show-in:
 `)
-	require.Equal(t, 5, parsed.maxLiveSessions)
+	require.Equal(t, 5, parsed.startLimits.MaxInstances)
 	masks, err := picker.ParseProjectMasks([]string{"acme-*.repo", "*"})
 	require.NoError(t, err)
 	require.Equal(t, masks, parsed.projectMasks)
@@ -173,7 +173,7 @@ func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
 		require.ErrorIs(t, err, want, "%q", text)
 		require.ErrorContains(t, err, maxLiveSessionsKey, "%q", text)
 	}
-	require.Equal(t, 1, mustParseConfig(t, "max-live-sessions: 1\n").maxLiveSessions)
+	require.Equal(t, 1, mustParseConfig(t, "max-live-sessions: 1\n").startLimits.MaxInstances)
 }
 
 func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
@@ -185,7 +185,7 @@ func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
 		"automatic-starts: {per-hour: 7}\n": {Burst: 20, PerHour: 7},
 		"automatic-starts: {per-hour: 1, burst: 3}\n": {Burst: 3, PerHour: 1},
 	} {
-		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).automaticStartRate, "%q", text)
+		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).startLimits.Rate, "%q", text)
 	}
 	require.Equal(t, 50, mustParseConfig(t, minimalConfigText).maxPending)
 	require.Equal(t, 1, mustParseConfig(t, minimalConfigText+"max-pending-sessions: 1\n").maxPending)
@@ -318,8 +318,8 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
-	require.Equal(t, 5, settings.maxLiveSessions)
-	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.automaticStartRate)
+	require.Equal(t, 5, settings.startLimits.MaxInstances)
+	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.startLimits.Rate)
 	require.Equal(t, 50, settings.maxPending)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
