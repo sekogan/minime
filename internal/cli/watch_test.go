@@ -14,8 +14,8 @@ import (
 	"github.com/sekogan/minime/internal/tmux"
 )
 
-func runBackgroundWork(ctx context.Context, f launchFixture, server *tmux.Server, maxLive int) error {
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, startLimits: model.StartLimits{MaxInstances: maxLive, Rate: model.StartRate{Burst: 9, PerHour: 1}}, maxPending: defaultMaxPending}
+func runBackgroundWork(ctx context.Context, f launchFixture, server *tmux.Server, maxRunning int) error {
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, startLimits: model.StartLimits{MaxInstances: maxRunning, Rate: model.StartRate{Burst: 9, PerHour: 1}}, maxPending: defaultMaxPending}
 	work, err := newBackgroundPass(f.store, settings, server)
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func TestPendingSessionBecomesOneRunningWindow(t *testing.T) {
 	require.NoError(t, err)
 	started := f.loadSession(t, ctx, sessionID)
 	require.Equal(t, map[model.InstanceID]model.TicketID{started.InstanceID: ticketID}, windows)
-	require.Equal(t, model.StatePending, f.loadSession(t, ctx, waitingID).State, "the limit allows one live session")
+	require.Equal(t, model.StatePending, f.loadSession(t, ctx, waitingID).State, "the limit allows one running session")
 	record := f.waitForRecord(t, started.InstanceID)
 	f.requireCommandLine(t, record, started.InstanceID, launch.SessionIDFlag, sessionID)
 	require.Equal(t, "do it", record.Arguments[len(record.Arguments)-1])

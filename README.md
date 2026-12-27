@@ -56,10 +56,10 @@ A session can be linked to a ticket of any tracker.
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
    | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
-   | "max-live-sessions" | required. No session starts by itself while the program of this many windows runs. A window counts also if its session shows as stopped. It never blocks a start by you |
+   | "automatic-starts.max-running-sessions" | required. No session starts by itself while this many sessions run. A session counts until the program in its window ends, also if the list shows it as stopped. The limit never blocks a start by you |
+   | "automatic-starts.max-pending-sessions" | optional. minime drops a request of an agent while this many sessions are pending. One session can fill at most half of the places. The limit also applies while the background watcher is off. Without the key it is 50 |
    | "automatic-starts.burst" | optional. The most sessions that start by themselves in quick succession. Without the key it is 20 |
    | "automatic-starts.per-hour" | optional. The number of automatic starts that you get back each hour, up to the burst. Without the key it is 2. A start by you does not count |
-   | "max-pending-sessions" | optional. minime drops a request of an agent while this many sessions are pending. One session can fill at most half of the places. Without the key it is 50 |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -190,19 +190,20 @@ Without this key minime drops every request. A directory below a listed one is
 allowed too. minime follows all symbolic links before it checks the list.
 
 - minime applies the request at its next refresh. The background watcher
-  refreshes soon after the request. It then starts the session within
-  "max-live-sessions" and "automatic-starts". You can also start it in the
-  picker.
+  refreshes soon after the request. It then starts the session within the
+  limits of "automatic-starts". You can also start it in the picker.
 - With "background-watcher: false" the next "mm" command applies the request.
   Only you can then start the session.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold. Neither you nor the agent
   gets a message.
 - minime also drops a request while 50 sessions are pending or while 25
-  pending ones come from the same session. The key "max-pending-sessions"
-  changes the number. minime does not try a dropped request again. So ask for
-  at most 25 sessions at once. The top of the session list shows how many
-  requests this limit dropped. The text goes away 24 hours after the last one.
+  pending ones come from the same session. The key
+  "automatic-starts.max-pending-sessions" changes the number. This limit also
+  applies while the background watcher is off. minime does not try a dropped
+  request again. So ask for at most 25 sessions at once. The top of the
+  session list shows how many requests this limit dropped. The text goes away
+  24 hours after the last one.
 - A request can have a key. The key names the work, such as "PROJ-1234 fix
   app". minime adds one session per key, whichever agent sends it. So a loop
   that sees the same message twice adds no second session. A request without a
@@ -248,9 +249,9 @@ there is nothing to install. It works on Linux only.
 It works after each event of a session and does this:
 
 1. It refreshes the sessions.
-2. It starts the pending sessions until "max-live-sessions" windows run or
-   until "automatic-starts" allows no more. The top of the session list
-   then shows when the next one can start.
+2. It starts the pending sessions within the limits of "automatic-starts".
+   If "burst" and "per-hour" allow no more, the top of the session list
+   shows when the next one can start.
    Tickets with a higher priority come first, then older tickets.
 
 It also does this at its start and every 5 minutes. So it tries a failed
@@ -306,13 +307,21 @@ Leave out steps 1 and 2 if you checked out a tag.
 6. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
-8. If your old version is 0.16.0, run "mm store upgrade". Run it too if "mm"
+8. If the config file has the key "max-live-sessions", replace it with this
+   section. Use your number in place of "5":
+
+   ```
+   automatic-starts:
+     max-running-sessions: 5
+   ```
+
+9. If your old version is 0.16.0, run "mm store upgrade". Run it too if "mm"
    reports the wrong schema version 6. End all sessions and close every picker
    first, as in steps 5 and 6. The command keeps the old database as
    "model-v6.db" in the data directory. A second upgrade replaces this copy.
    Move it to another place to keep it.
-9. Set "background-watcher: true" and open the picker. Leave out this step to
-   keep the background watcher off.
+10. Set "background-watcher: true" and open the picker. Leave out this step to
+    keep the background watcher off.
 
 To go back to the older version:
 
@@ -323,8 +332,9 @@ To go back to the older version:
    empty database.
 3. Move "model.db" away together with its "-wal" and "-shm" files. Then
    rename "model-v6.db" to "model.db".
-4. Remove the keys "automatic-starts" and "max-pending-sessions" from the
-   config file. Version 0.16.0 does not know them.
+4. Remove the section "automatic-starts" from the config file. Version 0.16.0
+   does not know it. Add the key "max-live-sessions" at the top level with the
+   number of "max-running-sessions". Version 0.16.0 requires it.
 5. Install the older version.
 
 The changes since the upgrade are lost.
@@ -367,15 +377,19 @@ list this way:
    - If the file has the key "ticket-session-prompts", rename it to
      "new-session-commands". Its entries stay the same.
    - Set "background-watcher: false".
-   - Add the key "max-live-sessions" at the top level if it is missing. If
-     the file has the section "watchers", take the value from there.
-     Otherwise "5" is a good start.
+   - Add the section "automatic-starts" with the key "max-running-sessions" if
+     it is missing. If the file has the key "max-live-sessions", take the
+     value from there. The key is at the top level or in the section
+     "watchers". Otherwise "5" is a good start.
+   - Remove the key "max-live-sessions" at the top level.
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 9 of "Update".
-4. Keep the changed file if you go on with v0.16.0. Before you install an
-   older version of the list, put the copy back. Rename or remove the keys
+   sign go on with step 10 of "Update".
+4. If you go on with v0.16.0, keep the changed file. Replace its section
+   "automatic-starts" with the key "max-live-sessions" at the top level. Use
+   the number of "max-running-sessions". Before you install an older version
+   of the list, put the copy back. Rename or remove the keys
    that this version does not know. An unknown key is an error.
 
 | Key | Versions of the list that know it |
@@ -389,7 +403,6 @@ list this way:
 | "background-watcher" | v0.16.0 |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
 | "automatic-starts" | none |
-| "max-pending-sessions" | none |
 
 The signs are:
 
@@ -403,7 +416,7 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 5. Go on with v0.16.0 of the
   list.
-- "mm" reports the wrong schema version 6. Go on with step 8 of "Update".
+- "mm" reports the wrong schema version 6. Go on with step 9 of "Update".
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of

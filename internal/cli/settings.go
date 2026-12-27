@@ -63,10 +63,10 @@ const (
 	newSessionCommandsKey = "new-session-commands"
 	allowedDirectoriesKey = "allowed-directories"
 	backgroundWatcherKey  = "background-watcher"
-	maxLiveSessionsKey    = "max-live-sessions"
+	maxRunningSessionsKey = "automatic-starts.max-running-sessions"
+	maxPendingKey         = "automatic-starts.max-pending-sessions"
 	startBurstKey         = "automatic-starts.burst"
 	startsPerHourKey      = "automatic-starts.per-hour"
-	maxPendingKey         = "max-pending-sessions"
 )
 
 var (
@@ -111,13 +111,8 @@ type configDocument struct {
 	AllowedDirectories []*string `yaml:"allowed-directories"`
 	// BackgroundWatcher is nil if the key has no value. It points to true if
 	// the key is absent.
-	BackgroundWatcher *bool `yaml:"background-watcher"`
-	// MaxLiveSessions is nil if the key is absent or null.
-	MaxLiveSessions *int                  `yaml:"max-live-sessions"`
-	AutomaticStarts automaticStartsConfig `yaml:"automatic-starts"`
-	// MaxPendingSessions is nil if the key has no value. It points to
-	// defaultMaxPending if the key is absent.
-	MaxPendingSessions *int `yaml:"max-pending-sessions"`
+	BackgroundWatcher *bool                 `yaml:"background-watcher"`
+	AutomaticStarts   automaticStartsConfig `yaml:"automatic-starts"`
 }
 
 type tmuxConfig struct {
@@ -126,11 +121,14 @@ type tmuxConfig struct {
 	Server *string `yaml:"server"`
 }
 
-// automaticStartsConfig holds the defaults before the decoding. So a field is
-// nil only if its key has no value.
+// automaticStartsConfig holds the defaults of the optional keys before the
+// decoding. So the field of such a key is nil only if the key has no value.
 type automaticStartsConfig struct {
-	Burst   *int `yaml:"burst"`
-	PerHour *int `yaml:"per-hour"`
+	// MaxRunningSessions is nil if the key is absent or null.
+	MaxRunningSessions *int `yaml:"max-running-sessions"`
+	MaxPendingSessions *int `yaml:"max-pending-sessions"`
+	Burst              *int `yaml:"burst"`
+	PerHour            *int `yaml:"per-hour"`
 }
 
 // sessionCommandConfig is one session command of the config file.
@@ -239,10 +237,13 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
 	document := configDocument{
-		Tmux:               tmuxConfig{Server: new(defaultTmuxServer)},
-		BackgroundWatcher:  new(true),
-		AutomaticStarts:    automaticStartsConfig{Burst: new(defaultStartBurst), PerHour: new(defaultStartsPerHour)},
-		MaxPendingSessions: new(defaultMaxPending),
+		Tmux:              tmuxConfig{Server: new(defaultTmuxServer)},
+		BackgroundWatcher: new(true),
+		AutomaticStarts: automaticStartsConfig{
+			MaxPendingSessions: new(defaultMaxPending),
+			Burst:              new(defaultStartBurst),
+			PerHour:            new(defaultStartsPerHour),
+		},
 	}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
@@ -278,7 +279,11 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	maxLiveSessions, err := parseLimit(maxLiveSessionsKey, document.MaxLiveSessions)
+	maxRunningSessions, err := parseLimit(maxRunningSessionsKey, document.AutomaticStarts.MaxRunningSessions)
+	if err != nil {
+		return config{}, err
+	}
+	maxPending, err := parseLimit(maxPendingKey, document.AutomaticStarts.MaxPendingSessions)
 	if err != nil {
 		return config{}, err
 	}
@@ -290,17 +295,13 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	maxPending, err := parseLimit(maxPendingKey, document.MaxPendingSessions)
-	if err != nil {
-		return config{}, err
-	}
 	return config{
 		tmuxServer:            tmuxServer,
 		isBackgroundWatcherOn: *document.BackgroundWatcher,
 		projectMasks:          masks,
 		sessionCommands:       commands,
 		allowedDirs:           allowedDirs,
-		startLimits:           model.StartLimits{MaxInstances: maxLiveSessions, Rate: model.StartRate{Burst: startBurst, PerHour: startsPerHour}},
+		startLimits:           model.StartLimits{MaxInstances: maxRunningSessions, Rate: model.StartRate{Burst: startBurst, PerHour: startsPerHour}},
 		maxPending:            maxPending,
 	}, nil
 }

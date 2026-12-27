@@ -126,7 +126,7 @@ func TestStatusCommandKeepsToTheCapOfTheConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	allowedDir := t.TempDir()
-	config := fmt.Sprintf("%sallowed-directories: [%q]\nmax-pending-sessions: 1\n", minimalConfigText, allowedDir)
+	config := fmt.Sprintf("%s  max-pending-sessions: 1\nallowed-directories: [%q]\n", minimalConfigText, allowedDir)
 	require.NoError(t, os.WriteFile(filepath.Join(f.configHomeDir, relativeConfigPath), []byte(config), 0o600))
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
 	for _, key := range []string{"first", "second", "third"} {

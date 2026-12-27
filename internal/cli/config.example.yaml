@@ -87,25 +87,27 @@ project-masks:
 #   before. They update the sessions themselves.
 background-watcher: true
 
-# Required. The limit of running windows. No pending session starts by itself
-# while the program of this many windows runs. Windows that you open with "mm"
-# count too. So does a window whose session shows as stopped. The limit never
-# blocks a start by you. It must be at least 1.
-max-live-sessions: 5
-
-# Optional. The limit of automatic starts in a period of time. "burst" is the
-# most sessions that start by themselves in quick succession. "per-hour" is
-# the number of starts that you get back each hour. Unused starts add up again
-# to at most "burst". The other sessions stay pending. The limit never blocks
-# a start by you. Such a start does not count. Each value must be at least 1.
-# Without a key its value is the one below. So at most 40 sessions start by
-# themselves in 10 hours.
+# The limits of the sessions that start without you. No limit blocks a start
+# by you. Each value must be at least 1.
 automatic-starts:
+  # Required. No pending session starts by itself while this many sessions
+  # run. A session counts until the program in its window ends. So it can
+  # count while the list shows it as stopped. Sessions that you start count
+  # too.
+  max-running-sessions: 5
+
+  # Optional. The most sessions that can wait for their first start. minime
+  # drops a request of an agent while this many sessions are pending. One
+  # session can fill at most half of the places with its requests. An odd
+  # number is rounded up. The limit also applies while the background watcher
+  # is off. Without this key it is 50.
+  max-pending-sessions: 50
+
+  # Optional. The limit of automatic starts in a period of time. "burst" is
+  # the most sessions that start by themselves in quick succession.
+  # "per-hour" is the number of starts that you get back each hour. Unused
+  # starts add up again to at most "burst". The other sessions stay pending.
+  # A start by you does not count. Without a key its value is the one below.
+  # So at most 40 sessions start by themselves in 10 hours.
   burst: 20
   per-hour: 2
-
-# Optional. The most sessions that can wait for their first start. minime
-# drops a request of an agent while this many sessions are pending. One session
-# can fill at most half of the places with its requests. An odd number is
-# rounded up. The value must be at least 1. Without this key it is 50.
-max-pending-sessions: 50

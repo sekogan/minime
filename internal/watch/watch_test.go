@@ -39,16 +39,16 @@ func (s fakeSessions) SessionSummaries(context.Context) ([]model.SessionSummary,
 }
 
 type fakeLauncher struct {
-	maxLive int
-	failing model.SessionID
-	calls   *[]string
-	started []model.SessionID
+	maxRunning int
+	failing    model.SessionID
+	calls      *[]string
+	started    []model.SessionID
 }
 
 func (l *fakeLauncher) StartPending(_ context.Context, sessionID model.SessionID, _ time.Time) (model.InstanceID, error) {
 	*l.calls = append(*l.calls, "start "+string(sessionID))
 	switch {
-	case len(l.started) >= l.maxLive:
+	case len(l.started) >= l.maxRunning:
 		return "", fmt.Errorf("start: %w", model.ErrSessionLimit)
 	case sessionID == l.failing:
 		return "", errInjected
@@ -57,8 +57,8 @@ func (l *fakeLauncher) StartPending(_ context.Context, sessionID model.SessionID
 	return "k3f9", nil
 }
 
-func newFakeStarter(calls *[]string, maxLive int) (*Starter, *fakeLauncher) {
-	launcher := &fakeLauncher{maxLive: maxLive, calls: calls}
+func newFakeStarter(calls *[]string, maxRunning int) (*Starter, *fakeLauncher) {
+	launcher := &fakeLauncher{maxRunning: maxRunning, calls: calls}
 	sessions := fakeSessions{
 		{Session: pendingSession("young", "", 3)},
 		{Session: pendingSession("old", "", 1)},

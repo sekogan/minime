@@ -830,7 +830,7 @@ func TestStartThatOpensNoWindowTakesNoToken(t *testing.T) {
 			f.store.commitErr = errInjected
 			return limitsOf(9), pendingSession
 		},
-		"live limit":      func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(1), pendingSession },
+		"session limit":   func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(1), pendingSession },
 		"live session":    func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(9), liveSession },
 		"stopped session": func(fixture) (*model.StartLimits, model.SessionID) { return limitsOf(9), stoppedSession },
 	} {

@@ -28,7 +28,7 @@ func (f pendingFixture) countByState(t *testing.T, ctx context.Context) map[mode
 	return counts
 }
 
-func TestSessionsOfAnAgentWaitAtTheLiveLimitAndStartUnderIt(t *testing.T) {
+func TestSessionsOfAnAgentWaitAtTheSessionLimitAndStartUnderIt(t *testing.T) {
 	t.Parallel()
 	const creatorInstance = model.InstanceID("k3f9")
 	ctx := context.Background()
@@ -74,7 +74,7 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	file, err := os.OpenFile(filepath.Join(f.configHomeDir, relativeConfigPath), os.O_WRONLY|os.O_APPEND, 0)
 	require.NoError(t, err)
 	const share = 3
-	_, err = fmt.Fprintf(file, "allowed-directories: [%q]\nmax-pending-sessions: %d\n", allowedDir, 2*share)
+	_, err = fmt.Fprintf(file, "  max-pending-sessions: %d\nallowed-directories: [%q]\n", 2*share, allowedDir)
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))

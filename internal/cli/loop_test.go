@@ -25,7 +25,7 @@ import (
 
 const parallelStarts = 20
 
-const backgroundWatcherOffConfig = minimalConfigText + "background-watcher: false\n"
+const backgroundWatcherOffConfig = "background-watcher: false\n" + minimalConfigText
 
 func TestBackgroundWatcherIsOnUnlessTheConfigTurnsItOff(t *testing.T) {
 	t.Parallel()

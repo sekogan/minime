@@ -19,8 +19,9 @@ import (
 // commands.
 var ticketCommand = picker.NewTicketCommand(plugin.LinkTicketSkill)
 
-// minimalConfigText holds every required key and no other one.
-const minimalConfigText = "max-live-sessions: 5\n"
+// minimalConfigText holds every required key and no other one. It ends inside
+// the section "automatic-starts". So a test can append more keys of it.
+const minimalConfigText = "automatic-starts:\n  max-running-sessions: 5\n"
 
 // writeConfig returns the config home of the new config file.
 func writeConfig(t *testing.T, content string) string {
@@ -163,36 +164,38 @@ new-session-commands:
 func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]error{
-		"project-masks: []\n":       errMissingConfigKey,
-		"max-live-sessions:\n":      errMissingConfigKey,
-		"max-live-sessions: null\n": errMissingConfigKey,
-		"max-live-sessions: 0\n":    errBadLimit,
-		"max-live-sessions: -1\n":   errBadLimit,
+		"project-masks: []\n":                              errMissingConfigKey,
+		"automatic-starts:\n":                              errMissingConfigKey,
+		"automatic-starts: {}\n":                           errMissingConfigKey,
+		"automatic-starts: {burst: 1}\n":                   errMissingConfigKey,
+		"automatic-starts: {max-running-sessions: }\n":     errMissingConfigKey,
+		"automatic-starts: {max-running-sessions: null}\n": errMissingConfigKey,
+		"automatic-starts: {max-running-sessions: 0}\n":    errBadLimit,
+		"automatic-starts: {max-running-sessions: -1}\n":   errBadLimit,
 	} {
 		_, err := parseConfigText(text)
 		require.ErrorIs(t, err, want, "%q", text)
-		require.ErrorContains(t, err, maxLiveSessionsKey, "%q", text)
+		require.ErrorContains(t, err, maxRunningSessionsKey, "%q", text)
 	}
-	require.Equal(t, 1, mustParseConfig(t, "max-live-sessions: 1\n").startLimits.MaxInstances)
+	require.Equal(t, 1, mustParseConfig(t, "automatic-starts: {max-running-sessions: 1}\n").startLimits.MaxInstances)
 }
 
 func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]model.StartRate{
-		"":                                  {Burst: 20, PerHour: 2},
-		"automatic-starts:\n":               {Burst: 20, PerHour: 2},
-		"automatic-starts: {burst: 1}\n":    {Burst: 1, PerHour: 2},
-		"automatic-starts: {per-hour: 7}\n": {Burst: 20, PerHour: 7},
-		"automatic-starts: {per-hour: 1, burst: 3}\n": {Burst: 3, PerHour: 1},
+		"":                            {Burst: 20, PerHour: 2},
+		"  burst: 1\n":                {Burst: 1, PerHour: 2},
+		"  per-hour: 7\n":             {Burst: 20, PerHour: 7},
+		"  per-hour: 1\n  burst: 3\n": {Burst: 3, PerHour: 1},
 	} {
 		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).startLimits.Rate, "%q", text)
 	}
 	require.Equal(t, 50, mustParseConfig(t, minimalConfigText).maxPending)
-	require.Equal(t, 1, mustParseConfig(t, minimalConfigText+"max-pending-sessions: 1\n").maxPending)
+	require.Equal(t, 1, mustParseConfig(t, minimalConfigText+"  max-pending-sessions: 1\n").maxPending)
 	for text, key := range map[string]string{
-		"automatic-starts: {burst: %s}\n":    startBurstKey,
-		"automatic-starts: {per-hour: %s}\n": startsPerHourKey,
-		"max-pending-sessions: %s\n":         maxPendingKey,
+		"  burst: %s\n":                startBurstKey,
+		"  per-hour: %s\n":             startsPerHourKey,
+		"  max-pending-sessions: %s\n": maxPendingKey,
 	} {
 		for value, want := range map[string]error{"0": errBadLimit, "-1": errBadLimit, "": errMissingConfigKey, "null": errMissingConfigKey} {
 			_, err := parseConfigText(minimalConfigText + fmt.Sprintf(text, value))
@@ -209,7 +212,7 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 	for _, content := range []string{
 		minimalConfigText + "unknown: 1\n",
 		minimalConfigText + "tmux:\n  unknown: 1\n",
-		minimalConfigText + "automatic-starts:\n  unknown: 1\n",
+		minimalConfigText + "  unknown: 1\n",
 		minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n    unknown: c\n",
 	} {
 		_, err := parseConfigText(content)
@@ -224,6 +227,16 @@ func TestOldKeyOfTheSessionCommandsIsAnUnknownKey(t *testing.T) {
 	require.Error(t, unknownErr)
 	_, err := parseConfigText(minimalConfigText + "ticket-session-prompts" + entries)
 	require.EqualError(t, err, strings.ReplaceAll(unknownErr.Error(), "unknown", "ticket-session-prompts"))
+}
+
+func TestLimitAtTheTopLevelIsAnUnknownKey(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"max-live-sessions", "max-running-sessions", "max-pending-sessions", "burst", "per-hour"} {
+		for _, content := range []string{key + ": 5\n", minimalConfigText + key + ": 5\n"} {
+			_, err := parseConfigText(content)
+			require.ErrorContains(t, err, "field "+key+" not found", "%q", content)
+		}
+	}
 }
 
 func TestEmptyConfigIsAnError(t *testing.T) {
@@ -331,7 +344,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {
 	t.Parallel()
 	for content, key := range map[string]string{
-		"project-masks: []\n":                                            maxLiveSessionsKey,
+		"project-masks: []\n":                                            maxRunningSessionsKey,
 		minimalConfigText + "project-masks: [acme]\n":                    projectMasksKey,
 		minimalConfigText + "new-session-commands:\n  - name: develop\n": newSessionCommandsKey,
 	} {
