@@ -441,7 +441,7 @@ func TestFailedActionKeepsTheModelAndIsTriedAgain(t *testing.T) {
 	require.Equal(t, []model.InstanceID{secondInstance}, f.logs.removed)
 }
 
-func TestFailedReadWritesNothingAndDoesNothing(t *testing.T) {
+func TestFailedPaneScanWritesNothingAndDoesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, firstInstance)
 	f.startSession(t, firstSession, firstInstance)
@@ -449,14 +449,6 @@ func TestFailedReadWritesNothingAndDoesNothing(t *testing.T) {
 	f.logs.append(orphanInstance)
 	before := maps.Clone(f.store.sessions)
 
-	f.logs.badLog[firstInstance] = true
-	err := f.tracker.Refresh(context.Background(), at(1))
-	require.ErrorIs(t, err, errInjected)
-	require.ErrorContains(t, err, string(firstInstance))
-	require.Equal(t, before, f.store.sessions)
-	require.Empty(t, f.logs.removed)
-
-	f.logs.badLog[firstInstance] = false
 	f.panes.scanErr = errInjected
 	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected)
 	require.Equal(t, before, f.store.sessions)
@@ -491,19 +483,54 @@ func TestLiveInstanceWithoutLogStaysLive(t *testing.T) {
 	require.Empty(t, f.logs.removed)
 }
 
-func TestLiveSessionWithoutBridgeIsAnError(t *testing.T) {
+func TestUnreadableLogOfALiveInstanceDoesNotBlockTheOthers(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, firstInstance)
-	f.startSession(t, firstSession, firstInstance)
-	f.startSession(t, secondSession, secondInstance)
-	delete(f.logs.bridges, firstInstance)
-	before := maps.Clone(f.store.sessions)
+	for name, test := range map[string]struct {
+		breakLog func(*fakeLogs)
+		want     error
+	}{
+		"unreadable log": {
+			func(logs *fakeLogs) { logs.badLog[firstInstance] = true },
+			errInjected,
+		},
+		"missing bridge directory": {
+			func(logs *fakeLogs) { delete(logs.bridges, firstInstance) },
+			errMissingBridge,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := newFixture(t, firstInstance, secondInstance)
+			f.startSession(t, firstSession, firstInstance)
+			f.startSession(t, secondSession, secondInstance)
+			f.logs.append(firstInstance, model.PromptSubmittedEvent{EventHeader: headerWithState(model.StateWorking, 1, firstSession)})
+			require.NoError(t, f.tracker.Refresh(ctx, at(1)))
+			sessionBefore, instanceBefore := f.store.session(t, firstSession), f.store.instance(t, firstInstance)
 
-	err := f.tracker.Refresh(context.Background(), at(1))
-	require.ErrorIs(t, err, errMissingBridge)
-	require.ErrorContains(t, err, string(firstInstance))
-	require.Equal(t, before, f.store.sessions)
-	require.Empty(t, f.logs.removed)
+			f.logs.append(firstInstance, model.TurnEndedEvent{EventHeader: headerWithState(model.StateReady, 2, firstSession)})
+			lines := f.logs.bridges[firstInstance]
+			test.breakLog(f.logs)
+			f.logs.append(orphanInstance)
+			for i, state := range []model.SessionState{model.StateWorking, model.StateReady} {
+				f.logs.append(secondInstance, model.StateChangedEvent{EventHeader: headerWithState(state, 3+i, secondSession)})
+				err := f.tracker.Refresh(ctx, at(3+i))
+				require.ErrorIs(t, err, test.want)
+				require.ErrorContains(t, err, string(firstInstance))
+				require.Equal(t, state, f.store.session(t, secondSession).State)
+				require.Equal(t, sessionBefore, f.store.session(t, firstSession))
+				require.Equal(t, instanceBefore, f.store.instance(t, firstInstance))
+				require.Equal(t, []model.InstanceID{orphanInstance}, f.logs.removed)
+			}
+
+			f.logs.badLog[firstInstance] = false
+			f.logs.bridges[firstInstance] = lines
+			f.logs.reads[firstInstance] = nil
+			require.NoError(t, f.tracker.Refresh(ctx, at(5)))
+			require.Equal(t, []model.LogOffset{instanceBefore.LogOffset}, f.logs.reads[firstInstance])
+			require.Equal(t, model.StateReady, f.store.session(t, firstSession).State)
+		})
+	}
 }
 
 func TestSessionWithoutBridgeAndWithoutPaneStops(t *testing.T) {

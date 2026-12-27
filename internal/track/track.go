@@ -123,10 +123,14 @@ func (t *Tracker) Watch(ctx context.Context, now time.Time) error {
 // model rejects. It reports each of them once to the error sink, after the
 // store wrote the model.
 //
-// A missing bridge directory or a log that cannot be read is an error if
-// the instance has a live pane. Refresh then writes nothing. Without a
-// live pane the session stops and the log loses its new events. Refresh
-// returns the error of such a log once, after the store wrote the model.
+// A log that cannot be read does not stop the refresh of the other
+// instances. Refresh returns its error after the store wrote the model.
+// With a live pane the sessions of the instance stay as they are. Each
+// call returns the error until the log is readable or the pane is gone. A
+// readable log then applies its new events. A missing bridge directory of
+// such an instance counts as an unreadable log. Without a live pane the
+// session stops and the log loses its new events. Refresh then returns the
+// error once. A missing bridge directory is then no error.
 //
 // A caller that starts an instance must create its bridge directory, its
 // window and its session inside one Update of the store. Otherwise a
@@ -241,17 +245,17 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 	return wasUnread, nil
 }
 
-// applyLogs applies the new events of the logs to the model. unreadable
-// holds the errors of the logs that it could not read. badLines holds the
-// errors of the lines that it skipped. err must undo the whole change.
+// applyLogs applies the new events of the logs to the model. It skips a log
+// that it cannot read. unreadable holds the errors of these logs. A missing
+// bridge directory is one of them only if the instance is live. badLines
+// holds the errors of the lines that it skipped. err must undo the whole
+// change.
 func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID, now time.Time) (unreadable, badLines []error, err error) {
 	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
 		events, undecoded, next, err := t.readNewEvents(instance, bridges)
 		if err != nil {
-			if _, ok := live[instance.ID]; ok {
-				return nil, nil, err
-			}
-			if !errors.Is(err, errMissingBridge) {
+			_, isLive := live[instance.ID]
+			if isLive || !errors.Is(err, errMissingBridge) {
 				unreadable = append(unreadable, err)
 			}
 			continue
