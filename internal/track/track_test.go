@@ -581,6 +581,7 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, model.ErrInvalidEvent},
 		"future ticket":  {model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("Fix timeout", 1000)}, model.ErrFutureTime},
 		"unknown ticket": {model.TicketLinkedEvent{EventHeader: header(2, firstSession), TicketID: testTicketID}, model.ErrInvalidEvent},
+		"unknown source": {model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: "unknown"}, model.ErrInvalidEvent},
 	} {
 		for _, isLive := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, live %t", name, isLive), func(t *testing.T) {

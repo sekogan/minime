@@ -42,6 +42,10 @@ type SessionChanges struct {
 // TicketLinkedEvent that would link a session to an unknown ticket. So is a
 // SessionRequestedEvent.
 //
+// A start can name a session that an instance with sessions does not hold.
+// Its source must then be "clear", "resume" or "fork". Any other source is an
+// error that wraps ErrInvalidEvent.
+//
 // sessionByID, instanceByID and ticketByID must return an error that wraps
 // ErrNotFound for an unknown ID. ApplyEvent returns any other error of them
 // as it is.
@@ -314,7 +318,7 @@ func switchSession(
 	switch event.Source {
 	case StartSourceClear, StartSourceResume, StartSourceFork:
 	default:
-		return SessionChanges{}, nil
+		return SessionChanges{}, fmt.Errorf("%w: session %q started with the unexpected source %q", ErrInvalidEvent, event.SessionID, event.Source)
 	}
 	next, err := sessionByID(event.SessionID)
 	isNew := errors.Is(err, ErrNotFound)

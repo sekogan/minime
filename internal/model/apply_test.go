@@ -422,11 +422,24 @@ func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
 	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
 	before := m.Sessions()
 	apply(t, m, instanceA, StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionB, 2)})
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 2), Source: StartSourceStartup})
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 2), Source: "compact"})
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: StartSourceStartup})
-	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 2), Source: "compact"})
 	require.Equal(t, before, m.Sessions())
+}
+
+func TestStartOfAnotherSessionWithAnUnexpectedSourceIsRejected(t *testing.T) {
+	t.Parallel()
+	m := newModelWithLiveSession(t, NoTicket)
+	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
+	sessions, instances := m.Sessions(), m.Instances()
+	for _, sessionID := range []SessionID{sessionB, sessionC} {
+		for _, source := range []StartSource{StartSourceStartup, "compact", "unknown"} {
+			err := m.Apply(instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionID, 2), Source: source})
+			require.ErrorIs(t, err, ErrInvalidEvent, "%s: %s", sessionID, source)
+			require.ErrorContains(t, err, string(sessionID))
+			require.ErrorContains(t, err, string(source))
+		}
+	}
+	require.Equal(t, sessions, m.Sessions())
+	require.Equal(t, instances, m.Instances())
 }
 
 func TestPriorityOfAnotherSessionChangesNothing(t *testing.T) {
