@@ -71,8 +71,8 @@ type Store interface {
 
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
-	// LiveSessions returns the sessions that have an instance.
-	LiveSessions(ctx context.Context) ([]model.Session, error)
+	// Instances returns all instances, also those without a session.
+	Instances(ctx context.Context) ([]model.Instance, error)
 
 	AddInstance(ctx context.Context, instance model.Instance) error
 	AddSession(ctx context.Context, session model.Session) error
@@ -231,12 +231,12 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 
 // StartPending starts a pending session in a new instance and returns the
 // instance. For a live session it opens no window and returns the instance
-// of the session. If maxLive or more sessions are live, the error wraps
-// model.ErrSessionLimit.
+// of the session. If the store holds maxInstances or more instances, the error
+// wraps model.ErrSessionLimit.
 //
 // After an error a window can stay open without a session in the model. A
 // later StartPending fails while that window is open.
-func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, maxLive int, now time.Time) (model.InstanceID, error) {
+func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, maxInstances int, now time.Time) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func() error {
 		session, err := l.store.SessionByID(ctx, sessionID)
@@ -247,12 +247,12 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 			instanceID = session.InstanceID
 			return nil
 		}
-		live, err := l.store.LiveSessions(ctx)
+		instances, err := l.store.Instances(ctx)
 		if err != nil {
 			return err
 		}
-		if len(live) >= maxLive {
-			return fmt.Errorf("%w: %d live sessions, at most %d allowed", model.ErrSessionLimit, len(live), maxLive)
+		if len(instances) >= maxInstances {
+			return fmt.Errorf("%w: %d running windows, at most %d allowed", model.ErrSessionLimit, len(instances), maxInstances)
 		}
 		instanceID = firstInstanceID(sessionID)
 		instance, err := session.StartPending(instanceID, now)

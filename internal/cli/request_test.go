@@ -49,15 +49,15 @@ func TestSessionsOfAnAgentWaitAtTheLiveLimitAndStartUnderIt(t *testing.T) {
 	}
 	require.NoError(t, tracker.Refresh(ctx, time.Now()))
 
-	for maxLive, want := range []map[model.SessionState]int{
+	for maxInstances, want := range []map[model.SessionState]int{
 		{model.StateReady: 1, model.StatePending: 2},
 		{model.StateReady: 1, model.StatePending: 2},
 		{model.StateReady: 2, model.StatePending: 1},
 		{model.StateReady: 3},
 	} {
-		starter := watch.NewStarter(f.store, deadlineLauncher{launcher: f.newLauncher(t, f.store), maxLive: maxLive})
+		starter := watch.NewStarter(f.store, deadlineLauncher{launcher: f.newLauncher(t, f.store), maxInstances: maxInstances})
 		require.NoError(t, starter.Start(ctx, time.Now()))
-		require.Equal(t, want, f.countByState(t, ctx), "at most %d live sessions", maxLive)
+		require.Equal(t, want, f.countByState(t, ctx), "at most %d windows", maxInstances)
 	}
 	started, err := f.store.SessionByID(ctx, launch.SessionIDFromKey("first"))
 	require.NoError(t, err)

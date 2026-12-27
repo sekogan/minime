@@ -23,7 +23,7 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	}
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, runningPanes{Server: server})}
 	starter := watch.NewStarter(modelStore, checkedLauncher{
-		deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: settings.maxLiveSessions},
+		deadlineLauncher: deadlineLauncher{launcher: launcher, maxInstances: settings.maxLiveSessions},
 		program:          settings.launch.InstanceCommand[0],
 	})
 	return func(ctx context.Context) error {

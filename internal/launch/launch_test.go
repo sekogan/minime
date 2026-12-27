@@ -84,14 +84,8 @@ func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Se
 	return session, nil
 }
 
-func (s *fakeStore) LiveSessions(context.Context) ([]model.Session, error) {
-	var live []model.Session
-	for _, session := range s.sessions {
-		if session.IsLive() {
-			live = append(live, session)
-		}
-	}
-	return live, nil
+func (s *fakeStore) Instances(context.Context) ([]model.Instance, error) {
+	return slices.Collect(maps.Values(s.instances)), nil
 }
 
 func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
@@ -751,6 +745,16 @@ func TestLimitStopsOnlyAPendingStartThatPassesIt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
 	require.NoError(t, err)
+}
+
+func TestLimitCountsAnInstanceWithoutASession(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.store.sessions[liveSession] = newSession(liveSession, "")
+	f.store.instances[liveInstance] = model.Instance{ID: liveInstance}
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, 1, at(5))
+	require.ErrorIs(t, err, model.ErrSessionLimit)
+	require.Empty(t, f.windows.opened)
 }
 
 func TestManualStartKeepsThePendingSessionOfTheTicket(t *testing.T) {

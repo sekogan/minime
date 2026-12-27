@@ -61,11 +61,12 @@ func (w *fakeWindows) MoveToTicket(context.Context, model.InstanceID, model.Tick
 }
 
 type pendingFixture struct {
-	store   *store.Store
-	bridges *bridge.Root
-	windows *fakeWindows
-	tracker *track.Tracker
-	pending []model.Session
+	store      *store.Store
+	bridgesDir string
+	bridges    *bridge.Root
+	windows    *fakeWindows
+	tracker    *track.Tracker
+	pending    []model.Session
 }
 
 func newPendingFixture(t *testing.T, count int) pendingFixture {
@@ -75,10 +76,12 @@ func newPendingFixture(t *testing.T, count int) pendingFixture {
 	modelStore, err := store.Open(ctx, dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = modelStore.Close() })
+	bridgesDir := filepath.Join(dir, bridgesDirName)
 	f := pendingFixture{
-		store:   modelStore,
-		bridges: bridge.NewRoot(filepath.Join(dir, bridgesDirName)),
-		windows: &fakeWindows{live: map[model.InstanceID]model.TicketID{}},
+		store:      modelStore,
+		bridgesDir: bridgesDir,
+		bridges:    bridge.NewRoot(bridgesDir),
+		windows:    &fakeWindows{live: map[model.InstanceID]model.TicketID{}},
 	}
 	f.tracker = track.New(modelStore, f.bridges, f.windows, newSessionRequests(nil), discardingSink{})
 	ticket := model.Ticket{ID: pendingTicketID, Title: "Fix timeout"}

@@ -56,7 +56,7 @@ A session can be linked to a ticket of any tracker.
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
    | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
-   | "max-live-sessions" | required. No session starts by itself while this many run. It never blocks a start by you |
+   | "max-live-sessions" | required. No session starts by itself while the program of this many windows runs. A window counts also if its session shows as stopped. It never blocks a start by you |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -239,7 +239,7 @@ there is nothing to install. It works on Linux only.
 It works after each event of a session and does this:
 
 1. It refreshes the sessions.
-2. It starts the pending sessions until "max-live-sessions" sessions run.
+2. It starts the pending sessions until "max-live-sessions" windows run.
    Tickets with a higher priority come first, then older tickets.
 
 It also does this at its start and every 5 minutes. So it tries a failed

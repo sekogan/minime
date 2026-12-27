@@ -79,7 +79,8 @@ type config struct {
 	// allowedDirs holds absolute paths. An agent can add a session only in
 	// one of them or below it.
 	allowedDirs []string
-	// maxLiveSessions limits only the automatic starts. It is positive.
+	// maxLiveSessions stops the automatic starts while this many windows
+	// run. It is positive.
 	maxLiveSessions int
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time

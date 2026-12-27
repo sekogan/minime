@@ -249,7 +249,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 		Store:     modelStore,
 		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, server)},
 		Launcher: setupLauncher{
-			deadlineLauncher: deadlineLauncher{launcher: launcher, maxLive: launch.NoLimit},
+			deadlineLauncher: deadlineLauncher{launcher: launcher, maxInstances: launch.NoLimit},
 			server:           server,
 			setup:            setup,
 			logPath:          filepath.Join(settings.dataDir, loopLogFileName),
@@ -360,8 +360,8 @@ func (r deadlineRefresher) PendingInstances(ctx context.Context) ([]model.Instan
 
 type deadlineLauncher struct {
 	launcher *launch.Launcher
-	// maxLive limits only the starts of pending sessions.
-	maxLive int
+	// maxInstances limits only the starts of pending sessions.
+	maxInstances int
 }
 
 func (l deadlineLauncher) Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error) {
@@ -379,5 +379,5 @@ func (l deadlineLauncher) Resume(ctx context.Context, sessionID model.SessionID,
 func (l deadlineLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
-	return l.launcher.StartPending(ctx, sessionID, l.maxLive, now)
+	return l.launcher.StartPending(ctx, sessionID, l.maxInstances, now)
 }

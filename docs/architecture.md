@@ -183,15 +183,20 @@ This breaks the shape:
 ## Automatic starts
 
 Only the starter and the user start a pending session. The starter keeps
-to a limit of live sessions. The limit never blocks the user. Only the
+to a limit of instances. The limit never blocks the user. Only the
 background watcher runs the starter.
 
 Reason: one place then decides how many sessions start without the user.
+
+The limit counts each instance until its window has no live pane. It does
+not count live sessions. Reason: a container can report a false end of its
+session. It cannot hide its window.
 
 This breaks the shape:
 
 - another part that starts a session without the user
 - a limit that blocks a start by the user
+- a count of running instances that a line of the bridge log can change
 
 ## No issue tracker
 

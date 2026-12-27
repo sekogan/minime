@@ -87,7 +87,8 @@ project-masks:
 #   before. They update the sessions themselves.
 background-watcher: true
 
-# Required. The limit of live sessions. No pending session starts by itself
-# while this many sessions run. Sessions that you start count too. The limit
-# never blocks a start by you. It must be at least 1.
+# Required. The limit of running windows. No pending session starts by itself
+# while the program of this many windows runs. Windows that you open with "mm"
+# count too. So does a window whose session shows as stopped. The limit never
+# blocks a start by you. It must be at least 1.
 max-live-sessions: 5
