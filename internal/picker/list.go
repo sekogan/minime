@@ -442,8 +442,8 @@ func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row
 		if !command.isShownFor(ticketID) {
 			continue
 		}
-		id := sessionCommandRowID(ticketID, command.name)
-		if command.name == ticketCommandName {
+		id := sessionCommandRowID(ticketID, command.title)
+		if command.title == ticketCommandTitle {
 			rows = append(rows, commandRowWithKey(id, command.rowText(), createTicketSessionKey))
 			continue
 		}

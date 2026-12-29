@@ -172,21 +172,28 @@ func (l *List) sessionCommandPreview(value string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	message := strings.Split(cleanText(command.promptFor(ticketID)), "\n")
-	if ticketID == model.NoTicket && command.needsTicket() {
-		return append([]string{
-			"Choose a ticket. Then choose a directory.",
-			"A new session starts there with this first message:",
-			"",
-		}, message...), nil
-	}
 	target := "a new session"
 	if ticketID != model.NoTicket {
 		target += " for the ticket " + cleanLine(string(ticketID))
 	}
-	lines := []string{
-		fmt.Sprintf("Choose a directory. Then start %s there with this first message:", target),
-		"",
+	dir := cleanLine(command.dir)
+	var lines []string
+	switch asksForTicket := ticketID == model.NoTicket && command.needsTicket(); {
+	case asksForTicket && dir == "":
+		lines = []string{
+			"Choose a ticket. Then choose a directory.",
+			"A new session starts there with this first message:",
+		}
+	case asksForTicket:
+		lines = []string{
+			"Choose a ticket.",
+			fmt.Sprintf("A new session starts in %s with this first message:", dir),
+		}
+	case dir == "":
+		lines = []string{fmt.Sprintf("Choose a directory. Then start %s there with this first message:", target)}
+	default:
+		lines = []string{fmt.Sprintf("Start %s in %s with this first message:", target, dir)}
 	}
-	return append(lines, message...), nil
+	message := strings.Split(cleanText(command.promptFor(ticketID)), "\n")
+	return append(append(lines, ""), message...), nil
 }

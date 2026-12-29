@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
@@ -29,7 +30,7 @@ func configKeys(t *testing.T, of reflect.Type) []string {
 		for inner.Kind() == reflect.Pointer || inner.Kind() == reflect.Slice {
 			inner = inner.Elem()
 		}
-		if inner.Kind() == reflect.Struct {
+		if inner.Kind() == reflect.Struct && inner != reflect.TypeFor[yaml.Node]() {
 			keys = append(keys, configKeys(t, inner)...)
 		}
 	}
@@ -122,8 +123,8 @@ func TestExampleConfigSampleCommandsAreValid(t *testing.T) {
 	t.Parallel()
 	text := uncommentBlock(t, string(exampleConfig), newSessionCommandsKey)
 	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
-		{Name: "triage", Prompt: "Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.\nThen triage the ticket and propose a plan.\n"},
-		{Name: "review", Prompt: "Review the last commit.\n", ShowIn: new("sessions")},
+		{Title: "triage a ticket...", Prompt: "Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.\nThen triage the ticket and propose a plan.\n"},
+		{Title: "review the last commit of minime", Prompt: "Review the last commit.\n", Dir: "/home/user/src/minime", ShowIn: new("sessions")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, append(commands, ticketCommand), mustParseConfig(t, text).sessionCommands)

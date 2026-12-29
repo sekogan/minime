@@ -94,20 +94,20 @@ func directoryRowID(dir string) RowID {
 
 // sessionCommandRowID takes NoTicket for a free session. The ticket ID is
 // escaped, so the first partSeparator in the value ends it.
-func sessionCommandRowID(ticketID model.TicketID, name string) RowID {
-	return newRowID(sessionCommandRow, url.QueryEscape(string(ticketID))+partSeparator+name)
+func sessionCommandRowID(ticketID model.TicketID, title string) RowID {
+	return newRowID(sessionCommandRow, url.QueryEscape(string(ticketID))+partSeparator+title)
 }
 
 // parseSessionCommandValue takes the value of a row of the kind
 // sessionCommandRow. The ticket ID is NoTicket for a free session.
 func parseSessionCommandValue(value string) (model.TicketID, string, error) {
-	escaped, name, found := strings.Cut(value, partSeparator)
+	escaped, title, found := strings.Cut(value, partSeparator)
 	if !found {
-		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID or nothing, %q and a command name", errBadRow, value, partSeparator)
+		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID or nothing, %q and a command title", errBadRow, value, partSeparator)
 	}
 	ticket, err := url.QueryUnescape(escaped)
 	if err != nil {
 		return model.NoTicket, "", fmt.Errorf("%w %q: %w", errBadRow, value, err)
 	}
-	return model.TicketID(ticket), name, nil
+	return model.TicketID(ticket), title, nil
 }

@@ -20,7 +20,7 @@ const (
 	unknownTicketText = "Unknown ticket."
 	recentHeaderText  = "RECENT"
 	flowCommandText   = "^^ handle"
-	flowCommandRow    = "^ create a new session: handle..."
+	flowCommandRow    = "^ handle"
 	flowPrompt        = "look at {ticket} now"
 	storedTicketID    = model.TicketID("PROJ-123")
 )
@@ -31,7 +31,7 @@ func openTicketFlow(t *testing.T, ctx context.Context) pickerFixture {
 	t.Helper()
 	f := newPickerFixture(t)
 	config := backgroundWatcherOffConfig +
-		"new-session-commands:\n  - name: handle\n    prompt: " + flowPrompt + "\n"
+		"new-session-commands:\n  - title: handle\n    prompt: " + flowPrompt + "\n"
 	require.NoError(t, os.WriteFile(filepath.Join(f.configHomeDir, relativeConfigPath), []byte(config), 0o600))
 	require.NoError(t, f.store.AddTicket(ctx, model.Ticket{ID: storedTicketID, Title: "Long one", Type: "Bug", Kind: model.TicketKindBug}))
 	f.openPopup(t)

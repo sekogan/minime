@@ -53,7 +53,7 @@ A session can be linked to a ticket of any tracker.
    |---|---|
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
-   | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "show-in" limits a command to one of the two |
+   | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "title" is the text of the row. "directory" is optional and sets the directory of the session. "show-in" limits a command to one of the two |
    | "allowed-directories" | optional. The directories in which an agent can add a pending session. Their subdirectories are allowed too. Without it no agent can add one |
    | "background-watcher" | optional. "false" turns the background watcher off. Without the key it is on |
    | "automatic-starts.max-running-sessions" | required. No session starts by itself while this many sessions run. A session counts until the program in its window ends, also if the list shows it as stopped. The limit never blocks a start by you |
@@ -133,6 +133,10 @@ A session can be linked to a ticket of any tracker.
   and then for the directory. Choose a ticket or type one. The session is
   linked if minime holds the ticket. Otherwise it starts without a link. The
   prompt can then ask the agent to run "/mm:link-ticket".
+- A command with a "directory" in the config file does not ask for the
+  directory. Without a question for a ticket Enter starts the session at once.
+  The preview shows the directory. A typed ticket that minime does not hold
+  then starts a session without the warning "Unknown ticket.".
 - Type to filter the rows of a list. Type "^^" to see its commands.
 - Enter takes the chosen row. If no row matches the typed text, a list stays
   open and says so. The menus "ticket?" and "directory?" then take the typed
@@ -345,7 +349,11 @@ Leave out steps 1 and 2 if you checked out a tag.
 6. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
-8. Set "background-watcher: true" and open the picker. Leave out this step to
+8. Did the old version print 0.19.0 or an earlier version? Then rename the key
+   "name" to "title" in each entry of "new-session-commands" in the config
+   file. The title is now the whole text of the row. minime no longer adds
+   "create a new session: " and "...". An old key "name" is an error.
+9. Set "background-watcher: true" and open the picker. Leave out this step to
    keep the background watcher off.
 
 ### Update from a much older version
@@ -389,7 +397,8 @@ list this way:
 1. Copy the config file. You need the copy in step 4.
 2. Change the config file for the new version:
    - If the file has the key "ticket-session-prompts", rename it to
-     "new-session-commands". Its entries stay the same.
+     "new-session-commands".
+   - Rename the key "name" to "title" in each entry of "new-session-commands".
    - Set "background-watcher: false".
    - Add the section "automatic-starts" with the key "max-running-sessions" if
      it is missing. If the file has the key "max-live-sessions", take the
@@ -399,10 +408,13 @@ list this way:
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 8 of "Update".
-4. Keep the changed file if you go on with v0.17.0 or a later version. Before
-   you install an older version of the list, put the copy back. Rename or remove
-   the keys that this version does not know. An unknown key is an error.
+   sign go on with step 9 of "Update".
+4. Keep the changed file if you go on with v0.17.0 or a later version of the
+   list. These versions do not know "title" and "directory" in
+   "new-session-commands". Rename "title" back to "name" and remove
+   "directory". Before you install an older version of the list, put the copy
+   back. Rename or remove the keys that this version does not know. An unknown
+   key is an error.
 
 | Key | Versions of the list that know it |
 |---|---|
@@ -411,6 +423,8 @@ list this way:
 | "tmux" | v0.14.0 and later |
 | "ticket-session-prompts" | before v0.14.0 |
 | "new-session-commands" and its "show-in" | v0.14.0 and later |
+| "name" in "new-session-commands" | v0.14.0 to v0.19.0 |
+| "title" and "directory" in "new-session-commands" | none. Only versions after v0.19.0 know them |
 | "allowed-directories" | v0.15.0 and later |
 | "background-watcher" | v0.16.0 and later |
 | "max-live-sessions" at the top level | v0.16.0. It is required |

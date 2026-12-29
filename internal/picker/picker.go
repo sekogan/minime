@@ -342,6 +342,9 @@ type Menu struct {
 	// menu. It is empty for a session without one. In a ticket menu it still
 	// holds the placeholder of the ticket.
 	FirstMessage string
+	// Dir is the absolute path of the directory of the new session. It is
+	// empty if the user must choose the directory.
+	Dir string
 }
 
 // newListMenu returns the main list for NoTicket.
@@ -573,7 +576,7 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 	case createSessionAction:
 		return p.accept(ctx, menu, "", createSessionRowID(menu.TicketID), now)
 	case createTicketSessionAction:
-		return p.accept(ctx, menu, "", sessionCommandRowID(model.NoTicket, ticketCommandName), now)
+		return p.accept(ctx, menu, "", sessionCommandRowID(model.NoTicket, ticketCommandTitle), now)
 	case quitAction:
 		return Menu{}, true, nil
 	}
@@ -726,7 +729,10 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 	}
 	if menu.Kind == TicketMenu {
 		next, err = p.acceptTicket(ctx, menu, query, row)
-		return next, false, err
+		if err != nil {
+			return Menu{}, false, err
+		}
+		return p.createSession(ctx, next, now)
 	}
 	if row == "" {
 		dir, err := p.typedDirectory(query)
@@ -756,9 +762,10 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 			return Menu{}, false, err
 		}
 		if ticketID == model.NoTicket && command.needsTicket() {
-			return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: command.prompt}, false, nil
+			return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: command.prompt, Dir: command.dir}, false, nil
 		}
-		return Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID)}, false, nil
+		next = Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID), Dir: command.dir}
+		return p.createSession(ctx, next, now)
 	case directoryRow:
 		dir, err := p.directories.Resolve(value)
 		if err != nil {
@@ -779,7 +786,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 // empty row stands for the typed text. A typed ticket that the store does not
 // hold gives a free session.
 func (p *Picker) acceptTicket(ctx context.Context, menu Menu, query string, row RowID) (Menu, error) {
-	next := Menu{Kind: DirectoryMenu, Mode: RecentDirectories}
+	next := Menu{Kind: DirectoryMenu, Mode: RecentDirectories, Dir: menu.Dir}
 	if row != "" {
 		kind, value, err := parseRowID(row)
 		if err != nil {
@@ -835,6 +842,26 @@ func (p *Picker) showSession(ctx context.Context, session model.Session, now tim
 		session.MarkSeen(now)
 		return p.store.UpdateSession(ctx, session)
 	})
+}
+
+// createSession starts the session of the directory menu in its directory. A
+// menu without one is returned, so it can ask for the directory. A missing
+// ticket is an error before the start. The results are those of accept.
+func (p *Picker) createSession(ctx context.Context, menu Menu, now time.Time) (next Menu, done bool, err error) {
+	if menu.Dir == "" {
+		return menu, false, nil
+	}
+	if menu.TicketID != model.NoTicket {
+		_, err = p.store.TicketByID(ctx, menu.TicketID)
+		if err != nil {
+			return Menu{}, false, err
+		}
+	}
+	dir, err := p.directories.Resolve(menu.Dir)
+	if err != nil {
+		return Menu{}, false, err
+	}
+	return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
 }
 
 // startSessionIn starts the session of the directory menu and shows its window.

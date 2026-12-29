@@ -133,8 +133,11 @@ type automaticStartsConfig struct {
 
 // sessionCommandConfig is one session command of the config file.
 type sessionCommandConfig struct {
-	Name   string `yaml:"name"`
+	Title  string `yaml:"title"`
 	Prompt string `yaml:"prompt"`
+	// Directory is the zero node if the key is absent. So a key without a
+	// value differs from an absent key.
+	Directory yaml.Node `yaml:"directory"`
 	// ShowIn is nil if the key is absent or null.
 	ShowIn *string `yaml:"show-in"`
 }
@@ -271,7 +274,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
-	commands, err := parseSessionCommands(document.NewSessionCommands)
+	commands, err := parseSessionCommands(lookupEnv, document.NewSessionCommands)
 	if err != nil {
 		return config{}, err
 	}
@@ -322,19 +325,29 @@ func parseProjectMasks(texts *[]string) ([]picker.ProjectMask, error) {
 func parseAllowedDirectories(lookupEnv func(string) (string, bool), entries []*string) ([]string, error) {
 	allowedDirs := make([]string, 0, len(entries))
 	for i, entry := range entries {
-		if entry == nil {
-			return nil, fmt.Errorf("%s[%d]: %w: it has no value", allowedDirectoriesKey, i, errBadDirectory)
-		}
-		allowedDir, err := expandHome(lookupEnv, *entry)
-		if err == nil && !filepath.IsAbs(allowedDir) {
-			err = fmt.Errorf("%w: %q", errBadDirectory, *entry)
-		}
+		allowedDir, err := parseDirectory(lookupEnv, entry)
 		if err != nil {
 			return nil, fmt.Errorf("%s[%d]: %w", allowedDirectoriesKey, i, err)
 		}
 		allowedDirs = append(allowedDirs, allowedDir)
 	}
 	return allowedDirs, nil
+}
+
+// parseDirectory returns an absolute path. A nil text stands for a missing
+// value. That is an error.
+func parseDirectory(lookupEnv func(string) (string, bool), text *string) (string, error) {
+	if text == nil {
+		return "", fmt.Errorf("%w: it has no value", errBadDirectory)
+	}
+	dir, err := expandHome(lookupEnv, *text)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("%w: %q", errBadDirectory, *text)
+	}
+	return dir, nil
 }
 
 // parseLimit takes nil for a key without a value. That is an error.
@@ -348,10 +361,16 @@ func parseLimit(key string, limit *int) (int, error) {
 	return *limit, nil
 }
 
-func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionCommand, error) {
+// parseSessionCommands does not look at the file system. A directory can be
+// created later.
+func parseSessionCommands(lookupEnv func(string) (string, bool), entries []sessionCommandConfig) ([]picker.SessionCommand, error) {
 	commandEntries := make([]picker.SessionCommandEntry, 0, len(entries))
-	for _, entry := range entries {
-		commandEntries = append(commandEntries, picker.SessionCommandEntry(entry))
+	for i, entry := range entries {
+		dir, err := parseCommandDirectory(lookupEnv, entry.Directory)
+		if err != nil {
+			return nil, fmt.Errorf("%s[%d]: directory: %w", newSessionCommandsKey, i, err)
+		}
+		commandEntries = append(commandEntries, picker.SessionCommandEntry{Title: entry.Title, Prompt: entry.Prompt, Dir: dir, ShowIn: entry.ShowIn})
 	}
 	commands, err := picker.NewSessionCommands(commandEntries)
 	var bad *picker.BadSessionCommandError
@@ -362,4 +381,17 @@ func parseSessionCommands(entries []sessionCommandConfig) ([]picker.SessionComma
 		return nil, err
 	}
 	return append(commands, picker.NewTicketCommand(plugin.LinkTicketSkill)), nil
+}
+
+// parseCommandDirectory returns an empty path for the zero node.
+func parseCommandDirectory(lookupEnv func(string) (string, bool), node yaml.Node) (string, error) {
+	if node.IsZero() {
+		return "", nil
+	}
+	var text *string
+	err := node.Decode(&text)
+	if err != nil {
+		return "", err
+	}
+	return parseDirectory(lookupEnv, text)
 }

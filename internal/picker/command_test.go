@@ -17,14 +17,14 @@ import (
 var commandTicket = model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 
 // parseCommands returns the session commands of the values. A value is
-// "name=prompt". The name ends at the first "=".
+// "title=prompt". The title ends at the first "=".
 func parseCommands(t *testing.T, values ...string) []SessionCommand {
 	t.Helper()
 	entries := make([]SessionCommandEntry, 0, len(values))
 	for _, value := range values {
-		name, prompt, found := strings.Cut(value, "=")
+		title, prompt, found := strings.Cut(value, "=")
 		require.True(t, found, "%q", value)
-		entries = append(entries, SessionCommandEntry{Name: name, Prompt: prompt})
+		entries = append(entries, SessionCommandEntry{Title: title, Prompt: prompt})
 	}
 	commands, err := NewSessionCommands(entries)
 	require.NoError(t, err)
@@ -48,11 +48,11 @@ func TestSessionCommandPromptGetsTheTicketIDForEachPlaceholder(t *testing.T) {
 	require.Equal(t, "/start-ticket-dev PROJ-1 then PROJ-1 }y{", commands[0].promptFor("PROJ-1"))
 }
 
-func TestSessionCommandKeepsItsNameAndPrompt(t *testing.T) {
+func TestSessionCommandKeepsItsTitleAndPrompt(t *testing.T) {
 	t.Parallel()
-	commands, err := NewSessionCommands([]SessionCommandEntry{{Name: "a=b", Prompt: "/start {ticket} a=b\n"}})
+	commands, err := NewSessionCommands([]SessionCommandEntry{{Title: "a=b", Prompt: "/start {ticket} a=b\n"}})
 	require.NoError(t, err)
-	require.Equal(t, "a=b", commands[0].Name())
+	require.Equal(t, "a=b", commands[0].Title())
 	require.Equal(t, "/start PROJ-1 a=b\n", commands[0].promptFor("PROJ-1"))
 
 	commands = parseCommands(t, "develop=read {ticket};")
@@ -61,13 +61,13 @@ func TestSessionCommandKeepsItsNameAndPrompt(t *testing.T) {
 
 func TestSessionCommandsKeepTheOrderOfTheEntries(t *testing.T) {
 	t.Parallel()
-	commands, err := NewSessionCommands([]SessionCommandEntry{{Name: "b", Prompt: "x"}, {Name: "a", Prompt: "y"}, {Name: "c", Prompt: "z"}})
+	commands, err := NewSessionCommands([]SessionCommandEntry{{Title: "b", Prompt: "x"}, {Title: "a", Prompt: "y"}, {Title: "c", Prompt: "z"}})
 	require.NoError(t, err)
-	names := make([]string, 0, len(commands))
+	titles := make([]string, 0, len(commands))
 	for _, command := range commands {
-		names = append(names, command.Name())
+		titles = append(titles, command.Title())
 	}
-	require.Equal(t, []string{"b", "a", "c"}, names)
+	require.Equal(t, []string{"b", "a", "c"}, titles)
 
 	commands, err = NewSessionCommands(nil)
 	require.NoError(t, err)
@@ -76,16 +76,17 @@ func TestSessionCommandsKeepTheOrderOfTheEntries(t *testing.T) {
 
 func TestBadSessionCommandIsAnErrorWithItsIndex(t *testing.T) {
 	t.Parallel()
-	good := SessionCommandEntry{Name: "good", Prompt: "go"}
+	good := SessionCommandEntry{Title: "good", Prompt: "go"}
 	for _, entry := range []SessionCommandEntry{
-		{Name: "", Prompt: ""},
-		{Name: "develop", Prompt: ""},
-		{Name: "", Prompt: "prompt"},
-		{Name: "develop", Prompt: "a {title}"},
-		{Name: "develop", Prompt: "a {}"},
-		{Name: "develop", Prompt: "go", ShowIn: new("")},
-		{Name: "develop", Prompt: "go", ShowIn: new("both")},
-		{Name: "develop", Prompt: "go", ShowIn: new("Ticket")},
+		{Title: "", Prompt: ""},
+		{Title: "develop", Prompt: ""},
+		{Title: "", Prompt: "prompt"},
+		{Title: " \n", Prompt: "prompt"},
+		{Title: "develop", Prompt: "a {title}"},
+		{Title: "develop", Prompt: "a {}"},
+		{Title: "develop", Prompt: "go", ShowIn: new("")},
+		{Title: "develop", Prompt: "go", ShowIn: new("both")},
+		{Title: "develop", Prompt: "go", ShowIn: new("Ticket")},
 	} {
 		_, err := NewSessionCommands([]SessionCommandEntry{good, entry})
 		require.ErrorIs(t, err, errBadSessionCommand, "%+v", entry)
@@ -97,45 +98,45 @@ func TestBadSessionCommandIsAnErrorWithItsIndex(t *testing.T) {
 
 func TestUnknownPlaceOfACommandIsAnErrorWithTheAllowedValues(t *testing.T) {
 	t.Parallel()
-	_, err := NewSessionCommands([]SessionCommandEntry{{Name: "develop", Prompt: "go", ShowIn: new("both")}})
+	_, err := NewSessionCommands([]SessionCommandEntry{{Title: "develop", Prompt: "go", ShowIn: new("both")}})
 	for _, text := range []string{"both", "develop", string(ticketPlace), string(sessionsPlace)} {
 		require.ErrorContains(t, err, strconv.Quote(text))
 	}
 }
 
-func TestCommandsOfDifferentListsMustNotShareAName(t *testing.T) {
+func TestCommandsOfDifferentListsMustNotShareATitle(t *testing.T) {
 	t.Parallel()
 	_, err := NewSessionCommands([]SessionCommandEntry{
-		{Name: "a", Prompt: "b", ShowIn: new("ticket")},
-		{Name: "a", Prompt: "c", ShowIn: new("sessions")},
+		{Title: "a", Prompt: "b", ShowIn: new("ticket")},
+		{Title: "a", Prompt: "c", ShowIn: new("sessions")},
 	})
-	require.ErrorIs(t, err, errRepeatedCommandName)
+	require.ErrorIs(t, err, errRepeatedCommandTitle)
 }
 
-func TestRepeatedSessionCommandNameIsAnError(t *testing.T) {
+func TestRepeatedSessionCommandTitleIsAnError(t *testing.T) {
 	t.Parallel()
-	_, err := NewSessionCommands([]SessionCommandEntry{{Name: "a", Prompt: "b"}, {Name: "c", Prompt: "d"}, {Name: "a", Prompt: "e"}})
-	require.ErrorIs(t, err, errRepeatedCommandName)
+	_, err := NewSessionCommands([]SessionCommandEntry{{Title: "a", Prompt: "b"}, {Title: "c", Prompt: "d"}, {Title: "a", Prompt: "e"}})
+	require.ErrorIs(t, err, errRepeatedCommandTitle)
 	var bad *BadSessionCommandError
 	require.ErrorAs(t, err, &bad)
 	require.Equal(t, 2, bad.Index)
 	require.ErrorContains(t, err, "entry 0")
 }
 
-func TestSessionCommandRowIDKeepsAnyNameApartFromTheTicket(t *testing.T) {
+func TestSessionCommandRowIDKeepsAnyTitleApartFromTheTicket(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"develop", "a/b", "a%2Fb", "a:b", "a b", "a=b", "/", "%", ";", "ü\t;"} {
+	for _, title := range []string{"develop", "a/b", "a%2Fb", "a:b", "a b", "a=b", "/", "%", ";", "ü\t;"} {
 		for _, wantTicketID := range []model.TicketID{commandTicket.ID, "group/project#5", "a{q}b", "a%2Fb", "/", model.NoTicket} {
-			id := sessionCommandRowID(wantTicketID, name)
+			id := sessionCommandRowID(wantTicketID, title)
 			require.NotContains(t, string(id), FieldSeparator)
 			require.NotContains(t, string(id), " ")
 			kind, value, err := parseRowID(id)
-			require.NoError(t, err, "%q", name)
+			require.NoError(t, err, "%q", title)
 			require.Equal(t, sessionCommandRow, kind)
 			ticketID, parsed, err := parseSessionCommandValue(value)
-			require.NoError(t, err, "%q", name)
-			require.Equal(t, wantTicketID, ticketID, "%q", name)
-			require.Equal(t, name, parsed)
+			require.NoError(t, err, "%q", title)
+			require.Equal(t, wantTicketID, ticketID, "%q", title)
+			require.Equal(t, title, parsed)
 		}
 	}
 	for _, value := range []string{"", "PROJ-1188", "%zz/develop"} {
@@ -175,10 +176,10 @@ func TestEachListShowsTheCommandsOfItsPlaceInTheirOrder(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t)
 	commands, err := NewSessionCommands([]SessionCommandEntry{
-		{Name: "d", Prompt: "go", ShowIn: new("ticket")},
-		{Name: "c", Prompt: "go"},
-		{Name: "b", Prompt: "go", ShowIn: new("sessions")},
-		{Name: "a", Prompt: "go"},
+		{Title: "d", Prompt: "go", ShowIn: new("ticket")},
+		{Title: "c", Prompt: "go"},
+		{Title: "b", Prompt: "go", ShowIn: new("sessions")},
+		{Title: "a", Prompt: "go"},
 	})
 	require.NoError(t, err)
 	f.list.commands = commands
@@ -210,13 +211,17 @@ func TestCreateCommandsHaveTheSameTextInBothLists(t *testing.T) {
 		findRow(t, free, startFreeSessionRowID()).text)
 }
 
-func TestSessionCommandRowShowsACleanName(t *testing.T) {
+func TestSessionCommandRowShowsExactlyItsCleanTitle(t *testing.T) {
 	t.Parallel()
-	f := commandFixture(t, "dev\x1b[31m\nop=go")
-	rows := printRows(t, f.list, ticketListOf(commandTicket.ID))
-	text := findRow(t, rows, sessionCommandRowID(commandTicket.ID, "dev\x1b[31m\nop")).text
-	require.NotContains(t, withoutColors(text), "\x1b")
-	require.NotContains(t, text, "\n")
+	for _, title := range []string{"Triage a ticket", "Triage a ticket...", "dev\x1b[31m\nop"} {
+		f := commandFixture(t, title+"=go")
+		for ticketID, menu := range map[model.TicketID]Menu{model.NoTicket: sessionsMenu, commandTicket.ID: ticketListOf(commandTicket.ID)} {
+			text := findRow(t, printRows(t, f.list, menu), sessionCommandRowID(ticketID, title)).text
+			require.Equal(t, "^ "+cleanLine(title), withoutColors(text))
+			require.NotContains(t, withoutColors(text), "\x1b")
+			require.NotContains(t, text, "\n")
+		}
+	}
 }
 
 func TestPreviewOfASessionCommandRowShowsThePromptForTheTicket(t *testing.T) {
@@ -330,10 +335,10 @@ func TestBuiltInCommandForATicketShowsOnlyInTheSessionsViewAfterTheOtherCommands
 	f := commandFixture(t, "explore=look around")
 	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
 	rows := printRows(t, f.list, sessionsMenu)
-	builtInRow := sessionCommandRowID(model.NoTicket, ticketCommandName)
+	builtInRow := sessionCommandRowID(model.NoTicket, ticketCommandTitle)
 	require.Equal(t, []RowID{sessionCommandRowID(model.NoTicket, "explore"), builtInRow, startFreeSessionRowID()}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, builtInRow).text, "^ create a new session for a ticket...")
-	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandName))
+	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandTitle))
 	lines := previewOf(t, f, builtInRow, testWidth)
 	require.Equal(t, "/link {ticket}", lines[len(lines)-1])
 }
@@ -343,7 +348,7 @@ func TestBuiltInCommandSendsTheSameMessageForAStoredAndAnUnknownTicket(t *testin
 	for typed, linkedID := range map[string]model.TicketID{string(commandTicket.ID): commandTicket.ID, "PROJ-9": model.NoTicket} {
 		f := commandFixture(t)
 		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
-		require.NoError(t, f.open(accept("", sessionCommandRowID(model.NoTicket, ticketCommandName)), accept(typed, ""), accept("/src", "")))
+		require.NoError(t, f.open(accept("", sessionCommandRowID(model.NoTicket, ticketCommandTitle)), accept(typed, ""), accept("/src", "")))
 		require.Equal(t, []startCall{{workDir: "/src", ticketID: linkedID, prompt: "/link " + typed}}, f.launcher.starts)
 	}
 }
@@ -411,7 +416,7 @@ func TestPlainCreateCommandStartsWithoutAPrompt(t *testing.T) {
 	require.Equal(t, []startCall{{workDir: testHomeDir + "/src", ticketID: commandTicket.ID}}, f.launcher.starts)
 }
 
-func TestUnknownCommandNameIsAnErrorAndStartsNothing(t *testing.T) {
+func TestUnknownCommandTitleIsAnErrorAndStartsNothing(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "develop=go")
 	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(commandTicket.ID)), accept("", sessionCommandRowID(commandTicket.ID, "gone")))
@@ -490,9 +495,9 @@ func TestOnlyTheBuiltInCreateCommandsShowTheirKeys(t *testing.T) {
 	f := commandFixture(t, "explore=look around")
 	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
 	texts := map[RowID]string{
-		startFreeSessionRowID():                                "^ create a new session... (Alt-N)",
-		startTicketSessionRowID(commandTicket.ID):              "^ create a new session... (Alt-N)",
-		sessionCommandRowID(model.NoTicket, ticketCommandName): "^ create a new session for a ticket... (Alt-T)",
+		startFreeSessionRowID():                                 "^ create a new session... (Alt-N)",
+		startTicketSessionRowID(commandTicket.ID):               "^ create a new session... (Alt-N)",
+		sessionCommandRowID(model.NoTicket, ticketCommandTitle): "^ create a new session for a ticket... (Alt-T)",
 	}
 	for _, menu := range []Menu{sessionsMenu, ticketListOf(commandTicket.ID)} {
 		for _, row := range printRows(t, f.list, menu) {
@@ -502,6 +507,126 @@ func TestOnlyTheBuiltInCreateCommandsShowTheirKeys(t *testing.T) {
 				continue
 			}
 			require.NotContains(t, row.text, "Alt-")
+		}
+	}
+}
+
+const commandDir = "/srv/inbox"
+
+// commandInDirFixture returns a fixture with one command "triage" in
+// commandDir.
+func commandInDirFixture(t *testing.T, prompt string) fixture {
+	t.Helper()
+	f := commandFixture(t)
+	commands, err := NewSessionCommands([]SessionCommandEntry{{Title: "triage", Prompt: prompt, Dir: commandDir}})
+	require.NoError(t, err)
+	f.picker.commands = commands
+	f.list.commands = commands
+	return f
+}
+
+func TestCommandWithADirectoryStartsWithoutTheDirectoryMenu(t *testing.T) {
+	t.Parallel()
+	ticketRow := accept("", ticketRowID(commandTicket.ID))
+	listRow := accept("", sessionCommandRowID(commandTicket.ID, "triage"))
+	for name, test := range map[string]struct {
+		prompt  string
+		choices []Choice
+		want    startCall
+	}{
+		"session list": {"go", []Choice{accept("tri", triageRow)}, startCall{prompt: "go"}},
+		"ticket list": {
+			"see {ticket}",
+			[]Choice{switchMode, ticketRow, listRow},
+			startCall{ticketID: commandTicket.ID, prompt: "see PROJ-1188"},
+		},
+		"ticket list without a placeholder": {
+			"go",
+			[]Choice{switchMode, ticketRow, listRow},
+			startCall{ticketID: commandTicket.ID, prompt: "go"},
+		},
+		"chosen ticket": {
+			"see {ticket}",
+			[]Choice{accept("tri", triageRow), ticketRow},
+			startCall{ticketID: commandTicket.ID, prompt: "see PROJ-1188"},
+		},
+		"typed stored ticket": {
+			"see {ticket}",
+			[]Choice{accept("tri", triageRow), accept("PROJ-1188", "")},
+			startCall{ticketID: commandTicket.ID, prompt: "see PROJ-1188"},
+		},
+		"unknown ticket": {
+			"see {ticket}",
+			[]Choice{accept("tri", triageRow), accept("PROJ-9", "")},
+			startCall{prompt: "see PROJ-9"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := commandInDirFixture(t, test.prompt)
+			f.directories.links[commandDir] = "/srv/target"
+			require.NoError(t, f.open(test.choices...))
+			require.Len(t, f.chooser.runs, len(test.choices))
+			test.want.workDir = "/srv/target"
+			require.Equal(t, []startCall{test.want}, f.launcher.starts)
+			require.Len(t, f.screen.shown, 1)
+		})
+	}
+}
+
+func TestMissingDirectoryOfACommandKeepsTheMenuOpen(t *testing.T) {
+	t.Parallel()
+	ticketRow := accept("export", ticketRowID(commandTicket.ID))
+	for _, test := range []struct {
+		prompt  string
+		choices []Choice
+	}{
+		{"go", []Choice{at(2, accept("tri", triageRow))}},
+		{"go", []Choice{switchMode, ticketRow, accept("tri", sessionCommandRowID(commandTicket.ID, "triage"))}},
+		{"see {ticket}", []Choice{accept("tri", triageRow), accept("PROJ-9", "")}},
+		{"see {ticket}", []Choice{accept("tri", triageRow), ticketRow}},
+	} {
+		f := commandInDirFixture(t, test.prompt)
+		f.directories.missing[commandDir] = true
+		require.Contains(t, f.openWithFailure(t, test.choices...), ErrNotDirectory.Error())
+		require.Empty(t, f.launcher.starts)
+	}
+}
+
+func TestCommandWithADirectoryStartsNothingForARemovedTicket(t *testing.T) {
+	t.Parallel()
+	f := commandInDirFixture(t, "see {ticket}")
+	f.openWithFailure(t, accept("tri", triageRow), accept("", ticketRowID("PROJ-404")))
+	require.Empty(t, f.launcher.starts)
+}
+
+func TestFailedStartOfACommandWithADirectoryEndsThePicker(t *testing.T) {
+	t.Parallel()
+	f := commandInDirFixture(t, "go")
+	f.launcher.err = errFake
+	require.ErrorIs(t, f.open(accept("tri", triageRow)), errFake)
+	require.Len(t, f.chooser.runs, 1)
+}
+
+func TestPreviewOfACommandWithADirectoryNamesTheDirectoryAndOnlyTheRealSteps(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		prompt        string
+		ticketID      model.TicketID
+		asksForTicket bool
+	}{
+		{prompt: "go", ticketID: model.NoTicket},
+		{prompt: "see {ticket}", ticketID: model.NoTicket, asksForTicket: true},
+		{prompt: "see {ticket}", ticketID: commandTicket.ID},
+	} {
+		f := commandInDirFixture(t, test.prompt)
+		lines := previewOf(t, f, sessionCommandRowID(test.ticketID, "triage"), testWidth)
+		text := strings.Join(lines, "\n")
+		require.Contains(t, text, commandDir)
+		require.NotContains(t, strings.ToLower(text), "choose a directory")
+		require.Equal(t, test.asksForTicket, strings.Contains(text, "Choose a ticket"))
+		if test.ticketID != model.NoTicket {
+			require.Contains(t, text, string(test.ticketID))
 		}
 	}
 }

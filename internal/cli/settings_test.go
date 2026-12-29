@@ -56,12 +56,12 @@ func mustParseConfig(t *testing.T, text string) config {
 	return parsed
 }
 
-func commandNames(commands []picker.SessionCommand) []string {
-	names := make([]string, 0, len(commands))
+func commandTitles(commands []picker.SessionCommand) []string {
+	titles := make([]string, 0, len(commands))
 	for _, command := range commands {
-		names = append(names, command.Name())
+		titles = append(titles, command.Title())
 	}
-	return names
+	return titles
 }
 
 func TestBaseDirIsTheVariableOrAFallbackUnderHome(t *testing.T) {
@@ -120,7 +120,7 @@ func TestEveryConfigErrorNamesThePath(t *testing.T) {
 		"",
 		"project-masks: []\n",
 		minimalConfigText + "project-masks: [acme]\n",
-		minimalConfigText + "new-session-commands:\n  - name: develop\n",
+		minimalConfigText + "new-session-commands:\n  - title: develop\n",
 	} {
 		configHomeDir := writeConfig(t, content)
 		_, err := readConfig(lookupIn(map[string]string{configHomeVariable: configHomeDir}))
@@ -134,16 +134,18 @@ func TestConfigGivesItsValues(t *testing.T) {
   - "acme-*.repo"
   - "*"
 new-session-commands:
-  - name: review
+  - title: review
     prompt: |
       Review {ticket}.
-  - name: develop
+  - title: develop
     prompt: /start-ticket-dev {ticket};
     show-in: ticket
-  - name: explore
+    directory: ~/src
+  - title: explore
+    directory: /srv/work
     prompt: look around
     show-in: sessions
-  - name: "null"
+  - title: "null"
     prompt: go
     show-in:
 `)
@@ -152,10 +154,10 @@ new-session-commands:
 	require.NoError(t, err)
 	require.Equal(t, masks, parsed.projectMasks)
 	commands, err := picker.NewSessionCommands([]picker.SessionCommandEntry{
-		{Name: "review", Prompt: "Review {ticket}.\n"},
-		{Name: "develop", Prompt: "/start-ticket-dev {ticket};", ShowIn: new("ticket")},
-		{Name: "explore", Prompt: "look around", ShowIn: new("sessions")},
-		{Name: "null", Prompt: "go"},
+		{Title: "review", Prompt: "Review {ticket}.\n"},
+		{Title: "develop", Prompt: "/start-ticket-dev {ticket};", ShowIn: new("ticket"), Dir: "/home/user/src"},
+		{Title: "explore", Prompt: "look around", ShowIn: new("sessions"), Dir: "/srv/work"},
+		{Title: "null", Prompt: "go"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, append(commands, ticketCommand), parsed.sessionCommands, "the list order is the order of the commands")
@@ -213,7 +215,7 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 		minimalConfigText + "unknown: 1\n",
 		minimalConfigText + "tmux:\n  unknown: 1\n",
 		minimalConfigText + "  unknown: 1\n",
-		minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n    unknown: c\n",
+		minimalConfigText + "new-session-commands:\n  - title: a\n    prompt: b\n    unknown: c\n",
 	} {
 		_, err := parseConfigText(content)
 		require.ErrorContains(t, err, "unknown", "%q", content)
@@ -222,7 +224,7 @@ func TestUnknownKeyIsAnError(t *testing.T) {
 
 func TestOldKeyOfTheSessionCommandsIsAnUnknownKey(t *testing.T) {
 	t.Parallel()
-	const entries = ":\n  - name: develop\n    prompt: go\n"
+	const entries = ":\n  - title: develop\n    prompt: go\n"
 	_, unknownErr := parseConfigText(minimalConfigText + "unknown" + entries)
 	require.Error(t, unknownErr)
 	_, err := parseConfigText(minimalConfigText + "ticket-session-prompts" + entries)
@@ -286,17 +288,39 @@ func TestBadProjectMaskIsAnErrorThatNamesTheKey(t *testing.T) {
 func TestBadSessionCommandNamesItsItem(t *testing.T) {
 	t.Parallel()
 	for _, item := range []string{
-		"  - name: develop\n",
+		"  - title: develop\n",
 		"  - prompt: go\n",
-		"  - name: develop\n    prompt: \"\"\n",
-		"  - name: develop\n    prompt: go {title}\n",
-		"  - name: a\n    prompt: c\n",
-		"  - name: develop\n    prompt: go\n    show-in: both\n",
-		"  - name: develop\n    prompt: go\n    show-in: \"\"\n",
+		"  - title: develop\n    prompt: \"\"\n",
+		"  - title: develop\n    prompt: go {title}\n",
+		"  - title: a\n    prompt: c\n",
+		"  - title: develop\n    prompt: go\n    show-in: both\n",
+		"  - title: develop\n    prompt: go\n    show-in: \"\"\n",
 	} {
-		_, err := parseConfigText(minimalConfigText + "new-session-commands:\n  - name: a\n    prompt: b\n" + item)
+		_, err := parseConfigText(minimalConfigText + "new-session-commands:\n  - title: a\n    prompt: b\n" + item)
 		require.ErrorContains(t, err, newSessionCommandsKey+"[1]:", "%q", item)
 	}
+}
+
+func TestDirectoryOfASessionCommandIsAbsoluteOrUnderHome(t *testing.T) {
+	t.Parallel()
+	const entries = "new-session-commands:\n  - title: a\n    prompt: b\n  - title: develop\n    prompt: go\n    directory: "
+	for _, value := range []string{"", "null", "~", `""`, "src", "./src", "~other/src", "$HOME/src"} {
+		_, err := parseConfigText(minimalConfigText + entries + value + "\n")
+		require.ErrorIs(t, err, errBadDirectory, "%q", value)
+		require.ErrorContains(t, err, newSessionCommandsKey+"[1]: directory:", "%q", value)
+	}
+	_, err := parseConfigText(minimalConfigText + entries + "[/src]\n")
+	require.ErrorContains(t, err, newSessionCommandsKey+"[1]: directory:")
+	_, err = parseConfig(lookupIn(nil), []byte(minimalConfigText+entries+"~/src\n"))
+	require.ErrorIs(t, err, errUnsetVariable)
+	_, err = parseConfig(lookupIn(nil), []byte(minimalConfigText+entries+"/srv/missing\n"))
+	require.NoError(t, err)
+}
+
+func TestNameOfASessionCommandIsAnUnknownKey(t *testing.T) {
+	t.Parallel()
+	_, err := parseConfigText(minimalConfigText + "new-session-commands:\n  - name: develop\n    prompt: go\n")
+	require.ErrorContains(t, err, "field name not found")
 }
 
 func TestAllowedDirectoriesAreAbsoluteOrUnderHome(t *testing.T) {
@@ -327,7 +351,7 @@ func TestAllowedDirectoriesAreAbsoluteOrUnderHome(t *testing.T) {
 
 func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	t.Parallel()
-	settings, err := readPickerSettings(settingsLookup(t, minimalConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - name: develop\n    prompt: go\n"), "/bin/mm")
+	settings, err := readPickerSettings(settingsLookup(t, minimalConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - title: develop\n    prompt: go\n"), "/bin/mm")
 	require.NoError(t, err)
 	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
@@ -337,16 +361,16 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
-	require.Equal(t, []string{"develop", ticketCommand.Name()}, commandNames(settings.sessionCommands))
+	require.Equal(t, []string{"develop", ticketCommand.Title()}, commandTitles(settings.sessionCommands))
 	require.Equal(t, []string{"/home/user/src"}, settings.allowedDirs)
 }
 
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {
 	t.Parallel()
 	for content, key := range map[string]string{
-		"project-masks: []\n":                                            maxRunningSessionsKey,
-		minimalConfigText + "project-masks: [acme]\n":                    projectMasksKey,
-		minimalConfigText + "new-session-commands:\n  - name: develop\n": newSessionCommandsKey,
+		"project-masks: []\n":                                             maxRunningSessionsKey,
+		minimalConfigText + "project-masks: [acme]\n":                     projectMasksKey,
+		minimalConfigText + "new-session-commands:\n  - title: develop\n": newSessionCommandsKey,
 	} {
 		_, err := readPickerSettings(settingsLookup(t, content), "/bin/mm")
 		require.ErrorContains(t, err, key, "%q", content)

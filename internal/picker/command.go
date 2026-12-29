@@ -13,13 +13,13 @@ import (
 // command.
 const ticketPlaceholder = "{ticket}"
 
-// ticketCommandName is the name of the command of NewTicketCommand. No other
+// ticketCommandTitle is the title of the command of NewTicketCommand. No other
 // command can have it, because NewSessionCommands refuses it.
-const ticketCommandName = ""
+const ticketCommandTitle = ""
 
 var (
 	errBadSessionCommand     = errors.New("bad session command")
-	errRepeatedCommandName   = errors.New("repeated name of a session command")
+	errRepeatedCommandTitle  = errors.New("repeated title of a session command")
 	errUnknownSessionCommand = errors.New("unknown session command")
 	placeholderPattern       = regexp.MustCompile(`\{[^{}]*\}`)
 )
@@ -36,20 +36,28 @@ const (
 	ticketPlace commandPlace = "ticket"
 )
 
-// SessionCommand is a named first message of a new session. Each one adds
-// a command row to the lists of its place. In the sessions view a command
-// with "{ticket}" in its prompt asks for the ticket first.
+// SessionCommand is a first message of a new session with a title. Each one
+// adds a command row to the lists of its place. In the sessions view a command
+// with "{ticket}" in its prompt asks for the ticket first. A command without a
+// directory then asks for the directory.
 type SessionCommand struct {
-	name   string
+	title  string
 	prompt string
-	place  commandPlace
+	// dir is empty for a command that asks for the directory.
+	dir   string
+	place commandPlace
 }
 
 // SessionCommandEntry holds the values of a session command before the
 // check.
 type SessionCommandEntry struct {
-	Name   string
+	// Title is the text of the command row.
+	Title  string
 	Prompt string
+	// Dir is the absolute path of the directory of the new session. It is
+	// empty for a command that asks for the directory. The directory does not
+	// have to exist.
+	Dir string
 	// ShowIn is "sessions" for the sessions view or "ticket" for the ticket
 	// lists. It is nil for both.
 	ShowIn *string
@@ -71,20 +79,20 @@ func (e *BadSessionCommandError) Unwrap() error {
 }
 
 // NewSessionCommands checks the entries. A bad entry is a
-// *BadSessionCommandError with its index. The names must differ. The only
+// *BadSessionCommandError with its index. The titles must differ. The only
 // placeholder in a prompt is "{ticket}".
 func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error) {
 	commands := make([]SessionCommand, 0, len(entries))
-	indexByName := map[string]int{}
+	indexByTitle := map[string]int{}
 	for index, entry := range entries {
 		command, err := newSessionCommand(entry)
 		if err != nil {
 			return nil, &BadSessionCommandError{Index: index, Err: err}
 		}
-		if other, ok := indexByName[entry.Name]; ok {
-			return nil, &BadSessionCommandError{Index: index, Err: fmt.Errorf("%w %q: entry %d has it too", errRepeatedCommandName, entry.Name, other)}
+		if other, ok := indexByTitle[entry.Title]; ok {
+			return nil, &BadSessionCommandError{Index: index, Err: fmt.Errorf("%w %q: entry %d has it too", errRepeatedCommandTitle, entry.Title, other)}
 		}
-		indexByName[entry.Name] = index
+		indexByTitle[entry.Title] = index
 		commands = append(commands, command)
 	}
 	return commands, nil
@@ -94,40 +102,40 @@ func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error)
 // ticket. Only the sessions view shows it. The prompt of the session is the
 // skill with the ticket ID.
 func NewTicketCommand(skill string) SessionCommand {
-	return SessionCommand{name: ticketCommandName, prompt: skill + " " + ticketPlaceholder, place: sessionsPlace}
+	return SessionCommand{title: ticketCommandTitle, prompt: skill + " " + ticketPlaceholder, place: sessionsPlace}
 }
 
 func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {
 	switch {
-	case entry.Name == "":
-		return SessionCommand{}, fmt.Errorf("%w: empty name", errBadSessionCommand)
+	case cleanLine(entry.Title) == "":
+		return SessionCommand{}, fmt.Errorf("%w: empty title", errBadSessionCommand)
 	case entry.Prompt == "":
-		return SessionCommand{}, fmt.Errorf("%w: empty prompt of %q", errBadSessionCommand, entry.Name)
+		return SessionCommand{}, fmt.Errorf("%w: empty prompt of %q", errBadSessionCommand, entry.Title)
 	}
 	for _, placeholder := range placeholderPattern.FindAllString(entry.Prompt, -1) {
 		if placeholder != ticketPlaceholder {
-			return SessionCommand{}, fmt.Errorf("%w: unknown placeholder %s in %q", errBadSessionCommand, placeholder, entry.Name)
+			return SessionCommand{}, fmt.Errorf("%w: unknown placeholder %s in %q", errBadSessionCommand, placeholder, entry.Title)
 		}
 	}
 	place := everyPlace
 	if entry.ShowIn != nil {
 		place = commandPlace(*entry.ShowIn)
 		if place != sessionsPlace && place != ticketPlace {
-			return SessionCommand{}, fmt.Errorf("%w: unknown show-in %q of %q, want %q or %q", errBadSessionCommand, place, entry.Name, ticketPlace, sessionsPlace)
+			return SessionCommand{}, fmt.Errorf("%w: unknown show-in %q of %q, want %q or %q", errBadSessionCommand, place, entry.Title, ticketPlace, sessionsPlace)
 		}
 	}
-	return SessionCommand{name: entry.Name, prompt: entry.Prompt, place: place}, nil
+	return SessionCommand{title: entry.Title, prompt: entry.Prompt, dir: entry.Dir, place: place}, nil
 }
 
-func (c SessionCommand) Name() string {
-	return c.name
+func (c SessionCommand) Title() string {
+	return c.title
 }
 
 func (c SessionCommand) rowText() string {
-	if c.name == ticketCommandName {
+	if c.title == ticketCommandTitle {
 		return "create a new session for a ticket..."
 	}
-	return "create a new session: " + cleanLine(c.name) + "..."
+	return cleanLine(c.title)
 }
 
 // isShownFor reports whether the ticket list of the ticket shows the
@@ -162,14 +170,14 @@ func fillTicket(prompt string, ticketID model.TicketID) string {
 // findSessionCommand takes the value of a row of the kind sessionCommandRow.
 // The ticket ID is NoTicket for a free session.
 func findSessionCommand(commands []SessionCommand, value string) (model.TicketID, SessionCommand, error) {
-	ticketID, name, err := parseSessionCommandValue(value)
+	ticketID, title, err := parseSessionCommandValue(value)
 	if err != nil {
 		return model.NoTicket, SessionCommand{}, err
 	}
 	for _, command := range commands {
-		if command.name == name {
+		if command.title == title {
 			return ticketID, command, nil
 		}
 	}
-	return model.NoTicket, SessionCommand{}, fmt.Errorf("%w %q", errUnknownSessionCommand, name)
+	return model.NoTicket, SessionCommand{}, fmt.Errorf("%w %q", errUnknownSessionCommand, title)
 }

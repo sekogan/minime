@@ -25,16 +25,23 @@ project-masks:
   - "*.git"
 
 # Optional. The commands that start a new session, in order. Each command
-# adds a row "create a new session: <name>..." to the session list and to
-# the list of each ticket. The new session gets the prompt as its first
-# message. Two commands must not have the same name. "{ticket}" stands for
-# the ticket ID. In the session list a command with "{ticket}" first asks for
-# the ticket. You can choose one or type one. No other "{...}" is allowed.
+# adds a row to the session list and to the list of each ticket. "title" is the
+# text of the row. minime adds only the mark "^" before it. The new session
+# gets the prompt as its first message. Two commands must not have the same
+# title. "{ticket}" stands for the ticket ID. In the session list a command
+# with "{ticket}" first asks for the ticket. You can choose one or type one. No
+# other "{...}" is allowed.
 #
 # A session for a ticket that minime holds is linked to it. For any other
 # ticket the session starts without a link. So ask the agent for the link in
 # the prompt, as the first sample does. "/mm:link-ticket" adds the ticket to
 # minime and links the session. It is safe for a linked session too.
+#
+# "directory" is optional. The new session starts in this directory. minime
+# then does not ask for one. It must start with "/" or "~/". "~/" stands for
+# your home directory. If the directory does not exist, the command shows an
+# error and starts nothing. "allowed-directories" does not limit it. Without
+# the key the command asks for the directory.
 #
 # "show-in" is optional. It limits a command to one of the two lists. Use
 # "ticket" for the list of each ticket and "sessions" for the session list.
@@ -43,11 +50,12 @@ project-masks:
 # Without this key there are only the built-in commands. Remove the "#" at
 # the start of each line below to use the samples.
 #new-session-commands:
-#  - name: triage
+#  - title: triage a ticket...
 #    prompt: |
 #      Run /mm:link-ticket {ticket} first. If it fails, stop and tell me.
 #      Then triage the ticket and propose a plan.
-#  - name: review
+#  - title: review the last commit of minime
+#    directory: ~/src/minime
 #    prompt: |
 #      Review the last commit.
 #    show-in: sessions
