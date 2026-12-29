@@ -9,6 +9,8 @@
 -- is_pending_start is 1 for the first instance of a pending session.
 -- start_failed_at is the time of the last failed start of the session. NULL
 -- means that none failed.
+-- parked_at is the time when the user parked the session. NULL means that it
+-- is not parked.
 -- The table limits has one row. starts_full_at is the time when all
 -- automatic starts are available again. NULL means that they are.
 -- starts_per_hour is the rate that this time belongs to. The columns with
@@ -50,6 +52,7 @@ CREATE TABLE sessions (
   creator_session_id      TEXT CHECK (creator_session_id <> ''),
   created_at              INTEGER,
   start_failed_at         INTEGER,
+  parked_at               INTEGER,
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
@@ -66,4 +69,4 @@ CREATE TABLE limits (
   start_retry_at          INTEGER
 ) STRICT;
 INSERT INTO limits (id, refusal_count, start_failure_count) VALUES (1, 0, 0);
-PRAGMA user_version = 8;
+PRAGMA user_version = 9;

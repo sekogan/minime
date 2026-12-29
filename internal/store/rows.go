@@ -40,8 +40,8 @@ type instanceRow struct {
 
 // sessionRow is a row of the table "sessions" without the column
 // "transcript_tail". In ticketID, instanceID, initialPrompt and
-// creatorSessionID an empty text stands for NULL. In priority, createdAt and
-// startFailedAt a 0 stands for NULL.
+// creatorSessionID an empty text stands for NULL. In priority and createdAt
+// a 0 stands for NULL. The same holds for startFailedAt and parkedAt.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -54,6 +54,7 @@ type sessionRow struct {
 	creatorSessionID                        string
 	createdAt                               int64
 	startFailedAt                           int64
+	parkedAt                                int64
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -135,7 +136,7 @@ func (r *sessionRow) columns() []any {
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
-		&r.creatorSessionID, &r.createdAt, &r.startFailedAt,
+		&r.creatorSessionID, &r.createdAt, &r.startFailedAt, &r.parkedAt,
 	}
 }
 
@@ -160,6 +161,7 @@ func (r sessionRow) toSession() (model.Session, error) {
 		CreatorSessionID:     model.SessionID(r.creatorSessionID),
 		CreatedAt:            optionalTimeFromMillis(r.createdAt),
 		StartFailedAt:        optionalTimeFromMillis(r.startFailedAt),
+		ParkedAt:             optionalTimeFromMillis(r.parkedAt),
 	}
 	return session, session.Validate()
 }
@@ -189,6 +191,7 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		creatorSessionID:     string(session.CreatorSessionID),
 		createdAt:            optionalMillisFromTime(session.CreatedAt),
 		startFailedAt:        optionalMillisFromTime(session.StartFailedAt),
+		parkedAt:             optionalMillisFromTime(session.ParkedAt),
 	}, nil
 }
 

@@ -114,6 +114,17 @@ func (s *Session) MarkSeen(now time.Time) {
 	}
 }
 
+// Park sets the time of the park to now, also for a session that is already
+// parked.
+func (s *Session) Park(now time.Time) {
+	s.ParkedAt = now
+}
+
+// Unpark ends the park. It changes nothing if the session is not parked.
+func (s *Session) Unpark() {
+	s.ParkedAt = time.Time{}
+}
+
 // AdvanceLog records that the log of the instance is applied up to next.
 // An earlier offset is an error that wraps ErrInvalidInstance.
 func (i *Instance) AdvanceLog(next LogOffset) error {

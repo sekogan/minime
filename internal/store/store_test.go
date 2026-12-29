@@ -122,7 +122,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
-	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second)}
+	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second), ParkedAt: startTime.Add(time.Second)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
 	requireEveryFieldSet(t, live, stopped, pending)
@@ -747,9 +747,9 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 9": "Install a newer",
-		"PRAGMA user_version = 7": "version 7: this \"mm\" needs version 8",
-		"PRAGMA user_version = 0": "needs version 8",
+		"PRAGMA user_version = 10": "Install a newer",
+		"PRAGMA user_version = 7":  "version 7: this \"mm\" needs version 9",
+		"PRAGMA user_version = 0":  "needs version 9",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)
@@ -757,6 +757,7 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 		require.ErrorIs(t, err, errSchemaVersion)
 		require.ErrorContains(t, err, dir)
 		require.ErrorContains(t, err, wanted)
+		require.NotContains(t, err.Error(), "mm store upgrade")
 	}
 }
 

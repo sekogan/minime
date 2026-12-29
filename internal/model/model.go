@@ -106,6 +106,7 @@ var LiveStates = []SessionState{StateWorking, StateWaiting, StateReady, StateAsk
 //   - Session.StartPending runs a pending session in a new instance.
 //   - Session.Resume runs a stopped session in a new instance.
 //   - Session.MarkSeen records that the user sees the session.
+//   - Session.Park parks it and Session.Unpark ends the park.
 //   - ApplyEvent applies one event of the log of an instance.
 //   - ReturnLastSession gives a session back to its instance.
 //   - StopInstance stops it when the window of its instance is gone.
@@ -144,6 +145,10 @@ type Session struct {
 	// StartFailedAt is the time of the last failed start of the session as a
 	// pending one. It is zero if none failed.
 	StartFailedAt time.Time
+	// ParkedAt is the time when the user parked the session. It is zero if
+	// the session is not parked. A session in any state can be parked. Only
+	// Session.Unpark ends the park.
+	ParkedAt time.Time
 }
 
 // IsFree reports whether the session is linked to no ticket.
@@ -154,6 +159,10 @@ func (s Session) IsFree() bool {
 // IsLive reports whether the session has an instance.
 func (s Session) IsLive() bool {
 	return s.InstanceID != ""
+}
+
+func (s Session) IsParked() bool {
+	return !s.ParkedAt.IsZero()
 }
 
 // IsUnread reports whether the session became asking or ready after the
