@@ -97,13 +97,7 @@ func writeNewDatabase(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	return syncClosedDatabase(path)
-}
-
-// syncClosedDatabase syncs a database that no connection has open. A WAL file
-// next to it is an error, because a rename of the database would not move it.
-func syncClosedDatabase(path string) error {
-	_, err := os.Lstat(path + walSuffix)
+	_, err = os.Lstat(path + walSuffix)
 	if err == nil {
 		return errWALLeft
 	}
