@@ -19,8 +19,8 @@ const (
 	directoryMenuText = "directory? >"
 	unknownTicketText = "Unknown ticket."
 	recentHeaderText  = "RECENT"
-	flowCommandText   = "+ handle"
-	flowCommandRow    = "+ create a new session: handle..."
+	flowCommandText   = "^^ handle"
+	flowCommandRow    = "^ create a new session: handle..."
 	flowPrompt        = "look at {ticket} now"
 	storedTicketID    = model.TicketID("PROJ-123")
 )
@@ -118,7 +118,7 @@ func TestBuiltInCommandForATicketRunsTheLinkSkill(t *testing.T) {
 	defer cancel()
 	f := openTicketFlow(t, ctx)
 
-	f.pasteAndPress(t, "+ for a ticket", "Enter")
+	f.pasteAndPress(t, "^^ for a ticket", "Enter")
 	f.waitForTexts(t, ticketMenuText, string(storedTicketID))
 	f.pasteAndPress(t, "NEW-7", "Enter")
 	f.waitForTexts(t, "NEW-7 "+directoryMenuText, recentHeaderText)

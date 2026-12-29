@@ -31,8 +31,9 @@ const maxPromptTicketWidth = 40
 const unknownTicketText = "Unknown ticket."
 
 // filterHint tells what to type in a list. The text of each command row
-// starts with "+".
-const filterHint = "type to filter, + for commands"
+// starts with "^". The first "^" in the search line anchors the match to the
+// start of the row.
+const filterHint = "type to filter, ^^ for commands"
 
 // noRowText is the header of a list after Enter on text that matches no row.
 const noRowText = "No row matches."

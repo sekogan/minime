@@ -31,7 +31,7 @@ const (
 	unreadMark     = "●"
 	readMark       = " "
 	noTicketMark   = "-"
-	commandMark    = "+ "
+	commandMark    = "^ "
 	commandColor   = "\x1b[32m"
 	askingColor    = "\x1b[38;5;16;48;5;220m"
 	readyColor     = "\x1b[38;5;34m"

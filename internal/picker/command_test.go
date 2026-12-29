@@ -330,7 +330,7 @@ func TestBuiltInCommandForATicketShowsOnlyInTheSessionsViewAfterTheOtherCommands
 	rows := printRows(t, f.list, sessionsMenu)
 	builtInRow := sessionCommandRowID(model.NoTicket, ticketCommandName)
 	require.Equal(t, []RowID{sessionCommandRowID(model.NoTicket, "explore"), builtInRow, startFreeSessionRowID()}, rowIDs(rows))
-	require.Contains(t, findRow(t, rows, builtInRow).text, "+ create a new session for a ticket...")
+	require.Contains(t, findRow(t, rows, builtInRow).text, "^ create a new session for a ticket...")
 	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandName))
 	lines := previewOf(t, f, builtInRow, testWidth)
 	require.Equal(t, "/link {ticket}", lines[len(lines)-1])

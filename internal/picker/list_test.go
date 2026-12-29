@@ -502,7 +502,7 @@ var allStates = []model.SessionState{
 
 func TestEveryStateHasItsOwnGlyphAndOnlyBusyStatesShareAColor(t *testing.T) {
 	t.Parallel()
-	glyphs := map[string]bool{}
+	glyphs := map[string]bool{strings.TrimSpace(commandMark): true}
 	for _, kind := range model.TicketKinds {
 		_, hasGlyph := kindGlyphs[kind]
 		require.Equal(t, kind != model.TicketKindOther, hasGlyph, "%q", kind)
@@ -694,7 +694,7 @@ func TestTicketWithoutAKindLooksLikeOneOfTheOtherKind(t *testing.T) {
 	require.Equal(t, otherWord, word)
 }
 
-func TestCommandRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
+func TestCommandRowStartsWithACaretAndHasItsOwnColor(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	for _, list := range []Menu{sessionsMenu, ticketsMenu, ticketListOf(stoppedTicket)} {
@@ -705,7 +705,7 @@ func TestCommandRowStartsWithAPlusAndHasItsOwnColor(t *testing.T) {
 				require.NotContains(t, withoutColors(row.text), commandMark, "%q", row.text)
 				continue
 			}
-			require.True(t, strings.HasPrefix(row.text, commandColor+"+ "), "%q", row.text)
+			require.True(t, strings.HasPrefix(row.text, commandColor+"^ "), "%q", row.text)
 			require.True(t, strings.HasSuffix(row.text, colorReset), "%q", row.text)
 		}
 	}

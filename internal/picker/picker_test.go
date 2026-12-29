@@ -527,7 +527,7 @@ func TestOnlyTheListsWithSessionsAndCommandsHaveAHint(t *testing.T) {
 	for i, run := range f.chooser.runs {
 		kinds[run.menu.Kind] = true
 		hasHint := run.menu.Kind == TicketList || run.menu.Mode == SessionsView
-		require.Equal(t, hasHint, f.chooser.hints[i] == "type to filter, + for commands", "%+v", run.menu)
+		require.Equal(t, hasHint, f.chooser.hints[i] == "type to filter, ^^ for commands", "%+v", run.menu)
 		require.Equal(t, hasHint, f.chooser.hints[i] != "", "%+v", run.menu)
 	}
 	require.Len(t, kinds, 4)
