@@ -319,6 +319,7 @@ var keyPairs = []struct {
 	{picker: picker.KeyTab, fzf: fzf.Tab},
 	{picker: picker.KeyCtrlX, fzf: fzf.CtrlX},
 	{picker: picker.KeyAltP, fzf: fzf.AltP},
+	{picker: picker.KeyAltN, fzf: fzf.AltN},
 }
 
 func fzfKey(key picker.Key) (fzf.Key, error) {

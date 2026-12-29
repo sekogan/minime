@@ -154,6 +154,9 @@ A session can be linked to a ticket of any tracker.
 - Ctrl-X forgets a pending or a stopped session. It works in the sessions
   view and in the list of a ticket. It does nothing on a live session.
   The transcript of Claude Code stays. The ticket stays too.
+- Alt-N does the same as Enter on "create a new session...". It works on every
+  row of the session list and of the list of a ticket. It ignores the typed
+  text.
 - Alt-P parks a session in any state. Use it to postpone a session. A second
   Alt-P ends the park. Nothing else does. You can enter a parked session, type
   prompts, end it and resume it. After "/clear" or "/branch" the new session

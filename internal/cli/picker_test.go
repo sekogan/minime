@@ -145,7 +145,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.Key]bool{}
-	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX, picker.KeyAltP} {
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX, picker.KeyAltP, picker.KeyAltN} {
 		converted, err := fzfKey(key)
 		require.NoError(t, err, "%d", key)
 		require.False(t, seen[converted], "%d", key)
@@ -493,6 +493,28 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPluginDir))
 	require.FileExists(t, filepath.Join(mountedPluginDir, plugin.HooksPath))
 	f.waitForClientOn(t, ctx, started.InstanceID)
+}
+
+func TestPickerInAPopupOpensTheDirectoryMenuOnAltNAndGoesBackOnEsc(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	recentDir := f.loadSession(t, ctx, f.sessionID).WorkDir
+	f.openPopup(t)
+	require.Equal(t, 1, strings.Count(f.terminal(t), "Alt-N"), "only the row names the key")
+
+	f.sendKeys(t, "-l", "nothing matches")
+	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/3") })
+	f.sendKeys(t, "M-n")
+	f.waitFor(t, "the directory menu without the typed text", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "RECENT") && strings.Contains(screen, recentDir) && !strings.Contains(screen, "nothing matches")
+	})
+	f.sendKeys(t, "Escape")
+	f.waitFor(t, "the list with the typed text", func() bool {
+		return strings.Contains(f.terminal(t), "sessions > nothing matches")
+	})
 }
 
 func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {

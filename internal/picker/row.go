@@ -75,6 +75,15 @@ func startTicketSessionRowID(ticketID model.TicketID) RowID {
 	return newRowID(startTicketSessionRow, string(ticketID))
 }
 
+// createSessionRowID returns the ID of the row "create a new session..." in the
+// list of the ticket. NoTicket stands for the sessions view.
+func createSessionRowID(ticketID model.TicketID) RowID {
+	if ticketID == model.NoTicket {
+		return startFreeSessionRowID()
+	}
+	return startTicketSessionRowID(ticketID)
+}
+
 func forgetTicketRowID(ticketID model.TicketID) RowID {
 	return newRowID(forgetTicketRow, string(ticketID))
 }

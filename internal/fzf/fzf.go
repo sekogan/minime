@@ -12,7 +12,8 @@
 // no preview.
 //
 // Enter and Alt-Enter in a list wait until fzf has searched all rows for the
-// typed text. So do Ctrl-X and Alt-P. A paste right before the key counts too.
+// typed text. So do Ctrl-X, Alt-P and Alt-N. A paste right before the key counts
+// too.
 // Before the first rows they wait for these rows. Esc and Ctrl-C end the wait.
 // The directory menu does not wait, because its rows can take long to load.
 //
@@ -92,7 +93,7 @@ var cursorMoveBinds = []string{
 
 // waitingKeys are the keys that act on a row of a list or that report the
 // position of the cursor.
-var waitingKeys = []Key{Enter, AltEnter, CtrlX, AltP}
+var waitingKeys = []Key{Enter, AltEnter, CtrlX, AltP, AltN}
 
 // shellEscaper escapes text for a place between single quotes. fzf replaces a
 // placeholder such as "{q}" also inside quotes. An empty pair of quotes
@@ -109,6 +110,7 @@ var keyNames = map[Key]struct{ option, shown string }{
 	Tab:       {option: "tab", shown: "Tab"},
 	CtrlX:     {option: "ctrl-x", shown: "Ctrl-X"},
 	AltP:      {option: "alt-p", shown: "Alt-P"},
+	AltN:      {option: "alt-n", shown: "Alt-N"},
 }
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -152,6 +154,8 @@ const (
 	AltEnter
 	// AltP ends the menu with the typed text and the chosen row.
 	AltP
+	// AltN ends the menu with the typed text and the chosen row.
+	AltN
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -172,7 +176,7 @@ type Choice struct {
 	RowID string
 	// Position is the position of the chosen row among the matching rows.
 	// The first one has the position 1. Enter and AltEnter in a list set
-	// it. So do CtrlX and AltP. No other key does. It is 0 when no row
+	// it. So do CtrlX, AltP and AltN. No other key does. It is 0 when no row
 	// matches the typed text.
 	Position int
 }

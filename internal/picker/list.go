@@ -47,7 +47,9 @@ const (
 	promptMark     = "> "
 	colorReset     = "\x1b[0m"
 	parkedWord     = "parked"
-	hoursPerDay    = 24
+
+	createSessionKey = "(Alt-N)"
+	hoursPerDay      = 24
 )
 
 // stateStyle is the look of the state of a row. The glyph is one
@@ -441,11 +443,9 @@ func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row
 		}
 		rows = append(rows, commandRow(sessionCommandRowID(ticketID, command.name), command.rowText()))
 	}
-	plainRowID := startTicketSessionRowID(ticketID)
-	if ticketID == model.NoTicket {
-		plainRowID = startFreeSessionRowID()
-	}
-	return append(rows, commandRow(plainRowID, "create a new session..."))
+	plainRow := commandRow(createSessionRowID(ticketID), "create a new session...")
+	plainRow.text += " " + paint(quietColor, createSessionKey)
+	return append(rows, plainRow)
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {

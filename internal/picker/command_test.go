@@ -3,6 +3,7 @@ package picker
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -415,4 +416,57 @@ func TestUnknownCommandNameIsAnErrorAndStartsNothing(t *testing.T) {
 	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(commandTicket.ID)), accept("", sessionCommandRowID(commandTicket.ID, "gone")))
 	require.Contains(t, shown, errUnknownSessionCommand.Error())
 	require.Empty(t, f.launcher.starts)
+}
+
+func pressAltN(query string, row RowID) Choice {
+	return Choice{Key: KeyAltN, Query: query, Row: row}
+}
+
+func TestAltNCreatesASessionOfTheListWhateverTheRowAndTheText(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		list     Menu
+		opening  []Choice
+		ticketID model.TicketID
+	}{
+		{list: sessionsMenu, ticketID: model.NoTicket},
+		{
+			list:     ticketList(commandTicket.ID, TicketsView),
+			opening:  []Choice{switchMode, accept("", ticketRowID(commandTicket.ID))},
+			ticketID: commandTicket.ID,
+		},
+	} {
+		for _, pressed := range []Choice{
+			pressAltN("nothing matches", ""),
+			at(1, pressAltN("text", sessionCommandRowID(test.ticketID, "explore"))),
+			at(2, pressAltN("", sessionRowID("other"))),
+		} {
+			f := commandFixture(t, "explore=look around")
+			require.NoError(t, f.open(append(slices.Clone(test.opening), pressed, back, pressed, accept("/src", ""))...))
+			menus := menusOf(f.chooser.runs)
+			require.Equal(t, []Menu{
+				test.list,
+				directoryMenu(test.ticketID),
+				reopenedMenu(test.list, pressed),
+				directoryMenu(test.ticketID),
+			}, menus[len(menus)-4:])
+			require.Equal(t, []startCall{{workDir: "/src", ticketID: test.ticketID}}, f.launcher.starts)
+		}
+	}
+}
+
+func TestOnlyThePlainCreateCommandShowsItsKey(t *testing.T) {
+	t.Parallel()
+	f := commandFixture(t, "explore=look around")
+	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
+	for _, menu := range []Menu{sessionsMenu, ticketListOf(commandTicket.ID)} {
+		for _, row := range printRows(t, f.list, menu) {
+			if row.id == createSessionRowID(menu.TicketID) {
+				require.Equal(t, "^ create a new session... (Alt-N)", withoutColors(row.text))
+				require.NotContains(t, textOutside(row.text, quietColor), "Alt-N")
+				continue
+			}
+			require.NotContains(t, row.text, "Alt-N")
+		}
+	}
 }
