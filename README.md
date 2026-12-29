@@ -133,7 +133,7 @@ A session can be linked to a ticket of any tracker.
   and then for the directory. Choose a ticket or type one. The session is
   linked if minime holds the ticket. Otherwise it starts without a link. The
   prompt can then ask the agent to run "/mm:link-ticket".
-- Type to filter the rows of a list. Type "+" to see its commands.
+- Type to filter the rows of a list. Type "^^" to see its commands.
 - Enter takes the chosen row. If no row matches the typed text, a list stays
   open and says so. The menus "ticket?" and "directory?" then take the typed
   text. Alt-Enter takes exactly the typed text there, even if a longer row
