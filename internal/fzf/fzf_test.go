@@ -59,6 +59,7 @@ const (
 	tabWords        = "TEST-TAB-WORDS"
 	ctrlXWords      = "TEST-CTRL-X-WORDS"
 	altEnterWords   = "TEST-ALT-ENTER-WORDS"
+	altPWords       = "TEST-ALT-P"
 	testHint        = "TEST-HINT, + for more"
 	// rowsFileName names a file in the record directory. The run helper gives
 	// its rows to the list and removes it.
@@ -91,7 +92,7 @@ const (
 )
 
 // The lists of the tests. The run helper shows headerList with a header and
-// with Ctrl-X.
+// with Ctrl-X and Alt-P.
 var (
 	testList   = Menu{Kind: ListMenu}
 	headerList = Menu{Kind: ListMenu, TicketID: testTicket}
@@ -136,7 +137,7 @@ type runResult struct {
 // directoryKeys are the keys of every test directory menu.
 var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
-var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
+var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltP, Words: altPWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
 // runHelper takes the record directory and the initial menu. The order is
 // the one in openMenu. The rename makes the result file appear whole.
@@ -850,6 +851,19 @@ func TestCtrlXEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
 	require.Equal(t, Choice{Key: CtrlX, Query: "bet", RowID: "id-beta", Position: 1}, m.waitForChoice())
 }
 
+func TestAltPEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, headerList, "beta row")
+	require.Contains(t, footerLine(m.screen()), "Alt-P "+altPWords)
+	m.typeText("row")
+	m.waitForScreen("2/2")
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-beta")
+	m.pressKey("M-p")
+
+	require.Equal(t, Choice{Key: AltP, Query: "row", RowID: "id-beta", Position: 2}, m.waitForChoice())
+}
+
 func TestCtrlXReturnsThePositionAmongTheMatchingRows(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, headerList, "beta row")
@@ -932,7 +946,7 @@ func (m menu) setFirstRows() {
 
 func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
 	t.Parallel()
-	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter} {
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP} {
 		m := openLoadingMenu(t)
 		m.pressKey(name)
 		m.setFirstRows()
@@ -972,7 +986,7 @@ func TestListWithoutRowsEndsOnEsc(t *testing.T) {
 
 func TestKeyRightAfterAPasteWaitsForALoadOfTheOpenList(t *testing.T) {
 	t.Parallel()
-	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter} {
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP} {
 		m := openMenu(t, headerList, "beta row")
 		m.setRowsSlowly(testRow("beta"), testRow("gamma"), testRow("beta-new"))
 		m.pasteAndPress("new", name)
@@ -993,10 +1007,11 @@ func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
 	}
 }
 
-func TestCtrlXDoesNotEndAMenuWithoutIt(t *testing.T) {
+func TestCtrlXAndAltPDoNotEndAMenuWithoutThem(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, testList, "beta row")
 	m.pressKey("C-x")
+	m.pressKey("M-p")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")

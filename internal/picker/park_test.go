@@ -52,3 +52,44 @@ func TestParkedRowShowsParkedInPlaceOfTheStateAndChangesNothingElse(t *testing.T
 		require.Equal(t, strings.Replace(before, word, parkedWord+colorReset+padding(parkedWord, stateWordWidth), 1), after)
 	}
 }
+
+func pressAltP(query string, row RowID) Choice {
+	return Choice{Key: KeyAltP, Query: query, Row: row}
+}
+
+func TestAltPParksASessionInAnyStateAndASecondAltPEndsThePark(t *testing.T) {
+	t.Parallel()
+	for _, state := range allStates {
+		for name, opening := range map[string][]Choice{
+			"sessions view": nil,
+			"ticket list":   {switchMode, accept("", ticketRowID(parkTicket))},
+		} {
+			chosen := session("chosen", parkTicket, state, time.Hour, true)
+			f := newFixture(t, []model.Ticket{{ID: parkTicket}}, []model.Session{chosen})
+			choice := at(3, pressAltP("text", sessionRowID(chosen.ID)))
+			require.NoError(t, f.open(append(opening, choice, quit)...), name)
+			require.Equal(t, parked(chosen, 0), f.session(t, chosen.ID), name)
+			menus := menusOf(f.chooser.runs)
+			reopened := withQuery(menus[len(menus)-2], "text")
+			reopened.Position = 3
+			require.Equal(t, reopened, menus[len(menus)-1], name)
+
+			f.chooser.runs = nil
+			require.NoError(t, f.open(append(opening, choice, quit)...), name)
+			require.Equal(t, chosen, f.session(t, chosen.ID), name)
+		}
+	}
+}
+
+func TestAltPOnARowWithoutASessionChangesNothing(t *testing.T) {
+	t.Parallel()
+	for _, row := range []RowID{
+		"", sessionRowID("gone"), startFreeSessionRowID(), startTicketSessionRowID(parkTicket),
+		forgetTicketRowID(parkTicket), ticketRowID(parkTicket),
+	} {
+		f := newFixture(t, []model.Ticket{{ID: parkTicket}}, nil)
+		require.NoError(t, f.open(switchMode, accept("", ticketRowID(parkTicket)), pressAltP("", row), quit), "%q", row)
+		require.Zero(t, f.store.writes, "%q", row)
+		require.Len(t, f.chooser.runs, 4, "%q", row)
+	}
+}

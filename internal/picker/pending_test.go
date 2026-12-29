@@ -161,22 +161,24 @@ func TestCtrlXKeepsASessionThatBecameLiveAfterTheListWasShown(t *testing.T) {
 	}
 }
 
-func TestOnlyListsWithSessionsOfferCtrlX(t *testing.T) {
+func TestOnlyListsWithSessionsOfferCtrlXAndAltP(t *testing.T) {
 	t.Parallel()
 	for _, offered := range []struct {
 		menu Menu
 		keys []Key
 	}{
-		{menu: sessionsMenu, keys: []Key{KeyEnter, KeyTab, KeyCtrlX, KeyEsc, KeyCtrlC}},
+		{menu: sessionsMenu, keys: []Key{KeyEnter, KeyTab, KeyAltP, KeyCtrlX, KeyEsc, KeyCtrlC}},
 		{menu: ticketsMenu, keys: []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}},
-		{menu: ticketList(pendingTicket, TicketsView), keys: []Key{KeyEnter, KeyCtrlX, KeyEsc, KeyCtrlC}},
+		{menu: ticketList(pendingTicket, TicketsView), keys: []Key{KeyEnter, KeyAltP, KeyCtrlX, KeyEsc, KeyCtrlC}},
 		{menu: Menu{Kind: TicketMenu, Mode: TicketsView}, keys: []Key{KeyEnter, KeyAltEnter, KeyEsc, KeyCtrlC}},
 		{menu: directoryMenu(pendingTicket), keys: []Key{KeyEnter, KeyAltEnter, KeyTab, KeyEsc, KeyCtrlC}},
 	} {
 		hints := keyHints(menuBindings(offered.menu))
 		require.Equal(t, offered.keys, keysOf(hints), "%+v", offered.menu)
-		words, ok := hintWords(t, hints)[KeyCtrlX]
-		require.Equal(t, ok, words != "", "%+v", offered.menu)
+		for _, key := range []Key{KeyCtrlX, KeyAltP} {
+			words, ok := hintWords(t, hints)[key]
+			require.Equal(t, ok, words != "", "%+v", offered.menu)
+		}
 	}
 }
 

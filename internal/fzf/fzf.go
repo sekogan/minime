@@ -11,10 +11,10 @@
 // hides this row ends that. The directory menu loads its rows itself and has
 // no preview.
 //
-// Enter, Alt-Enter and Ctrl-X in a list wait until fzf has searched all rows
-// for the typed text. So a paste right before the key counts too. Before the
-// first rows they wait for these rows. Esc and Ctrl-C end the wait. The
-// directory menu does not wait, because its rows can take long to load.
+// Enter and Alt-Enter in a list wait until fzf has searched all rows for the
+// typed text. So do Ctrl-X and Alt-P. A paste right before the key counts too.
+// Before the first rows they wait for these rows. Esc and Ctrl-C end the wait.
+// The directory menu does not wait, because its rows can take long to load.
 //
 // Run does not act on a choice. It returns the choice after fzf has ended. So
 // the terminal is free again.
@@ -92,7 +92,7 @@ var cursorMoveBinds = []string{
 
 // waitingKeys are the keys that act on a row of a list or that report the
 // position of the cursor.
-var waitingKeys = []Key{Enter, AltEnter, CtrlX}
+var waitingKeys = []Key{Enter, AltEnter, CtrlX, AltP}
 
 // shellEscaper escapes text for a place between single quotes. fzf replaces a
 // placeholder such as "{q}" also inside quotes. An empty pair of quotes
@@ -108,6 +108,7 @@ var keyNames = map[Key]struct{ option, shown string }{
 	Interrupt: {option: "ctrl-c", shown: "Ctrl-C"},
 	Tab:       {option: "tab", shown: "Tab"},
 	CtrlX:     {option: "ctrl-x", shown: "Ctrl-X"},
+	AltP:      {option: "alt-p", shown: "Alt-P"},
 }
 
 // Commands are the command lines that fzf runs. Each is a program and
@@ -149,6 +150,8 @@ const (
 	CtrlX
 	// AltEnter ends the menu with the typed text and the chosen row.
 	AltEnter
+	// AltP ends the menu with the typed text and the chosen row.
+	AltP
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -168,8 +171,9 @@ type Choice struct {
 	// the typed text.
 	RowID string
 	// Position is the position of the chosen row among the matching rows.
-	// The first one has the position 1. Only Enter, AltEnter and CtrlX in a
-	// list set it. It is 0 when no row matches the typed text.
+	// The first one has the position 1. Enter and AltEnter in a list set
+	// it. So do CtrlX and AltP. No other key does. It is 0 when no row
+	// matches the typed text.
 	Position int
 }
 

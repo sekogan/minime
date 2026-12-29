@@ -144,8 +144,8 @@ A session can be linked to a ticket of any tracker.
 - If a choice fails, the same menu shows the error. The typed text stays. If a
   start, a resume or the show of a session fails, "mm" ends with the error.
 - A pending session waits for its first start. The pending sessions stand
-  between the live and the stopped ones. The top one starts next. Enter
-  starts the chosen one at once.
+  between the live and the stopped ones. The top one starts next unless you
+  parked a pending one. Enter starts the chosen one at once.
 - A pending session waits again if its program fails before Claude Code starts.
   It then stands behind the other pending ones. Its old window stays open and
   shows the error. The next start uses the same window.
@@ -154,11 +154,21 @@ A session can be linked to a ticket of any tracker.
 - Ctrl-X forgets a pending or a stopped session. It works in the sessions
   view and in the list of a ticket. It does nothing on a live session.
   The transcript of Claude Code stays. The ticket stays too.
+- Alt-P parks a session in any state. Use it to postpone a session. A second
+  Alt-P ends the park. Nothing else does. You can enter a parked session, type
+  prompts, end it and resume it. After "/clear" or "/branch" the new session
+  is not parked. Alt-P works in the sessions view and in the list of a ticket.
+- The parked sessions stand between the working and the pending ones. The one
+  that you parked last comes first. The row shows "parked" in place of the
+  state. The icon still shows the state, and the unread mark stays. A parked
+  session that asks something stays there too.
+- A parked pending session still starts by itself in its turn. A running
+  parked session counts for the limit of running sessions.
 - "forget this ticket" in the list of a ticket removes the ticket. A
   sync by an agent adds it again.
 - The tmux status line counts the asking sessions and the ready
-  sessions that you have not seen yet. It leaves out the session that
-  the terminal shows.
+  sessions that you have not seen yet. It leaves out the parked
+  sessions and the session that the terminal shows.
 - Inside a session, "/mm:link-ticket PROJ-1234" links the session
   to the ticket.
 - Inside a session, "/mm:unlink-ticket" unlinks the session

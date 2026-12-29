@@ -130,6 +130,7 @@ const (
 	KeyTab
 	KeyCtrlX
 	KeyAltEnter
+	KeyAltP
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -160,6 +161,9 @@ const (
 	// forgetAction removes the chosen session from the model and shows the
 	// same menu again.
 	forgetAction
+	// parkAction parks the chosen session or ends its park. Then it shows the
+	// same menu again.
+	parkAction
 )
 
 // Mode selects the rows of the main list and of the directory menu. Each
@@ -206,6 +210,7 @@ type binding struct {
 
 var (
 	forgetBinding     = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+	parkBinding       = binding{key: KeyAltP, action: parkAction, words: "park"}
 	acceptTextBinding = binding{key: KeyAltEnter, action: acceptTextAction, words: "as typed"}
 )
 
@@ -218,7 +223,7 @@ func menuBindings(menu Menu) []binding {
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
 		}
 		if menu.Mode == SessionsView {
-			bindings = append(bindings, forgetBinding)
+			bindings = append(bindings, parkBinding, forgetBinding)
 		}
 		return append(bindings,
 			binding{key: KeyEsc, action: quitAction, words: "close"},
@@ -227,6 +232,7 @@ func menuBindings(menu Menu) []binding {
 	case TicketList:
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "choose"},
+			parkBinding,
 			forgetBinding,
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
@@ -275,9 +281,9 @@ type Choice struct {
 	// Row is the row under the cursor. It is empty when no row matches the
 	// typed text.
 	Row RowID
-	// Position is the position of the cursor in a list after Enter, Alt-Enter
-	// and Ctrl-X. The first row has the position 1. It is 0 in every other
-	// case and when no row matches the typed text.
+	// Position is the position of the cursor in a list. Enter and Alt-Enter
+	// set it. So do Ctrl-X and Alt-P. The first row has the position 1. It is
+	// 0 in every other case and when no row matches the typed text.
 	Position int
 }
 
@@ -545,6 +551,8 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 		return otherMode(menu, choice.Query), false, nil
 	case forgetAction:
 		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
+	case parkAction:
+		return reopenedMenu(menu, choice), false, p.togglePark(ctx, choice.Row, now)
 	case quitAction:
 		return Menu{}, true, nil
 	}
@@ -585,15 +593,45 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 	if err != nil {
 		return err
 	}
+	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
+		if session.IsLive() {
+			return nil
+		}
+		return p.store.RemoveSession(ctx, session.ID)
+	})
+}
+
+// togglePark does nothing for a row that is not a session.
+func (p *Picker) togglePark(ctx context.Context, row RowID, now time.Time) error {
+	if row == "" {
+		return nil
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil || kind != sessionRow {
+		return err
+	}
+	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
+		if session.IsParked() {
+			session.Unpark()
+		} else {
+			session.Park(now)
+		}
+		return p.store.UpdateSession(ctx, session)
+	})
+}
+
+// changeSession runs change with the stored session in one write transaction. It
+// does nothing if the session is gone.
+func (p *Picker) changeSession(ctx context.Context, sessionID model.SessionID, change func(model.Session) error) error {
 	return p.store.Update(ctx, func() error {
-		session, err := p.store.SessionByID(ctx, model.SessionID(value))
+		session, err := p.store.SessionByID(ctx, sessionID)
 		if errors.Is(err, model.ErrNotFound) {
 			return nil
 		}
-		if err != nil || session.IsLive() {
+		if err != nil {
 			return err
 		}
-		return p.store.RemoveSession(ctx, session.ID)
+		return change(session)
 	})
 }
 

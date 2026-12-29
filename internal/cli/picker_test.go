@@ -145,7 +145,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.Key]bool{}
-	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX} {
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX, picker.KeyAltP} {
 		converted, err := fzfKey(key)
 		require.NoError(t, err, "%d", key)
 		require.False(t, seen[converted], "%d", key)
@@ -351,6 +351,21 @@ func (f pickerFixture) addPendingSession(t *testing.T, ctx context.Context, id m
 	require.NoError(t, f.store.AddSession(ctx, pending))
 }
 
+// openPopupWithThreeSessions stores three pending sessions and opens the popup.
+// The returned function waits for the preview of the session with the ID.
+func (f pickerFixture) openPopupWithThreeSessions(t *testing.T, ctx context.Context) func(id string) {
+	t.Helper()
+	start := time.Now().Add(-time.Hour)
+	for i, id := range []model.SessionID{"11111111-first", "22222222-second", "33333333-third"} {
+		f.addPendingSession(t, ctx, id, string(id), "prompt of "+string(id), start.Add(time.Duration(i)*time.Minute))
+	}
+	f.openPopup(t)
+	return func(id string) {
+		t.Helper()
+		f.waitFor(t, "the preview of "+id, func() bool { return strings.Contains(f.terminal(t), "prompt of "+id) })
+	}
+}
+
 func (f pickerFixture) sendKeys(t *testing.T, args ...string) {
 	t.Helper()
 	runTmux(t, f.outerSocketPath, append([]string{"send-keys", "-t", f.commandTarget}, args...)...)
@@ -519,14 +534,7 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	start := time.Now().Add(-time.Hour)
-	for i, id := range []model.SessionID{"11111111-first", "22222222-second", "33333333-third"} {
-		f.addPendingSession(t, ctx, id, string(id), "prompt of "+string(id), start.Add(time.Duration(i)*time.Minute))
-	}
-	waitForPreview := func(id string) {
-		f.waitFor(t, "the preview of "+id, func() bool { return strings.Contains(f.terminal(t), "prompt of "+id) })
-	}
-	f.openPopup(t)
+	waitForPreview := f.openPopupWithThreeSessions(t, ctx)
 
 	f.sendKeys(t, "Down", "Down")
 	waitForPreview("22222222-second")
@@ -541,6 +549,25 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	pending := model.PendingSessions(summaries)
 	require.Len(t, pending, 1)
 	require.Equal(t, model.SessionID("11111111-first"), pending[0].Session.ID)
+}
+
+func TestPickerInAPopupKeepsTheCursorPositionAfterAltP(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	waitForPreview := f.openPopupWithThreeSessions(t, ctx)
+
+	f.sendKeys(t, "Down", "Down", "Down")
+	waitForPreview("33333333-third")
+	f.sendKeys(t, "M-p")
+	waitForPreview("22222222-second")
+	require.True(t, f.loadSession(t, ctx, "33333333-third").IsParked())
+	f.sendKeys(t, "Up", "Up")
+	waitForPreview("33333333-third")
+	f.sendKeys(t, "M-p")
+	waitForPreview("11111111-first")
+	require.False(t, f.loadSession(t, ctx, "33333333-third").IsParked())
 }
 
 func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.T) {
