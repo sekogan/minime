@@ -121,7 +121,7 @@ var commandTable = []command{
 		topic:      "tmux",
 		word:       "status",
 		arguments:  "[INSTANCE]",
-		summary:    "Print the counter of the asking sessions and the unread ready sessions for the tmux status line. The counter leaves out the foreground session of the instance.",
+		summary:    "Print the counter of the asking sessions and the unread ready sessions for the tmux status line. The counter leaves out the parked sessions and the foreground session of the instance.",
 		isPlumbing: true,
 		run:        runTmuxStatus,
 	},

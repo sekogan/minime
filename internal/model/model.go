@@ -490,11 +490,11 @@ type AttentionCounts struct {
 }
 
 // CountAttention counts the sessions that need the user. It leaves out the
-// excluded sessions.
+// parked and the excluded sessions.
 func CountAttention(sessions []Session, excluded ...SessionID) AttentionCounts {
 	var counts AttentionCounts
 	for _, session := range sessions {
-		if slices.Contains(excluded, session.ID) {
+		if session.IsParked() || slices.Contains(excluded, session.ID) {
 			continue
 		}
 		switch {

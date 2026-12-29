@@ -258,6 +258,17 @@ func TestAttentionCountsLeaveOutTheSessionsOfExcludedInstances(t *testing.T) {
 	require.Equal(t, all, m.AttentionCounts("instance-unknown"))
 }
 
+func TestAttentionCountsLeaveOutTheParkedSessions(t *testing.T) {
+	t.Parallel()
+	parkedAsking, parkedReady := newUnreadSession("a", StateAsking), newUnreadSession("b", StateReady)
+	parkedAsking.Park(at(3))
+	parkedReady.Park(at(3))
+	sessions := []Session{parkedAsking, parkedReady, newUnreadSession("c", StateAsking)}
+	require.Equal(t, AttentionCounts{Asking: 1}, CountAttention(sessions))
+	parkedAsking.Unpark()
+	require.Equal(t, AttentionCounts{Asking: 1}, CountAttention([]Session{parkedAsking}))
+}
+
 func TestValidateRejectsASessionWhoseFieldsDoNotFit(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, newSession(sessionA, instanceA).Validate())

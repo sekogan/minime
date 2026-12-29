@@ -94,6 +94,18 @@ func TestStarterStopsAtTheLimitWithoutAnError(t *testing.T) {
 	require.Equal(t, []string{"start urgent", "start old"}, calls)
 }
 
+func TestStarterStartsParkedSessionsInTheSameOrder(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	starter, launcher := newFakeStarter(&calls, 9)
+	sessions := starter.sessions.(fakeSessions)
+	for i := range sessions[:2] {
+		sessions[i].Session.Park(at(4 + i))
+	}
+	require.NoError(t, starter.Start(context.Background(), at(9)))
+	require.Equal(t, []model.SessionID{"urgent", "old", "young"}, launcher.started)
+}
+
 func TestFailedStartDoesNotStopTheNextOne(t *testing.T) {
 	t.Parallel()
 	var calls []string

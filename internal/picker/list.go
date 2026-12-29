@@ -46,6 +46,7 @@ const (
 	errorColor     = "\x1b[31m"
 	promptMark     = "> "
 	colorReset     = "\x1b[0m"
+	parkedWord     = "parked"
 	hoursPerDay    = 24
 )
 
@@ -134,6 +135,9 @@ const (
 	readyGroup
 	// busyGroup holds the other live sessions. They are working or waiting.
 	busyGroup
+	// parkedGroup holds the parked sessions in any state. No other group
+	// holds one. The last parked one comes first, whatever its priority.
+	parkedGroup
 	// pendingGroup holds the pending sessions in the order of their start.
 	pendingGroup
 	// pastGroup holds the stopped sessions. It is a log of past activity.
@@ -494,10 +498,14 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
 	}
+	word, activity := string(session.State), session.StateSince
+	if session.IsParked() {
+		word, activity = parkedWord, session.ParkedAt
+	}
 	return row{
 		id: sessionRowID(session.ID),
 		text: rowText(columns, stateStyles[session.State], rowCells{
-			word:     string(session.State),
+			word:     word,
 			isUnread: session.IsUnread(),
 			priority: priority,
 			ticket:   ticket,
@@ -507,7 +515,7 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 		}),
 		group:    sessionGroup(session),
 		priority: priority,
-		activity: session.StateSince,
+		activity: activity,
 	}
 }
 
@@ -534,6 +542,8 @@ func sessionDisplayName(session model.Session, paneTitles map[model.SessionID]st
 
 func sessionGroup(session model.Session) int {
 	switch {
+	case session.IsParked():
+		return parkedGroup
 	case session.State == model.StateAsking || session.IsUnread():
 		return needsActionGroup
 	case session.IsLive() && session.State == model.StateReady:
@@ -571,7 +581,7 @@ func isOldestFirst(group int) bool {
 }
 
 // isSortedByPriority returns false for the past group, because it is a log
-// of past activity.
+// of past activity. The user orders the parked group by parking.
 func isSortedByPriority(group int) bool {
 	return group == needsActionGroup || group == readyGroup || group == busyGroup
 }

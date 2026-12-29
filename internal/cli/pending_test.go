@@ -165,6 +165,18 @@ func TestStartsAtOnceOpenOneWindowForAPendingSession(t *testing.T) {
 	}
 }
 
+func TestAutomaticStartKeepsThePark(t *testing.T) {
+	t.Parallel()
+	f := newPendingFixture(t, 1)
+	parked := f.pending[0]
+	parked.Park(parked.CreatedAt.Add(time.Minute))
+	require.NoError(t, f.store.UpdateSession(context.Background(), parked))
+	f.startWithin(t, limitsOf(1), time.Now())
+	started := f.liveSessions(t)
+	require.Len(t, started, 1)
+	require.Equal(t, parked.ParkedAt, started[0].ParkedAt)
+}
+
 func TestStartsAtOnceDoNotPassALimit(t *testing.T) {
 	t.Parallel()
 	for want, limits := range map[int]*model.StartLimits{
