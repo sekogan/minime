@@ -210,6 +210,10 @@ type Menu struct {
 	// row. Text that the user types before the rows are there cancels the
 	// position. A directory menu ignores the position.
 	Position int
+	// RowID names the row that the cursor starts on in place of Position. The
+	// cursor then follows that row. Position counts if RowID is empty or if the
+	// row does not match.
+	RowID string
 }
 
 // Runner shows menus in fzf.
@@ -347,18 +351,20 @@ func (r *Runner) listArguments(menu Menu) []string {
 		"--bind=resize:refresh-preview",
 		"--preview=" + shellLine(r.config.Commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
-	if menu.Position > 1 {
-		args = append(args, startPositionBind(menu.Position, menu.Query))
+	if menu.Position > 1 || menu.RowID != "" {
+		args = append(args, startPositionBind(menu.Position, menu.RowID, menu.Query))
 	}
 	return append(args, cursorMoveBinds...)
 }
 
-// startPositionBind moves the cursor to the position once, after fzf has loaded
-// the first rows. The position belongs to the query. After typed text the
-// cursor stays on the first row.
-func startPositionBind(position int, query string) string {
-	return fmt.Sprintf(`--bind=result-final:transform:if [ "$FZF_QUERY" = %s ]; then echo "unbind(result-final)+pos(%d)+track-current"; else echo "unbind(result-final)"; fi`,
-		shellLine([]string{query}), position)
+// startPositionBind moves the cursor to the row once, after fzf has loaded
+// the first rows. If the row does not match, the cursor goes to the position.
+// Both belong to the query. After typed text the cursor stays on the first row.
+func startPositionBind(position int, rowID, query string) string {
+	// fzf replaces "{*f1}" by the path of a file with the row IDs of all
+	// matching rows.
+	return fmt.Sprintf(`--bind=result-final:unbind(result-final)+transform:if [ "$FZF_QUERY" = %s ]; then found=$(grep -nxFe %s "{*f%s}" | cut -d: -f1); echo "pos(${found:-%d})+track-current"; fi`,
+		shellLine([]string{query}), shellLine([]string{rowID}), rowIDIndex, position)
 }
 
 // waitingAcceptBind makes the key end fzf like an expected key after the

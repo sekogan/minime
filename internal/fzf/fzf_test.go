@@ -142,7 +142,7 @@ var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: Alt
 // runHelper takes the record directory and the initial menu. The order is
 // the one in openMenu. The rename makes the result file appear whole.
 func runHelper(args []string) int {
-	if len(args) != 6 {
+	if len(args) != 7 {
 		return 2
 	}
 	kind, err := strconv.Atoi(args[1])
@@ -157,7 +157,7 @@ func runHelper(args []string) int {
 	if lockUntilExit(filepath.Join(recordDir, lockFileName)) != nil {
 		return 1
 	}
-	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4], Position: position}
+	menu := Menu{Kind: MenuKind(kind), Mode: Mode(args[2]), TicketID: model.TicketID(args[3]), Query: args[4], Position: position, RowID: args[6]}
 	programPath, err := os.Executable()
 	if err != nil {
 		return 1
@@ -319,7 +319,7 @@ func openMenuWithRows(t *testing.T, shown Menu, shownText string, rows ...string
 		_ = exec.CommandContext(ctx, "tmux", "-S", m.socketPath, "kill-server").Run()
 		waitForUnlock(t, filepath.Join(m.recordDir, lockFileName))
 	})
-	socketRootDir, err := os.MkdirTemp("", "")
+	socketRootDir, err := os.MkdirTemp("", "it's a ")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(socketRootDir) })
 	if shown.Kind == ListMenu && len(rows) > 0 {
@@ -329,7 +329,7 @@ func openMenuWithRows(t *testing.T, shown Menu, shownText string, rows ...string
 		"env", "-u", "FZF_DEFAULT_OPTS", "-u", "FZF_DEFAULT_OPTS_FILE",
 		apiKeyVariable+"=secret", "TMPDIR="+socketRootDir, "PATH="+m.countLoads()+string(os.PathListSeparator)+os.Getenv("PATH"),
 		programPath, runMarker, m.recordDir, strconv.Itoa(int(shown.Kind)), string(shown.Mode), string(shown.TicketID), shown.Query,
-		strconv.Itoa(shown.Position))
+		strconv.Itoa(shown.Position), shown.RowID)
 	m.waitForScreen(shownText)
 	return m
 }
@@ -911,6 +911,44 @@ func TestListOpensWithTheCursorAtThePosition(t *testing.T) {
 	}
 }
 
+func TestListOpensWithTheCursorOnTheRow(t *testing.T) {
+	t.Parallel()
+	const otherID = "id-it's {q} 50%"
+	rows := []string{testRow("alpha"), testRow("beta"), testRow("gamma"), otherID + testSeparator + "other"}
+	for _, test := range []struct {
+		query    string
+		position int
+		rowID    string
+		want     Choice
+	}{
+		{position: 1, rowID: "id-gamma", want: Choice{RowID: "id-gamma", Position: 3}},
+		{position: 3, rowID: "id-alpha", want: Choice{RowID: "id-alpha", Position: 1}},
+		{position: 2, rowID: otherID, want: Choice{RowID: otherID, Position: 4}},
+		{query: "!beta", position: 3, rowID: "id-gamma", want: Choice{RowID: "id-gamma", Position: 2}},
+		{query: "!beta", position: 2, rowID: "id-beta", want: Choice{RowID: "id-gamma", Position: 2}},
+		{query: "!beta", position: 1, rowID: "id-beta", want: Choice{RowID: "id-alpha", Position: 1}},
+		{position: 2, rowID: "id-gam", want: Choice{RowID: "id-beta", Position: 2}},
+	} {
+		shown := Menu{Kind: ListMenu, Query: test.query, Position: test.position, RowID: test.rowID}
+		m := openMenuWithRows(t, shown, previewPrefix+test.want.RowID, rows...)
+		m.pressKey("Enter")
+		test.want.Key, test.want.Query = Enter, test.query
+		require.Equal(t, test.want, m.waitForChoice(), "%+v", test)
+	}
+}
+
+func TestCursorAtAStartRowFollowsTheRow(t *testing.T) {
+	t.Parallel()
+	shown := testList
+	shown.Position, shown.RowID = 1, "id-alpha"
+	m := openMenu(t, shown, previewPrefix+"id-alpha")
+	m.setRows(testRow("beta"), testRow("gamma"), testRow("alpha"))
+	m.waitForOrder("beta", "gamma", "alpha")
+	m.pressKey("Enter")
+
+	require.Equal(t, Choice{Key: Enter, RowID: "id-alpha", Position: 3}, m.waitForChoice())
+}
+
 func TestCursorAtAStartPositionFollowsItsRowAndCanMove(t *testing.T) {
 	t.Parallel()
 	shown := testList
@@ -1330,7 +1368,7 @@ func TestListWithoutASocketIsAnErrorThatNamesTheCause(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
 		recordDir := t.TempDir()
-		command := exec.CommandContext(ctx, programPath, runMarker, recordDir, strconv.Itoa(int(testList.Kind)), string(testList.Mode), "", "", "0")
+		command := exec.CommandContext(ctx, programPath, runMarker, recordDir, strconv.Itoa(int(testList.Kind)), string(testList.Mode), "", "", "0", "")
 		command.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + tempDir}
 		require.NoError(t, command.Run())
 		content, err := os.ReadFile(filepath.Join(recordDir, resultFileName))

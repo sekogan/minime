@@ -321,6 +321,10 @@ type Menu struct {
 	// Position is the position of the cursor when a list opens. A position
 	// after the last row means the last row. 0 means the first row.
 	Position int
+	// Row is the row that the cursor starts on in place of Position. The cursor
+	// then follows that row. Position counts if Row is empty or if the list does
+	// not show the row.
+	Row RowID
 	// FirstMessage is the first message of the new session in a directory
 	// menu. It is empty for a session without one. In a ticket menu it still
 	// holds the placeholder of the ticket.
@@ -552,7 +556,9 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 	case forgetAction:
 		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
 	case parkAction:
-		return reopenedMenu(menu, choice), false, p.togglePark(ctx, choice.Row, now)
+		next = reopenedMenu(menu, choice)
+		next.Row = choice.Row
+		return next, false, p.togglePark(ctx, choice.Row, now)
 	case quitAction:
 		return Menu{}, true, nil
 	}
@@ -561,7 +567,7 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 
 // reopenedMenu returns the menu as the user left it.
 func reopenedMenu(menu Menu, choice Choice) Menu {
-	menu.Query, menu.Position = choice.Query, choice.Position
+	menu.Query, menu.Position, menu.Row = choice.Query, choice.Position, ""
 	return menu
 }
 
@@ -637,7 +643,7 @@ func (p *Picker) changeSession(ctx context.Context, sessionID model.SessionID, c
 
 func otherMode(menu Menu, query string) Menu {
 	menu.Mode = otherModes[menu.Mode]
-	menu.Query, menu.Position = query, 0
+	menu.Query, menu.Position, menu.Row = query, 0, ""
 	return menu
 }
 

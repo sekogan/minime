@@ -158,6 +158,7 @@ A session can be linked to a ticket of any tracker.
   Alt-P ends the park. Nothing else does. You can enter a parked session, type
   prompts, end it and resume it. After "/clear" or "/branch" the new session
   is not parked. Alt-P works in the sessions view and in the list of a ticket.
+  The cursor stays on the session.
 - The parked sessions stand between the working and the pending ones. The one
   that you parked last comes first. The row shows "parked" in place of the
   state. The icon still shows the state, and the unread mark stays. A parked

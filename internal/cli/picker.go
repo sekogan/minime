@@ -285,7 +285,7 @@ func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []strin
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position}, func(ctx context.Context, list *fzf.List) {
+	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position, RowID: string(menu.Row)}, func(ctx context.Context, list *fzf.List) {
 		update(ctx, openList{List: list})
 	})
 	if err != nil {

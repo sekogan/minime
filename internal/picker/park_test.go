@@ -71,7 +71,7 @@ func TestAltPParksASessionInAnyStateAndASecondAltPEndsThePark(t *testing.T) {
 			require.Equal(t, parked(chosen, 0), f.session(t, chosen.ID), name)
 			menus := menusOf(f.chooser.runs)
 			reopened := withQuery(menus[len(menus)-2], "text")
-			reopened.Position = 3
+			reopened.Position, reopened.Row = 3, choice.Row
 			require.Equal(t, reopened, menus[len(menus)-1], name)
 
 			f.chooser.runs = nil
@@ -92,4 +92,44 @@ func TestAltPOnARowWithoutASessionChangesNothing(t *testing.T) {
 		require.Zero(t, f.store.writes, "%q", row)
 		require.Len(t, f.chooser.runs, 4, "%q", row)
 	}
+}
+
+func TestCursorStaysOnlyOnTheLastParkedSession(t *testing.T) {
+	t.Parallel()
+	first, second := sessionRowID("first"), sessionRowID("second")
+	for name, test := range map[string]struct {
+		next Choice
+		want RowID
+	}{
+		"Alt-P on another session": {at(2, pressAltP("", second)), second},
+		"Ctrl-X":                   {at(2, forget("", second)), ""},
+		"Tab":                      {switchMode, ""},
+		"error of a choice":        {accept("nothing", ""), ""},
+	} {
+		f := newFixture(t, nil, []model.Session{
+			pendingSession("first", model.NoTicket, time.Hour), pendingSession("second", model.NoTicket, time.Hour),
+		})
+		require.NoError(t, f.open(at(1, pressAltP("", first)), test.next, quit), name)
+		menus := menusOf(f.chooser.runs)
+		require.Equal(t, first, menus[1].Row, name)
+		require.Equal(t, test.want, menus[2].Row, name)
+	}
+}
+
+func TestEscAfterAltPGoesBackToTheRowThatTheUserLeft(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, []model.Ticket{{ID: parkTicket}}, []model.Session{pendingSession("chosen", parkTicket, time.Hour)})
+	require.NoError(t, f.open(
+		at(1, pressAltP("", sessionRowID("chosen"))), switchMode,
+		at(1, accept("", ticketRowID(parkTicket))),
+		at(1, pressAltP("", sessionRowID("chosen"))),
+		at(2, accept("", startTicketSessionRowID(parkTicket))), back, back, quit,
+	))
+	menus := menusOf(f.chooser.runs)
+	ticketMenu, mainMenu := menus[len(menus)-2], menus[len(menus)-1]
+	require.Equal(t, TicketList, ticketMenu.Kind)
+	require.Equal(t, 2, ticketMenu.Position)
+	require.Empty(t, ticketMenu.Row)
+	require.Equal(t, MainList, mainMenu.Kind)
+	require.Empty(t, mainMenu.Row)
 }

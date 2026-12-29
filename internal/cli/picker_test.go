@@ -551,23 +551,29 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	require.Equal(t, model.SessionID("11111111-first"), pending[0].Session.ID)
 }
 
-func TestPickerInAPopupKeepsTheCursorPositionAfterAltP(t *testing.T) {
+func TestPickerInAPopupKeepsTheCursorOnTheSessionAfterAltP(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
+	_, err := f.launcher.Start(ctx, t.TempDir(), model.NoTicket, "", time.Now())
+	require.NoError(t, err)
 	waitForPreview := f.openPopupWithThreeSessions(t, ctx)
+	parkAndUnpark := func(id model.SessionID) {
+		for _, want := range []bool{true, false} {
+			f.sendKeys(t, "M-p")
+			f.waitFor(t, "the change of the park", func() bool { return f.loadSession(t, ctx, id).IsParked() == want })
+			f.waitFor(t, "the rows with the change", func() bool {
+				screen := f.terminal(t)
+				return strings.Contains(screen, "7/7") && strings.Contains(screen, "parked") == want
+			})
+		}
+	}
 
+	parkAndUnpark(f.sessionID)
 	f.sendKeys(t, "Down", "Down", "Down")
-	waitForPreview("33333333-third")
-	f.sendKeys(t, "M-p")
 	waitForPreview("22222222-second")
-	require.True(t, f.loadSession(t, ctx, "33333333-third").IsParked())
-	f.sendKeys(t, "Up", "Up")
-	waitForPreview("33333333-third")
-	f.sendKeys(t, "M-p")
-	waitForPreview("11111111-first")
-	require.False(t, f.loadSession(t, ctx, "33333333-third").IsParked())
+	parkAndUnpark("22222222-second")
 }
 
 func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.T) {
