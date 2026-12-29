@@ -498,13 +498,16 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
 	}
-	word, activity := string(session.State), session.StateSince
+	style, word, activity := stateStyles[session.State], string(session.State), session.StateSince
 	if session.IsParked() {
 		word, activity = parkedWord, session.ParkedAt
+		if style.isQuiet {
+			style = stateStyle{glyph: style.glyph}
+		}
 	}
 	return row{
 		id: sessionRowID(session.ID),
-		text: rowText(columns, stateStyles[session.State], rowCells{
+		text: rowText(columns, style, rowCells{
 			word:     word,
 			isUnread: session.IsUnread(),
 			priority: priority,

@@ -44,12 +44,32 @@ func TestParkedSessionsStandBetweenBusyAndPendingOnesTheLastParkedFirst(t *testi
 func TestParkedRowShowsParkedInPlaceOfTheStateAndChangesNothingElse(t *testing.T) {
 	t.Parallel()
 	for _, state := range allStates {
+		if state == model.StateStopped {
+			continue
+		}
 		s := session("chosen", model.NoTicket, state, 2*time.Hour, true)
 		before := findRow(t, printRows(t, newFixture(t, nil, []model.Session{s}).list, sessionsMenu), sessionRowID(s.ID)).text
 		after := findRow(t, printRows(t, newFixture(t, nil, []model.Session{parked(s, time.Minute)}).list, sessionsMenu), sessionRowID(s.ID)).text
 		word := string(state) + colorReset + padding(string(state), stateWordWidth)
 		require.Contains(t, before, word)
 		require.Equal(t, strings.Replace(before, word, parkedWord+colorReset+padding(parkedWord, stateWordWidth), 1), after)
+	}
+}
+
+func TestOnlyTheAgeOfAParkedStoppedRowIsQuiet(t *testing.T) {
+	t.Parallel()
+	stopped := session("chosen", model.NoTicket, model.StateStopped, 2*time.Hour, false)
+	for _, s := range []model.Session{stopped, parked(stopped, time.Minute)} {
+		row := findRow(t, printRows(t, newFixture(t, nil, []model.Session{s}).list, sessionsMenu), sessionRowID(s.ID)).text
+		word := string(s.State)
+		if s.IsParked() {
+			word = parkedWord
+		}
+		plain := textOutside(row, quietColor)
+		require.True(t, strings.HasPrefix(withoutColors(row), stateStyles[s.State].glyph+" "+word), "%q", row)
+		require.Equal(t, s.IsParked(), strings.Contains(plain, word), "%q", row)
+		require.Equal(t, s.IsParked(), strings.Contains(plain, s.PromptHead), "%q", row)
+		require.NotContains(t, plain, age(s.StateSince, testNow), "%q", row)
 	}
 }
 
