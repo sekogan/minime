@@ -48,8 +48,9 @@ const (
 	colorReset     = "\x1b[0m"
 	parkedWord     = "parked"
 
-	createSessionKey = "(Alt-N)"
-	hoursPerDay      = 24
+	createSessionKey       = "(Alt-N)"
+	createTicketSessionKey = "(Alt-T)"
+	hoursPerDay            = 24
 )
 
 // stateStyle is the look of the state of a row. The glyph is one
@@ -441,11 +442,14 @@ func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row
 		if !command.isShownFor(ticketID) {
 			continue
 		}
-		rows = append(rows, commandRow(sessionCommandRowID(ticketID, command.name), command.rowText()))
+		id := sessionCommandRowID(ticketID, command.name)
+		if command.name == ticketCommandName {
+			rows = append(rows, commandRowWithKey(id, command.rowText(), createTicketSessionKey))
+			continue
+		}
+		rows = append(rows, commandRow(id, command.rowText()))
 	}
-	plainRow := commandRow(createSessionRowID(ticketID), "create a new session...")
-	plainRow.text += " " + paint(quietColor, createSessionKey)
-	return append(rows, plainRow)
+	return append(rows, commandRowWithKey(createSessionRowID(ticketID), "create a new session...", createSessionKey))
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
@@ -588,6 +592,12 @@ func isSortedByPriority(group int) bool {
 
 func commandRow(id RowID, name string) row {
 	return row{id: id, text: paint(commandColor, commandMark+name), group: commandGroup}
+}
+
+func commandRowWithKey(id RowID, name, key string) row {
+	row := commandRow(id, name)
+	row.text += " " + paint(quietColor, key)
+	return row
 }
 
 func joinColumns(fields ...string) string {

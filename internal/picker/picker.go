@@ -133,6 +133,7 @@ const (
 	KeyAltEnter
 	KeyAltP
 	KeyAltN
+	KeyAltT
 )
 
 // KeyHint is a key that closes a menu and the words that tell what it
@@ -169,6 +170,9 @@ const (
 	// createSessionAction does the same as acceptAction on the row "create a
 	// new session..." of the menu, whatever the chosen row is.
 	createSessionAction
+	// createTicketSessionAction does the same as acceptAction on the row
+	// "create a new session for a ticket...", whatever the chosen row is.
+	createTicketSessionAction
 )
 
 // Mode selects the rows of the main list and of the directory menu. Each
@@ -214,10 +218,11 @@ type binding struct {
 }
 
 var (
-	forgetBinding        = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
-	parkBinding          = binding{key: KeyAltP, action: parkAction, words: "park"}
-	acceptTextBinding    = binding{key: KeyAltEnter, action: acceptTextAction, words: "as typed"}
-	createSessionBinding = binding{key: KeyAltN, action: createSessionAction}
+	forgetBinding              = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+	parkBinding                = binding{key: KeyAltP, action: parkAction, words: "park"}
+	acceptTextBinding          = binding{key: KeyAltEnter, action: acceptTextAction, words: "as typed"}
+	createSessionBinding       = binding{key: KeyAltN, action: createSessionAction}
+	createTicketSessionBinding = binding{key: KeyAltT, action: createTicketSessionAction}
 )
 
 // menuBindings returns the keys of the menu in the order of their hints.
@@ -229,7 +234,7 @@ func menuBindings(menu Menu) []binding {
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
 		}
 		if menu.Mode == SessionsView {
-			bindings = append(bindings, parkBinding, forgetBinding, createSessionBinding)
+			bindings = append(bindings, parkBinding, forgetBinding, createSessionBinding, createTicketSessionBinding)
 		}
 		return append(bindings,
 			binding{key: KeyEsc, action: quitAction, words: "close"},
@@ -289,8 +294,9 @@ type Choice struct {
 	// typed text.
 	Row RowID
 	// Position is the position of the cursor in a list. Enter and Alt-Enter
-	// set it. So do Ctrl-X, Alt-P and Alt-N. The first row has the position 1.
-	// It is 0 in every other case and when no row matches the typed text.
+	// set it. So do Ctrl-X, Alt-P, Alt-N and Alt-T. The first row has the
+	// position 1. It is 0 in every other case and when no row matches the
+	// typed text.
 	Position int
 }
 
@@ -566,6 +572,8 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 		return reopenedMenu(menu, choice), false, p.togglePark(ctx, choice.Row, now)
 	case createSessionAction:
 		return p.accept(ctx, menu, "", createSessionRowID(menu.TicketID), now)
+	case createTicketSessionAction:
+		return p.accept(ctx, menu, "", sessionCommandRowID(model.NoTicket, ticketCommandName), now)
 	case quitAction:
 		return Menu{}, true, nil
 	}

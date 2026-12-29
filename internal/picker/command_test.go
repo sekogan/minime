@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -455,18 +456,52 @@ func TestAltNCreatesASessionOfTheListWhateverTheRowAndTheText(t *testing.T) {
 	}
 }
 
-func TestOnlyThePlainCreateCommandShowsItsKey(t *testing.T) {
+func pressAltT(query string, row RowID) Choice {
+	return Choice{Key: KeyAltT, Query: query, Row: row}
+}
+
+func TestAltTAsksForTheTicketWhateverTheRowAndTheText(t *testing.T) {
+	t.Parallel()
+	linked := session("linked", commandTicket.ID, model.StateStopped, time.Hour, false)
+	for _, pressed := range []Choice{
+		pressAltT("nothing matches", ""),
+		at(1, pressAltT("text", sessionRowID(linked.ID))),
+		at(2, pressAltT("", startFreeSessionRowID())),
+	} {
+		f := newFixture(t, []model.Ticket{commandTicket, {ID: "PROJ-7"}}, []model.Session{linked})
+		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
+		require.NoError(t, f.open(pressed, back, pressed, accept("", ticketRowID("PROJ-7")), accept("/src", "")))
+		asksForTicket := ticketMenu("/link {ticket}")
+		inDirectories := directoryMenu("PROJ-7")
+		inDirectories.FirstMessage = "/link PROJ-7"
+		require.Equal(t, []Menu{
+			sessionsMenu,
+			asksForTicket,
+			reopenedMenu(sessionsMenu, pressed),
+			asksForTicket,
+			inDirectories,
+		}, menusOf(f.chooser.runs))
+		require.Equal(t, []startCall{{workDir: "/src", ticketID: "PROJ-7", prompt: "/link PROJ-7"}}, f.launcher.starts)
+	}
+}
+
+func TestOnlyTheBuiltInCreateCommandsShowTheirKeys(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "explore=look around")
 	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
+	texts := map[RowID]string{
+		startFreeSessionRowID():                                "^ create a new session... (Alt-N)",
+		startTicketSessionRowID(commandTicket.ID):              "^ create a new session... (Alt-N)",
+		sessionCommandRowID(model.NoTicket, ticketCommandName): "^ create a new session for a ticket... (Alt-T)",
+	}
 	for _, menu := range []Menu{sessionsMenu, ticketListOf(commandTicket.ID)} {
 		for _, row := range printRows(t, f.list, menu) {
-			if row.id == createSessionRowID(menu.TicketID) {
-				require.Equal(t, "^ create a new session... (Alt-N)", withoutColors(row.text))
-				require.NotContains(t, textOutside(row.text, quietColor), "Alt-N")
+			if text, ok := texts[row.id]; ok {
+				require.Equal(t, text, withoutColors(row.text))
+				require.NotContains(t, textOutside(row.text, quietColor), "Alt-")
 				continue
 			}
-			require.NotContains(t, row.text, "Alt-N")
+			require.NotContains(t, row.text, "Alt-")
 		}
 	}
 }

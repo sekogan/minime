@@ -137,7 +137,7 @@ type runResult struct {
 // directoryKeys are the keys of every test directory menu.
 var directoryKeys = append([]KeyHint{{Key: Tab, Words: tabWords}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
-var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltP, Words: altPWords}, {Key: AltN}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
+var headerListKeys = append([]KeyHint{{Key: CtrlX, Words: ctrlXWords}, {Key: AltP, Words: altPWords}, {Key: AltN}, {Key: AltT}, {Key: AltEnter, Words: altEnterWords}}, testKeys...)
 
 // runHelper takes the record directory and the initial menu. The order is
 // the one in openMenu. The rename makes the result file appear whole.
@@ -866,15 +866,23 @@ func TestAltPEndsAListWithTheTypedTextAndTheChosenRow(t *testing.T) {
 
 func TestKeyWithoutWordsEndsAListAndHasNoHint(t *testing.T) {
 	t.Parallel()
-	m := openMenu(t, headerList, "beta row")
-	require.NotContains(t, footerLine(m.screen()), "Alt-N")
-	m.typeText("row")
-	m.waitForScreen("2/2")
-	m.pressKey("Down")
-	m.waitForScreen(previewPrefix + "id-beta")
-	m.pressKey("M-n")
+	for name, test := range map[string]struct {
+		key   Key
+		shown string
+	}{
+		"M-n": {key: AltN, shown: "Alt-N"},
+		"M-t": {key: AltT, shown: "Alt-T"},
+	} {
+		m := openMenu(t, headerList, "beta row")
+		require.NotContains(t, footerLine(m.screen()), test.shown)
+		m.typeText("row")
+		m.waitForScreen("2/2")
+		m.pressKey("Down")
+		m.waitForScreen(previewPrefix + "id-beta")
+		m.pressKey(name)
 
-	require.Equal(t, Choice{Key: AltN, Query: "row", RowID: "id-beta", Position: 2}, m.waitForChoice())
+		require.Equal(t, Choice{Key: test.key, Query: "row", RowID: "id-beta", Position: 2}, m.waitForChoice())
+	}
 }
 
 func TestCtrlXReturnsThePositionAmongTheMatchingRows(t *testing.T) {
@@ -997,7 +1005,7 @@ func (m menu) setFirstRows() {
 
 func TestKeyDuringTheLoadTakesTheRowAtTheStartPosition(t *testing.T) {
 	t.Parallel()
-	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP, "M-n": AltN} {
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP, "M-n": AltN, "M-t": AltT} {
 		m := openLoadingMenu(t)
 		m.pressKey(name)
 		m.setFirstRows()
@@ -1037,7 +1045,7 @@ func TestListWithoutRowsEndsOnEsc(t *testing.T) {
 
 func TestKeyRightAfterAPasteWaitsForALoadOfTheOpenList(t *testing.T) {
 	t.Parallel()
-	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP, "M-n": AltN} {
+	for name, key := range map[string]Key{"Enter": Enter, "C-x": CtrlX, "M-Enter": AltEnter, "M-p": AltP, "M-n": AltN, "M-t": AltT} {
 		m := openMenu(t, headerList, "beta row")
 		m.setRowsSlowly(testRow("beta"), testRow("gamma"), testRow("beta-new"))
 		m.pasteAndPress("new", name)
@@ -1058,12 +1066,13 @@ func TestStartPositionWorksWithSpecialCharactersInTheQuery(t *testing.T) {
 	}
 }
 
-func TestCtrlXAltPAndAltNDoNotEndAMenuWithoutThem(t *testing.T) {
+func TestCtrlXAltPAltNAndAltTDoNotEndAMenuWithoutThem(t *testing.T) {
 	t.Parallel()
 	m := openMenu(t, testList, "beta row")
 	m.pressKey("C-x")
 	m.pressKey("M-p")
 	m.pressKey("M-n")
+	m.pressKey("M-t")
 	m.typeText("beta")
 	m.waitForScreen(previewPrefix + "id-beta")
 	m.pressKey("Enter")

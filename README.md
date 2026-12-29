@@ -157,6 +157,9 @@ A session can be linked to a ticket of any tracker.
 - Alt-N does the same as Enter on "create a new session...". It works on every
   row of the session list and of the list of a ticket. It ignores the typed
   text.
+- Alt-T does the same as Enter on "create a new session for a ticket...". It
+  works on every row of the session list. It ignores the typed text and the
+  ticket of the row.
 - Alt-P parks a session in any state. Use it to postpone a session. A second
   Alt-P ends the park. Nothing else does. You can enter a parked session, type
   prompts, end it and resume it. After "/clear" or "/branch" the new session

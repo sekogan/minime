@@ -145,7 +145,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 func TestEveryKeyOfThePickerHasAKeyOfFzfAndBack(t *testing.T) {
 	t.Parallel()
 	seen := map[fzf.Key]bool{}
-	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX, picker.KeyAltP, picker.KeyAltN} {
+	for _, key := range []picker.Key{picker.KeyEnter, picker.KeyAltEnter, picker.KeyEsc, picker.KeyCtrlC, picker.KeyTab, picker.KeyCtrlX, picker.KeyAltP, picker.KeyAltN, picker.KeyAltT} {
 		converted, err := fzfKey(key)
 		require.NoError(t, err, "%d", key)
 		require.False(t, seen[converted], "%d", key)
@@ -510,6 +510,25 @@ func TestPickerInAPopupOpensTheDirectoryMenuOnAltNAndGoesBackOnEsc(t *testing.T)
 	f.waitFor(t, "the directory menu without the typed text", func() bool {
 		screen := f.terminal(t)
 		return strings.Contains(screen, "RECENT") && strings.Contains(screen, recentDir) && !strings.Contains(screen, "nothing matches")
+	})
+	f.sendKeys(t, "Escape")
+	f.waitFor(t, "the list with the typed text", func() bool {
+		return strings.Contains(f.terminal(t), "sessions > nothing matches")
+	})
+}
+
+func TestPickerInAPopupOpensTheTicketMenuOnAltTAndGoesBackOnEsc(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	f.openPopup(t)
+	require.Equal(t, 1, strings.Count(f.terminal(t), "Alt-T"), "only the row names the key")
+
+	f.sendKeys(t, "-l", "nothing matches")
+	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/3") })
+	f.sendKeys(t, "M-t")
+	f.waitFor(t, "the ticket menu without the typed text", func() bool {
+		screen := f.terminal(t)
+		return strings.Contains(screen, "ticket? >") && !strings.Contains(screen, "nothing matches")
 	})
 	f.sendKeys(t, "Escape")
 	f.waitFor(t, "the list with the typed text", func() bool {
