@@ -30,10 +30,15 @@ const maxPromptTicketWidth = 40
 // store does not hold.
 const unknownTicketText = "Unknown ticket."
 
-// filterHint tells what to type in a list. The text of each command row
-// starts with "^". The first "^" in the search line anchors the match to the
-// start of the row.
-const filterHint = "type to filter, ^^ for commands"
+// The hints tell what to type in a menu. The text of each command row starts
+// with "^". The first "^" in the search line anchors the match to the start of
+// the row.
+const (
+	filterHint         = "type to filter"
+	commandsHint       = filterHint + ", ^^ for commands"
+	typedTicketHint    = filterHint + " or enter a new ID"
+	typedDirectoryHint = filterHint + " or enter a full path"
+)
 
 // noRowText is the header of a list after Enter on text that matches no row.
 const noRowText = "No row matches."
@@ -665,13 +670,17 @@ func otherMode(menu Menu, query string) Menu {
 	return menu
 }
 
-// menuHint returns filterHint for the lists that show command rows below the
-// sessions. It is empty for every other menu.
+// menuHint tells what the user can type in the menu.
 func menuHint(menu Menu) string {
-	if menu.Kind == TicketList || (menu.Kind == MainList && menu.Mode == SessionsView) {
+	switch {
+	case menu.Kind == TicketMenu:
+		return typedTicketHint
+	case menu.Kind == DirectoryMenu:
+		return typedDirectoryHint
+	case menu.Kind == MainList && menu.Mode == TicketsView:
 		return filterHint
 	}
-	return ""
+	return commandsHint
 }
 
 func (p *Picker) menuTexts(ctx context.Context, menu Menu) (prompt string, header []string, err error) {

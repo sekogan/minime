@@ -516,21 +516,23 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 	}, f.chooser.runs)
 }
 
-func TestOnlyTheListsWithSessionsAndCommandsHaveAHint(t *testing.T) {
+func TestTheHintOfEachMenuTellsWhatToType(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "triage=look at {ticket}")
 	require.NoError(t, f.open(
-		accept("", triageRow), accept("PROJ-9", ""), back, back,
+		accept("", triageRow), accept("PROJ-9", ""), switchMode, back, back,
 		switchMode, accept("", ticketRowID(commandTicket.ID)), quit,
 	))
-	kinds := map[MenuKind]bool{}
-	for i, run := range f.chooser.runs {
-		kinds[run.menu.Kind] = true
-		hasHint := run.menu.Kind == TicketList || run.menu.Mode == SessionsView
-		require.Equal(t, hasHint, f.chooser.hints[i] == "type to filter, ^^ for commands", "%+v", run.menu)
-		require.Equal(t, hasHint, f.chooser.hints[i] != "", "%+v", run.menu)
-	}
-	require.Len(t, kinds, 4)
+	require.Equal(t, []string{
+		"type to filter, ^^ for commands",
+		"type to filter or enter a new ID",
+		"type to filter or enter a full path",
+		"type to filter or enter a full path",
+		"type to filter or enter a new ID",
+		"type to filter, ^^ for commands",
+		"type to filter",
+		"type to filter, ^^ for commands",
+	}, f.chooser.hints)
 }
 
 func TestTabSwitchesTheViewOfTheMainListAndKeepsTheTypedText(t *testing.T) {
