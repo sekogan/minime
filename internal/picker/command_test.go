@@ -318,7 +318,7 @@ func TestEscGoesBackThroughTheDirectoryMenuAndTheTicketMenu(t *testing.T) {
 		require.NoError(t, f.open(at(2, accept("tri", triageRow)), choice, switchMode, back, back, back))
 		menus := menusOf(f.chooser.runs)
 		first := withQuery(sessionsMenu, "tri")
-		first.Position = 2
+		first.Position, first.Row = 2, triageRow
 		require.Equal(t, []Menu{reopenedMenu(ticketMenu("look at {ticket}"), choice), first}, menus[len(menus)-2:])
 	}
 }

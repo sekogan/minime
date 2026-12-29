@@ -111,7 +111,7 @@ func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing
 			require.Contains(t, f.store.tickets, pendingTicket, name)
 			menus := menusOf(f.chooser.runs)
 			reopened := withQuery(menus[len(menus)-2], "text")
-			reopened.Position = 3
+			reopened.Position, reopened.Row = 3, choice.Row
 			require.Equal(t, reopened, menus[len(menus)-1], name)
 		}
 	}
@@ -123,7 +123,9 @@ func TestOtherViewAfterCtrlXOpensAtTheFirstRow(t *testing.T) {
 	require.NoError(t, f.open(at(2, forget("", sessionRowID("chosen"))), switchMode, quit))
 	menus := menusOf(f.chooser.runs)
 	require.Equal(t, 2, menus[1].Position)
+	require.Equal(t, sessionRowID("chosen"), menus[1].Row)
 	require.Zero(t, menus[2].Position)
+	require.Empty(t, menus[2].Row)
 }
 
 func TestCtrlXOnALiveSessionOrAnotherRowChangesNothing(t *testing.T) {
@@ -136,7 +138,9 @@ func TestCtrlXOnALiveSessionOrAnotherRowChangesNothing(t *testing.T) {
 		f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{live})
 		require.NoError(t, f.open(switchMode, accept("", ticketRowID(pendingTicket)), forget("", row), quit), "%q", row)
 		require.Zero(t, f.store.writes, "%q", row)
-		require.Equal(t, ticketList(pendingTicket, TicketsView), f.chooser.runs[3].menu, "%q", row)
+		reopened := ticketList(pendingTicket, TicketsView)
+		reopened.Row = row
+		require.Equal(t, reopened, f.chooser.runs[3].menu, "%q", row)
 	}
 }
 

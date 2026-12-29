@@ -556,9 +556,7 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 	case forgetAction:
 		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
 	case parkAction:
-		next = reopenedMenu(menu, choice)
-		next.Row = choice.Row
-		return next, false, p.togglePark(ctx, choice.Row, now)
+		return reopenedMenu(menu, choice), false, p.togglePark(ctx, choice.Row, now)
 	case quitAction:
 		return Menu{}, true, nil
 	}
@@ -567,7 +565,7 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 
 // reopenedMenu returns the menu as the user left it.
 func reopenedMenu(menu Menu, choice Choice) Menu {
-	menu.Query, menu.Position, menu.Row = choice.Query, choice.Position, ""
+	menu.Query, menu.Position, menu.Row = choice.Query, choice.Position, choice.Row
 	return menu
 }
 

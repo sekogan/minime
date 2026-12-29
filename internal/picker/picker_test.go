@@ -450,7 +450,7 @@ func at(position int, choice Choice) Choice {
 	return choice
 }
 
-func TestEscGoesBackOneMenuWithItsTextAndPosition(t *testing.T) {
+func TestEscGoesBackOneMenuWithItsTextAndCursor(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	for name, inDirectories := range map[string][]Choice{
@@ -468,9 +468,9 @@ func TestEscGoesBackOneMenuWithItsTextAndPosition(t *testing.T) {
 		choices = append(choices, inDirectories...)
 		require.NoError(t, f.open(append(choices, back, back, back)...), name)
 		left := withQuery(ticketList(ticket.ID, TicketsView), "new")
-		left.Position = 2
+		left.Position, left.Row = 2, startTicketSessionRowID(ticket.ID)
 		first := withQuery(ticketsMenu, "1188")
-		first.Position = 3
+		first.Position, first.Row = 3, ticketRowID(ticket.ID)
 		menus := menusOf(f.chooser.runs)
 		require.Equal(t, []Menu{left, first}, menus[len(menus)-2:], name)
 		require.Equal(t, DirectoryMenu, menus[len(menus)-3].Kind, name)
@@ -495,7 +495,9 @@ func TestEscSkipsAMenuThatCannotOpenAnyMore(t *testing.T) {
 		back,
 	))
 	runs := f.chooser.runs
-	require.Equal(t, withQuery(ticketsMenu, "1188"), runs[len(runs)-1].menu)
+	reopened := withQuery(ticketsMenu, "1188")
+	reopened.Row = ticketRowID(ticket.ID)
+	require.Equal(t, reopened, runs[len(runs)-1].menu)
 	require.Contains(t, withoutColors(strings.Join(runs[len(runs)-1].header, "")), model.ErrNotFound.Error())
 }
 
@@ -504,11 +506,13 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), back, quit))
+	reopened := ticketsMenu
+	reopened.Row = ticketRowID(ticket.ID)
 	require.Equal(t, []chooserRun{
 		{prompt: viewPrompt(SessionsView), menu: sessionsMenu},
 		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
 		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, TicketsView)},
-		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
+		{prompt: viewPrompt(TicketsView), menu: reopened},
 	}, f.chooser.runs)
 }
 
@@ -653,7 +657,9 @@ func TestCreateCommandOpensTheDirectoryMenuAndEscGoesBackToItsList(t *testing.T)
 		require.Len(t, f.chooser.runs, len(opening)+2)
 		require.Equal(t, DirectoryMenu, f.chooser.runs[len(opening)].menu.Kind)
 		list := slices.IndexFunc(f.chooser.runs, func(run chooserRun) bool { return run.menu.Kind == DirectoryMenu }) - 1
-		require.Equal(t, f.chooser.runs[list], f.chooser.runs[len(opening)+1])
+		reopened := f.chooser.runs[list]
+		reopened.menu.Row = opening[list].Row
+		require.Equal(t, reopened, f.chooser.runs[len(opening)+1])
 		require.Empty(t, f.launcher.starts)
 		require.Empty(t, f.screen.shown)
 	}
@@ -861,12 +867,12 @@ func TestLiveSessionWithoutAShownWindowEndsThePickerAndStaysUnread(t *testing.T)
 	require.True(t, f.session(t, live.ID).IsUnread())
 }
 
-func TestListAfterAnErrorOpensAtTheSamePositionAndDropsTheErrorAfterTheNextKey(t *testing.T) {
+func TestListAfterAnErrorKeepsTheCursorAndDropsTheErrorAfterTheNextKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
 	require.NoError(t, f.open(at(3, accept("build", sessionRowID("missing"))), switchMode, quit))
 	reopened := withQuery(sessionsMenu, "build")
-	reopened.Position = 3
+	reopened.Position, reopened.Row = 3, sessionRowID("missing")
 	require.Equal(t, []Menu{sessionsMenu, reopened, ticketsMenu}, menusOf(f.chooser.runs))
 	require.NotEmpty(t, f.chooser.runs[1].header)
 	require.Empty(t, f.chooser.runs[2].header)

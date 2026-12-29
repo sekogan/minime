@@ -584,10 +584,10 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 	for _, id := range []model.SessionID{"11111111-new", "22222222-new"} {
 		f.addPendingSession(t, ctx, id, string(id), "do it", time.Now())
 	}
-	waitForCommand := func() {
+	waitForCommand := func(count string) {
 		f.waitFor(t, "the cursor is on the command", func() bool {
 			screen := f.terminal(t)
-			return strings.Contains(screen, "sessions > new") && strings.Contains(screen, "4/5") && strings.Contains(screen, "Choose a directory")
+			return strings.Contains(screen, "sessions > new") && strings.Contains(screen, count) && strings.Contains(screen, "Choose a directory")
 		})
 	}
 	f.openPopup(t)
@@ -595,12 +595,13 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 	f.sendKeys(t, "-l", "new")
 	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "4/5") })
 	f.sendKeys(t, "Down", "Down", "Down")
-	waitForCommand()
+	waitForCommand("4/5")
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the recent directories", func() bool { return strings.Contains(f.terminal(t), "RECENT") })
+	f.addPendingSession(t, ctx, "33333333-new", "33333333-new", "do it", time.Now())
 	f.sendKeys(t, "Escape")
 
-	waitForCommand()
+	waitForCommand("5/6")
 	f.sendKeys(t, "Escape")
 	f.waitForClosedPopup(t)
 	require.Equal(t, f.homePane, f.clientPane(t))
