@@ -41,7 +41,7 @@ func TestParkedSessionsStandBetweenBusyAndPendingOnesTheLastParkedFirst(t *testi
 	}
 }
 
-func TestParkedRowShowsParkedInTheRegularColorInPlaceOfTheState(t *testing.T) {
+func TestParkedRowShowsParkedInItsOwnColorInPlaceOfTheState(t *testing.T) {
 	t.Parallel()
 	for _, state := range allStates {
 		if state == model.StateStopped {
@@ -52,7 +52,7 @@ func TestParkedRowShowsParkedInTheRegularColorInPlaceOfTheState(t *testing.T) {
 		after := findRow(t, printRows(t, newFixture(t, nil, []model.Session{parked(s, time.Minute)}).list, sessionsMenu), sessionRowID(s.ID)).text
 		word := stateStyles[state].color + string(state) + colorReset + padding(string(state), stateWordWidth)
 		require.Contains(t, before, word)
-		require.Equal(t, strings.Replace(before, word, parkedWord+padding(parkedWord, stateWordWidth), 1), after)
+		require.Equal(t, strings.Replace(before, word, parkedColor+parkedWord+colorReset+padding(parkedWord, stateWordWidth), 1), after)
 	}
 }
 

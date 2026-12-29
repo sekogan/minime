@@ -33,11 +33,11 @@ const (
 	noTicketMark   = "-"
 	commandMark    = "+ "
 	commandColor   = "\x1b[32m"
-	askingColor    = "\x1b[30;43m"
-	workingColor   = "\x1b[36m"
-	waitingColor   = "\x1b[34m"
-	readyColor     = "\x1b[32m"
-	pendingColor   = "\x1b[35m"
+	askingColor    = "\x1b[38;5;16;48;5;220m"
+	readyColor     = "\x1b[38;5;34m"
+	busyColor      = "\x1b[38;5;135m"
+	parkedColor    = "\x1b[38;5;33m"
+	pendingColor   = "\x1b[38;5;172m"
 	unreadColor    = "\x1b[33m"
 	quietColor     = "\x1b[2m"
 	blockerColor   = "\x1b[1;31m"
@@ -112,8 +112,8 @@ var priorityStyles = map[model.Priority]priorityStyle{
 
 var stateStyles = map[model.SessionState]stateStyle{
 	model.StateAsking:  {glyph: "🙋", color: askingColor},
-	model.StateWorking: {glyph: "🤖", color: workingColor},
-	model.StateWaiting: {glyph: "⏳", color: waitingColor},
+	model.StateWorking: {glyph: "🤖", color: busyColor},
+	model.StateWaiting: {glyph: "⏳", color: busyColor},
 	model.StateReady:   {glyph: "✅", color: readyColor},
 	model.StatePending: {glyph: "📥", color: pendingColor},
 	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
@@ -500,7 +500,7 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	}
 	style, word, activity := stateStyles[session.State], string(session.State), session.StateSince
 	if session.IsParked() {
-		style, word, activity = stateStyle{glyph: style.glyph}, parkedWord, session.ParkedAt
+		style, word, activity = stateStyle{glyph: style.glyph, color: parkedColor}, parkedWord, session.ParkedAt
 	}
 	return row{
 		id: sessionRowID(session.ID),

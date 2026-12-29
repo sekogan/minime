@@ -82,7 +82,7 @@ func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 }
 
 var ownColors = strings.NewReplacer(
-	commandColor, "", askingColor, "", workingColor, "", waitingColor, "", pendingColor, "",
+	commandColor, "", askingColor, "", busyColor, "", parkedColor, "", pendingColor, "",
 	readyColor, "", unreadColor, "", quietColor, "", promptColor, "", blockerColor, "",
 	criticalColor, "", colorReset, "",
 )
@@ -500,7 +500,7 @@ var allStates = []model.SessionState{
 	model.StateAsking, model.StateWorking, model.StateWaiting, model.StateReady, model.StatePending, model.StateStopped,
 }
 
-func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
+func TestEveryStateHasItsOwnGlyphAndOnlyBusyStatesShareAColor(t *testing.T) {
 	t.Parallel()
 	glyphs := map[string]bool{}
 	for _, kind := range model.TicketKinds {
@@ -515,7 +515,7 @@ func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
 		require.False(t, glyphs[glyph], "%q is shared", glyph)
 		glyphs[glyph] = true
 	}
-	colors := map[string]bool{}
+	colors := map[string]bool{parkedColor: true}
 	for _, state := range allStates {
 		style, ok := stateStyles[state]
 		require.True(t, ok, "%q", state)
@@ -523,6 +523,10 @@ func TestEveryStateHasItsOwnGlyphAndEveryLiveStateItsOwnColor(t *testing.T) {
 		require.False(t, glyphs[style.glyph], "%q shares its glyph", state)
 		glyphs[style.glyph] = true
 		if state == model.StateStopped {
+			continue
+		}
+		if state == model.StateWaiting {
+			require.Equal(t, stateStyles[model.StateWorking].color, style.color)
 			continue
 		}
 		require.NotEmpty(t, style.color, "%q", state)
