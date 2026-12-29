@@ -17,9 +17,9 @@ func parked(s model.Session, ago time.Duration) model.Session {
 	return s
 }
 
-func TestParkedSessionsStandBetweenBusyAndPendingOnesTheLastParkedFirst(t *testing.T) {
+func TestParkedSessionsStandBetweenBusyAndPendingOnesTheLatestActivityFirst(t *testing.T) {
 	t.Parallel()
-	blocker := parked(session("parked-blocker", parkTicket, model.StateStopped, time.Second, false), 4*time.Hour)
+	blocker := parked(session("parked-blocker", parkTicket, model.StateStopped, 85*time.Hour, false), 4*time.Hour)
 	blocker.Priority = model.PriorityBlocker
 	f := newFixture(t, []model.Ticket{{ID: parkTicket}}, []model.Session{
 		session("asking", parkTicket, model.StateAsking, time.Hour, true),
@@ -28,14 +28,14 @@ func TestParkedSessionsStandBetweenBusyAndPendingOnesTheLastParkedFirst(t *testi
 		blocker,
 		parked(session("parked-asking", parkTicket, model.StateAsking, time.Minute, true), 3*time.Hour),
 		parked(pendingSession("parked-pending", parkTicket, 90*time.Hour), 2*time.Hour),
-		parked(session("parked-unread", parkTicket, model.StateReady, 80*time.Hour, true), time.Hour),
+		parked(session("parked-unread", parkTicket, model.StateReady, 95*time.Hour, true), time.Hour),
 		pendingSession("pending", parkTicket, time.Second),
 		session("stopped", parkTicket, model.StateStopped, time.Second, false),
 	})
 	for _, menu := range []Menu{sessionsMenu, ticketListOf(parkTicket)} {
 		require.Equal(t, []RowID{
 			sessionRowID("asking"), sessionRowID("ready"), sessionRowID("working"),
-			sessionRowID("parked-unread"), sessionRowID("parked-pending"), sessionRowID("parked-asking"), sessionRowID("parked-blocker"),
+			sessionRowID("parked-asking"), sessionRowID("parked-blocker"), sessionRowID("parked-pending"), sessionRowID("parked-unread"),
 			sessionRowID("pending"), sessionRowID("stopped"),
 		}, rowIDs(printRows(t, f.list, menu))[:9])
 	}

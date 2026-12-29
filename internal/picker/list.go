@@ -124,8 +124,8 @@ var stateStyles = map[model.SessionState]stateStyle{
 
 // The sort groups of the rows, from the top of the list. The sessions of
 // needsActionGroup and readyGroup wait for the user. The oldest row comes
-// first there, so no session waits forever behind newer ones. In busyGroup
-// and pastGroup the newest row comes first.
+// first there, so no session waits forever behind newer ones. In busyGroup,
+// parkedGroup and pastGroup the newest row comes first.
 const (
 	// needsActionGroup holds the asking sessions and the unread sessions.
 	// An asking session blocks its agent. A look at it does not clear
@@ -139,7 +139,7 @@ const (
 	// busyGroup holds the other live sessions. They are working or waiting.
 	busyGroup
 	// parkedGroup holds the parked sessions in any state. No other group
-	// holds one. The last parked one comes first, whatever its priority.
+	// holds one.
 	parkedGroup
 	// pendingGroup holds the pending sessions in the order of their start.
 	pendingGroup
@@ -502,9 +502,9 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	if !session.IsFree() {
 		ticket = cleanLine(string(session.TicketID))
 	}
-	style, word, activity := stateStyles[session.State], string(session.State), session.StateSince
+	style, word := stateStyles[session.State], string(session.State)
 	if session.IsParked() {
-		style, word, activity = stateStyle{glyph: style.glyph, color: parkedColor}, parkedWord, session.ParkedAt
+		style, word = stateStyle{glyph: style.glyph, color: parkedColor}, parkedWord
 	}
 	return row{
 		id: sessionRowID(session.ID),
@@ -519,7 +519,7 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 		}),
 		group:    sessionGroup(session),
 		priority: priority,
-		activity: activity,
+		activity: session.StateSince,
 	}
 }
 
@@ -585,7 +585,8 @@ func isOldestFirst(group int) bool {
 }
 
 // isSortedByPriority returns false for the past group, because it is a log
-// of past activity. The user orders the parked group by parking.
+// of past activity. In the parked group a change of a session matters more than
+// its priority.
 func isSortedByPriority(group int) bool {
 	return group == needsActionGroup || group == readyGroup || group == busyGroup
 }

@@ -170,7 +170,7 @@ A session can be linked to a ticket of any tracker.
   is not parked. Alt-P works in the sessions view and in the list of a ticket.
   The cursor stays on the session.
 - The parked sessions stand between the working and the pending ones. The one
-  that you parked last comes first. The row shows "parked" in place of the
+  with the latest activity comes first. The row shows "parked" in place of the
   state. The icon still shows the state, and the unread mark stays. A parked
   session that asks something stays there too.
 - A parked pending session still starts by itself in its turn. A running
