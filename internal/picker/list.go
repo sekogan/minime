@@ -500,10 +500,7 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	}
 	style, word, activity := stateStyles[session.State], string(session.State), session.StateSince
 	if session.IsParked() {
-		word, activity = parkedWord, session.ParkedAt
-		if style.isQuiet {
-			style = stateStyle{glyph: style.glyph}
-		}
+		style, word, activity = stateStyle{glyph: style.glyph}, parkedWord, session.ParkedAt
 	}
 	return row{
 		id: sessionRowID(session.ID),
