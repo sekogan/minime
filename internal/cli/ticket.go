@@ -69,7 +69,7 @@ func syncTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, t
 // describe. It keeps the texts as they are typed.
 func parseTicket(args []string, now time.Time) (model.Ticket, error) {
 	if len(args) == 0 {
-		return model.Ticket{}, fmt.Errorf("%w: want a ticket ID and its flags", errWrongArgumentCount)
+		return model.Ticket{}, fmt.Errorf("%w: expected a ticket ID and its flags", errWrongArgumentCount)
 	}
 	flags := newTicketFlags()
 	if isKnownFlag(flags, args[0]) {
@@ -119,10 +119,10 @@ func ticketFromFlags(id model.TicketID, flags *flag.FlagSet, now time.Time) (mod
 		Priority: model.Priority(values[priorityFlag]),
 	}
 	if _, err := model.NormalizeTicketKind(ticket.Kind); err != nil {
-		return model.Ticket{}, fmt.Errorf("--%s: %w: want one of %q", kindFlag, err, model.TicketKinds)
+		return model.Ticket{}, fmt.Errorf("--%s: %w: expected one of %q", kindFlag, err, model.TicketKinds)
 	}
 	if err := ticket.Priority.Validate(); err != nil {
-		return model.Ticket{}, fmt.Errorf("--%s: %w: want one of %q", priorityFlag, err, model.Priorities)
+		return model.Ticket{}, fmt.Errorf("--%s: %w: expected one of %q", priorityFlag, err, model.Priorities)
 	}
 	var err error
 	ticket.CreatedAt, err = parseTrackerTime(values[createdFlag], now)
@@ -141,7 +141,7 @@ func ticketFromFlags(id model.TicketID, flags *flag.FlagSet, now time.Time) (mod
 func parseTrackerTime(text string, now time.Time) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339, text)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w %q: want RFC 3339, such as 2026-01-31T09:18:00.250+01:00", errBadTime, text)
+		return time.Time{}, fmt.Errorf("%w %q: expected RFC 3339, such as 2026-01-31T09:18:00.250+01:00", errBadTime, text)
 	}
 	return parsed, model.ValidateReportedTime(parsed, now)
 }

@@ -140,7 +140,7 @@ func runPickerOpen(ctx context.Context, args []string) (err error) {
 
 func runPickerDirectories(ctx context.Context, args []string) error {
 	if len(args) < 1 || len(args) > 2 {
-		return fmt.Errorf("%w: want a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected a mode and at most one ticket ID, got %q", errWrongArgumentCount, args)
 	}
 	ticketID := model.NoTicket
 	if len(args) == 2 {
@@ -153,7 +153,7 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 
 func runPickerPreview(ctx context.Context, args []string) error {
 	if len(args) != 3 {
-		return fmt.Errorf("%w: want a width, a height and one row ID, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected a width, a height and one row ID, got %q", errWrongArgumentCount, args)
 	}
 	width, err := parseWidth(args[0])
 	if err != nil {

@@ -74,7 +74,7 @@ func newSetupConfig(programPath string, isBackgroundWatcherOn bool, configModTim
 
 func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 	if len(args) != 1 {
-		return fmt.Errorf("%w: want one instance ID, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected one instance ID, got %q", errWrongArgumentCount, args)
 	}
 	instanceID := model.InstanceID(args[0])
 	if instanceID == "" {
@@ -103,7 +103,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 
 func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	if len(args) > 1 {
-		return fmt.Errorf("%w: want at most one instance ID, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected at most one instance ID, got %q", errWrongArgumentCount, args)
 	}
 	excludedID := model.InstanceID("")
 	if len(args) == 1 {

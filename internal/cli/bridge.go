@@ -33,7 +33,7 @@ func readBridgeDir(lookupEnv func(string) (string, bool)) (string, error) {
 
 func runBridgeReport(_ context.Context, args []string) error {
 	if len(args) != 0 {
-		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected no arguments, got %q", errWrongArgumentCount, args)
 	}
 	bridgeDir, err := readBridgeDir(os.LookupEnv)
 	if err != nil {

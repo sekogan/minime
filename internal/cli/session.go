@@ -39,7 +39,7 @@ func readSession(lookupEnv func(string) (string, bool)) (model.SessionID, string
 
 func runSessionLinkTicket(_ context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("%w: want one ticket ID, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected one ticket ID, got %q", errWrongArgumentCount, args)
 	}
 	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
@@ -108,7 +108,7 @@ func parseTargetTicket(args []string) (model.TicketID, error) {
 
 func runSessionUnlinkTicket(_ context.Context, args []string) error {
 	if len(args) != 0 {
-		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected no arguments, got %q", errWrongArgumentCount, args)
 	}
 	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
@@ -129,7 +129,7 @@ func unlinkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string,
 
 func runSessionPriority(_ context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("%w: want one priority, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected one priority, got %q", errWrongArgumentCount, args)
 	}
 	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
@@ -145,7 +145,7 @@ func setSessionPriority(stdout io.Writer, sessionID model.SessionID, bridgeDir, 
 		return fmt.Errorf("%w: priority", model.ErrMissingInput)
 	}
 	if err := priority.Validate(); err != nil {
-		return fmt.Errorf("%w: want one of %q", err, model.Priorities)
+		return fmt.Errorf("%w: expected one of %q", err, model.Priorities)
 	}
 	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
 	err := reporter.SetPriority(sessionID, priority, now)

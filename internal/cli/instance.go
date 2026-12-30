@@ -44,7 +44,7 @@ func runInstanceRun(_ context.Context, args []string) error {
 		return fmt.Errorf("%w: %w", errBadFlag, err)
 	}
 	if flags.NArg() < 2 {
-		return fmt.Errorf("%w: want a message and a command, got %q", errWrongArgumentCount, args)
+		return fmt.Errorf("%w: expected a message and a command, got %q", errWrongArgumentCount, args)
 	}
 	message, command := flags.Arg(0), flags.Args()[1:]
 	_, err = fmt.Printf("\n%s\n%s\n", message, shellCommand(variables, command))

@@ -114,7 +114,7 @@ func parseSessionAddition(args []string, stdin io.Reader) (sessionAddition, erro
 		return sessionAddition{}, fmt.Errorf("%w: %s", model.ErrMissingInput, strings.Join(missing, ", "))
 	}
 	if len(prompts) > 1 {
-		return sessionAddition{}, fmt.Errorf("%w: want only one of --%s and --%s, and only once", errBadFlag, promptFlag, promptFileFlag)
+		return sessionAddition{}, fmt.Errorf("%w: more than one prompt, expected one --%s or --%s", errBadFlag, promptFlag, promptFileFlag)
 	}
 	key, isKeyGiven := values[keyFlag]
 	switch {

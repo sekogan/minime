@@ -121,7 +121,7 @@ func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {
 	if entry.ShowIn != nil {
 		place = commandPlace(*entry.ShowIn)
 		if place != sessionsPlace && place != ticketPlace {
-			return SessionCommand{}, fmt.Errorf("%w: unknown show-in %q of %q, want %q or %q", errBadSessionCommand, place, entry.Title, ticketPlace, sessionsPlace)
+			return SessionCommand{}, fmt.Errorf("%w: unknown show-in %q of %q, expected %q or %q", errBadSessionCommand, place, entry.Title, ticketPlace, sessionsPlace)
 		}
 	}
 	return SessionCommand{title: entry.Title, prompt: entry.Prompt, dir: entry.Dir, place: place}, nil

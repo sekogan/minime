@@ -103,7 +103,7 @@ func sessionCommandRowID(ticketID model.TicketID, title string) RowID {
 func parseSessionCommandValue(value string) (model.TicketID, string, error) {
 	escaped, title, found := strings.Cut(value, partSeparator)
 	if !found {
-		return model.NoTicket, "", fmt.Errorf("%w %q: want a ticket ID or nothing, %q and a command title", errBadRow, value, partSeparator)
+		return model.NoTicket, "", fmt.Errorf("%w %q: expected an optional ticket ID, %q and a command title", errBadRow, value, partSeparator)
 	}
 	ticket, err := url.QueryUnescape(escaped)
 	if err != nil {

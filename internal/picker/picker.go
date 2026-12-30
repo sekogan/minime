@@ -802,7 +802,7 @@ func (p *Picker) acceptTicket(ctx context.Context, menu Menu, query string, row 
 			return Menu{}, err
 		}
 		if kind != ticketRow {
-			return Menu{}, fmt.Errorf("%w %q: want a ticket", errBadRow, row)
+			return Menu{}, fmt.Errorf("%w %q: expected a ticket row", errBadRow, row)
 		}
 		next.TicketID = model.TicketID(value)
 		next.FirstMessage = fillTicket(menu.FirstMessage, next.TicketID)
