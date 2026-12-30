@@ -134,8 +134,8 @@ var commandTable = []command{
 	{
 		topic:      "instance",
 		word:       "run",
-		arguments:  "MESSAGE COMMAND [ARGUMENTS]",
-		summary:    "Print a blank line and the message. Then run the command in place of mm.",
+		arguments:  "[--env NAME=VALUE]... MESSAGE COMMAND [ARGUMENTS]",
+		summary:    "Run the start command of a session.",
 		isPlumbing: true,
 		run:        runInstanceRun,
 	},
