@@ -193,6 +193,14 @@ func (r *Reporter) AddSession(creatorID model.SessionID, request model.SessionRe
 	})
 }
 
+// GoToSession appends the "goto-session" line of the session.
+func (r *Reporter) GoToSession(sessionID model.SessionID, ticketID model.TicketID, now time.Time) error {
+	return r.appendEvent(model.GoToSessionRequestedEvent{
+		EventHeader: model.EventHeader{Time: now, SessionID: sessionID},
+		TicketID:    ticketID,
+	})
+}
+
 // UnlinkTicket appends the "unlink-ticket" line of the session.
 func (r *Reporter) UnlinkTicket(sessionID model.SessionID, now time.Time) error {
 	return r.appendEvent(model.TicketUnlinkedEvent{

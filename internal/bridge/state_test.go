@@ -237,6 +237,7 @@ func TestLineOfACommandHasNoStateAndKeepsTheDialog(t *testing.T) {
 	for name, run := range map[string]func(*Reporter) error{
 		"priority": func(r *Reporter) error { return r.SetPriority(testSession, model.PriorityMinor, at(2)) },
 		"link":     func(r *Reporter) error { return r.LinkTicket(testSession, ticket.ID, at(2)) },
+		"go to":    func(r *Reporter) error { return r.GoToSession(testSession, ticket.ID, at(2)) },
 		"unlink":   func(r *Reporter) error { return r.UnlinkTicket(testSession, at(2)) },
 		"sync":     func(r *Reporter) error { return r.SyncTicket(testSession, ticket, at(2)) },
 	} {

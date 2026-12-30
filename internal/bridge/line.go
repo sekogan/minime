@@ -47,6 +47,11 @@
 //     joiners. The line has "ticket" if the new session is for a ticket. The
 //     host skips the line if it does not hold the ticket or does not allow
 //     the directory. It also does so while too many sessions wait.
+//   - "goto-session" asks to show another session in place of the session. It
+//     has "ticket", the ticket ID. This field is required. It asks for the most
+//     recently used session of the ticket. The host ignores the line if it is
+//     more than 5 seconds old. It also does so if no terminal shows the window
+//     of the instance.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -82,6 +87,7 @@ const (
 	eventLinkTicket   = "link-ticket"
 	eventSyncTicket   = "sync-ticket"
 	eventAddSession   = "add-session"
+	eventGoToSession  = "goto-session"
 	eventUnlinkTicket = "unlink-ticket"
 	eventPriority     = "priority"
 	eventEnd          = "end"
@@ -194,6 +200,13 @@ func lineFromEvent(event model.SessionEvent) (line, error) {
 			encoded.Directory = typed.Request.WorkDir
 			encoded.Prompt = typed.Request.InitialPrompt
 			encoded.Ticket = typed.Request.TicketID
+		})
+	case model.GoToSessionRequestedEvent:
+		if typed.TicketID == model.NoTicket {
+			return line{}, fmt.Errorf("%w: ticket ID", model.ErrMissingInput)
+		}
+		return newLine(typed.EventHeader, eventGoToSession, func(encoded *line) {
+			encoded.Ticket = typed.TicketID
 		})
 	case model.TicketUnlinkedEvent:
 		return newLine(typed.EventHeader, eventUnlinkTicket, func(*line) {})
@@ -334,6 +347,12 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
 		}
 		return model.SessionRequestedEvent{EventHeader: header, Request: request}, nil
+	case eventGoToSession:
+		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
+		}
+		return model.GoToSessionRequestedEvent{EventHeader: header, TicketID: ticketID}, nil
 	case eventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:

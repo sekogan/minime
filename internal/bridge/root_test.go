@@ -53,6 +53,7 @@ func oneEventOfEachType() []model.SessionEvent {
 		model.TicketSyncedEvent{EventHeader: header(6), Ticket: model.Ticket{ID: "PROJ-1234", Title: "Fix timeout", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(1), UpdatedAt: at(5)}},
 		model.SessionRequestedEvent{EventHeader: header(6), Request: model.SessionRequest{Key: "PROJ-1234 fix", WorkDir: "/work/a", InitialPrompt: "fix it\n\n\t# now", TicketID: "PROJ-1234"}},
 		model.SessionRequestedEvent{EventHeader: header(6), Request: model.SessionRequest{Key: "logs", WorkDir: "/work/a", InitialPrompt: "read the logs"}},
+		model.GoToSessionRequestedEvent{EventHeader: header(6), TicketID: "group/project#5"},
 		model.TicketUnlinkedEvent{EventHeader: header(7)},
 		model.SessionEndedEvent{EventHeader: header(8)},
 		model.SessionEndedEvent{EventHeader: header(9), SessionName: "build logs", HasNoTranscript: true},
@@ -125,6 +126,7 @@ func TestEventWithoutRequiredFieldGivesNoLine(t *testing.T) {
 		"no state":                 model.StateChangedEvent{EventHeader: header(1)},
 		"turn end without a state": model.TurnEndedEvent{EventHeader: header(1)},
 		"no ticket":                model.TicketLinkedEvent{EventHeader: header(1)},
+		"go to no ticket":          model.GoToSessionRequestedEvent{EventHeader: header(1)},
 		"no kind":                  model.TicketSyncedEvent{EventHeader: header(1), Ticket: model.Ticket{ID: "PROJ-1", Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}},
 	} {
 		_, err := encodeLine(event)
@@ -158,6 +160,10 @@ func TestLineThatIsNotAValidEventIsAnError(t *testing.T) {
 		"end, state":            `{"time":"2026-12-10T10:31:07Z","session":"s","event":"end","state":"ready","in-turn":false}`,
 		"priority, state":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"priority","priority":"minor","state":"ready","in-turn":false}`,
 		"link-ticket, state":    `{"time":"2026-12-10T10:31:07Z","session":"s","event":"link-ticket","ticket":"PROJ-1","state":"ready","in-turn":false}`,
+		"goto, state":           `{"time":"2026-12-10T10:31:07Z","session":"s","event":"goto-session","ticket":"PROJ-1","state":"ready","in-turn":false}`,
+		"goto, no ID":           `{"time":"2026-12-10T10:31:07Z","session":"s","event":"goto-session"}`,
+		"goto, blank ID":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"goto-session","ticket":" "}`,
+		"goto, invisible":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"goto-session","ticket":"PROJ\u200b-1"}`,
 		"unlink-ticket, state":  `{"time":"2026-12-10T10:31:07Z","session":"s","event":"unlink-ticket","state":"ready","in-turn":false}`,
 		"tail, odd role":        `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"tool","text":"x"}]}`,
 		"tail, odd field":       `{"time":"2026-12-10T10:31:07Z","session":"s","event":"turn-end","state":"ready","in-turn":false,"transcript-tail":[{"role":"user","color":"red"}]}`,

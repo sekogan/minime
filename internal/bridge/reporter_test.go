@@ -405,6 +405,18 @@ func TestLinkTicketWritesOnlyTheTicketID(t *testing.T) {
 	}
 }
 
+func TestGoToSessionWritesOnlyTheTicketID(t *testing.T) {
+	t.Parallel()
+	for _, ticketID := range []model.TicketID{"PROJ-1234", "group/project#5", `#(id) "x"`} {
+		log := newReportedLog(t)
+		require.NoError(t, log.reporter.GoToSession(testSession, ticketID, at(1)))
+		line, event := log.onlyLine(t, eventGoToSession)
+		delete(line, "time")
+		require.Equal(t, map[string]any{"session": string(testSession), "event": "goto-session", "ticket": string(ticketID)}, line)
+		require.Equal(t, model.GoToSessionRequestedEvent{EventHeader: header(1), TicketID: ticketID}, event)
+	}
+}
+
 func TestSyncTicketKeepsEachPriority(t *testing.T) {
 	t.Parallel()
 	for _, priority := range append([]model.Priority{model.NoPriority}, model.Priorities...) {
@@ -490,10 +502,11 @@ func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
 	}
 }
 
-func TestLinkTicketNeedsATicket(t *testing.T) {
+func TestLinkTicketAndGoToSessionNeedATicket(t *testing.T) {
 	t.Parallel()
 	log := newReportedLog(t)
 	require.ErrorIs(t, log.reporter.LinkTicket(testSession, model.NoTicket, at(1)), model.ErrMissingInput)
+	require.ErrorIs(t, log.reporter.GoToSession(testSession, model.NoTicket, at(1)), model.ErrMissingInput)
 	require.Empty(t, log.rawLines(t))
 }
 
