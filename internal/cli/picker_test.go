@@ -635,7 +635,7 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 
 	f.sendKeys(t, "-l", "new")
 	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "4/5") })
-	f.sendKeys(t, "Down", "Down", "Down")
+	f.sendKeys(t, "Down", "Down")
 	waitForCommand("4/5")
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the recent directories", func() bool { return strings.Contains(f.terminal(t), "RECENT") })

@@ -332,7 +332,7 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 	}
 }
 
-func TestCreateCommandIsLast(t *testing.T) {
+func TestCreateCommandStandsAfterTheSessions(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
 	require.Equal(t, startFreeSessionRowID(), rows[len(rows)-1].id)

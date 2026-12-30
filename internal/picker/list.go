@@ -435,21 +435,23 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, now time
 
 // createCommandRows returns the rows that create a session of the ticket. For
 // NoTicket they create a free session. It leaves out the commands that the
-// list does not show.
+// list does not show. The built-in commands stand after the configured ones.
 func createCommandRows(commands []SessionCommand, ticketID model.TicketID) []row {
 	rows := make([]row, 0, len(commands)+1)
+	var ticketCommandRows []row
 	for _, command := range commands {
 		if !command.isShownFor(ticketID) {
 			continue
 		}
 		id := sessionCommandRowID(ticketID, command.title)
 		if command.title == ticketCommandTitle {
-			rows = append(rows, commandRowWithKey(id, command.rowText(), createTicketSessionKey))
+			ticketCommandRows = append(ticketCommandRows, commandRowWithKey(id, command.rowText(), createTicketSessionKey))
 			continue
 		}
 		rows = append(rows, commandRow(id, command.rowText()))
 	}
-	return append(rows, commandRowWithKey(createSessionRowID(ticketID), "create a new session...", createSessionKey))
+	rows = append(rows, commandRowWithKey(createSessionRowID(ticketID), "create a new session...", createSessionKey))
+	return append(rows, ticketCommandRows...)
 }
 
 func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.Session, names sessionNames, now time.Time) []row {
