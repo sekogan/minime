@@ -40,7 +40,7 @@ type SessionChanges struct {
 // model cannot apply is an error that wraps ErrInvalidEvent. So is an event
 // whose ticket has a time that ValidateReportedTime rejects. So is a
 // TicketLinkedEvent that would link a session to an unknown ticket. So is a
-// SessionRequestedEvent.
+// SessionRequestedEvent. So is a GoToSessionRequestedEvent.
 //
 // A start can name a session that an instance with sessions does not hold.
 // Its source must then be "clear", "resume" or "fork". Any other source is an

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -89,18 +88,25 @@ func CheckSessionRequest(event SessionRequestedEvent, sessions []Session, now ti
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}
-	if event.State != "" {
+	return checkRequester(event, sessions, now)
+}
+
+// checkRequester checks what every request of a session needs, as
+// CheckSessionRequest describes it.
+func checkRequester(event SessionEvent, sessions []Session, now time.Time) error {
+	header := event.header()
+	if header.State != "" {
 		return fmt.Errorf("%w: a state in %T", ErrInvalidEvent, event)
 	}
-	err = ValidateReportedTime(event.Time, now)
+	err := ValidateReportedTime(header.Time, now)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}
-	if event.Time.UnixMilli() <= 0 {
-		return fmt.Errorf("%w: %w: the time %s is before 1970", ErrInvalidEvent, ErrInvalidRequest, event.Time.Format(time.RFC3339Nano))
+	if header.Time.UnixMilli() <= 0 {
+		return fmt.Errorf("%w: %w: the time %s is before 1970", ErrInvalidEvent, ErrInvalidRequest, header.Time.Format(time.RFC3339Nano))
 	}
-	if !slices.ContainsFunc(sessions, func(session Session) bool { return session.ID == event.SessionID }) {
-		return fmt.Errorf("%w: the creator %q is no session of the instance", ErrInvalidEvent, event.SessionID)
+	if _, found := findSession(sessions, header.SessionID); !found {
+		return fmt.Errorf("%w: the session %q of the request is no session of the instance", ErrInvalidEvent, header.SessionID)
 	}
 	return nil
 }

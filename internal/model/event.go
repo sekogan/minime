@@ -119,6 +119,14 @@ type SessionRequestedEvent struct {
 	Request SessionRequest
 }
 
+// GoToSessionRequestedEvent asks to show the most recently used session of the
+// ticket in the terminals that show the session of the header. ApplyEvent does
+// not accept this event. CheckGoToSessionRequest checks it.
+type GoToSessionRequestedEvent struct {
+	EventHeader
+	TicketID TicketID
+}
+
 // TicketUnlinkedEvent says that the session got unlinked from its ticket.
 type TicketUnlinkedEvent struct {
 	EventHeader

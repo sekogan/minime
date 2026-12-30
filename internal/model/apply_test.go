@@ -635,6 +635,7 @@ func TestApplyRejectsAnInvalidEvent(t *testing.T) {
 		"no session":       {instanceID: instanceA, event: StateChangedEvent{EventHeader: headerWithState(StateAsking, "", 1)}, want: ErrMissingInput},
 		"link without ID":  {instanceID: instanceA, event: TicketLinkedEvent{EventHeader: header(sessionA, 1)}, want: ErrMissingInput},
 		"sync, no kind":    {instanceID: instanceA, event: TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketB, Title: "t", Type: "Bug", CreatedAt: at(1), UpdatedAt: at(1)}}, want: ErrMissingInput},
+		"go-to request":    {instanceID: instanceA, event: GoToSessionRequestedEvent{EventHeader: header(sessionA, 1), TicketID: ticketA}, want: ErrInvalidEvent},
 		"request":          {instanceID: instanceA, event: SessionRequestedEvent{EventHeader: header(sessionA, 1), Request: validRequest()}, want: ErrInvalidEvent},
 		"pointer to event": {instanceID: instanceA, event: &StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 1)}, want: ErrInvalidEvent},
 	}
