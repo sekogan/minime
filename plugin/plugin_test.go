@@ -147,6 +147,7 @@ func TestEachSkillRunsItsCommand(t *testing.T) {
 		"unlink-ticket": " session unlink-ticket\n",
 		"set-priority":  " session priority $ARGUMENTS\n",
 		"sync-ticket":   "\n/usr/local/bin/mm ticket sync 'PROJ-1234' --title ",
+		"goto-session":  "\n/usr/local/bin/mm session goto --ticket 'PROJ-1234'\n",
 		"add-session":   "\n/usr/local/bin/mm session add --key 'PROJ-1234 fix app' --directory '/home/user/src/app' --ticket 'PROJ-1234' --prompt-file - <<'MM_PROMPT_END'\n",
 	}
 	for name, command := range skills {
@@ -183,4 +184,17 @@ func TestSkillWithATicketMayRunTheSyncSkillAndItsOwnCommand(t *testing.T) {
 		}, strings.Split(allowed, ", "), name)
 		require.Contains(t, body, "/mm:sync-ticket", name)
 	}
+}
+
+func TestGoToSkillRunsOnlyItsCommandAndOnlyWhenTheUserAsks(t *testing.T) {
+	t.Parallel()
+	content, err := fs.ReadFile(Files(), "skills/goto-session/SKILL.md")
+	require.NoError(t, err)
+	text := string(content)
+	require.Contains(t, text, "\nargument-hint: TICKET\n")
+	require.Contains(t, text, "\nallowed-tools: Bash(/usr/local/bin/mm session goto *)\n")
+	require.Contains(t, text, "Use only when the user asks")
+	require.NotContains(t, text, "disable-model-invocation", "the agent can start the skill")
+	require.NotContains(t, text, "sync-ticket")
+	require.Equal(t, 1, strings.Count(text, "\n/usr/local/bin/mm "))
 }
