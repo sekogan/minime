@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -49,6 +50,50 @@ func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID 
 	}
 	_, err = fmt.Fprintf(stdout, "Requested a link to ticket %q.\n", ticketID)
 	return err
+}
+
+func runSessionGoTo(_ context.Context, args []string) error {
+	sessionID, err := readSessionID(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	return goToSession(os.Stdout, sessionID, launch.ContainerBridgeDir, args, time.Now())
+}
+
+// goToSession takes the arguments of "mm session goto".
+func goToSession(stdout io.Writer, sessionID model.SessionID, bridgeDir string, args []string, now time.Time) error {
+	ticketID, err := parseTargetTicket(args)
+	if err != nil {
+		return err
+	}
+	reporter := bridge.NewReporter(filepath.Join(bridgeDir, bridge.LogFileName))
+	err = reporter.GoToSession(sessionID, ticketID, now)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "Requested to go to the most recently used session of ticket %q.\n", ticketID)
+	return err
+}
+
+func parseTargetTicket(args []string) (model.TicketID, error) {
+	flags := flag.NewFlagSet("", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	typedID := flags.String(ticketFlag, "", "")
+	err := flags.Parse(args)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errBadFlag, err)
+	}
+	if flags.NArg() > 0 {
+		return "", fmt.Errorf("%w %q", errUnexpectedArguments, flags.Args())
+	}
+	if isBlank(*typedID) {
+		return "", fmt.Errorf("%w: --%s", model.ErrMissingInput, ticketFlag)
+	}
+	ticketID, err := model.ParseTicketID(*typedID)
+	if err != nil {
+		return "", fmt.Errorf("--%s: %w", ticketFlag, err)
+	}
+	return ticketID, nil
 }
 
 func runSessionUnlinkTicket(_ context.Context, args []string) error {

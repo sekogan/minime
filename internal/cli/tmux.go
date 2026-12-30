@@ -94,7 +94,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server).MarkSeen(ctx, instanceID, time.Now())
+	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, server)).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
@@ -123,7 +123,8 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	refreshErr := deadlineRefresher{tracker: newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server)}.Refresh(ctx, time.Now())
+	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, server))
+	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, time.Now())
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
@@ -151,9 +152,9 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 
 // newTracker needs the allowed directories and the most pending sessions for
 // every refresh. A refresh reads each request of an agent only once.
-func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes) *track.Tracker {
+func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes, navigator track.Navigator) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), droppingNavigator{}, discardingSink{})
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), navigator, discardingSink{})
 }
 
 func newSessionRequests(allowedDirs []string, maxPending int) track.SessionRequests {
@@ -171,21 +172,6 @@ type allowedDirectories []string
 
 func (d allowedDirectories) ResolveAllowed(path string) (string, error) {
 	return dirs.ResolveAllowed(path, d)
-}
-
-// droppingNavigator drops each request of a session to go to a ticket.
-type droppingNavigator struct{}
-
-func (droppingNavigator) Resume(context.Context, model.SessionID, time.Time) (model.InstanceID, error) {
-	return "", nil
-}
-
-func (droppingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
-	return nil
-}
-
-func (droppingNavigator) ShowMessage(context.Context, model.InstanceID, string) error {
-	return nil
 }
 
 type discardingSink struct{}

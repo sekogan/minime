@@ -81,13 +81,10 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		return pickerSettings{}, err
 	}
 	return pickerSettings{
-		dataDir:           dataDir,
-		homeDir:           homeDir,
-		pluginVersionsDir: filepath.Join(dataDir, pluginDirName),
-		launch: launch.Config{
-			InstanceCommand: []string{instanceProgram, instanceArgument},
-			BinaryPath:      programPath,
-		},
+		dataDir:               dataDir,
+		homeDir:               homeDir,
+		pluginVersionsDir:     pluginVersionsDir(dataDir),
+		launch:                newLaunchConfig(programPath),
 		tmuxServer:            settings.tmuxServer,
 		isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
 		configModTime:         settings.modTime,
@@ -97,6 +94,19 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		startLimits:           settings.startLimits,
 		maxPending:            settings.maxPending,
 	}, nil
+}
+
+func pluginVersionsDir(dataDir string) string {
+	return filepath.Join(dataDir, pluginDirName)
+}
+
+// newLaunchConfig returns a config without a plugin directory. programPath is
+// the path of the running "mm".
+func newLaunchConfig(programPath string) launch.Config {
+	return launch.Config{
+		InstanceCommand: []string{instanceProgram, instanceArgument},
+		BinaryPath:      programPath,
+	}
 }
 
 func runPickerOpen(ctx context.Context, args []string) (err error) {
@@ -249,7 +259,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server)},
+		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, newRefusingNavigator(server))},
 		Launcher: setupLauncher{
 			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,

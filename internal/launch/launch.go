@@ -217,7 +217,7 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{})
 	})
 	if err != nil {
-		return "", fmt.Errorf("resume session %q: %w", sessionID, err)
+		return "", fmt.Errorf("resume: %w", err)
 	}
 	return instanceID, nil
 }

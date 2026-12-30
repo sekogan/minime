@@ -64,6 +64,13 @@ var commandTable = []command{
 	},
 	{
 		topic:     "session",
+		word:      "goto",
+		arguments: "--ticket TICKET",
+		summary:   "Request to go to another session. The flag --ticket is required. It asks for the most recently used session of the ticket. A stopped session resumes. Works inside the container of an instance.",
+		run:       runSessionGoTo,
+	},
+	{
+		topic:     "session",
 		word:      "priority",
 		arguments: "PRIORITY",
 		summary:   "Set the priority of the current session. Works inside the container of an instance.",

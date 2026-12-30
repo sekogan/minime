@@ -104,6 +104,49 @@ func TestLinkTicketNeedsOneTicketID(t *testing.T) {
 	}
 }
 
+func TestGoToSessionRecordsTheIDAndSaysOnlyWhatItRequested(t *testing.T) {
+	t.Parallel()
+	for typed, id := range map[string]string{linkKey: linkKey, "#(id) 'x'": "#(id) 'x'", " a b\n": "a b"} {
+		f := newLinkFixture(t)
+		var output bytes.Buffer
+		require.NoError(t, goToSession(&output, linkSessionID, f.bridgeDir, []string{"--ticket", typed}, time.Now()))
+		require.Equal(t, fmt.Sprintf("Requested to go to the most recently used session of ticket %q.\n", id), output.String())
+
+		events := f.events(t)
+		require.Len(t, events, 2)
+		requested, ok := events[1].(model.GoToSessionRequestedEvent)
+		require.True(t, ok, "%T", events[1])
+		require.Equal(t, linkSessionID, requested.SessionID)
+		require.Equal(t, model.TicketID(id), requested.TicketID)
+	}
+}
+
+func TestGoToSessionWithBadArgumentsRecordsNothing(t *testing.T) {
+	t.Parallel()
+	f := newLinkFixture(t)
+	for _, test := range []struct {
+		args []string
+		want error
+	}{
+		{nil, model.ErrMissingInput},
+		{[]string{"--ticket", ""}, model.ErrMissingInput},
+		{[]string{"--ticket", " \t"}, model.ErrMissingInput},
+		{[]string{"--ticket", "PROJ-1\x1b[31m"}, model.ErrInvalidTicketID},
+		{[]string{"--ticket"}, errBadFlag},
+		{[]string{"--help"}, errBadFlag},
+		{[]string{"--ticket", "PROJ-1", "--help"}, errBadFlag},
+		{[]string{"--ticket", "PROJ-1", "--status", "open"}, errBadFlag},
+		{[]string{"PROJ-1"}, errUnexpectedArguments},
+		{[]string{"--ticket", "PROJ-1", "PROJ-2"}, errUnexpectedArguments},
+	} {
+		var output bytes.Buffer
+		err := goToSession(&output, linkSessionID, f.bridgeDir, test.args, time.Now())
+		require.ErrorIs(t, err, test.want, "%q", test.args)
+		require.Empty(t, output.String(), "%q", test.args)
+	}
+	require.Len(t, f.events(t), 1)
+}
+
 func TestUnlinkTicketAppendsTheUnlinkTicketLineOfTheSession(t *testing.T) {
 	t.Parallel()
 	f := newLinkFixture(t)

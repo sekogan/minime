@@ -21,18 +21,20 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	if err != nil {
 		return nil, err
 	}
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server})}
-	starter := watch.NewStarter(modelStore, checkedLauncher{
+	checked := checkedLauncher{
 		deadlineLauncher: deadlineLauncher{launcher: launcher, limits: &settings.startLimits},
 		program:          settings.launch.InstanceCommand[0],
-	})
+	}
+	goTo := navigator{Server: server, newLauncher: func() (checkedLauncher, error) { return checked, nil }}
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server}, goTo)}
+	starter := watch.NewStarter(modelStore, checked)
 	return func(ctx context.Context) error {
 		return watch.Run(ctx, refresher, starter, time.Now)
 	}, nil
 }
 
-// checkedLauncher starts no session if the program of an instance is
-// missing. The session then stays pending.
+// checkedLauncher starts and resumes no session if the program of an instance
+// is missing. The session then stays pending or stopped.
 type checkedLauncher struct {
 	deadlineLauncher
 	program string
@@ -44,6 +46,14 @@ func (l checkedLauncher) StartPending(ctx context.Context, sessionID model.Sessi
 		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
 	}
 	return l.deadlineLauncher.StartPending(ctx, sessionID, now)
+}
+
+func (l checkedLauncher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	_, err := exec.LookPath(l.program)
+	if err != nil {
+		return "", fmt.Errorf("resume: %w", err)
+	}
+	return l.deadlineLauncher.Resume(ctx, sessionID, now)
 }
 
 // runningPanes are the panes of a tmux server that is known to run.
