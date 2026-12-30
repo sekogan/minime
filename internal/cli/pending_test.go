@@ -89,7 +89,7 @@ func newPendingFixture(t *testing.T, count int) pendingFixture {
 		bridges:    bridge.NewRoot(bridgesDir),
 		windows:    &fakeWindows{live: map[model.InstanceID]model.TicketID{}, dead: map[model.InstanceID]bool{}},
 	}
-	f.tracker = track.New(modelStore, f.bridges, f.windows, newSessionRequests(nil, defaultMaxPending), discardingSink{})
+	f.tracker = track.New(modelStore, f.bridges, f.windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, discardingSink{})
 	ticket := model.Ticket{ID: pendingTicketID, Title: "Fix timeout"}
 	require.NoError(t, modelStore.AddTicket(ctx, ticket))
 	for i := range count {

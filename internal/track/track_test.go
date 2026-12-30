@@ -99,12 +99,13 @@ func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {
 }
 
 type fakePanes struct {
-	ticketOf map[model.InstanceID]model.TicketID
-	visible  map[model.InstanceID]bool
-	dead     map[model.InstanceID]bool
-	calls    []string
-	moveErr  error
-	scanErr  error
+	ticketOf   map[model.InstanceID]model.TicketID
+	visible    map[model.InstanceID]bool
+	dead       map[model.InstanceID]bool
+	calls      []string
+	moveErr    error
+	scanErr    error
+	visibleErr error
 }
 
 func newFakePanes(live ...model.InstanceID) *fakePanes {
@@ -130,7 +131,7 @@ func (p *fakePanes) HasDeadPane(_ context.Context, instanceID model.InstanceID) 
 
 func (p *fakePanes) IsVisible(_ context.Context, instanceID model.InstanceID) (bool, error) {
 	p.calls = append(p.calls, "is-visible "+string(instanceID))
-	return p.visible[instanceID], nil
+	return p.visible[instanceID], p.visibleErr
 }
 
 func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID, ticketID model.TicketID) error {
@@ -154,14 +155,16 @@ type fixture struct {
 	store     *fakeStore
 	logs      *fakeLogs
 	panes     *fakePanes
+	navigator *fakeNavigator
 	errorSink *fakeErrorSink
 	tracker   *Tracker
 }
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
-	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), errorSink: &fakeErrorSink{}}
-	f.tracker = New(f.store, f.logs, f.panes, fakeRequests(), f.errorSink)
+	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}, errorSink: &fakeErrorSink{}}
+	f.navigator.store = f.store
+	f.tracker = New(f.store, f.logs, f.panes, fakeRequests(), f.navigator, f.errorSink)
 	return f
 }
 

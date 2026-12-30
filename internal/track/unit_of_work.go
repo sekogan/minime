@@ -36,6 +36,8 @@ type unitOfWork struct {
 	pendingTotal            int
 	pendingByCreator        map[model.SessionID]int
 	areStoredPendingCounted bool
+	// goToRequests holds the last valid request of each instance.
+	goToRequests map[model.InstanceID]model.GoToSessionRequestedEvent
 }
 
 func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
@@ -55,6 +57,7 @@ func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
 		}),
 		transcriptTails:  map[model.SessionID][]model.TranscriptMessage{},
 		pendingByCreator: map[model.SessionID]int{},
+		goToRequests:     map[model.InstanceID]model.GoToSessionRequestedEvent{},
 	}
 	instances, err := store.Instances(ctx)
 	if err != nil {

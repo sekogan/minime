@@ -89,7 +89,7 @@ func TestLineAfterTheFirstReadOfTheLogIsNoFailedStart(t *testing.T) {
 	f := newFixture(t)
 	f.startPending(t, firstSession, firstInstance)
 	f.panes.dead[firstInstance] = true
-	f.tracker = New(f.store, growingLogs{fakeLogs: f.logs, late: startedState(1, firstSession)}, f.panes, fakeRequests(), f.errorSink)
+	f.tracker = New(f.store, growingLogs{fakeLogs: f.logs, late: startedState(1, firstSession)}, f.panes, fakeRequests(), f.navigator, f.errorSink)
 	f.refresh(t, 2)
 	require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
 	require.Zero(t, f.store.failures)

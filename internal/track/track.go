@@ -101,11 +101,12 @@ type Tracker struct {
 	logs      Logs
 	panes     Panes
 	requests  SessionRequests
+	navigator Navigator
 	errorSink ErrorSink
 }
 
-func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSink ErrorSink) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, errorSink: errorSink}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorSink ErrorSink) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorSink: errorSink}
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
@@ -114,6 +115,14 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, errorSin
 // a live pane. It adds a pending session for each valid request of a
 // session within the limits of the pending sessions. It counts the requests
 // over a limit in the store.
+//
+// A session can ask to go to another session by a ticket. Refresh then switches
+// the terminals that show the instance of this session to the most recently used
+// other session of the ticket. It resumes a stopped session first. Without such a session it
+// shows a message there. It also does so after a failure. It does nothing if the
+// request is not recent or if no attached client shows the instance. Only the
+// last valid request of each instance counts. Refresh reports a failure here to
+// the error sink and does not return it. The next call does not try again.
 //
 // The start of a pending session failed if its first instance has no live pane
 // and never wrote a line to its log. The session is then pending again. Refresh
@@ -144,6 +153,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	var unreadable, badLines []error
 	var moveErr error
 	var unusedBridges []model.InstanceID
+	var goToRequests map[model.InstanceID]model.GoToSessionRequestedEvent
 	err := t.store.Update(ctx, func() error {
 		live, err := t.panes.LiveInstances(ctx)
 		if err != nil {
@@ -179,6 +189,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		}
 		moveErr = t.moveWindows(ctx, misplaced)
 		unusedBridges = bridgesWithoutPane(bridges, live)
+		goToRequests = work.goToRequests
 		return nil
 	})
 	if err != nil {
@@ -187,7 +198,9 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	for _, badLine := range badLines {
 		t.errorSink.Report(badLine)
 	}
-	return errors.Join(errors.Join(unreadable...), moveErr, t.removeBridges(ctx, unusedBridges))
+	err = errors.Join(errors.Join(unreadable...), moveErr, t.removeBridges(ctx, unusedBridges))
+	t.goToSessions(ctx, goToRequests, now)
+	return err
 }
 
 // PendingInstances returns the instances that the next Refresh has work
@@ -289,9 +302,15 @@ func (t *Tracker) applyEvents(ctx context.Context, work *unitOfWork, instanceID 
 			return nil, err
 		}
 		var changes model.SessionChanges
-		if request, ok := event.(model.SessionRequestedEvent); ok {
-			changes, err = t.applyRequest(ctx, work, instanceID, request, now)
-		} else {
+		switch typed := event.(type) {
+		case model.SessionRequestedEvent:
+			changes, err = t.applyRequest(ctx, work, instanceID, typed, now)
+		case model.GoToSessionRequestedEvent:
+			err = model.CheckGoToSessionRequest(typed, work.sessionsByInstance(instanceID), now)
+			if err == nil {
+				work.goToRequests[instanceID] = typed
+			}
+		default:
 			changes, err = model.ApplyEvent(instance, work.sessionsByInstance(instanceID), event, sessionByID, instanceByID, ticketByID, now)
 		}
 		if errors.Is(err, model.ErrInvalidEvent) {

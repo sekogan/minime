@@ -153,7 +153,7 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 // every refresh. A refresh reads each request of an agent only once.
 func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), discardingSink{})
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), droppingNavigator{}, discardingSink{})
 }
 
 func newSessionRequests(allowedDirs []string, maxPending int) track.SessionRequests {
@@ -171,6 +171,21 @@ type allowedDirectories []string
 
 func (d allowedDirectories) ResolveAllowed(path string) (string, error) {
 	return dirs.ResolveAllowed(path, d)
+}
+
+// droppingNavigator drops each request of a session to go to a ticket.
+type droppingNavigator struct{}
+
+func (droppingNavigator) Resume(context.Context, model.SessionID, time.Time) (model.InstanceID, error) {
+	return "", nil
+}
+
+func (droppingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
+	return nil
+}
+
+func (droppingNavigator) ShowMessage(context.Context, model.InstanceID, string) error {
+	return nil
 }
 
 type discardingSink struct{}

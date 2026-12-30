@@ -183,7 +183,7 @@ func TestLineAfterTheOffsetIsLeftToTheNextRefresh(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixtureWithoutLiveSessions(t)
-			tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes, fakeRequests(), f.errorSink)
+			tracker := New(f.store, growingLogs{fakeLogs: f.logs, late: late}, f.panes, fakeRequests(), f.navigator, f.errorSink)
 			require.NoError(t, tracker.Refresh(context.Background(), at(6)))
 			require.Equal(t, model.StateStopped, f.store.session(t, firstSession).State)
 			require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)
