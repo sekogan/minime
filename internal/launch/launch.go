@@ -125,6 +125,8 @@ type Config struct {
 	BinaryPath string
 	// PluginDir holds the files of the Claude Code plugin.
 	PluginDir string
+	// HomeDir is the home directory of the user.
+	HomeDir string
 }
 
 // Launcher starts and resumes instances.
@@ -351,24 +353,15 @@ func (l *Launcher) openInstance(ctx context.Context, window Window, start claude
 }
 
 func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) []string {
-	sessionFlag := SessionIDFlag
-	if window.IsResume {
-		sessionFlag = ResumeFlag
-	}
 	command := append([]string{}, l.config.InstanceCommand...)
 	command = append(command,
-		MountFlag, mount(bridgeDir, ContainerBridgeDir, ReadWriteMode),
-		MountFlag, mount(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
-		MountFlag, mount(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
+		MountFlag, mountText(bridgeDir, ContainerBridgeDir, ReadWriteMode),
+		MountFlag, mountText(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
+		MountFlag, mountText(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
 		ArgumentSeparator,
-		PluginDirFlag, ContainerPluginDir,
-		sessionFlag, string(window.SessionID),
 	)
-	if start.name != "" {
-		command = append(command, NameFlag+"="+start.name)
-	}
-	if start.prompt != "" {
-		command = append(command, ArgumentSeparator, start.prompt)
+	for _, argument := range agentArguments(ContainerPluginDir, window, start) {
+		command = append(command, string(argument))
 	}
 	return command
 }
@@ -424,7 +417,7 @@ func cleanTitle(title string) string {
 	return strings.Join(strings.Fields(visible), " ")
 }
 
-func mount(hostPath, containerPath, mode string) string {
+func mountText(hostPath, containerPath, mode string) string {
 	return strings.Join([]string{hostPath, containerPath, mode}, mountSeparator)
 }
 
