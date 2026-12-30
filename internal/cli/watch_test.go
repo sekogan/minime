@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -92,10 +93,39 @@ func TestPendingSessionWaitsForAMissingInstanceProgram(t *testing.T) {
 	addPendingSession(t, ctx, f, sessionID, model.NoTicket, t.TempDir())
 
 	broken := f
-	broken.config.InstanceCommand = []string{"no-such-program"}
-	require.ErrorIs(t, runBackgroundWork(ctx, broken, f.server, 1), exec.ErrNotFound)
-	require.Equal(t, model.StatePending, f.loadSession(t, ctx, sessionID).State)
+	broken.config.StartCommand = startCommandOf(t, []string{"no-such-program"})
+	bucket, err := f.store.StartBucket(ctx)
+	require.NoError(t, err)
+	pending := f.loadSession(t, ctx, sessionID)
+	for range 2 {
+		require.ErrorIs(t, runBackgroundWork(ctx, broken, f.server, 1), exec.ErrNotFound)
+	}
+	require.Equal(t, pending, f.loadSession(t, ctx, sessionID))
+	unchanged, err := f.store.StartBucket(ctx)
+	require.NoError(t, err)
+	require.Equal(t, bucket, unchanged)
+	failures, err := f.store.StartFailures(ctx)
+	require.NoError(t, err)
+	require.Zero(t, failures)
+	require.NoDirExists(t, filepath.Join(f.dataDir, bridgesDirName, string(sessionID)[:8]))
 
 	require.NoError(t, runBackgroundWork(ctx, f, f.server, 1))
 	require.True(t, f.loadSession(t, ctx, sessionID).IsLive())
+}
+
+func TestProgramIsLookedUpFromTheWorkDirectoryOfTheWindow(t *testing.T) {
+	t.Parallel()
+	workDir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(workDir, "tools"), 0o700))
+	writeProgram(t, filepath.Join(workDir, "tools", "run"), "#!/bin/sh\n")
+	check := func(dir, program string) error {
+		return tmuxWindows{}.CheckProgram(launch.Window{WorkDir: dir, Command: []string{program, "argument"}})
+	}
+	for _, program := range []string{"sh", "tools/run", "./tools/run", filepath.Join(workDir, "tools", "run")} {
+		require.NoError(t, check(workDir, program), program)
+	}
+	for _, program := range []string{"", "no-such-program", "./run", filepath.Join(workDir, "run")} {
+		require.Error(t, check(workDir, program), "%q", program)
+	}
+	require.Error(t, check(t.TempDir(), "tools/run"))
 }

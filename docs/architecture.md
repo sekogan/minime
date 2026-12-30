@@ -11,23 +11,25 @@ changes this document in the same commit.
 minime is a tool for building a personal software factory. It runs and
 tracks many Claude Code sessions for one user.
 Its CLI is "mm". "mm" is a thin layer over tmux and fzf. It also uses
-curb and the hooks of Claude Code. "mm" adds the model of sessions and
+the hooks of Claude Code. "mm" adds the model of sessions and
 tickets and the rules about them.
 
 Terms:
 
 - session: one Claude Code conversation
-- instance: one running Claude Code in its own container and tmux window
+- instance: one running Claude Code in its own tmux window
+- start command: the command from the config that starts Claude Code. It
+  decides whether an instance runs in a container
+- instance side: Claude Code and each "mm" that its hooks and agents run
 - foreground session: the session that the window of an instance shows
-- curb: the program that starts Claude Code in a container
 - ticket link: the connection of a session to one ticket
 - free session: a session linked to no ticket
 - pending session: a session that waits for its first start
 - starter: the part that starts pending sessions without the user
 - background watcher: the "mm" process that runs the refresh and the
   starter
-- bridge directory: a directory on the host, mounted read-write into
-  the container of one instance
+- bridge directory: a directory on the host that belongs to one instance. Its
+  container gets it read-write
 - store: the SQLite database on the host that keeps the model
 - refresh: the step that applies new log lines and tmux to the model
 - plumbing command: an "mm" command that only other programs call
@@ -51,16 +53,16 @@ This breaks the shape:
 
 ## One static binary
 
-One static binary runs on the host. The same file is mounted read-only
-into every container. The binary also embeds the Claude Code plugin.
-Before a start, "mm" writes the plugin to a directory of its version.
-That directory is mounted read-only into the container as well.
+One static binary runs on the host. The instance side runs the same
+file. The binary also embeds the Claude Code plugin. Before a start, "mm"
+writes the plugin to a directory of its version. The plugin directory
+links to the binary. A container gets both read-only.
 
-Reason: the container side needs "mm" for the hooks and to link a
+Reason: the instance side needs "mm" for the hooks and to link a
 session to a ticket. One binary means one build and one install. A
 static binary runs in any container image of the same operating
 system and CPU architecture as the host. The read-only mounts keep
-the container from changing the binary and the plugin. The embedded
+a container from changing the binary and the plugin. The embedded
 plugin always matches the binary. So the user never installs the
 plugin. A second program for the container would break this. So would
 a build with cgo. So would a plugin that the user installs apart from
@@ -72,7 +74,7 @@ a build with cgo. So would a plugin that the user installs apart from
 also holds the rules about their states and the "unread" flag. Every
 change of a session or an instance is a method or a function of it. The
 model does no I/O and no formatting. The model does not find the state of
-a running session. The container does this.
+a running session. The instance side does this.
 
 Several parts update a ticket, and their data can arrive late. The update
 time of the tracker decides which data is newer, not the order of the
@@ -168,17 +170,17 @@ instance. A tracked session asks for it. Reason: an agent can find work
 before there is room for one more instance. The store keeps the work until
 then.
 
-Background agents of Claude Code must be off in the container. Reason:
-the bridge log does not say whether a session runs in the window or in
-the background. "mm" could then take a background session for the
-foreground session. The window moves and the picker would use the wrong
+Background agents of Claude Code must be off in every instance. "mm" turns
+them off itself. Reason: the bridge log does not say whether a session runs
+in the window or in the background. "mm" could then take a background session
+for the foreground session. The window moves and the picker would use the wrong
 session.
 
 This breaks the shape:
 
 - the tracking of an instance that "mm" did not start
 - a session that enters the model in another way
-- a container with background agents turned on
+- an instance with background agents turned on
 
 ## Automatic starts
 
@@ -189,7 +191,7 @@ limit blocks the user. Only the background watcher runs the starter.
 Reason: one place then decides how many sessions start without the user.
 
 The limit of instances counts each one until its window has no live pane. It
-does not count live sessions. Reason: a container can report a false end of its
+does not count live sessions. Reason: an instance can report a false end of its
 session. It cannot hide its window.
 
 A start of a pending session fails if its program ends before the log has a
@@ -221,39 +223,66 @@ This breaks the shape:
 - a client of an issue tracker in "mm"
 - a rule in the config that depends on a tracker
 
+## The start command
+
+The config holds the start command. "mm" knows no container tool. It gives the
+command the paths and the variables that the instance side needs. A container
+gets all of them. Each path is the same there as on the host.
+
+"mm" also sets the variables in the environment of the start command. The
+instance side finds its bridge directory only through its variable.
+
+Reason: each user has another way to isolate agents. With the same paths on
+both sides an instance works the same with and without a container.
+
+No shell runs the start command. Reason: an agent can write the first message
+of a session. A shell could run a part of it on the host.
+
+Without a container an agent can change everything that the user can change.
+This includes the store and the binary. The user takes this risk with the
+choice of the start command. The rules below about what an instance cannot do
+then hold only for "mm" itself.
+
+This breaks the shape:
+
+- a flag or a rule for one container tool in the code
+- a shell that "mm" itself starts for the start command
+- an instance side that works only in a container
+- a fixed path in a container
+
 ## The bridge
 
 Each instance has its own bridge directory. It is a directory on the
-host. "mm" mounts it read-write into the container of the instance.
-The container sees no other data of minime. The container side
-appends lines to one log there. The host side only reads the log.
-Only "mm" on the host reads and writes the store.
+host. A container of the instance gets it read-write and sees no other
+writable data of minime. The instance side appends lines to one log there.
+The host side only reads the log. Only the host side reads and writes the
+store.
 
-The log is the public interface of the container. It says which state the
-session has and whether a turn runs. How the container finds this is
-private to the container. The host decides what a line changes in the
+The log is the public interface of the instance side. It says which state the
+session has and whether a turn runs. How the instance side finds this is
+private to it. The host decides what a line changes in the
 model. It checks the state in a line but does not compute it. The host
 knows the instance from the directory, not from the line.
 
-Reason: the store is shared by all instances. A container that wrote
+Reason: the store is shared by all instances. An instance that wrote
 it could change the sessions of other instances. It would also need the
 lock of the database across the container boundary. An append to a file
 of its own needs neither.
 
 Reason for the state in the line: only the hooks of Claude Code show what
 its agents do. The rules about them change with Claude Code. Such a change
-must not need a new log field or a change on the host. The container side
+must not need a new log field or a change on the host. The instance side
 may keep short-lived data for its hooks in the bridge directory. Such
 data belongs to a running instance and not to the store. A loss of it may
 harm only what "mm" shows about the sessions of that instance. The
-container side never reads the log back.
+instance side never reads the log back.
 
-The container reports facts about its own instance. It can also report the
+The instance side reports facts about its own instance. It can also report the
 data of any ticket. Reason: a ticket belongs to no instance, and an agent
-can read the tracker with its own tools. The container never reads or
-writes the store. It cannot change the binary or the plugin.
+can read the tracker with its own tools. The instance side never reads or
+writes the store. A container cannot change the binary or the plugin.
 
-The container can also request a pending session. The host checks the request
+The instance side can also request a pending session. The host checks the request
 and can refuse it. A repeated request adds no second session. Reason: an agent
 is not trusted, so only the host can limit it. The agent gets no answer, so it
 must be able to ask again.
@@ -265,7 +294,7 @@ of them must see where the last one stopped.
 
 One bad line does not stop the refresh. The refresh skips it and reports
 it. Reason: the log of one instance must not block the other instances.
-The host checks each line itself, even if "mm" in the container checked it
+The host checks each line itself, even if "mm" on the instance side checked it
 before. Reason: an agent can write to the log without "mm".
 
 An applied line stays in the log. A refresh may read it again to find the
@@ -278,10 +307,10 @@ This breaks the shape:
 
 - a hook that reads or writes the store
 - a rule of the host about agents or dialogs
-- a use of private data of the container on the host
-- a container side that reads the log
+- a use of private data of the instance side on the host
+- an instance side that reads the log
 - a line whose content decides which instance it belongs to
-- a request of a container that the host applies without its own checks
+- a request of an instance that the host applies without its own checks
 - an offset kept outside the model
 - a refresh that fails on a bad line
 - a change of the model by a log line that was read before that locked
@@ -444,5 +473,5 @@ test that needs tmux starts a private tmux server. The application layer
 gets the command that starts an instance as a value. So a test can
 replace it with a stand-in program. Reason: the development container
 has no container runtime. A test must never disturb the real sessions of
-the user. A test that needs podman, curb or a real Claude Code breaks
+the user. A test that needs a container tool or a real Claude Code breaks
 this.

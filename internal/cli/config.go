@@ -18,7 +18,7 @@ const (
 )
 
 // exampleConfig is the config file that "mm config init" writes. "mm" works
-// with it as it is.
+// with it after the user chose a start command.
 //
 //go:embed config.example.yaml
 var exampleConfig []byte

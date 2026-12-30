@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 )
 
@@ -49,11 +48,11 @@ func runTicketSync(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return syncTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, ticket, now)
+	return syncTicket(os.Stdout, sessionID, bridgeDir, ticket, now)
 }
 
 func syncTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, ticket model.Ticket, now time.Time) error {

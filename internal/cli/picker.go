@@ -31,13 +31,6 @@ const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirName = "plugin"
 
-// The command that starts the container of an instance with Claude Code
-// in it. The search path of the tmux server finds the program.
-const (
-	instanceProgram  = "curb"
-	instanceArgument = "claude"
-)
-
 var (
 	errUnknownKey  = errors.New("unknown key")
 	errUnknownMenu = errors.New("unknown kind of menu")
@@ -84,7 +77,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		dataDir:               dataDir,
 		homeDir:               homeDir,
 		pluginVersionsDir:     pluginVersionsDir(dataDir),
-		launch:                newLaunchConfig(programPath),
+		launch:                newLaunchConfig(programPath, homeDir, settings.startCommand),
 		tmuxServer:            settings.tmuxServer,
 		isBackgroundWatcherOn: settings.isBackgroundWatcherOn,
 		configModTime:         settings.modTime,
@@ -102,10 +95,11 @@ func pluginVersionsDir(dataDir string) string {
 
 // newLaunchConfig returns a config without a plugin directory. programPath is
 // the path of the running "mm".
-func newLaunchConfig(programPath string) launch.Config {
+func newLaunchConfig(programPath, homeDir string, startCommand launch.StartCommand) launch.Config {
 	return launch.Config{
-		InstanceCommand: []string{instanceProgram, instanceArgument},
-		BinaryPath:      programPath,
+		StartCommand: startCommand,
+		BinaryPath:   programPath,
+		HomeDir:      homeDir,
 	}
 }
 
@@ -391,6 +385,12 @@ func (l deadlineLauncher) Resume(ctx context.Context, sessionID model.SessionID,
 	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
 	defer cancel()
 	return l.launcher.Resume(ctx, sessionID, now)
+}
+
+func (l deadlineLauncher) ResumeOnRequest(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	ctx, cancel := context.WithTimeout(ctx, lockedTmuxTimeout)
+	defer cancel()
+	return l.launcher.ResumeOnRequest(ctx, sessionID, now)
 }
 
 func (l deadlineLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {

@@ -288,7 +288,7 @@ func TestFirstSessionStartsTheLoopWithoutTmuxConf(t *testing.T) {
 	t.Parallel()
 	h := newServerHost(t, minimalConfigText)
 	h.removeTmuxConf(t)
-	binDir := installStandInAsCurb(t, []string{"sh", "-c", "exec sleep 100"})
+	binDir := installInstanceProgram(t, []string{"sh", "-c", "exec sleep 100"})
 	h.environment = append(h.environment, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx := context.Background()
 	modelStore, err := store.Open(ctx, filepath.Join(h.dataHomeDir, dataDirName))
@@ -486,7 +486,7 @@ func TestLoopStopsTheSessionOfAKilledWindowAtOnce(t *testing.T) {
 func TestLoopStartsTheSessionThatAnAgentRequests(t *testing.T) {
 	t.Parallel()
 	h := newServerHost(t, minimalConfigText)
-	binDir := installStandInAsCurb(t, []string{"sh", "-c", "exec sleep 100"})
+	binDir := installInstanceProgram(t, []string{"sh", "-c", "exec sleep 100"})
 	h.environment = append(h.environment, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h.startServer(t, defaultTmuxServer)
 	h.waitForLock(t)

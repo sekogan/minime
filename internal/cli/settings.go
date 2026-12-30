@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
@@ -58,6 +59,7 @@ const (
 
 // The keys of the config file that the errors name.
 const (
+	startCommandKey       = "start-command"
 	tmuxServerKey         = "tmux.server"
 	projectMasksKey       = "project-masks"
 	newSessionCommandsKey = "new-session-commands"
@@ -82,6 +84,7 @@ var (
 
 // config holds the checked settings of the config file.
 type config struct {
+	startCommand          launch.StartCommand
 	tmuxServer            tmux.ServerName
 	isBackgroundWatcherOn bool
 	projectMasks          []picker.ProjectMask
@@ -102,7 +105,8 @@ type config struct {
 // configDocument is the content of the config file. Its format is YAML.
 // Every key is listed here. An unknown key is an error.
 type configDocument struct {
-	Tmux tmuxConfig `yaml:"tmux"`
+	StartCommand string     `yaml:"start-command"`
+	Tmux         tmuxConfig `yaml:"tmux"`
 	// ProjectMasks is nil if the key is absent or null.
 	ProjectMasks       *[]string              `yaml:"project-masks"`
 	NewSessionCommands []sessionCommandConfig `yaml:"new-session-commands"`
@@ -298,7 +302,15 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
+	if isBlank(document.StartCommand) {
+		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, startCommandKey)
+	}
+	startCommand, err := launch.ParseStartCommand(document.StartCommand)
+	if err != nil {
+		return config{}, fmt.Errorf("%s: %w", startCommandKey, err)
+	}
 	return config{
+		startCommand:          startCommand,
 		tmuxServer:            tmuxServer,
 		isBackgroundWatcherOn: *document.BackgroundWatcher,
 		projectMasks:          masks,

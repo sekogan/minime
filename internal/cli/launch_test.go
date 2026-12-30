@@ -33,15 +33,28 @@ const (
 	buildTimeout      = 3 * time.Minute
 	recordWaitTimeout = 30 * time.Second
 	recordWaitPeriod  = 20 * time.Millisecond
-	mountFieldCount   = 3
-	typedPrompt       = "triage the build logs"
-	standInPaneTitle  = "✳ build topic"
+	mountFieldCount   = 2
+	readWriteMode     = "rw"
+	readOnlyMode      = "ro"
+
+	// instanceProgram is the program of the start command in the config file
+	// of the tests. instanceArgument is its first argument.
+	instanceProgram  = "stub"
+	instanceArgument = "claude"
+	// containerArguments is the end of the start command of the tests.
+	containerArguments = `
+  {{- range .Mounts}} --mount {{.Path}}:{{if .IsReadOnly}}ro{{else}}rw{{end}}{{end}}
+  {{- range .Env}} --env {{.Name}}={{.Value}}{{end}} -- {{.AgentArgs}}
+`
+	startCommandConfig = "start-command: |\n  " + instanceProgram + " " + instanceArgument + containerArguments
+	typedPrompt        = "triage the build logs"
+	standInPaneTitle   = "✳ build topic"
 )
 
 var (
-	errNoMount     = errors.New("no mount at the container path")
-	errBadMount    = errors.New("bad mount")
-	errNoSessionID = errors.New("no session ID in the arguments")
+	errNoVariable = errors.New("the command does not pass a variable of its environment")
+	errBadMount   = errors.New("bad mount")
+	errNoFlag     = errors.New("no such flag for Claude Code")
 )
 
 // TestMain runs the test binary as the stand-in for the program that
@@ -90,19 +103,16 @@ func runStandIn(args []string) int {
 }
 
 func feedHooks(hooksDir string, instanceArgs []string) (string, error) {
-	mounts, err := parseMounts(instanceArgs)
-	if err != nil {
-		return "", err
-	}
-	bridgeDir, err := hostPathOf(mounts, launch.ContainerBridgeDir)
-	if err != nil {
-		return "", err
+	bridgeDir := os.Getenv(launch.BridgeDirVariable)
+	if !slices.Contains(instanceArgs, launch.BridgeDirVariable+"="+bridgeDir) {
+		return "", fmt.Errorf("%w: %s", errNoVariable, launch.BridgeDirVariable)
 	}
 	recordName := filepath.Base(bridgeDir)
-	programPath, err := hostPathOf(mounts, launch.ContainerBinaryPath)
+	pluginDir, err := pluginDirOf(instanceArgs)
 	if err != nil {
 		return recordName, err
 	}
+	programPath := filepath.Join(pluginDir, plugin.ProgramPath)
 	sessionFlag, session, err := sessionOf(instanceArgs)
 	if err != nil {
 		return recordName, err
@@ -138,7 +148,8 @@ func reportHookInput(programPath, bridgeDir, hookPath, session string) (string, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, programPath, "bridge", "report", bridgeDir)
+	command := exec.CommandContext(ctx, programPath, "bridge", "report")
+	command.Env = append(os.Environ(), launch.BridgeDirVariable+"="+bridgeDir)
 	command.Stdin = bytes.NewReader(content)
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -150,51 +161,48 @@ func reportHookInput(programPath, bridgeDir, hookPath, session string) (string, 
 	return stdout.String(), nil
 }
 
-// parseMounts returns the mounts before the argument separator. The key
-// is the container path. The value is the host path and the mode.
-func parseMounts(instanceArgs []string) (map[string][2]string, error) {
-	mounts := map[string][2]string{}
+// parseMounts returns the modes of the mounts by their paths.
+func parseMounts(instanceArgs []string) (map[string]string, error) {
+	mounts := map[string]string{}
 	for i := 0; i < len(instanceArgs) && instanceArgs[i] != launch.ArgumentSeparator; i++ {
-		if instanceArgs[i] != launch.MountFlag {
+		if instanceArgs[i] != "--mount" {
 			continue
 		}
 		if i+1 >= len(instanceArgs) {
-			return nil, fmt.Errorf("%w: no value after %s", errBadMount, launch.MountFlag)
+			return nil, fmt.Errorf("%w: no value", errBadMount)
 		}
 		i++
 		fields := strings.Split(instanceArgs[i], ":")
 		if len(fields) != mountFieldCount {
 			return nil, fmt.Errorf("%w %q", errBadMount, instanceArgs[i])
 		}
-		if _, ok := mounts[fields[1]]; ok {
-			return nil, fmt.Errorf("%w: two mounts at %q", errBadMount, fields[1])
+		if _, ok := mounts[fields[0]]; ok {
+			return nil, fmt.Errorf("%w: two mounts at %q", errBadMount, fields[0])
 		}
-		mounts[fields[1]] = [2]string{fields[0], fields[2]}
+		mounts[fields[0]] = fields[1]
 	}
 	return mounts, nil
 }
 
-func hostPathOf(mounts map[string][2]string, containerPath string) (string, error) {
-	mount, ok := mounts[containerPath]
-	if !ok {
-		return "", fmt.Errorf("%w %q", errNoMount, containerPath)
-	}
-	return mount[0], nil
-}
-
-// sessionOf returns the session flag for Claude Code and its value.
-func sessionOf(instanceArgs []string) (string, string, error) {
+// claudeFlag returns the first of the flags for Claude Code and its value.
+func claudeFlag(instanceArgs []string, names ...string) (string, string, error) {
 	separator := slices.Index(instanceArgs, launch.ArgumentSeparator)
-	if separator < 0 {
-		return "", "", errNoSessionID
-	}
 	claudeArgs := instanceArgs[separator+1:]
 	for i, argument := range claudeArgs {
-		if (argument == launch.SessionIDFlag || argument == launch.ResumeFlag) && i+1 < len(claudeArgs) {
+		if slices.Contains(names, argument) && i+1 < len(claudeArgs) {
 			return argument, claudeArgs[i+1], nil
 		}
 	}
-	return "", "", errNoSessionID
+	return "", "", fmt.Errorf("%w: %q", errNoFlag, names)
+}
+
+func sessionOf(instanceArgs []string) (string, string, error) {
+	return claudeFlag(instanceArgs, launch.SessionIDFlag, launch.ResumeFlag)
+}
+
+func pluginDirOf(instanceArgs []string) (string, error) {
+	_, dir, err := claudeFlag(instanceArgs, launch.PluginDirFlag)
+	return dir, err
 }
 
 func writeRecord(path string, record standInRecord) error {
@@ -227,6 +235,7 @@ type launchFixture struct {
 	server      *tmux.Server
 	socketPath  string
 	config      launch.Config
+	standIn     []string
 	dataHomeDir string
 	dataDir     string
 	recordDir   string
@@ -242,7 +251,8 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	require.NoError(t, err)
 	hooksDir, err := filepath.Abs(filepath.Join("..", "bridge", "testdata", "rebuilt"))
 	require.NoError(t, err)
-	pluginDir, err := plugin.Install(t.TempDir())
+	programPath := buildProgram(t)
+	pluginDir, err := plugin.Install(t.TempDir(), programPath)
 	require.NoError(t, err)
 
 	f := launchFixture{
@@ -253,22 +263,37 @@ func newLaunchFixture(t *testing.T) launchFixture {
 		recordDir:   t.TempDir(),
 	}
 	f.config = launch.Config{
-		InstanceCommand: []string{standInPath, standInMarker, f.recordDir, hooksDir},
-		BinaryPath:      buildProgram(t),
-		PluginDir:       pluginDir,
+		BinaryPath: programPath,
+		PluginDir:  pluginDir,
+		HomeDir:    "/home/user",
 	}
+	f.standIn = []string{standInPath, standInMarker, f.recordDir, hooksDir}
+	f.config.StartCommand = startCommandOf(t, f.standIn)
 	f.store, err = store.Open(context.Background(), f.dataDir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.store.Close() })
-	f.launcher = f.launcherOf(t, f.store, f.config.InstanceCommand)
+	f.launcher = f.launcherOf(t, f.store, f.standIn)
 	f.tracker = newTracker(f.store, f.dataDir, nil, defaultMaxPending, server, droppingNavigator{})
 	return f
+}
+
+// startCommandOf returns the start command of a container program with these
+// first arguments.
+func startCommandOf(t *testing.T, command []string) launch.StartCommand {
+	t.Helper()
+	var text strings.Builder
+	for _, argument := range command {
+		text.WriteString(shellQuote(t, argument) + " ")
+	}
+	parsed, err := launch.ParseStartCommand(text.String() + containerArguments)
+	require.NoError(t, err)
+	return parsed
 }
 
 func (f launchFixture) launcherOf(t *testing.T, modelStore *store.Store, command []string) *launch.Launcher {
 	t.Helper()
 	config := f.config
-	config.InstanceCommand = command
+	config.StartCommand = startCommandOf(t, command)
 	launcher, err := newLauncher(modelStore, pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(config.PluginDir), launch: config}, f.server)
 	require.NoError(t, err)
 	return launcher
@@ -302,19 +327,14 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	t.Helper()
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
-	require.Equal(t, map[string][2]string{
-		launch.ContainerBridgeDir:  {filepath.Join(f.dataDir, bridgesDirName, string(instanceID)), launch.ReadWriteMode},
-		launch.ContainerPluginDir:  {f.config.PluginDir, launch.ReadOnlyMode},
-		launch.ContainerBinaryPath: {f.config.BinaryPath, launch.ReadOnlyMode},
+	require.Equal(t, map[string]string{
+		filepath.Join(f.dataDir, bridgesDirName, string(instanceID)): readWriteMode,
+		f.config.PluginDir:  readOnlyMode,
+		f.config.BinaryPath: readOnlyMode,
 	}, mounts)
-
-	separator := slices.Index(record.Arguments, launch.ArgumentSeparator)
-	require.GreaterOrEqual(t, separator, 0)
-	claudeArgs := record.Arguments[separator+1:]
-	pluginFlagIndex := slices.Index(claudeArgs, launch.PluginDirFlag)
-	require.GreaterOrEqual(t, pluginFlagIndex, 0, "%q", claudeArgs)
-	require.Less(t, pluginFlagIndex+1, len(claudeArgs))
-	require.Equal(t, launch.ContainerPluginDir, claudeArgs[pluginFlagIndex+1])
+	pluginDir, err := pluginDirOf(record.Arguments)
+	require.NoError(t, err)
+	require.Equal(t, f.config.PluginDir, pluginDir)
 
 	foundFlag, foundSession, err := sessionOf(record.Arguments)
 	require.NoError(t, err)
@@ -324,7 +344,7 @@ func (f launchFixture) requireCommandLine(t *testing.T, record standInRecord, in
 	if sessionFlag == launch.SessionIDFlag {
 		otherFlag = launch.ResumeFlag
 	}
-	require.NotContains(t, claudeArgs, otherFlag)
+	require.NotContains(t, record.Arguments, otherFlag)
 }
 
 // requirePaneShows checks that the pane of the instance shows the text.

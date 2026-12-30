@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/launch"
 )
 
 var (
@@ -17,13 +18,26 @@ var (
 	errRelativeDirectory   = errors.New("the bridge directory is not an absolute path")
 )
 
-func runBridgeReport(_ context.Context, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("%w: want the bridge directory, got %q", errWrongArgumentCount, args)
+// readBridgeDir returns the bridge directory of the instance in which this
+// "mm" runs.
+func readBridgeDir(lookupEnv func(string) (string, bool)) (string, error) {
+	bridgeDir, err := requiredVariable(lookupEnv, launch.BridgeDirVariable)
+	if err != nil {
+		return "", fmt.Errorf("the bridge directory of the session is unknown: %w", err)
 	}
-	bridgeDir := args[0]
 	if !filepath.IsAbs(bridgeDir) {
-		return fmt.Errorf("%w: %q", errRelativeDirectory, bridgeDir)
+		return "", fmt.Errorf("%w: %s is %q", errRelativeDirectory, launch.BridgeDirVariable, bridgeDir)
+	}
+	return bridgeDir, nil
+}
+
+func runBridgeReport(_ context.Context, args []string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
+	}
+	bridgeDir, err := readBridgeDir(os.LookupEnv)
+	if err != nil {
+		return err
 	}
 	return reportHook(bridgeDir, os.Stdin, time.Now())
 }

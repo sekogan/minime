@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 )
 
@@ -69,11 +68,11 @@ func runSessionAdd(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return addSession(os.Stdout, sessionID, launch.ContainerBridgeDir, addition, time.Now())
+	return addSession(os.Stdout, sessionID, bridgeDir, addition, time.Now())
 }
 
 func addSession(stdout io.Writer, creatorID model.SessionID, bridgeDir string, addition sessionAddition, now time.Time) error {

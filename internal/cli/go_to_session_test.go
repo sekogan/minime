@@ -302,7 +302,7 @@ func TestGoToSessionWithoutTheInstanceProgramFailsCleanly(t *testing.T) {
 	f.addStopped(t, ctx)
 	binDir := newBinDirWithOnlyTmux(t)
 	broken := f.launchFixture
-	broken.config.InstanceCommand = []string{"no-such-program"}
+	broken.config.StartCommand = startCommandOf(t, []string{"no-such-program"})
 	for missing, read := range map[string]func(){
 		"no-such-program": func() { require.NoError(t, runBackgroundWork(ctx, broken, f.server, 9)) },
 		instanceProgram:   func() { require.Contains(t, f.runStatus(t, binDir), "asking") },
@@ -351,7 +351,7 @@ func TestGoToThatRanOutOfTimeShowsAMessage(t *testing.T) {
 	end()
 
 	text := failedGoToMsg + string(targetTicketID)
-	err := newLazyNavigator(f.store, f.dataDir, f.server).ShowMessage(ended, f.instanceID, text)
+	err := newLazyNavigator(f.store, f.dataDir, f.config.StartCommand, f.server).ShowMessage(ended, f.instanceID, text)
 
 	require.NoError(t, err)
 	for _, terminal := range f.terminals {

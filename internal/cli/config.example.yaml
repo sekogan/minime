@@ -1,6 +1,59 @@
 # The config file of minime. Each "mm" reads it when it needs a setting.
 # A missing required key is an error. So is an unknown key.
 
+# === The start of Claude Code ===
+
+# Required. The command that starts Claude Code. It runs in the directory of
+# the session. Two samples stand below. Remove the "#" at the start of each line
+# of one sample. "mm" reports an error until you choose a command.
+#
+# The value is a template of the Go package "text/template". It has these
+# values:
+# - "{{.AgentArgs}}": all arguments for Claude Code. Each one becomes an
+#   argument of its own. So put no quotes around it. The last argument can be
+#   the first message. So put your own flags for Claude Code before it.
+# - "{{.WorkDir}}": the directory of the session.
+# - "{{.Home}}": your home directory on the host.
+# - ".Mounts": the paths that Claude Code and "mm" need. A container must have
+#   each one at the same path. Each has a ".Path" and an ".IsReadOnly".
+# - ".Env": the variables that Claude Code and "mm" need. Each has a ".Name" and
+#   a ".Value". minime sets them for the command itself. A container does not
+#   take them over by itself.
+#
+# Pass all of ".Mounts" and ".Env" to a container.
+# Otherwise minime does not see what the session does. Without ".Env" it takes
+# the start of a pending session for a failed one and starts it again later.
+#
+# No shell runs the command:
+# - Spaces, quotes and "\" work as in a shell. A value never splits.
+# - "$HOME", "~", "*" and "|" are plain text.
+# - To use a shell, write: sh -c '...' sh {{.AgentArgs}}
+#   The script gets the arguments as "$@". Never put a template value into the
+#   script itself. The shell would run a "$(...)" in it.
+#
+# Sample 1: Claude Code without a container.
+# Warning: an agent can then change everything that you can change. This
+# includes your files and the database of minime.
+#start-command: claude {{.AgentArgs}}
+#
+# Sample 2: Claude Code in a Docker container. Replace the image. The
+# new one needs Claude Code. The user in the container must be able
+# to read and write your files. "CLAUDE_CONFIG_DIR" keeps the settings of Claude
+# Code in the mounted directory. Claude Code asks once whether you trust a
+# directory. A session that starts by itself waits at this question. So first
+# start a session in each such directory yourself.
+#start-command: |
+#  docker run --rm -it --workdir {{.WorkDir}} --volume {{.WorkDir}}:{{.WorkDir}}
+#    --volume {{.Home}}/.claude:{{.Home}}/.claude
+#    --env CLAUDE_CONFIG_DIR={{.Home}}/.claude
+#  {{- range .Mounts}}
+#    --volume {{.Path}}:{{.Path}}:{{if .IsReadOnly}}ro{{else}}rw{{end}}
+#  {{- end}}
+#  {{- range .Env}}
+#    --env {{.Name}}={{.Value}}
+#  {{- end}}
+#    my-claude-image claude {{.AgentArgs}}
+
 # === The tmux server ===
 
 # Optional. The tmux server. "server" is the name for "tmux -L". The name

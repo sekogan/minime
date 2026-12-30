@@ -2,7 +2,7 @@
 name: sync-ticket
 description: Give minime the current data of a ticket. Use when the user asks to add a ticket to minime, or to sync or update a ticket there. It does not change the ticket in the tracker. It does not link this session to the ticket.
 argument-hint: TICKET-ID
-allowed-tools: Bash(/usr/local/bin/mm ticket sync *)
+allowed-tools: Bash(mm ticket sync *)
 ---
 
 Give minime the current data of the ticket "$ARGUMENTS".
@@ -49,7 +49,7 @@ If the fetch fails or a required value is unknown, run nothing and tell the user
 Run the command with the Bash tool. This example is for a ticket with the title "User's login times out":
 
 ```
-/usr/local/bin/mm ticket sync 'PROJ-1234' --title 'User'\''s login times out' --type 'Bug' --kind 'bug' --created '2026-01-31T09:18:00.250+01:00' --updated '2026-02-03T14:05:31.007+01:00' --priority 'major'
+mm ticket sync 'PROJ-1234' --title 'User'\''s login times out' --type 'Bug' --kind 'bug' --created '2026-01-31T09:18:00.250+01:00' --updated '2026-02-03T14:05:31.007+01:00' --priority 'major'
 ```
 
 If the command succeeds, do not mention it. If it fails, show its error message.

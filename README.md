@@ -10,18 +10,16 @@ Its goals are:
 - to reduce mental load
 
 minime runs and tracks many agent sessions for one user. Its command is "mm".
-Each session runs in its own tmux window and in its own curb container.
+Each session runs in its own tmux window. You choose the command that starts
+Claude Code there. It can start a container for each session.
 A session can be linked to a ticket of any tracker.
 
 ## Requirements
 
 - Go, to build "mm"
 - tmux and fzf 0.74.0 or later on the host
-- curb and Claude Code
-- "CLAUDE_CODE_DISABLE_AGENT_VIEW=1" in the environment of each
-  container. It turns off background agents. With them, "/fork" starts a
-  session in the background. "mm" would take it for the session in the
-  window and show the old one as stopped.
+- Claude Code, on the host or in a container image
+- optional: a program that starts containers, such as Docker
 
 ## Install
 
@@ -47,10 +45,13 @@ A session can be linked to a ticket of any tracker.
    "~/.config/minime/config.yaml". The command prints the path. It
    leaves an existing file as it is.
 
-   The example works as it is. The comments in the file explain each key.
+   Then choose the command that starts Claude Code. The file holds two
+   samples for the key "start-command". The section "The start command"
+   explains it. The comments in the file explain each key.
 
    | Key | Value |
    |---|---|
+   | "start-command" | required. The command that starts Claude Code |
    | "tmux.server" | optional. The name of the tmux server for "tmux -L". Without it the name is "minime". "default" is the server of a plain "tmux" |
    | "project-masks" | optional. The masks that take the project out of a directory name |
    | "new-session-commands" | optional. The commands that start a new session with a first message. The session list and the list of each ticket show them. "title" is the text of the row. "directory" is optional and sets the directory of the session. "show-in" limits a command to one of the two |
@@ -109,6 +110,91 @@ A session can be linked to a ticket of any tracker.
 
 4. Run "mm" in a terminal outside tmux. The start of the first session
    creates the tmux server.
+
+## The start command
+
+The key "start-command" in the config file holds the command that starts Claude
+Code. "mm" runs it in a new tmux window, in the directory of the session. The
+shortest one runs Claude Code without a container:
+
+```
+start-command: claude {{.AgentArgs}}
+```
+
+Warning: without a container an agent can change everything that you can change.
+This includes your files and the database of minime. Any limit then comes only
+from the permissions of Claude Code.
+
+This sample runs each session in a Docker container. Replace the
+image. The new one needs Claude Code.
+
+```
+start-command: |
+  docker run --rm -it --workdir {{.WorkDir}} --volume {{.WorkDir}}:{{.WorkDir}}
+    --volume {{.Home}}/.claude:{{.Home}}/.claude
+    --env CLAUDE_CONFIG_DIR={{.Home}}/.claude
+  {{- range .Mounts}}
+    --volume {{.Path}}:{{.Path}}:{{if .IsReadOnly}}ro{{else}}rw{{end}}
+  {{- end}}
+  {{- range .Env}}
+    --env {{.Name}}={{.Value}}
+  {{- end}}
+    my-claude-image claude {{.AgentArgs}}
+```
+
+- The user in the container must be able to read and write your files. This
+  includes the mounted directories.
+- "CLAUDE_CONFIG_DIR" keeps the settings of Claude Code in the mounted
+  directory. Without it they are lost at the end of each container.
+- The container does not use the file "~/.claude.json" of the host. So Claude
+  Code can ask for its first setup again.
+- Claude Code asks once whether you trust a directory. A session that starts by
+  itself waits at this question. So first start a session in each such directory
+  yourself.
+
+The value is a template of the Go package "text/template". It has these values:
+
+| Value | Content |
+|---|---|
+| ".AgentArgs" | all arguments for Claude Code. "{{.AgentArgs}}" gives one argument for each. The last one can be the first message of the session. So put your own flags for Claude Code before it |
+| ".WorkDir" | the directory of the session |
+| ".Home" | your home directory on the host |
+| ".Mounts" | a list of the paths that Claude Code and "mm" need. Each has a ".Path" and an ".IsReadOnly" |
+| ".Env" | a list of the variables that Claude Code and "mm" need. Each has a ".Name" and a ".Value" |
+
+Pass all of ".Mounts" and ".Env" to a container:
+
+- Use the same path in the container as on the host.
+- minime sets the variables only for the command itself. A container does not
+  take them over by itself.
+- Without them minime does not see what the session does. The hooks and the
+  skills of minime then show an error in the session.
+- If a container does not get ".Env", minime takes the start of a pending session
+  for a failed one. It starts the session again later.
+- The container needs the same operating system and CPU architecture as the
+  host. The hooks and the skills run "mm" there.
+
+"mm" turns off the background agents of Claude Code itself, through ".Env".
+
+The window of the session shows the exact command. You can copy it into bash to
+run it by hand in the directory of the session.
+
+No shell runs the command. The reason is the first message of a session. An
+agent can write it, and a shell could run a part of it.
+
+- Spaces, quotes and "\" work as in a shell. A value never splits.
+- "$HOME", "~", "*" and "|" are plain text.
+- Put no quotes around "{{.AgentArgs}}". It would become one argument.
+- To set a variable, write "env NAME=value claude {{.AgentArgs}}".
+
+You can start a shell yourself. The script gets the arguments as "$@":
+
+```
+start-command: sh -c 'umask 077 && exec claude "$@"' sh {{.AgentArgs}}
+```
+
+Never put a template value into the script itself. The shell would run a
+"$(...)" in the value.
 
 ## Use
 
@@ -262,7 +348,7 @@ allowed too. minime follows all symbolic links before it checks the list.
   instructions what to do with a message that names no directory.
 
 An unattended agent must not stop at a permission dialog. So allow the two
-skills in the settings of Claude Code in the container:
+skills in the settings of the Claude Code that runs the sessions:
 
 ```
 {
@@ -295,8 +381,8 @@ It works after each event of a session and does this:
 
 It also does this at its start and every 5 minutes.
 
-A start can fail before Claude Code runs. An example is an error in the
-configuration of "curb". The session then stays pending. It does not start by
+A start can fail before Claude Code runs. An example is a missing container
+image. The session then stays pending. It does not start by
 itself again in the next hour.
 
 Three failed starts in a row pause the automatic starts. If the same session
@@ -312,8 +398,9 @@ To end the pause earlier:
    you.
 
 The process gets its environment from the tmux server. A session that
-starts by itself needs the "PATH" there to find "curb". Without "curb"
-the session stays pending and "watcher.log" names the cause.
+starts by itself needs the "PATH" there to find the program of
+"start-command". Without the program the session stays pending and
+"watcher.log" names the cause.
 "SSH_AUTH_SOCK" is the path of the socket of your SSH agent. Such a
 session gets the value from the start of the process. Some systems change
 this path at each login. Restart the tmux server then.
@@ -356,8 +443,8 @@ Leave out steps 1 and 2 if you checked out a tag.
    helps if you already installed a version that is too new.
 4. Set "background-watcher: false" in the config file. Otherwise a pending
    session starts when you end another one.
-5. End all sessions. A running container keeps the older "mm" and its
-   plugin. You can resume all sessions after the update.
+5. End all sessions. A running session keeps the older plugin. In a container
+   it also keeps the older "mm". You can resume all sessions after the update.
 6. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
@@ -365,8 +452,10 @@ Leave out steps 1 and 2 if you checked out a tag.
    "name" to "title" in each entry of "new-session-commands" in the config
    file. The title is now the whole text of the row. minime no longer adds
    "create a new session: " and "...". An old key "name" is an error.
-9. Set "background-watcher: true" and open the picker. Leave out this step to
-   keep the background watcher off.
+9. Add the key "start-command" to the config file if it is missing. It is
+   required after version 0.20.2. See "The start command".
+10. Set "background-watcher: true" and open the picker. Leave out this step to
+    keep the background watcher off.
 
 ### Update from a much older version
 
@@ -412,6 +501,7 @@ list this way:
      "new-session-commands".
    - Rename the key "name" to "title" in each entry of "new-session-commands".
    - Set "background-watcher: false".
+   - Add the key "start-command" if it is missing. See "The start command".
    - Add the section "automatic-starts" with the key "max-running-sessions" if
      it is missing. If the file has the key "max-live-sessions", take the
      value from there. The key is at the top level or in the section
@@ -420,13 +510,13 @@ list this way:
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 9 of "Update".
+   sign go on with step 10 of "Update".
 4. Keep the changed file if you go on with v0.17.0 or a later version of the
    list. These versions do not know "title" and "directory" in
    "new-session-commands". Rename "title" back to "name" and remove
-   "directory". Before you install an older version of the list, put the copy
-   back. Rename or remove the keys that this version does not know. An unknown
-   key is an error.
+   "directory". They do not know "start-command" either, so remove it. Before
+   you install an older version of the list, put the copy back. Rename or
+   remove the keys that this version does not know. An unknown key is an error.
 
 | Key | Versions of the list that know it |
 |---|---|
@@ -437,6 +527,7 @@ list this way:
 | "new-session-commands" and its "show-in" | v0.14.0 and later |
 | "name" in "new-session-commands" | v0.14.0 to v0.19.0 |
 | "title" and "directory" in "new-session-commands" | none. Only versions after v0.19.0 know them |
+| "start-command" | none. Only versions after v0.20.2 know it. It is required |
 | "allowed-directories" | v0.15.0 and later |
 | "background-watcher" | v0.16.0 and later |
 | "max-live-sessions" at the top level | v0.16.0. It is required |

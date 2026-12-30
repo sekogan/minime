@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os/exec"
 	"time"
 
 	"github.com/sekogan/minime/internal/model"
@@ -21,39 +19,13 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	if err != nil {
 		return nil, err
 	}
-	checked := checkedLauncher{
-		deadlineLauncher: deadlineLauncher{launcher: launcher, limits: &settings.startLimits},
-		program:          settings.launch.InstanceCommand[0],
-	}
-	goTo := navigator{Server: server, newLauncher: func() (checkedLauncher, error) { return checked, nil }}
+	limited := deadlineLauncher{launcher: launcher, limits: &settings.startLimits}
+	goTo := navigator{Server: server, newLauncher: func() (deadlineLauncher, error) { return limited, nil }}
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server}, goTo)}
-	starter := watch.NewStarter(modelStore, checked)
+	starter := watch.NewStarter(modelStore, limited)
 	return func(ctx context.Context) error {
 		return watch.Run(ctx, refresher, starter, time.Now)
 	}, nil
-}
-
-// checkedLauncher starts and resumes no session if the program of an instance
-// is missing. The session then stays pending or stopped.
-type checkedLauncher struct {
-	deadlineLauncher
-	program string
-}
-
-func (l checkedLauncher) StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
-	_, err := exec.LookPath(l.program)
-	if err != nil {
-		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
-	}
-	return l.deadlineLauncher.StartPending(ctx, sessionID, now)
-}
-
-func (l checkedLauncher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
-	_, err := exec.LookPath(l.program)
-	if err != nil {
-		return "", fmt.Errorf("resume: %w", err)
-	}
-	return l.deadlineLauncher.Resume(ctx, sessionID, now)
 }
 
 // runningPanes are the panes of a tmux server that is known to run.

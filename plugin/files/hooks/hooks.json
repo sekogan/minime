@@ -1,25 +1,25 @@
 {
   "hooks": {
     "SessionStart": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "PermissionRequest": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "PostToolBatch": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "Interrupt": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ],
     "SessionEnd": [
-      {"hooks": [{"type": "command", "command": "/usr/local/bin/mm bridge report /minime"}]}
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/mm bridge report"}]}
     ]
   }
 }

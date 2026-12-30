@@ -5,12 +5,16 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/plugin"
@@ -26,16 +30,21 @@ type hooksFile struct {
 	} `json:"hooks"`
 }
 
-func TestEveryPluginHookReportsToTheBridgeDirectoryOfTheContainer(t *testing.T) {
-	t.Parallel()
+func readHooks(t *testing.T) hooksFile {
+	t.Helper()
 	content, err := fs.ReadFile(plugin.Files(), plugin.HooksPath)
 	require.NoError(t, err)
 	var hooks hooksFile
 	require.NoError(t, json.Unmarshal(content, &hooks))
+	return hooks
+}
+
+func TestEveryPluginHookRunsTheProgramOfThePlugin(t *testing.T) {
+	t.Parallel()
+	hooks := readHooks(t)
 	require.NotEmpty(t, hooks.Hooks)
 
-	want := []string{launch.ContainerBinaryPath, "bridge", "report", launch.ContainerBridgeDir}
-	found, _, err := findCommand(want[1:3])
+	found, _, err := findCommand([]string{"bridge", "report"})
 	require.NoError(t, err)
 	require.Equal(t, "bridge report", found.topic+" "+found.word)
 	for event, groups := range hooks.Hooks {
@@ -44,10 +53,24 @@ func TestEveryPluginHookReportsToTheBridgeDirectoryOfTheContainer(t *testing.T) 
 			require.NotEmpty(t, group.Hooks, event)
 			for _, hook := range group.Hooks {
 				require.Equal(t, "command", hook.Type, event)
-				require.Equal(t, want, strings.Fields(hook.Command), event)
+				require.Equal(t, `"${CLAUDE_PLUGIN_ROOT}"/`+plugin.ProgramPath+" bridge report", hook.Command, event)
 			}
 		}
 	}
+}
+
+func TestPluginHookReportsThroughAShell(t *testing.T) {
+	t.Parallel()
+	hooks := readHooks(t)
+	pluginDir, err := plugin.Install(filepath.Join(t.TempDir(), "a 'plugin' $dir"), buildProgram(t))
+	require.NoError(t, err)
+	bridgeDir := t.TempDir()
+	command := exec.CommandContext(t.Context(), "sh", "-c", hooks.Hooks["SessionStart"][0].Hooks[0].Command)
+	command.Env = append(os.Environ(), "CLAUDE_PLUGIN_ROOT="+pluginDir, launch.BridgeDirVariable+"="+bridgeDir)
+	command.Stdin = strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"2ab00538","source":"startup"}`)
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	require.FileExists(t, filepath.Join(bridgeDir, bridge.LogFileName))
 }
 
 // flagNames returns the names of the flags without the left out ones.
@@ -88,7 +111,7 @@ func skillWithFlags(t *testing.T, skill string, names []string) (string, map[str
 func TestAddSessionSkillNamesEveryFlagAndLimit(t *testing.T) {
 	t.Parallel()
 	text, _ := skillWithFlags(t, "add-session", flagNames(newSessionFlags(&[]promptInput{}), promptFlag))
-	require.Contains(t, text, "Bash("+launch.ContainerBinaryPath+" session add *)\n")
+	require.Contains(t, text, "Bash(mm session add *)\n")
 	require.Contains(t, text, fmt.Sprintf("at most %d bytes", model.MaxInitialPromptBytes))
 	require.Contains(t, text, fmt.Sprintf("at most %d bytes", model.MaxSessionKeyBytes))
 }
@@ -96,7 +119,7 @@ func TestAddSessionSkillNamesEveryFlagAndLimit(t *testing.T) {
 func TestSyncTicketSkillNamesEveryFlagAndEverySupportedValue(t *testing.T) {
 	t.Parallel()
 	text, rows := skillWithFlags(t, "sync-ticket", flagNames(newTicketFlags()))
-	require.Contains(t, text, "allowed-tools: Bash("+launch.ContainerBinaryPath+" ticket sync *)\n")
+	require.Contains(t, text, "allowed-tools: Bash(mm ticket sync *)\n")
 	require.Len(t, rows, len(requiredTicketFlags)+1)
 	for _, kind := range model.TicketKinds {
 		require.Contains(t, rows[kindFlag], `"`+string(kind)+`"`)

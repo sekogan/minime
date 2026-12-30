@@ -1,7 +1,7 @@
-// Package bridge carries session events from a container to the host.
+// Package bridge carries session events from an instance to the host.
 //
 // Each instance has a bridge directory with a file named "log". The
-// container appends lines to it. The host only reads it.
+// instance appends lines to it. The host only reads it.
 //
 // The format of the log:
 //

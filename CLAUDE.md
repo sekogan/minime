@@ -2,9 +2,9 @@
 
 minime is a tool for building a personal software factory. It runs and
 tracks many Claude Code sessions for one user.
-Its CLI is "mm". "mm" is a thin layer over tmux, fzf, curb and Claude
-Code hooks. One static binary runs on the host and, mounted read-only,
-in every container.
+Its CLI is "mm". "mm" is a thin layer over tmux, fzf and Claude Code
+hooks. A command from the config file starts Claude Code, with or without
+a container. One static binary runs on the host and in every container.
 
 ## Layout
 
@@ -14,7 +14,7 @@ in every container.
 | "internal/model" | sessions, tickets, instances, states and their rules |
 | "internal/store" | the SQLite database of the model |
 | "internal/writeback" | a cache that collects the changes of one transaction and writes them at its end |
-| "internal/bridge" | the log between a container and the host |
+| "internal/bridge" | the log between an instance and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
@@ -71,6 +71,8 @@ Tests may also import testify.
 - A method that can block takes a "context.Context" first.
 - "model" and the application layer do not read the system clock.
   The caller passes the current time in.
+- The code knows no container tool. The key "start-command" of the config
+  file names it.
 - A required input that is missing is an error. There is no silent
   fallback.
 - A non-critical feature degrades on a failure. It does not block a
@@ -96,7 +98,7 @@ Tests may also import testify.
 - A test that needs tmux or fzf starts a private tmux server on a
   socket in its own temporary directory. It fails if the program is
   missing. It does not skip.
-- No test needs podman, curb or a container.
+- No test needs a container or a container tool.
 
 ## Docs
 

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
-	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 )
 
@@ -27,15 +26,26 @@ func readSessionID(lookupEnv func(string) (string, bool)) (model.SessionID, erro
 	return model.SessionID(id), nil
 }
 
+// readSession returns the session that runs this "mm" and the bridge directory
+// of its instance.
+func readSession(lookupEnv func(string) (string, bool)) (model.SessionID, string, error) {
+	sessionID, err := readSessionID(lookupEnv)
+	if err != nil {
+		return "", "", err
+	}
+	bridgeDir, err := readBridgeDir(lookupEnv)
+	return sessionID, bridgeDir, err
+}
+
 func runSessionLinkTicket(_ context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one ticket ID, got %q", errWrongArgumentCount, args)
 	}
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return linkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
+	return linkTicket(os.Stdout, sessionID, bridgeDir, args[0], time.Now())
 }
 
 func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID string, now time.Time) error {
@@ -53,11 +63,11 @@ func linkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir, typedID 
 }
 
 func runSessionGoTo(_ context.Context, args []string) error {
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return goToSession(os.Stdout, sessionID, launch.ContainerBridgeDir, args, time.Now())
+	return goToSession(os.Stdout, sessionID, bridgeDir, args, time.Now())
 }
 
 // goToSession takes the arguments of "mm session goto".
@@ -100,11 +110,11 @@ func runSessionUnlinkTicket(_ context.Context, args []string) error {
 	if len(args) != 0 {
 		return fmt.Errorf("%w: want no arguments, got %q", errWrongArgumentCount, args)
 	}
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return unlinkTicket(os.Stdout, sessionID, launch.ContainerBridgeDir, time.Now())
+	return unlinkTicket(os.Stdout, sessionID, bridgeDir, time.Now())
 }
 
 func unlinkTicket(stdout io.Writer, sessionID model.SessionID, bridgeDir string, now time.Time) error {
@@ -121,11 +131,11 @@ func runSessionPriority(_ context.Context, args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("%w: want one priority, got %q", errWrongArgumentCount, args)
 	}
-	sessionID, err := readSessionID(os.LookupEnv)
+	sessionID, bridgeDir, err := readSession(os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	return setSessionPriority(os.Stdout, sessionID, launch.ContainerBridgeDir, args[0], time.Now())
+	return setSessionPriority(os.Stdout, sessionID, bridgeDir, args[0], time.Now())
 }
 
 // setSessionPriority accepts the typed priority in any case.

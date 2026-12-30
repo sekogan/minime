@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
@@ -20,7 +21,7 @@ var errPickerOpen = errors.New("the picker is open, ask again")
 type navigator struct {
 	*tmux.Server
 	// newLauncher runs only for a resume.
-	newLauncher func() (checkedLauncher, error)
+	newLauncher func() (deadlineLauncher, error)
 }
 
 func (n navigator) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
@@ -28,7 +29,7 @@ func (n navigator) Resume(ctx context.Context, sessionID model.SessionID, now ti
 	if err != nil {
 		return "", err
 	}
-	return launcher.Resume(ctx, sessionID, now)
+	return launcher.ResumeOnRequest(ctx, sessionID, now)
 }
 
 // ShowMessage shows the text even if ctx has ended.
@@ -40,18 +41,22 @@ func (n navigator) ShowMessage(ctx context.Context, instanceID model.InstanceID,
 
 // newLazyNavigator returns a navigator that installs the plugin only for a
 // resume.
-func newLazyNavigator(modelStore *store.Store, dataDir string, server *tmux.Server) navigator {
-	return navigator{Server: server, newLauncher: func() (checkedLauncher, error) {
+func newLazyNavigator(modelStore *store.Store, dataDir string, startCommand launch.StartCommand, server *tmux.Server) navigator {
+	return navigator{Server: server, newLauncher: func() (deadlineLauncher, error) {
 		programPath, err := os.Executable()
 		if err != nil {
-			return checkedLauncher{}, fmt.Errorf("path of %q: %w", programName, err)
+			return deadlineLauncher{}, fmt.Errorf("path of %q: %w", programName, err)
 		}
-		settings := pickerSettings{dataDir: dataDir, pluginVersionsDir: pluginVersionsDir(dataDir), launch: newLaunchConfig(programPath)}
+		homeDir, err := readHomeDir(os.LookupEnv)
+		if err != nil {
+			return deadlineLauncher{}, err
+		}
+		settings := pickerSettings{dataDir: dataDir, pluginVersionsDir: pluginVersionsDir(dataDir), launch: newLaunchConfig(programPath, homeDir, startCommand)}
 		launcher, err := newLauncher(modelStore, settings, server)
 		if err != nil {
-			return checkedLauncher{}, err
+			return deadlineLauncher{}, err
 		}
-		return checkedLauncher{deadlineLauncher: deadlineLauncher{launcher: launcher}, program: settings.launch.InstanceCommand[0]}, nil
+		return deadlineLauncher{launcher: launcher}, nil
 	}}
 }
 

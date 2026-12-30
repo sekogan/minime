@@ -141,6 +141,15 @@ func newCommandValues(config Config, bridgeDir string, window Window, start clau
 	}
 }
 
+// environment returns the variables in the form of os.Environ.
+func (v commandValues) environment() []string {
+	texts := make([]string, 0, len(v.Env))
+	for _, item := range v.Env {
+		texts = append(texts, string(item.Name)+"="+string(item.Value))
+	}
+	return texts
+}
+
 func agentArguments(pluginDir string, window Window, start claudeStart) valueList {
 	sessionFlag := SessionIDFlag
 	if window.IsResume {

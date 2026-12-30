@@ -2,7 +2,7 @@
 name: add-session
 description: Ask minime to add a pending session. Use when the user or your instructions ask to add or queue a session, or to hand work to a new session. The arguments must hold the directory and the prompt of the new session. They can hold a ticket ID.
 argument-hint: DESCRIPTION
-allowed-tools: Skill(mm:sync-ticket), Bash(/usr/local/bin/mm session add *)
+allowed-tools: Skill(mm:sync-ticket), Bash(mm session add *)
 ---
 
 Ask minime to add a pending session for this description: "$ARGUMENTS".
@@ -47,7 +47,7 @@ Rules for the command:
 Run the command with the Bash tool. This example is for a ticket and a prompt with three lines:
 
 ```
-/usr/local/bin/mm session add --key 'PROJ-1234 fix app' --directory '/home/user/src/app' --ticket 'PROJ-1234' --prompt-file - <<'MM_PROMPT_END'
+mm session add --key 'PROJ-1234 fix app' --directory '/home/user/src/app' --ticket 'PROJ-1234' --prompt-file - <<'MM_PROMPT_END'
 Fix the ticket PROJ-1234.
 
 Don't push the branch.

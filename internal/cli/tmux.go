@@ -94,7 +94,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, server)).MarkSeen(ctx, instanceID, time.Now())
+	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server)).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
@@ -123,7 +123,7 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, server))
+	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server))
 	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, time.Now())
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {

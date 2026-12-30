@@ -2,7 +2,7 @@
 name: goto-session
 description: Take the user to another session. With a ticket this is the most recently used session of the ticket. It resumes the session if it is stopped. Use only when the user asks to go to, switch to or open another session.
 argument-hint: TICKET
-allowed-tools: Bash(/usr/local/bin/mm session goto *)
+allowed-tools: Bash(mm session goto *)
 ---
 
 Take the user to another session. The user names it like this: "$ARGUMENTS".
@@ -27,7 +27,7 @@ Rules for the command:
 Run the command with the Bash tool:
 
 ```
-/usr/local/bin/mm session goto --ticket 'PROJ-1234'
+mm session goto --ticket 'PROJ-1234'
 ```
 
 Tell the user what the command printed. Say nothing else. If the command fails, show its error message. Do not try another ID.

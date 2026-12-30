@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sekogan/minime/internal/bridge"
@@ -24,13 +26,28 @@ type tmuxWindows struct {
 }
 
 func (w tmuxWindows) OpenWindow(ctx context.Context, window launch.Window) error {
-	command := append([]string{w.programPath, "instance", "run", windowMessage(window)}, window.Command...)
+	command := []string{w.programPath, "instance", "run"}
+	for _, variable := range window.Env {
+		command = append(command, "--"+envFlag, variable)
+	}
+	command = append(append(command, windowMessage(window)), window.Command...)
 	return w.server.OpenWindow(ctx, tmux.Window{
 		InstanceID: window.InstanceID,
 		TicketID:   window.TicketID,
 		WorkDir:    window.WorkDir,
 		Command:    command,
 	})
+}
+
+// CheckProgram looks up the program as the window does. A relative path counts
+// from the work directory of the window.
+func (w tmuxWindows) CheckProgram(window launch.Window) error {
+	path := window.Command[0]
+	if strings.Contains(path, "/") && !filepath.IsAbs(path) {
+		path = filepath.Join(window.WorkDir, path)
+	}
+	_, err := exec.LookPath(path)
+	return err
 }
 
 func windowMessage(window launch.Window) string {
@@ -43,7 +60,7 @@ func windowMessage(window launch.Window) string {
 
 // newLauncher installs the plugin and returns a launcher that uses it.
 func newLauncher(modelStore *store.Store, settings pickerSettings, windows *tmux.Server) (*launch.Launcher, error) {
-	pluginDir, err := plugin.Install(settings.pluginVersionsDir)
+	pluginDir, err := plugin.Install(settings.pluginVersionsDir, settings.launch.BinaryPath)
 	if err != nil {
 		return nil, err
 	}

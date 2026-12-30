@@ -17,28 +17,70 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/track"
 )
 
-func TestBridgeReportTakesExactlyOneDirectory(t *testing.T) {
+func TestBridgeReportTakesNoArguments(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{
-		{"bridge", "report"},
-		{"bridge", "report", "/minime", "Stop"},
-	} {
-		err := Run(context.Background(), args, &bytes.Buffer{})
-		require.ErrorIs(t, err, errWrongArgumentCount, "%q", args)
-		require.ErrorContains(t, err, "bridge report")
+	err := Run(context.Background(), []string{"bridge", "report", "/data/bridge"}, &bytes.Buffer{})
+	require.ErrorIs(t, err, errWrongArgumentCount)
+	require.ErrorContains(t, err, "bridge report")
+}
+
+func TestBridgeDirectoryIsAnAbsolutePathInTheEnvironment(t *testing.T) {
+	t.Parallel()
+	dir, err := readBridgeDir(lookupIn(map[string]string{launch.BridgeDirVariable: "/data/bridge"}))
+	require.NoError(t, err)
+	require.Equal(t, "/data/bridge", dir)
+	for _, environment := range []map[string]string{nil, {launch.BridgeDirVariable: ""}} {
+		_, err = readBridgeDir(lookupIn(environment))
+		require.ErrorIs(t, err, errUnsetVariable)
+		require.ErrorContains(t, err, launch.BridgeDirVariable)
+	}
+	for _, dir := range []string{"bridge", "./bridge"} {
+		_, err = readBridgeDir(lookupIn(map[string]string{launch.BridgeDirVariable: dir}))
+		require.ErrorIs(t, err, errRelativeDirectory, "%q", dir)
+		require.ErrorContains(t, err, launch.BridgeDirVariable)
 	}
 }
 
-func TestBridgeReportRejectsARelativeDirectory(t *testing.T) {
+func TestCommandsOfAnAgentWriteToTheBridgeDirectoryOfTheEnvironment(t *testing.T) {
 	t.Parallel()
-	for _, dir := range []string{"", "minime", "./minime"} {
-		err := Run(context.Background(), []string{"bridge", "report", dir}, &bytes.Buffer{})
-		require.ErrorIs(t, err, errRelativeDirectory, "%q", dir)
+	programPath := buildProgram(t)
+	for name, test := range map[string]struct {
+		args  []string
+		input string
+	}{
+		"bridge report":         {args: []string{"bridge", "report"}, input: `{"hook_event_name":"SessionStart","session_id":"2ab00538","source":"startup"}`},
+		"session link-ticket":   {args: []string{"session", "link-ticket", "PROJ-1234"}},
+		"session unlink-ticket": {args: []string{"session", "unlink-ticket"}},
+		"session goto":          {args: []string{"session", "goto", "--ticket", "PROJ-1234"}},
+		"session priority":      {args: []string{"session", "priority", "major"}},
+		"session add":           {args: []string{"session", "add", "--directory", "/work", "--prompt", "do it"}},
+		"ticket sync": {args: []string{
+			"ticket", "sync", "PROJ-1234", "--title", "Fix timeout", "--type", "Bug", "--kind", "bug",
+			"--created", "2026-01-31T09:18:00Z", "--updated", "2026-01-31T09:18:00Z",
+		}},
+	} {
+		dir := t.TempDir()
+		logPath := filepath.Join(dir, bridge.LogFileName)
+		run := func(environment ...string) (string, error) {
+			command := exec.CommandContext(t.Context(), programPath, test.args...)
+			command.Env = append([]string{sessionIDVariable + "=2ab00538"}, environment...)
+			command.Stdin = strings.NewReader(test.input)
+			output, err := command.CombinedOutput()
+			return string(output), err
+		}
+		output, err := run()
+		require.Error(t, err, name)
+		require.Contains(t, output, launch.BridgeDirVariable, name)
+		require.NoFileExists(t, logPath, name)
+		output, err = run(launch.BridgeDirVariable + "=" + dir)
+		require.NoError(t, err, "%s: %s", name, output)
+		require.FileExists(t, logPath, name)
 	}
 }
 
@@ -160,7 +202,8 @@ func TestHookProcessesThatRunAtOnceLoseNoDialog(t *testing.T) {
 	programPath := buildProgram(t)
 	dir := t.TempDir()
 	report := func(fields string) error {
-		command := exec.CommandContext(context.Background(), programPath, "bridge", "report", dir)
+		command := exec.CommandContext(context.Background(), programPath, "bridge", "report")
+		command.Env = append(os.Environ(), launch.BridgeDirVariable+"="+dir)
 		command.Stdin = strings.NewReader(`{"session_id":"2ab00538",` + fields + `}`)
 		output, err := command.CombinedOutput()
 		if err != nil {

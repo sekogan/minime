@@ -40,11 +40,13 @@ func at(minute int) time.Time {
 	return time.Date(2026, 12, 11, 10, minute, 0, 0, time.UTC)
 }
 
-func testConfig() Config {
+func testConfig(t *testing.T) Config {
+	t.Helper()
 	return Config{
-		InstanceCommand: []string{"curb", "claude"},
-		BinaryPath:      "/home/user/.local/bin/mm",
-		PluginDir:       "/data/plugin",
+		StartCommand: mustParseStartCommand(t, containerCommand),
+		BinaryPath:   "/home/user/.local/bin/mm",
+		PluginDir:    "/data/plugin",
+		HomeDir:      "/home/user",
 	}
 }
 
@@ -207,6 +209,10 @@ type fakeBridges struct {
 	err           error
 }
 
+func (b *fakeBridges) BridgeDir(instanceID model.InstanceID) (string, error) {
+	return filepath.Join(bridgesDir, string(instanceID)), nil
+}
+
 func (b *fakeBridges) CreateBridge(instanceID model.InstanceID) (string, error) {
 	if !b.store.isUpdating {
 		b.isOutsideLock = true
@@ -223,6 +229,12 @@ type fakeWindows struct {
 	opened        []Window
 	isOutsideLock bool
 	err           error
+	// programErr is the error of CheckProgram.
+	programErr error
+}
+
+func (w *fakeWindows) CheckProgram(Window) error {
+	return w.programErr
 }
 
 func (w *fakeWindows) OpenWindow(_ context.Context, window Window) error {
@@ -266,7 +278,7 @@ func newFixture(t *testing.T) fixture {
 	require.NoError(t, err)
 	store.put(t, newSession(liveSession, liveInstance), stopped, pending)
 	f := fixture{store: store, bridges: &fakeBridges{store: store}, windows: &fakeWindows{store: store}}
-	launcher, err := New(testConfig(), f.store, f.bridges, f.windows)
+	launcher, err := New(testConfig(t), f.store, f.bridges, f.windows)
 	require.NoError(t, err)
 	f.launcher = launcher
 	return f
@@ -280,37 +292,24 @@ func (f fixture) requireBridgeAndWindowInsideTheUpdate(t *testing.T) {
 
 func claudeArguments(t *testing.T, command []string) []string {
 	t.Helper()
-	separator := slices.Index(command, ArgumentSeparator)
-	require.GreaterOrEqual(t, separator, 0, "%q", command)
-	return command[separator+1:]
+	program := slices.Index(command, "claude")
+	require.GreaterOrEqual(t, program, 0, "%q", command)
+	return command[program+1:]
 }
 
-// mounts returns the mounts of the command by their container path.
-func mounts(t *testing.T, command []string) map[string]string {
+// requireContainer checks the arguments before the ones of Claude Code and the
+// environment.
+func requireContainer(t *testing.T, window Window, bridgeDir string) {
 	t.Helper()
-	found := map[string]string{}
-	separator := slices.Index(command, ArgumentSeparator)
-	for i, argument := range command[:separator] {
-		if argument != MountFlag {
-			continue
-		}
-		require.Less(t, i+1, separator, "%q", command)
-		fields := strings.Split(command[i+1], mountSeparator)
-		require.Len(t, fields, 3, "%q", command[i+1])
-		require.NotContains(t, found, fields[1], "two mounts at one path")
-		found[fields[1]] = fields[0] + mountSeparator + fields[2]
+	config := testConfig(t)
+	env := []string{"MINIME_BRIDGE_DIR=" + bridgeDir, "CLAUDE_CODE_DISABLE_AGENT_VIEW=1"}
+	require.Equal(t, env, window.Env)
+	want := []string{
+		"run", "--workdir", window.WorkDir,
+		"--mount", bridgeDir + ":rw", "--mount", config.PluginDir + ":ro", "--mount", config.BinaryPath + ":ro",
+		"--env", env[0], "--env", env[1], "--", "claude",
 	}
-	return found
-}
-
-func requireMounts(t *testing.T, command []string, bridgeDir string) {
-	t.Helper()
-	config := testConfig()
-	require.Equal(t, map[string]string{
-		ContainerBridgeDir:  bridgeDir + mountSeparator + ReadWriteMode,
-		ContainerPluginDir:  config.PluginDir + mountSeparator + ReadOnlyMode,
-		ContainerBinaryPath: config.BinaryPath + mountSeparator + ReadOnlyMode,
-	}, mounts(t, command))
+	require.Equal(t, want, window.Command[:len(want)])
 }
 
 func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
@@ -336,9 +335,8 @@ func TestStartAddsTheSessionAndOpensItsWindow(t *testing.T) {
 	require.Equal(t, testWorkDir, window.WorkDir)
 	require.Equal(t, session.ID, window.SessionID)
 	require.False(t, window.IsResume)
-	require.Equal(t, testConfig().InstanceCommand, window.Command[:len(testConfig().InstanceCommand)])
-	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
-	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, SessionIDFlag, string(session.ID), NameFlag + "=Fix timeout"},
+	requireContainer(t, window, filepath.Join(bridgesDir, string(instanceID)))
+	require.Equal(t, []string{PluginDirFlag, testConfig(t).PluginDir, SessionIDFlag, string(session.ID), NameFlag + "=Fix timeout"},
 		claudeArguments(t, window.Command))
 }
 
@@ -386,8 +384,8 @@ func TestResumeGivesTheStoppedSessionANewInstance(t *testing.T) {
 	require.Equal(t, "/work/stopped", window.WorkDir)
 	require.Equal(t, stoppedSession, window.SessionID)
 	require.True(t, window.IsResume)
-	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
-	require.Equal(t, []string{PluginDirFlag, ContainerPluginDir, ResumeFlag, string(stoppedSession)},
+	requireContainer(t, window, filepath.Join(bridgesDir, string(instanceID)))
+	require.Equal(t, []string{PluginDirFlag, testConfig(t).PluginDir, ResumeFlag, string(stoppedSession)},
 		claudeArguments(t, window.Command))
 }
 
@@ -494,33 +492,34 @@ func TestSessionThatTheModelRejectsGetsNoWindow(t *testing.T) {
 func TestNewRejectsAMissingOrBadSetting(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*Config){
-		"no command":        func(c *Config) { c.InstanceCommand = nil },
-		"empty program":     func(c *Config) { c.InstanceCommand = []string{""} },
-		"no binary":         func(c *Config) { c.BinaryPath = "" },
-		"no plugin":         func(c *Config) { c.PluginDir = "" },
-		"relative binary":   func(c *Config) { c.BinaryPath = "bin/mm" },
-		"colon in a plugin": func(c *Config) { c.PluginDir = "/data/a:b" },
+		"no command":      func(c *Config) { c.StartCommand = StartCommand{} },
+		"no binary":       func(c *Config) { c.BinaryPath = "" },
+		"no plugin":       func(c *Config) { c.PluginDir = "" },
+		"relative binary": func(c *Config) { c.BinaryPath = "bin/mm" },
+		"no home":         func(c *Config) { c.HomeDir = "" },
+		"relative home":   func(c *Config) { c.HomeDir = "home/user" },
+		"relative plugin": func(c *Config) { c.PluginDir = "plugin" },
 	} {
-		config := testConfig()
+		config := testConfig(t)
 		change(&config)
 		_, err := New(config, &fakeStore{}, &fakeBridges{}, &fakeWindows{})
 		require.Error(t, err, name)
 	}
 }
 
-func TestBridgeDirectoryThatCannotBeMountedOpensNoWindow(t *testing.T) {
+func TestRelativeBridgeDirectoryOpensNoWindow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	launcher, err := New(testConfig(), f.store, relativeBridges{}, f.windows)
+	launcher, err := New(testConfig(t), f.store, &relativeBridges{}, f.windows)
 	require.NoError(t, err)
 	_, err = launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(5))
-	require.ErrorIs(t, err, errBadHostPath)
+	require.ErrorIs(t, err, errRelativePath)
 	require.Empty(t, f.windows.opened)
 }
 
-type relativeBridges struct{}
+type relativeBridges struct{ fakeBridges }
 
-func (relativeBridges) CreateBridge(instanceID model.InstanceID) (string, error) {
+func (*relativeBridges) BridgeDir(instanceID model.InstanceID) (string, error) {
 	return filepath.Join("bridges", string(instanceID)), nil
 }
 
@@ -694,6 +693,16 @@ func TestPromptStandsAfterASecondSeparatorAtTheEnd(t *testing.T) {
 	}
 }
 
+func TestPromptThatNoProgramCanTakeOpensNoWindow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, err := f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "a\x00b", at(5))
+	require.ErrorIs(t, err, errBadValue)
+	require.Empty(t, f.bridges.created)
+	require.Empty(t, f.windows.opened)
+	require.Len(t, f.store.sessions, 3)
+}
+
 func TestNoPromptAddsNoSeparator(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -726,9 +735,9 @@ func TestStartPendingOpensTheWindowOfTheStoredSession(t *testing.T) {
 	require.Equal(t, "/work/pending", window.WorkDir)
 	require.Equal(t, pendingSession, window.SessionID)
 	require.False(t, window.IsResume)
-	requireMounts(t, window.Command, filepath.Join(bridgesDir, string(instanceID)))
+	requireContainer(t, window, filepath.Join(bridgesDir, string(instanceID)))
 	require.Equal(t, []string{
-		PluginDirFlag, ContainerPluginDir, SessionIDFlag, string(pendingSession), NameFlag + "=given", ArgumentSeparator, "do it",
+		PluginDirFlag, testConfig(t).PluginDir, SessionIDFlag, string(pendingSession), NameFlag + "=given", ArgumentSeparator, "do it",
 	}, claudeArguments(t, window.Command))
 }
 
@@ -911,6 +920,34 @@ func TestTrialIsUsedUpOnlyByAnOpenWindow(t *testing.T) {
 	require.Equal(t, at(120), f.store.failures.RetryAt)
 	require.True(t, f.store.failures.IsPaused())
 	require.Equal(t, at(61), f.store.bucket.FullAt, "a trial takes a token")
+}
+
+func TestMissingProgramStopsOnlyAStartWithoutTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.windows.programErr = errInjected
+	f.store.failures = pausedAt(at(0))
+	pending := f.store.sessions[pendingSession]
+	_, err := f.launcher.StartPending(context.Background(), pendingSession, limitsOf(9), at(60))
+	require.ErrorIs(t, err, errInjected)
+	require.Equal(t, pausedAt(at(0)), f.store.failures)
+	require.Zero(t, f.store.bucket)
+	require.Equal(t, pending, f.store.sessions[pendingSession])
+
+	stopped := f.store.sessions[stoppedSession]
+	_, err = f.launcher.ResumeOnRequest(context.Background(), stoppedSession, at(60))
+	require.ErrorIs(t, err, errInjected)
+	require.Equal(t, stopped, f.store.sessions[stoppedSession])
+	require.Empty(t, f.bridges.created)
+	require.Empty(t, f.windows.opened)
+
+	_, err = f.launcher.StartPending(context.Background(), pendingSession, nil, at(60))
+	require.NoError(t, err)
+	_, err = f.launcher.Resume(context.Background(), stoppedSession, at(60))
+	require.NoError(t, err)
+	_, err = f.launcher.Start(context.Background(), testWorkDir, model.NoTicket, "", at(60))
+	require.NoError(t, err)
+	require.Len(t, f.windows.opened, 3)
 }
 
 func TestEmptyBucketUsesUpNoTrial(t *testing.T) {

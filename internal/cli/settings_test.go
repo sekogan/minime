@@ -21,7 +21,7 @@ var ticketCommand = picker.NewTicketCommand(plugin.LinkTicketSkill)
 
 // minimalConfigText holds every required key and no other one. It ends inside
 // the section "automatic-starts". So a test can append more keys of it.
-const minimalConfigText = "automatic-starts:\n  max-running-sessions: 5\n"
+const minimalConfigText = startCommandConfig + "automatic-starts:\n  max-running-sessions: 5\n"
 
 // writeConfig returns the config home of the new config file.
 func writeConfig(t *testing.T, content string) string {
@@ -179,7 +179,7 @@ func TestSessionLimitIsRequiredAndPositive(t *testing.T) {
 		require.ErrorIs(t, err, want, "%q", text)
 		require.ErrorContains(t, err, maxRunningSessionsKey, "%q", text)
 	}
-	require.Equal(t, 1, mustParseConfig(t, "automatic-starts: {max-running-sessions: 1}\n").startLimits.MaxInstances)
+	require.Equal(t, 1, mustParseConfig(t, startCommandConfig+"automatic-starts: {max-running-sessions: 1}\n").startLimits.MaxInstances)
 }
 
 func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
@@ -353,8 +353,9 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	t.Parallel()
 	settings, err := readPickerSettings(settingsLookup(t, minimalConfigText+"allowed-directories: [~/src]\nnew-session-commands:\n  - title: develop\n    prompt: go\n"), "/bin/mm")
 	require.NoError(t, err)
-	require.Equal(t, []string{"curb", "claude"}, settings.launch.InstanceCommand)
+	require.NotZero(t, settings.launch.StartCommand)
 	require.Equal(t, "/bin/mm", settings.launch.BinaryPath)
+	require.Equal(t, "/home/user", settings.launch.HomeDir)
 	require.Equal(t, 5, settings.startLimits.MaxInstances)
 	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.startLimits.Rate)
 	require.Equal(t, 50, settings.maxPending)
@@ -363,6 +364,18 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))
 	require.Equal(t, []string{"develop", ticketCommand.Title()}, commandTitles(settings.sessionCommands))
 	require.Equal(t, []string{"/home/user/src"}, settings.allowedDirs)
+}
+
+func TestStartCommandIsRequired(t *testing.T) {
+	t.Parallel()
+	const otherKeys = "automatic-starts:\n  max-running-sessions: 5\n"
+	for _, text := range []string{"", "start-command:\n", "start-command: \"\"\n", "start-command: \" \\n\"\n"} {
+		_, err := parseConfigText(text + otherKeys)
+		require.ErrorIs(t, err, errMissingConfigKey, "%q", text)
+		require.ErrorContains(t, err, startCommandKey, "%q", text)
+	}
+	_, err := parseConfigText("start-command: claude {{.AgentArgs\n" + otherKeys)
+	require.ErrorContains(t, err, startCommandKey+": ")
 }
 
 func TestPickerSettingsRejectABadConfigFile(t *testing.T) {

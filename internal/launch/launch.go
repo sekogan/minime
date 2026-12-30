@@ -1,5 +1,6 @@
 // Package launch starts and resumes instances of Claude Code. Each
-// instance runs in its own tmux window and in its own container.
+// instance runs in its own tmux window. The start command decides whether it
+// runs in a container.
 package launch
 
 import (
@@ -18,29 +19,14 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// The paths inside the container of an instance. The launcher mounts
-// the bridge directory, the plugin directory and the "mm" binary there.
+// The arguments for Claude Code. ArgumentSeparator ends its flags. So Claude
+// Code never reads a prompt after it as a flag.
 const (
-	ContainerBridgeDir  = "/minime"
-	ContainerPluginDir  = "/opt/minime/plugin"
-	ContainerBinaryPath = "/usr/local/bin/mm"
-)
-
-// The arguments of the instance command line. MountFlag takes one
-// mount in the form "<host path>:<container path>:<mode>". The arguments
-// after the first ArgumentSeparator go to Claude Code. A second
-// ArgumentSeparator ends the flags of Claude Code. So Claude Code never
-// reads a prompt after it as a flag.
-const (
-	MountFlag         = "--mount"
 	ArgumentSeparator = "--"
 	PluginDirFlag     = "--plugin-dir"
 	SessionIDFlag     = "--session-id"
 	ResumeFlag        = "--resume"
 	NameFlag          = "--name"
-	ReadWriteMode     = "rw"
-	ReadOnlyMode      = "ro"
-	mountSeparator    = ":"
 )
 
 const instanceIDBytes = 4
@@ -56,9 +42,7 @@ const (
 	nameEllipsis = "…"
 )
 
-var (
-	errBadHostPath = errors.New("bad host path")
-)
+var errRelativePath = errors.New("the path is not absolute")
 
 // Store keeps the sessions, the tickets and the instances. An unknown ID
 // is an error that wraps model.ErrNotFound.
@@ -85,6 +69,9 @@ type Store interface {
 
 // Bridges makes the bridge directories of new instances.
 type Bridges interface {
+	// BridgeDir returns the path of the bridge directory of the instance on
+	// the host. The directory can be missing.
+	BridgeDir(instanceID model.InstanceID) (string, error)
 	// CreateBridge creates the bridge directory of the instance with an
 	// empty log. It returns the path of the directory on the host. An
 	// existing directory is an error.
@@ -93,6 +80,9 @@ type Bridges interface {
 
 // Windows opens the tmux windows of instances.
 type Windows interface {
+	// CheckProgram returns an error if the program of the command of the window
+	// is missing.
+	CheckProgram(window Window) error
 	// OpenWindow opens a tagged window that runs the command of the
 	// window. The window stays open if the command fails. If such a window
 	// of the same instance is still open, the command runs in it. A window of
@@ -113,15 +103,16 @@ type Window struct {
 	IsResume bool
 	// Command is the program and its arguments. It has no shell around it.
 	Command []string
+	// Env are the variables that the command needs in its environment, in the
+	// form "name=value".
+	Env []string
 }
 
 // Config holds the values that every start of an instance needs. All
 // paths are absolute paths on the host.
 type Config struct {
-	// InstanceCommand is the program that starts the container and its
-	// first arguments, for example "curb" and "claude".
-	InstanceCommand []string
-	// BinaryPath is the "mm" binary.
+	StartCommand StartCommand
+	// BinaryPath is the "mm" binary. The plugin directory links to it.
 	BinaryPath string
 	// PluginDir holds the files of the Claude Code plugin.
 	PluginDir string
@@ -137,17 +128,18 @@ type Launcher struct {
 	windows Windows
 }
 
-// New returns a launcher. Every value of the config is required. A host
-// path must be absolute and must not hold a colon.
+// New returns a launcher. Every value of the config is required. A path
+// must be absolute.
 func New(config Config, store Store, bridges Bridges, windows Windows) (*Launcher, error) {
-	if len(config.InstanceCommand) == 0 || config.InstanceCommand[0] == "" {
-		return nil, fmt.Errorf("%w: instance command", model.ErrMissingInput)
+	if config.StartCommand == (StartCommand{}) {
+		return nil, fmt.Errorf("%w: start command", model.ErrMissingInput)
 	}
 	for _, setting := range []struct{ name, path string }{
 		{"binary path", config.BinaryPath},
 		{"plugin directory", config.PluginDir},
+		{"home directory", config.HomeDir},
 	} {
-		err := checkHostPath(setting.name, setting.path)
+		err := checkPath(setting.name, setting.path)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +173,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: ticketID, WorkDir: workDir, SessionID: sessionID}, claudeStart{name: name, prompt: prompt})
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: ticketID, WorkDir: workDir, SessionID: sessionID}, claudeStart{name: name, prompt: prompt}, false)
 	})
 	if err != nil {
 		return "", fmt.Errorf("start a session in %q: %w", workDir, err)
@@ -193,6 +185,16 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 // For a live session it opens no window and returns the instance of the
 // session.
 func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	return l.resume(ctx, sessionID, now, false)
+}
+
+// ResumeOnRequest is Resume for the request of an agent. A missing program is
+// an error and leaves the session stopped.
+func (l *Launcher) ResumeOnRequest(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
+	return l.resume(ctx, sessionID, now, true)
+}
+
+func (l *Launcher) resume(ctx context.Context, sessionID model.SessionID, now time.Time, shouldCheckProgram bool) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func() error {
 		session, err := l.store.SessionByID(ctx, sessionID)
@@ -216,7 +218,7 @@ func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now ti
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{})
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{}, shouldCheckProgram)
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume: %w", err)
@@ -242,7 +244,8 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 //
 // If limits is nil, the start has no limit and takes no token. Any other start
 // takes a token of the bucket. During a pause of the automatic starts it is also
-// the trial of the hour. A start that opens no window takes neither. If a limit,
+// the trial of the hour. A start that opens no window takes neither. A missing
+// program is an error for such a start and leaves the session pending. If a limit,
 // the pause or an earlier failed start of the session allows no start, the error
 // wraps model.ErrSessionLimit.
 //
@@ -281,7 +284,7 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 		if err != nil {
 			return err
 		}
-		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID}, claudeStart{name: session.Name, prompt: session.InitialPrompt})
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID}, claudeStart{name: session.Name, prompt: session.InitialPrompt}, limits != nil)
 	})
 	err = cmp.Or(err, limitErr)
 	if err != nil {
@@ -339,31 +342,35 @@ type claudeStart struct {
 	prompt string
 }
 
-func (l *Launcher) openInstance(ctx context.Context, window Window, start claudeStart) error {
-	bridgeDir, err := l.bridges.CreateBridge(window.InstanceID)
+// openInstance creates the bridge directory only for a command that can run.
+// Each new bridge directory wakes the background watcher. So the watcher would
+// otherwise try a broken command again and again.
+func (l *Launcher) openInstance(ctx context.Context, window Window, start claudeStart, shouldCheckProgram bool) error {
+	bridgeDir, err := l.bridges.BridgeDir(window.InstanceID)
 	if err != nil {
 		return err
 	}
-	err = checkHostPath("bridge directory", bridgeDir)
+	err = checkPath("bridge directory", bridgeDir)
 	if err != nil {
 		return err
 	}
-	window.Command = l.command(bridgeDir, window, start)
+	values := newCommandValues(l.config, bridgeDir, window, start)
+	window.Env = values.environment()
+	window.Command, err = l.config.StartCommand.render(values)
+	if err != nil {
+		return fmt.Errorf("start command: %w", err)
+	}
+	if shouldCheckProgram {
+		err = l.windows.CheckProgram(window)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = l.bridges.CreateBridge(window.InstanceID)
+	if err != nil {
+		return err
+	}
 	return l.windows.OpenWindow(ctx, window)
-}
-
-func (l *Launcher) command(bridgeDir string, window Window, start claudeStart) []string {
-	command := append([]string{}, l.config.InstanceCommand...)
-	command = append(command,
-		MountFlag, mountText(bridgeDir, ContainerBridgeDir, ReadWriteMode),
-		MountFlag, mountText(l.config.PluginDir, ContainerPluginDir, ReadOnlyMode),
-		MountFlag, mountText(l.config.BinaryPath, ContainerBinaryPath, ReadOnlyMode),
-		ArgumentSeparator,
-	)
-	for _, argument := range agentArguments(ContainerPluginDir, window, start) {
-		command = append(command, string(argument))
-	}
-	return command
 }
 
 func (l *Launcher) newSessionNameByID(ctx context.Context, ticketID model.TicketID) (string, error) {
@@ -417,18 +424,12 @@ func cleanTitle(title string) string {
 	return strings.Join(strings.Fields(visible), " ")
 }
 
-func mountText(hostPath, containerPath, mode string) string {
-	return strings.Join([]string{hostPath, containerPath, mode}, mountSeparator)
-}
-
-func checkHostPath(name, path string) error {
+func checkPath(name, path string) error {
 	switch {
 	case path == "":
 		return fmt.Errorf("%w: %s", model.ErrMissingInput, name)
 	case !filepath.IsAbs(path):
-		return fmt.Errorf("%w: %s %q is not absolute", errBadHostPath, name, path)
-	case strings.Contains(path, mountSeparator):
-		return fmt.Errorf("%w: %s %q holds %q", errBadHostPath, name, path, mountSeparator)
+		return fmt.Errorf("%w: %s %q", errRelativePath, name, path)
 	}
 	return nil
 }

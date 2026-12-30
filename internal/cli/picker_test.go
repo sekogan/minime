@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/fzf"
-	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
@@ -188,7 +187,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 	for name, value := range map[string]string{
 		dataHomeVariable:   f.dataHomeDir,
 		configHomeVariable: f.configHomeDir,
-		"PATH":             installStandInAsCurb(t, f.config.InstanceCommand) + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"PATH":             installInstanceProgram(t, f.standIn) + string(os.PathListSeparator) + os.Getenv("PATH"),
 	} {
 		runTmux(t, f.socketPath, "set-environment", "-g", name, value)
 	}
@@ -256,9 +255,9 @@ func (f *pickerFixture) attachTerminal(t *testing.T) {
 	})
 }
 
-// installStandInAsCurb returns the directory of a script that is named
+// installInstanceProgram returns the directory of a script that is named
 // like the instance program and runs the stand-in.
-func installStandInAsCurb(t *testing.T, standIn []string) string {
+func installInstanceProgram(t *testing.T, standIn []string) string {
 	t.Helper()
 	dir := t.TempDir()
 	quoted := make([]string, 0, len(standIn))
@@ -542,7 +541,7 @@ func TestPickerInAPopupMovesOnlyItsOwnTerminalWhateverHappensBelowThePopup(t *te
 	}
 }
 
-func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testing.T) {
+func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughTheConfiguredCommand(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
@@ -578,10 +577,11 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testin
 	require.Equal(t, instanceArgument, record.Arguments[0], "the stand-in runs as %q", instanceProgram)
 	mounts, err := parseMounts(record.Arguments)
 	require.NoError(t, err)
-	mountedPluginDir, err := hostPathOf(mounts, launch.ContainerPluginDir)
+	pluginDir, err := pluginDirOf(record.Arguments)
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(mountedPluginDir))
-	require.FileExists(t, filepath.Join(mountedPluginDir, plugin.HooksPath))
+	require.Equal(t, readOnlyMode, mounts[pluginDir])
+	require.Equal(t, filepath.Join(f.dataDir, pluginDirName), filepath.Dir(pluginDir))
+	require.FileExists(t, filepath.Join(pluginDir, plugin.HooksPath))
 	f.waitForClientOn(t, ctx, started.InstanceID)
 }
 

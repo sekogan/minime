@@ -31,8 +31,13 @@ type fakeWindows struct {
 	live      map[model.InstanceID]model.TicketID
 	dead      map[model.InstanceID]bool
 	opened    int
+	command   []string
 	err       error
 	afterOpen func()
+}
+
+func (w *fakeWindows) CheckProgram(launch.Window) error {
+	return nil
 }
 
 func (w *fakeWindows) OpenWindow(_ context.Context, window launch.Window) error {
@@ -43,6 +48,7 @@ func (w *fakeWindows) OpenWindow(_ context.Context, window launch.Window) error 
 	w.live[window.InstanceID] = window.TicketID
 	delete(w.dead, window.InstanceID)
 	w.opened++
+	w.command = window.Command
 	w.mutex.Unlock()
 	if w.afterOpen != nil {
 		w.afterOpen()
@@ -106,9 +112,10 @@ func newPendingFixture(t *testing.T, count int) pendingFixture {
 func (f pendingFixture) newLauncher(t *testing.T, modelStore *store.Store) *launch.Launcher {
 	t.Helper()
 	launcher, err := launch.New(launch.Config{
-		InstanceCommand: []string{"true"},
-		BinaryPath:      "/bin/mm",
-		PluginDir:       "/plugin",
+		StartCommand: startCommandOf(t, []string{"true"}),
+		BinaryPath:   "/bin/mm",
+		PluginDir:    "/plugin",
+		HomeDir:      "/home/user",
 	}, modelStore, f.bridges, f.windows)
 	require.NoError(t, err)
 	return launcher

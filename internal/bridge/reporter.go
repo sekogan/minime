@@ -39,7 +39,7 @@ const (
 
 var errBadHookInput = errors.New("bad hook input")
 
-// Reporter writes the log of one instance. It runs in the container.
+// Reporter writes the log of one instance. It runs in that instance.
 type Reporter struct {
 	logPath string
 }

@@ -1,11 +1,13 @@
 // Package plugin holds the Claude Code plugin "mm" and writes it to
 // disk.
 //
-// The plugin has these files:
+// The plugin has these files and a link:
 //
 //   - ".claude-plugin/plugin.json", the manifest with the plugin name.
-//   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report"
-//     with the bridge directory inside the container.
+//   - "bin/mm", a symbolic link to the "mm" binary. Install makes it. The
+//     hooks run it by its path. Claude Code adds "bin" to the PATH of the
+//     commands of a session. So the skills run "mm" by its name.
+//   - "hooks/hooks.json", the hooks. Each hook runs "mm bridge report".
 //   - "skills/link-ticket/SKILL.md", the skill "/mm:link-ticket". It runs
 //     the skill "/mm:sync-ticket". Then it runs "mm session link-ticket"
 //     with the same ticket ID.
@@ -39,6 +41,9 @@ import (
 // HooksPath is the path of the hooks file inside the plugin directory.
 const HooksPath = "hooks/hooks.json"
 
+// ProgramPath is the path of the link to "mm" inside the plugin directory.
+const ProgramPath = "bin/mm"
+
 // LinkTicketSkill is the name of the skill that syncs a ticket and links the
 // session to it. A prompt runs it with the ticket ID as its argument.
 const LinkTicketSkill = "/mm:link-ticket"
@@ -55,7 +60,10 @@ const (
 //go:embed all:files
 var embedded embed.FS
 
-var errMissingPath = errors.New("missing path")
+var (
+	errMissingPath    = errors.New("missing path")
+	errRelativeBinary = errors.New("the path of the binary is not absolute")
+)
 
 // Files returns the files of the plugin. Their paths are relative to the
 // plugin directory.
@@ -68,14 +76,18 @@ func Files() fs.FS {
 }
 
 // Install writes the plugin files into a directory under parentDir and
-// returns that directory. Each version of the plugin gets its own
+// returns that directory. ProgramPath in it links to binaryPath, which must be
+// absolute. Each version of the files and each binaryPath gets its own
 // directory. So a running instance keeps the directory of its version.
-func Install(parentDir string) (string, error) {
+func Install(parentDir, binaryPath string) (string, error) {
 	if parentDir == "" {
 		return "", fmt.Errorf("%w: plugin root", errMissingPath)
 	}
+	if !filepath.IsAbs(binaryPath) {
+		return "", fmt.Errorf("%w: %q", errRelativeBinary, binaryPath)
+	}
 	files := Files()
-	version, err := hashFiles(files)
+	version, err := hashVersion(files, binaryPath)
 	if err != nil {
 		return "", err
 	}
@@ -96,6 +108,10 @@ func Install(parentDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	err = linkProgram(temporaryDir, binaryPath)
+	if err != nil {
+		return "", err
+	}
 	err = os.Rename(temporaryDir, versionDir)
 	if err != nil && !isDir(versionDir) {
 		return "", err
@@ -103,8 +119,9 @@ func Install(parentDir string) (string, error) {
 	return versionDir, nil
 }
 
-func hashFiles(files fs.FS) (string, error) {
+func hashVersion(files fs.FS, binaryPath string) (string, error) {
 	hash := sha256.New()
+	_, _ = hash.Write(append([]byte(binaryPath), versionSeparator))
 	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
@@ -143,6 +160,15 @@ func writeFiles(files fs.FS, dir string) error {
 		}
 		return os.WriteFile(destinationPath, content, filePerm)
 	})
+}
+
+func linkProgram(dir, binaryPath string) error {
+	linkPath := filepath.Join(dir, filepath.FromSlash(ProgramPath))
+	err := os.Mkdir(filepath.Dir(linkPath), dirPerm)
+	if err != nil {
+		return err
+	}
+	return os.Symlink(binaryPath, linkPath)
 }
 
 func isDir(path string) bool {
