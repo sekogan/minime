@@ -56,9 +56,10 @@ const (
 	flagTrue              = "1"
 	insideTmuxVariable    = "TMUX"
 	paneVariable          = "TMUX_PANE"
-	// formatMarker starts a tmux format in the directory of "-c". tmux
-	// reads "##" as one "#".
-	formatMarker = "#"
+	// formatMarker starts a tmux format in the directory of "-c" and a style
+	// in a message. tmux reads "##" as one "#".
+	formatMarker        = "#"
+	messageMilliseconds = "3000"
 )
 
 var hookNames = []string{"session-window-changed", "client-session-changed"}
@@ -429,7 +430,7 @@ func (s *Server) followCommands(ctx context.Context, pane Pane, target string) (
 	if !pane.IsVisible {
 		return nil, nil, nil
 	}
-	output, err := s.run(ctx, "list-clients", "-t", pane.ID, "-F", "#{client_name}")
+	clients, err := s.clientsOfVisiblePane(ctx, pane)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -437,13 +438,73 @@ func (s *Server) followCommands(ctx context.Context, pane Pane, target string) (
 		"if-shell", "-F", "-t", pane.ID, "#{==:#{session_windows},1}",
 		"set-option -t " + pane.ID + " detach-on-destroy off",
 	}}
-	for _, client := range outputLines(output) {
-		after = append(after, []string{
+	return before, switchCommands(clients, target), nil
+}
+
+// clientsOfVisiblePane returns the names of the clients that show the window
+// of the pane. The pane must be visible. Otherwise the clients show another
+// window of its tmux session.
+func (s *Server) clientsOfVisiblePane(ctx context.Context, pane Pane) ([]string, error) {
+	output, err := s.run(ctx, "list-clients", "-t", pane.ID, "-F", "#{client_name}")
+	return outputLines(output), err
+}
+
+// switchCommands returns the commands that switch the clients to target. They
+// skip a client that is gone.
+func switchCommands(clients []string, target string) [][]string {
+	var commands [][]string
+	for _, client := range clients {
+		commands = append(commands, []string{
 			"if-shell", "-F", "#{L:#{?#{==:#{client_name}," + client + "},1,}}",
 			fmt.Sprintf("switch-client -c '%s' -t '%s'", client, target),
 		})
 	}
-	return before, after, nil
+	return commands
+}
+
+// SwitchClients switches each client that shows the window of the instance
+// from to the window of the instance to, also when the pane there is dead. The
+// other clients of the target tmux session then show the window too.
+// SwitchClients does nothing if no client shows the window of from. A missing
+// pane of to is an error even then.
+func (s *Server) SwitchClients(ctx context.Context, from, to model.InstanceID) error {
+	target, err := s.requirePane(ctx, to)
+	if err != nil {
+		return err
+	}
+	clients, err := s.clientsShowing(ctx, from)
+	if err != nil || len(clients) == 0 {
+		return err
+	}
+	return s.runSequence(ctx, switchCommands(clients, target.ID))
+}
+
+// ShowMessage shows the text for a few seconds in the status line of each
+// client that shows the window of the instance. A key ends the message earlier.
+// tmux prints the text as it is and cuts it at the width of the client. The text
+// must be one line without control characters. The panes and the popup of the
+// client show new output meanwhile. Without a status line, output that scrolls
+// can erase the message at once. ShowMessage does nothing if no client shows the
+// window.
+func (s *Server) ShowMessage(ctx context.Context, instanceID model.InstanceID, text string) error {
+	clients, err := s.clientsShowing(ctx, instanceID)
+	if err != nil || len(clients) == 0 {
+		return err
+	}
+	literalText := strings.ReplaceAll(text, formatMarker, formatMarker+formatMarker)
+	var commands [][]string
+	for _, client := range clients {
+		commands = append(commands, []string{"display-message", "-C", "-c", client, "-d", messageMilliseconds, "-l", "--", literalText})
+	}
+	return s.runSequence(ctx, commands)
+}
+
+func (s *Server) clientsShowing(ctx context.Context, instanceID model.InstanceID) ([]string, error) {
+	pane, found, err := s.FindPane(ctx, instanceID)
+	if err != nil || !found || !pane.IsVisible {
+		return nil, err
+	}
+	return s.clientsOfVisiblePane(ctx, pane)
 }
 
 // CheckTerminal returns an error that wraps ErrOtherServer if the caller
