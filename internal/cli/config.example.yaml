@@ -4,8 +4,8 @@
 # === The start of Claude Code ===
 
 # Required. The command that starts Claude Code. It runs in the directory of
-# the session. Two samples stand below. Remove the "#" at the start of each line
-# of one sample. "mm" reports an error until you choose a command.
+# the session. Three samples stand below. Remove the "#" at the start of each
+# line of one sample. "mm" reports an error until you choose a command.
 #
 # The value is a template of the Go package "text/template". It has these
 # values:
@@ -53,6 +53,17 @@
 #    --env {{.Name}}={{.Value}}
 #  {{- end}}
 #    my-claude-image claude {{.AgentArgs}}
+#
+# Sample 3: Claude Code in curb, a tool that runs Claude Code in a container.
+#start-command: |
+#  curb claude
+#  {{- range .Mounts}}
+#    --mount {{.Path}}:{{.Path}}:{{if .IsReadOnly}}ro{{else}}rw{{end}}
+#  {{- end}}
+#  {{- range .Env}}
+#    --env {{.Name}}={{.Value}}
+#  {{- end}}
+#    -- {{.AgentArgs}}
 
 # === The tmux server ===
 

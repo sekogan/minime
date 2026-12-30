@@ -41,30 +41,20 @@ func configKeys(t *testing.T, of reflect.Type) []string {
 }
 
 const (
-	hostSampleLine   = "start-command: claude {{.AgentArgs}}"
-	dockerSampleLine = "start-command: |"
+	hostSampleStart   = "start-command: claude {{.AgentArgs}}"
+	dockerSampleStart = "start-command: |\n#  docker run"
+	curbSampleStart   = "start-command: |\n#  curb claude"
 )
 
-// uncommentBlock removes the "#" in front of the commented first line and in
-// front of each line after it that starts with "#" and two spaces.
-func uncommentBlock(t *testing.T, text, firstLine string) string {
+// uncommentBlock removes the "#" in front of the commented line that begins
+// with start and in front of each line after it that starts with "#" and two
+// spaces. A start of several lines has the "#" in front of all but the first.
+func uncommentBlock(t *testing.T, text, start string) string {
 	t.Helper()
-	var lines []string
-	isInBlock, found := false, false
-	for line := range strings.Lines(text) {
-		switch {
-		case line == "#"+firstLine+"\n":
-			isInBlock, found = true, true
-			line = strings.TrimPrefix(line, "#")
-		case isInBlock && strings.HasPrefix(line, "#  "):
-			line = strings.TrimPrefix(line, "#")
-		default:
-			isInBlock = false
-		}
-		lines = append(lines, line)
-	}
-	require.True(t, found, "the example has no commented line %q", firstLine)
-	return strings.Join(lines, "")
+	block := regexp.MustCompile(`(?m)^#` + regexp.QuoteMeta(start) + `.*\n(#  .*\n)*`).FindString(text)
+	require.NotEmpty(t, block, "the example has no commented block %q", start)
+	uncommented := regexp.MustCompile(`(?m)^#`).ReplaceAllString(block, "")
+	return strings.Replace(text, block, uncommented, 1)
 }
 
 func TestConfigInitWritesTheExample(t *testing.T) {
@@ -110,7 +100,7 @@ func TestConfigInitTakesNoArguments(t *testing.T) {
 
 func TestExampleConfigGivesTheDefaults(t *testing.T) {
 	t.Parallel()
-	parsed := mustParseConfig(t, uncommentBlock(t, string(exampleConfig), hostSampleLine))
+	parsed := mustParseConfig(t, uncommentBlock(t, string(exampleConfig), hostSampleStart))
 	require.Positive(t, parsed.startLimits.MaxInstances)
 	want, err := picker.ParseProjectMasks(defaultProjectMasks)
 	require.NoError(t, err)
@@ -131,9 +121,9 @@ func TestExampleConfigAsksForAStartCommand(t *testing.T) {
 func TestExampleConfigStartCommandsAreValid(t *testing.T) {
 	t.Parallel()
 	agentArgs := []string{"--plugin-dir", "/plugin", "--session-id"}
-	for firstLine, wantFor := range map[string]func(bridgeDir string) []string{
-		hostSampleLine: func(string) []string { return []string{"claude"} },
-		dockerSampleLine: func(bridgeDir string) []string {
+	for start, wantFor := range map[string]func(bridgeDir string) []string{
+		hostSampleStart: func(string) []string { return []string{"claude"} },
+		dockerSampleStart: func(bridgeDir string) []string {
 			return []string{
 				"docker", "run", "--rm", "-it", "--workdir", "/work", "--volume", "/work:/work",
 				"--volume", "/home/a user/.claude:/home/a user/.claude", "--env", "CLAUDE_CONFIG_DIR=/home/a user/.claude",
@@ -142,8 +132,16 @@ func TestExampleConfigStartCommandsAreValid(t *testing.T) {
 				"my-claude-image", "claude",
 			}
 		},
+		curbSampleStart: func(bridgeDir string) []string {
+			return []string{
+				"curb", "claude",
+				"--mount", bridgeDir + ":" + bridgeDir + ":rw", "--mount", "/plugin:/plugin:ro", "--mount", "/bin/mm:/bin/mm:ro",
+				"--env", "MINIME_BRIDGE_DIR=" + bridgeDir, "--env", "CLAUDE_CODE_DISABLE_AGENT_VIEW=1",
+				"--",
+			}
+		},
 	} {
-		text := uncommentBlock(t, string(exampleConfig), firstLine)
+		text := uncommentBlock(t, string(exampleConfig), start)
 		f := newPendingFixture(t, 1)
 		launcher, err := launch.New(launch.Config{StartCommand: mustParseConfig(t, text).startCommand, BinaryPath: "/bin/mm", PluginDir: "/plugin", HomeDir: "/home/a user"}, f.store, f.bridges, f.windows)
 		require.NoError(t, err)

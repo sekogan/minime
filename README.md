@@ -152,6 +152,21 @@ start-command: |
   itself waits at this question. So first start a session in each such directory
   yourself.
 
+This sample uses [curb](https://github.com/sekogan/curb), a tool that runs
+Claude Code in a container.
+
+```
+start-command: |
+  curb claude
+  {{- range .Mounts}}
+    --mount {{.Path}}:{{.Path}}:{{if .IsReadOnly}}ro{{else}}rw{{end}}
+  {{- end}}
+  {{- range .Env}}
+    --env {{.Name}}={{.Value}}
+  {{- end}}
+    -- {{.AgentArgs}}
+```
+
 The value is a template of the Go package "text/template". It has these values:
 
 | Value | Content |
