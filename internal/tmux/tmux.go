@@ -56,6 +56,7 @@ const (
 	flagTrue              = "1"
 	insideTmuxVariable    = "TMUX"
 	paneVariable          = "TMUX_PANE"
+	clientVariable        = "MM_TMUX_CLIENT"
 	// formatMarker starts a tmux format in the directory of "-c" and a style
 	// in a message. tmux reads "##" as one "#".
 	formatMarker        = "#"
@@ -150,15 +151,20 @@ type Server struct {
 	// outside tmux. Its format is "<socket path>,<server PID>,<session>". One
 	// socket can have several paths. So only the PID identifies the server.
 	callerTerminal string
+	// callerClient is the name of the client whose popup runs the caller. It is
+	// empty outside the popup of Setup.
+	callerClient string
 }
 
 // New returns the tmux server with the name. It reads the "TMUX" variable
-// of the caller.
+// of the caller. It also reads "MM_TMUX_CLIENT", which the popup of Setup sets
+// to the name of its client.
 func New(name ServerName) *Server {
 	return &Server{
 		name:            string(name),
 		serverArguments: []string{"-L", string(name)},
 		callerTerminal:  os.Getenv(insideTmuxVariable),
+		callerClient:    os.Getenv(clientVariable),
 	}
 }
 
@@ -534,8 +540,9 @@ func (s *Server) IsRunning(ctx context.Context) (bool, error) {
 }
 
 // Show shows the window of the instance to the user, also when its pane is
-// dead. Outside tmux it attaches the terminal of the caller and returns
-// when the terminal detaches. Inside another tmux server the error wraps
+// dead. In the popup of Setup it switches the terminal of the popup. It is an
+// error if that terminal is gone. Outside tmux it attaches the terminal of the
+// caller and returns when the terminal detaches. Inside another tmux server the error wraps
 // ErrOtherServer.
 func (s *Server) Show(ctx context.Context, instanceID model.InstanceID) error {
 	pane, err := s.requirePane(ctx, instanceID)
@@ -547,7 +554,11 @@ func (s *Server) Show(ctx context.Context, instanceID model.InstanceID) error {
 		return err
 	}
 	if s.callerTerminal != "" {
-		_, err = s.run(ctx, "switch-client", "-t", pane.ID)
+		args := []string{"switch-client", "-t", pane.ID}
+		if s.callerClient != "" {
+			args = append(args, "-c", s.callerClient)
+		}
+		_, err = s.run(ctx, args...)
 		return err
 	}
 	command := exec.CommandContext(ctx, tmuxProgram, s.arguments("attach-session", "-t", pane.ID)...)
@@ -708,7 +719,7 @@ func setupMark(config SetupConfig) string {
 // setupCommands returns the commands of a setup that do not depend on the
 // state of the server. Equal configs give equal commands in the same order.
 func setupCommands(config SetupConfig) [][]string {
-	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" "%s picker open"`, paneVariable, config.ProgramPath)
+	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" -e "%s=#{q:client_name}" "%s picker open"`, paneVariable, clientVariable, config.ProgramPath)
 	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, config.ProgramPath, tagArgument)
 	for _, hook := range hookNames {

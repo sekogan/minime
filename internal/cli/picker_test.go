@@ -452,6 +452,96 @@ func TestPickerInAPopupShowsTheSessionInItsOwnTerminal(t *testing.T) {
 	}
 }
 
+func TestPickerInAPopupMovesOnlyItsOwnTerminalWhateverHappensBelowThePopup(t *testing.T) {
+	t.Parallel()
+	const ticketID, targetTicketID = model.TicketID("PROJ-1"), model.TicketID("PROJ-77")
+	for name, test := range map[string]struct {
+		isOtherOnSameWindow bool
+		change              func(t *testing.T, ctx context.Context, f pickerFixture, otherInstanceID model.InstanceID)
+		wantOtherOnCaller   bool
+	}{
+		"both terminals show the same tmux session": {
+			isOtherOnSameWindow: true,
+			change:              func(*testing.T, context.Context, pickerFixture, model.InstanceID) {},
+			wantOtherOnCaller:   true,
+		},
+		"the window moves to the tmux session of the other terminal": {
+			change: func(t *testing.T, ctx context.Context, f pickerFixture, _ model.InstanceID) {
+				t.Helper()
+				bridgeDir := filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID))
+				require.NoError(t, linkTicket(&bytes.Buffer{}, f.sessionID, bridgeDir, string(ticketID), time.Now()))
+				f.waitFor(t, "the window moves", func() bool {
+					moved, _, err := f.server.FindPane(ctx, f.instanceID)
+					require.NoError(t, err)
+					return moved.TicketID == ticketID
+				})
+			},
+			wantOtherOnCaller: true,
+		},
+		"the terminal goes to the window of the other terminal": {
+			change: func(t *testing.T, ctx context.Context, f pickerFixture, otherInstanceID model.InstanceID) {
+				t.Helper()
+				require.NoError(t, f.server.SwitchClients(ctx, f.instanceID, otherInstanceID))
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newPickerFixture(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*popupWaitTimeout)
+			defer cancel()
+			start := func(id model.TicketID) model.InstanceID {
+				require.NoError(t, f.store.AddTicket(ctx, model.Ticket{ID: id}))
+				instanceID, err := f.launcher.Start(ctx, t.TempDir(), id, "", time.Now())
+				require.NoError(t, err)
+				f.waitForRecord(t, instanceID)
+				return instanceID
+			}
+			otherInstanceID, targetInstanceID := start(ticketID), start(targetTicketID)
+			paneID := func(instanceID model.InstanceID) string {
+				pane, found, err := f.server.FindPane(ctx, instanceID)
+				require.NoError(t, err)
+				require.True(t, found)
+				return pane.ID
+			}
+			show := func(terminal pickerFixture, instanceID model.InstanceID) {
+				runTmux(t, f.socketPath, "switch-client", "-c", terminal.clientName(t), "-t", paneID(instanceID))
+			}
+			other := f
+			f.attachTerminal(t)
+			show(f, f.instanceID)
+			show(other, otherInstanceID)
+			if test.isOtherOnSameWindow {
+				show(other, f.instanceID)
+			}
+			f.openPopup(t)
+			test.change(t, ctx, f, otherInstanceID)
+			other.sendKeys(t, "x")
+			f.waitFor(t, "the other terminal is the last used one", func() bool {
+				return strings.TrimSpace(runTmux(t, f.socketPath, "display-message", "-p", "#{client_name}")) == other.clientName(t)
+			})
+
+			f.sendKeys(t, "-l", string(targetTicketID))
+			f.waitFor(t, "the typed text filters the rows", func() bool {
+				screen := f.terminal(t)
+				return strings.Contains(screen, " 1/") && !strings.Contains(screen, createCommandText)
+			})
+			f.sendKeys(t, "Enter")
+			f.waitForClosedPopup(t)
+
+			wantOther := otherInstanceID
+			if test.wantOtherOnCaller {
+				wantOther = f.instanceID
+			}
+			shownPane := func(terminal pickerFixture) string {
+				return strings.TrimSpace(runTmux(t, f.socketPath, "list-clients", "-f", "#{==:#{client_name},"+terminal.clientName(t)+"}", "-F", "#{pane_id}"))
+			}
+			require.Equal(t, paneID(targetInstanceID), shownPane(f))
+			require.Equal(t, paneID(wantOther), shownPane(other))
+		})
+	}
+}
+
 func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughCurb(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)

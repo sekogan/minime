@@ -1589,6 +1589,24 @@ func TestShowInsideTmuxSwitchesTheClientToThePane(t *testing.T) {
 	}
 }
 
+func TestShowInAPopupSwitchesOnlyTheClientOfThePopup(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, otherTicket, longCommand...)
+	withPopup, other := attachClient(t, server, testSessionName), attachClient(t, server, testSessionName)
+	caller := insideTmux(server)
+
+	caller.callerClient = withPopup.tmux("display-message", "-p", "#{pane_tty}")
+	require.NoError(t, caller.Show(testContext(t), otherInstance))
+	require.Equal(t, server.pane(otherInstance).ID, server.shownPane(withPopup))
+	require.Equal(t, server.pane(testInstance).ID, server.shownPane(other))
+
+	caller.callerClient = "/dev/gone"
+	require.Error(t, caller.Show(testContext(t), otherInstance))
+	require.Equal(t, server.pane(testInstance).ID, server.shownPane(other))
+}
+
 func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
