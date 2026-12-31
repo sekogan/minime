@@ -44,7 +44,8 @@ type SessionChanges struct {
 //
 // A start can name a session that an instance with sessions does not hold.
 // Its source must then be "clear", "resume" or "fork". Any other source is an
-// error that wraps ErrInvalidEvent.
+// error that wraps ErrInvalidEvent and ErrUnknownStartSource. A new start by
+// "clear" of a known session wraps ErrInvalidEvent and ErrAlreadyExists.
 //
 // Such a start stops the foreground session of the instance. If Previous has
 // the ID of this session, the session also gets the name in Previous. It is
@@ -237,14 +238,17 @@ func checkEvent(event SessionEvent, now time.Time) error {
 		return nil
 	case TicketLinkedEvent:
 		if typed.TicketID == NoTicket {
-			return fmt.Errorf("%w: %w: ticket ID", ErrInvalidEvent, ErrMissingInput)
+			return fmt.Errorf("%w: %w", ErrInvalidEvent, &FieldError{FieldTicketID, ProblemMissing, fmt.Errorf("%w: ticket ID", ErrMissingInput)})
 		}
 		return nil
 	case TicketSyncedEvent:
 		return checkSyncedTicket(typed.Ticket, now)
 	case PrioritySetEvent:
-		if err := typed.Priority.Validate(); err != nil || typed.Priority == NoPriority {
-			return fmt.Errorf("%w: unknown priority %q", ErrInvalidEvent, typed.Priority)
+		if typed.Priority == NoPriority {
+			return fmt.Errorf("%w: %w", ErrInvalidEvent, &FieldError{FieldPriority, ProblemMissing, fmt.Errorf("%w: priority", ErrMissingInput)})
+		}
+		if err := typed.Priority.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 		}
 		return nil
 	default:
@@ -342,7 +346,7 @@ func switchSession(
 	switch event.Source {
 	case StartSourceClear, StartSourceResume, StartSourceFork:
 	default:
-		return SessionChanges{}, fmt.Errorf("%w: session %q started with the unexpected source %q", ErrInvalidEvent, event.SessionID, event.Source)
+		return SessionChanges{}, fmt.Errorf("%w: session %q: %w %q", ErrInvalidEvent, event.SessionID, ErrUnknownStartSource, event.Source)
 	}
 	next, err := sessionByID(event.SessionID)
 	isNew := errors.Is(err, ErrNotFound)

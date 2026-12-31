@@ -86,7 +86,7 @@ func TestSessionRequestNeedsACreatorOfTheInstanceAndARealTime(t *testing.T) {
 		"foreground creator": {header(sessionA, 1), nil},
 		"other creator":      {header(sessionB, 1), nil},
 		"small clock skew":   {header(sessionA, 6), nil},
-		"foreign creator":    {header(sessionC, 1), ErrInvalidEvent},
+		"foreign creator":    {header(sessionC, 1), ErrForeignSession},
 		"no creator":         {header("", 1), ErrInvalidEvent},
 		"with a state":       {headerWithState(StateReady, sessionA, 1), ErrInvalidEvent},
 		"future":             {header(sessionA, 7), ErrFutureTime},

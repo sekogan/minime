@@ -37,21 +37,21 @@ type SessionRequest struct {
 // Validate checks the fields without a look at the file system or the model.
 // A missing field is an error that wraps ErrMissingInput. A bad ticket ID is
 // the error of ParseTicketID. Any other bad field is an error that wraps
-// ErrInvalidRequest.
+// ErrInvalidRequest. Each error is a FieldError.
 func (r SessionRequest) Validate() error {
-	if err := validateText("key", r.Key, MaxSessionKeyBytes, ""); err != nil {
+	if err := validateText(FieldKey, "key", r.Key, MaxSessionKeyBytes, ""); err != nil {
 		return err
 	}
 	if isBlank(r.WorkDir) {
-		return fmt.Errorf("%w: directory", ErrMissingInput)
+		return &FieldError{FieldDirectory, ProblemMissing, fmt.Errorf("%w: directory", ErrMissingInput)}
 	}
 	if !filepath.IsAbs(r.WorkDir) {
-		return fmt.Errorf("%w: the directory %q is not an absolute path", ErrInvalidRequest, r.WorkDir)
+		return &FieldError{FieldDirectory, ProblemRelative, fmt.Errorf("%w: the directory %q is not an absolute path", ErrInvalidRequest, r.WorkDir)}
 	}
 	if !utf8.ValidString(r.WorkDir) {
-		return fmt.Errorf("%w: the directory %q is not valid UTF-8", ErrInvalidRequest, r.WorkDir)
+		return &FieldError{FieldDirectory, ProblemEncoding, fmt.Errorf("%w: the directory %q is not valid UTF-8", ErrInvalidRequest, r.WorkDir)}
 	}
-	if err := validateText("prompt", r.InitialPrompt, MaxInitialPromptBytes, promptCharacters); err != nil {
+	if err := validateText(FieldPrompt, "prompt", r.InitialPrompt, MaxInitialPromptBytes, promptCharacters); err != nil {
 		return err
 	}
 	if r.TicketID == NoTicket {
@@ -63,17 +63,17 @@ func (r SessionRequest) Validate() error {
 
 // validateText accepts an invisible character only if allowedCharacters
 // holds it.
-func validateText(name, text string, maxBytes int, allowedCharacters string) error {
+func validateText(field Field, name, text string, maxBytes int, allowedCharacters string) error {
 	isForbidden := func(r rune) bool { return isInvisible(r) && !strings.ContainsRune(allowedCharacters, r) }
 	switch {
 	case isBlank(text):
-		return fmt.Errorf("%w: %s", ErrMissingInput, name)
+		return &FieldError{field, ProblemMissing, fmt.Errorf("%w: %s", ErrMissingInput, name)}
 	case len(text) > maxBytes:
-		return fmt.Errorf("%w: the %s has %d bytes, at most %d are allowed", ErrInvalidRequest, name, len(text), maxBytes)
+		return &FieldError{field, ProblemTooLong, fmt.Errorf("%w: the %s has %d bytes, at most %d are allowed", ErrInvalidRequest, name, len(text), maxBytes)}
 	case !utf8.ValidString(text):
-		return fmt.Errorf("%w: the %s is not valid UTF-8", ErrInvalidRequest, name)
+		return &FieldError{field, ProblemEncoding, fmt.Errorf("%w: the %s is not valid UTF-8", ErrInvalidRequest, name)}
 	case strings.ContainsFunc(text, isForbidden):
-		return fmt.Errorf("%w: the %s holds a control or invisible character", ErrInvalidRequest, name)
+		return &FieldError{field, ProblemCharacter, fmt.Errorf("%w: the %s holds a control or invisible character", ErrInvalidRequest, name)}
 	}
 	return nil
 }
@@ -82,7 +82,8 @@ func validateText(name, text string, maxBytes int, allowedCharacters string) err
 // model. sessions must hold all sessions of the instance that owns the log.
 // The creator must be one of them. The time of the event must pass
 // ValidateReportedTime and must be after the start of 1970 in UTC. Each error
-// wraps ErrInvalidEvent.
+// wraps ErrInvalidEvent. A bad field is also a FieldError. Another creator is an
+// error that wraps ErrForeignSession.
 func CheckSessionRequest(event SessionRequestedEvent, sessions []Session, now time.Time) error {
 	err := event.Request.Validate()
 	if err != nil {
@@ -100,13 +101,18 @@ func checkRequester(event SessionEvent, sessions []Session, now time.Time) error
 	}
 	err := ValidateReportedTime(header.Time, now)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidEvent, err)
+		return fmt.Errorf("%w: %w", ErrInvalidEvent, &FieldError{FieldTime, ProblemTime, err})
 	}
 	if header.Time.UnixMilli() <= 0 {
-		return fmt.Errorf("%w: %w: the time %s is before 1970", ErrInvalidEvent, ErrInvalidRequest, header.Time.Format(time.RFC3339Nano))
+		beforeEpoch := fmt.Errorf("%w: the time %s is before 1970", ErrInvalidRequest, header.Time.Format(time.RFC3339Nano))
+		return fmt.Errorf("%w: %w", ErrInvalidEvent, &FieldError{FieldTime, ProblemTime, beforeEpoch})
 	}
 	if _, found := findSession(sessions, header.SessionID); !found {
-		return fmt.Errorf("%w: the session %q of the request is no session of the instance", ErrInvalidEvent, header.SessionID)
+		return foreignSession(header.SessionID)
 	}
 	return nil
+}
+
+func foreignSession(sessionID SessionID) error {
+	return fmt.Errorf("%w: session %q: %w", ErrInvalidEvent, sessionID, ErrForeignSession)
 }

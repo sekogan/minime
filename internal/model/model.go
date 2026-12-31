@@ -21,14 +21,15 @@ type TicketID string
 // ParseTicketID returns the ID that a user or an agent wrote. It removes the
 // spaces at both ends. Blank text is an error that wraps ErrMissingInput. An
 // invisible character is an error that wraps ErrInvalidTicketID. The Unicode
-// classes Cc, Cf, Zl and Zp hold the invisible characters.
+// classes Cc, Cf, Zl and Zp hold the invisible characters. Each error is a
+// FieldError.
 func ParseTicketID(text string) (TicketID, error) {
 	id := strings.TrimSpace(text)
 	if id == "" {
-		return NoTicket, fmt.Errorf("%w: ticket ID", ErrMissingInput)
+		return NoTicket, &FieldError{FieldTicketID, ProblemMissing, fmt.Errorf("%w: ticket ID", ErrMissingInput)}
 	}
 	if strings.ContainsFunc(id, isInvisible) {
-		return NoTicket, fmt.Errorf("%w %q: it holds an invisible character", ErrInvalidTicketID, id)
+		return NoTicket, &FieldError{FieldTicketID, ProblemCharacter, fmt.Errorf("%w %q: it holds an invisible character", ErrInvalidTicketID, id)}
 	}
 	return TicketID(id), nil
 }
@@ -205,13 +206,13 @@ var TicketKinds = []TicketKind{
 }
 
 // NormalizeTicketKind returns TicketKindOther for an empty kind. An
-// unknown kind is an error that wraps ErrUnknownTicketKind.
+// unknown kind is a FieldError that wraps ErrUnknownTicketKind.
 func NormalizeTicketKind(kind TicketKind) (TicketKind, error) {
 	if kind == "" {
 		return TicketKindOther, nil
 	}
 	if !slices.Contains(TicketKinds, kind) {
-		return "", fmt.Errorf("%w %q", ErrUnknownTicketKind, kind)
+		return "", &FieldError{FieldKind, ProblemUnknown, fmt.Errorf("%w %q", ErrUnknownTicketKind, kind)}
 	}
 	return kind, nil
 }
@@ -235,14 +236,14 @@ var Priorities = []Priority{PriorityMinor, PriorityMajor, PriorityCritical, Prio
 // priority.
 const DefaultPriority = PriorityMajor
 
-// Validate accepts NoPriority. An unknown priority is an error that wraps
+// Validate accepts NoPriority. An unknown priority is a FieldError that wraps
 // ErrUnknownPriority.
 func (p Priority) Validate() error {
 	if p == NoPriority {
 		return nil
 	}
 	if !slices.Contains(Priorities, p) {
-		return fmt.Errorf("%w %q", ErrUnknownPriority, p)
+		return &FieldError{FieldPriority, ProblemUnknown, fmt.Errorf("%w %q", ErrUnknownPriority, p)}
 	}
 	return nil
 }
@@ -311,10 +312,10 @@ func ValidateReportedTime(reported, now time.Time) error {
 
 func (t Ticket) validateTimes(now time.Time) error {
 	if err := ValidateReportedTime(t.CreatedAt, now); err != nil {
-		return fmt.Errorf("ticket %q: creation time: %w", t.ID, err)
+		return &FieldError{FieldCreatedAt, ProblemTime, fmt.Errorf("ticket %q: creation time: %w", t.ID, err)}
 	}
 	if err := ValidateReportedTime(t.UpdatedAt, now); err != nil {
-		return fmt.Errorf("ticket %q: update time: %w", t.ID, err)
+		return &FieldError{FieldUpdatedAt, ProblemTime, fmt.Errorf("ticket %q: update time: %w", t.ID, err)}
 	}
 	return nil
 }
@@ -333,6 +334,12 @@ var (
 	ErrUnknownPriority   = errors.New("unknown priority")
 	ErrFutureTime        = errors.New("the time is in the future")
 	ErrSessionLimit      = errors.New("session limit reached")
+	// ErrForeignSession is the error for a request whose session does not
+	// belong to the instance.
+	ErrForeignSession = errors.New("the session is no session of the instance")
+	// ErrUnknownStartSource is the error for a session that started in an
+	// unknown way.
+	ErrUnknownStartSource = errors.New("unknown start source")
 )
 
 // Validate also accepts an ID that ParseTicketID refuses or changes. An older
@@ -352,24 +359,25 @@ func (t Ticket) Validate() error {
 
 // ValidateComplete accepts a valid ticket that also has a title, a type, a
 // kind and both times. Only the priority can be missing. Blank text counts
-// as missing.
+// as missing. Each error is a FieldError, except for an empty ID.
 func (t Ticket) ValidateComplete() error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
 	for _, field := range []struct {
+		field     Field
 		name      string
 		isMissing bool
 	}{
-		{"ticket ID", isBlank(string(t.ID))},
-		{"title", isBlank(t.Title)},
-		{"type", isBlank(string(t.Type))},
-		{"kind", t.Kind == ""},
-		{"creation time", t.CreatedAt.IsZero()},
-		{"update time", t.UpdatedAt.IsZero()},
+		{FieldTicketID, "ticket ID", isBlank(string(t.ID))},
+		{FieldTitle, "title", isBlank(t.Title)},
+		{FieldType, "type", isBlank(string(t.Type))},
+		{FieldKind, "kind", t.Kind == ""},
+		{FieldCreatedAt, "creation time", t.CreatedAt.IsZero()},
+		{FieldUpdatedAt, "update time", t.UpdatedAt.IsZero()},
 	} {
 		if field.isMissing {
-			return fmt.Errorf("ticket %q: %w: %s", t.ID, ErrMissingInput, field.name)
+			return &FieldError{field.field, ProblemMissing, fmt.Errorf("ticket %q: %w: %s", t.ID, ErrMissingInput, field.name)}
 		}
 	}
 	return nil
