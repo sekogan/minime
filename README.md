@@ -223,8 +223,8 @@ Never put a template value into the script itself. The shell would run a
   outside tmux.
 - "mm" finds its tmux server through "TMUX_TMPDIR". Use the same value in
   every terminal, or set it in none.
-- The picker shows the sessions first. Tab switches it to the tickets
-  and back.
+- The first list of the picker shows the sessions. Tab switches it to the
+  tickets and back.
 - "create a new session for a ticket" in the session list asks for the ticket
   and then for the directory. The new session first runs "/mm:link-ticket".
   This brings the current data of the ticket into minime and links the
