@@ -101,6 +101,13 @@ var cursorMoveBinds = []string{
 	"--bind=left-click:track-current",
 }
 
+// noInputArguments are the arguments of a menu without a search line. They turn
+// off the keys and the mouse events that end or suspend fzf by themselves.
+var noInputArguments = []string{
+	"--no-input",
+	"--bind=double-click:ignore,ctrl-d:ignore,ctrl-g:ignore,ctrl-q:ignore,ctrl-z:ignore",
+}
+
 // waitingKeys are the keys that act on a row of a list or that report the
 // position of the cursor.
 var waitingKeys = []Key{Enter, AltEnter, CtrlX, AltP, AltN, AltT}
@@ -208,6 +215,9 @@ const (
 	// them. It has a red frame. Each header line is a red bar, a little narrower
 	// than the frame. There is no search line, so typed text does nothing.
 	AlertMenu
+	// NoticeMenu shows only its header lines. It has no rows, no preview and no
+	// search line, so typed text does nothing.
+	NoticeMenu
 )
 
 // Mode selects the rows of a directory menu. It is the mode argument of the
@@ -224,7 +234,7 @@ type Menu struct {
 	// ignore it.
 	Mode Mode
 	// Query is the typed text that the menu starts with. It must be empty for an
-	// alert menu.
+	// alert menu and for a notice.
 	Query string
 	// Position is the position of the cursor among the matching rows when a
 	// list opens. A position after the last row means the last row. 0 means
@@ -267,14 +277,14 @@ func New(config Config) (*Runner, error) {
 //
 // A list and an alert menu open without rows. Run calls update in a goroutine of
 // its own to fill them. The context of update ends when the menu closes. Run
-// returns after update returned. A directory menu ignores update.
+// returns after update returned. A directory menu and a notice ignore update.
 func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(ctx context.Context, list *List)) (Choice, error) {
 	args, names, err := r.arguments(prompt, hint, header, keys, menu)
 	if err != nil {
 		return Choice{}, err
 	}
 	command := exec.CommandContext(ctx, fzfProgram, args...)
-	if menu.Kind != DirectoryMenu {
+	if menu.Kind == ListMenu || menu.Kind == AlertMenu {
 		list, err := newList(r.config.FieldSeparator)
 		if err != nil {
 			return Choice{}, fmt.Errorf("directory for the updates of the list: %w", err)
@@ -327,6 +337,8 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 	case AlertMenu:
 		menuArgs = r.alertArguments(header)
 		header = nil
+	case NoticeMenu:
+		menuArgs = noInputArguments
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
@@ -386,13 +398,11 @@ func (r *Runner) rowArguments() []string {
 }
 
 func (r *Runner) alertArguments(header []string) []string {
-	args := append(r.rowArguments(),
-		"--no-input",
+	args := append(slices.Concat(r.rowArguments(), noInputArguments),
 		"--header-lines-border=none",
 		"--border=rounded",
 		"--preview-window=down,40%,border-top,wrap-word,noinfo",
 		"--color=border:"+alertColor+",preview-border:"+alertColor+",scrollbar:"+alertColor+",preview-scrollbar:"+alertColor+",pointer:"+alertColor,
-		"--bind=double-click:ignore,ctrl-d:ignore,ctrl-g:ignore,ctrl-q:ignore,ctrl-z:ignore",
 	)
 	if len(header) == 0 {
 		return append(args, "--bind=resize:refresh-preview")

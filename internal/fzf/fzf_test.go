@@ -100,6 +100,7 @@ var (
 	testList   = Menu{Kind: ListMenu}
 	headerList = Menu{Kind: ListMenu, TicketID: testTicket}
 	testAlert  = Menu{Kind: AlertMenu}
+	testNotice = Menu{Kind: NoticeMenu}
 )
 
 // testKeys are the keys of testList. Every other test menu has more. Ctrl-C
@@ -174,7 +175,7 @@ func runHelper(args []string) int {
 		switch {
 		case menu.Kind == DirectoryMenu:
 			keys = directoryKeys
-		case menu.Kind == AlertMenu:
+		case menu.Kind == AlertMenu || menu.Kind == NoticeMenu:
 			header = []string{alertHeader}
 		case menu.TicketID == testTicket:
 			header = []string{infoHeader, headerTail, ""}
@@ -1147,6 +1148,32 @@ func TestAlertMenuEndsOnEscAndCtrlC(t *testing.T) {
 	t.Parallel()
 	for name, key := range map[string]Key{"Escape": Esc, "C-c": Interrupt} {
 		m := openMenu(t, testAlert, "beta row")
+		m.pressKey(name)
+		require.Equal(t, key, m.waitForChoice().Key)
+	}
+}
+
+func TestNoticeShowsOnlyItsHeaderAndTheKeys(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testNotice, "Esc "+escWords)
+	m.waitForScreen(alertHeader)
+	require.Zero(t, m.barWidth())
+	screen := m.screen()
+	for _, text := range []string{testPrompt, previewPrefix, borderCorner, "0/0"} {
+		require.NotContains(t, screen, text)
+	}
+	m.typeText("beta")
+	for _, key := range []string{"C-d", "C-g", "C-q", "C-z", "Tab", "M-Enter"} {
+		m.pressKey(key)
+	}
+	m.pressKey("Enter")
+	require.Equal(t, Choice{Key: Enter}, m.waitForChoice())
+}
+
+func TestNoticeEndsOnEscAndCtrlC(t *testing.T) {
+	t.Parallel()
+	for name, key := range map[string]Key{"Escape": Esc, "C-c": Interrupt} {
+		m := openMenu(t, testNotice, alertHeader)
 		m.pressKey(name)
 		require.Equal(t, key, m.waitForChoice().Key)
 	}
