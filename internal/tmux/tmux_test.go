@@ -438,6 +438,20 @@ func TestPaneTitlesHoldEveryLivePaneAndNoDeadOne(t *testing.T) {
 	require.Contains(t, titles, otherInstance, "an empty title has an entry")
 }
 
+func TestWindowNamesAreTheTmuxSessionsOfTheLivePanes(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	names, err := server.WindowNames(testContext(t))
+	require.NoError(t, err)
+	require.Empty(t, names)
+
+	server.open(testInstance, testTicket, longCommand...)
+	server.open(otherInstance, model.NoTicket, longCommand...)
+	names, err = server.WindowNames(testContext(t))
+	require.NoError(t, err)
+	require.Equal(t, map[model.InstanceID]string{testInstance: testSessionName, otherInstance: freeSessionNamePrefix + "1"}, names)
+}
+
 func TestCommandThatFailsAtOnceLeavesADeadPane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)

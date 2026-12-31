@@ -350,6 +350,13 @@ func (s *Server) PaneTitles(ctx context.Context) (map[model.InstanceID]string, e
 	return s.livePaneValues(ctx, "#{pane_title}")
 }
 
+// WindowNames returns the name of the tmux session that holds the window of each
+// instance whose tagged pane is not dead. WindowNames returns none if no tmux
+// server runs.
+func (s *Server) WindowNames(ctx context.Context) (map[model.InstanceID]string, error) {
+	return s.livePaneValues(ctx, "#{session_name}")
+}
+
 // livePaneValues returns the value of the tmux format for each instance
 // whose tagged pane is not dead.
 func (s *Server) livePaneValues(ctx context.Context, format string) (map[model.InstanceID]string, error) {
