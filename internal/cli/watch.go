@@ -20,7 +20,7 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 		return nil, err
 	}
 	limited := deadlineLauncher{launcher: launcher, limits: &settings.startLimits}
-	goTo := navigator{Server: server, newLauncher: func() (deadlineLauncher, error) { return limited, nil }}
+	goTo := navigator{server: server, newLauncher: func() (deadlineLauncher, error) { return limited, nil }}
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server}, goTo)}
 	starter := watch.NewStarter(modelStore, limited)
 	return func(ctx context.Context) error {

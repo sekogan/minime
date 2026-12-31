@@ -67,6 +67,16 @@ var failureReasons = []struct {
 	err    error
 	reason reason
 }{
+	{errEarlyRequest, reason{"the time of the request is wrong", true}},
+	{errLateRequest, reason{"the request came too late", false}},
+	{errHiddenSession, reason{"the asking session was not on the screen", false}},
+	{errNoVisibility, reason{"tmux did not respond", true}},
+	{errNoOtherSession, reason{"it has no other session", false}},
+	{ErrPickerOpen, reason{"the picker was open", false}},
+	{errSessionGone, reason{"the session is gone", false}},
+	{errFailedResume, reason{"the session did not start", true}},
+	{ErrWindowGone, reason{"the window of the session is gone", false}},
+	{errFailedSwitch, reason{"the terminal did not switch", true}},
 	{ErrDirectoryNotAllowed, reason{"the directory is not allowed", true}},
 	{errUnusableDirectory, reason{"the directory is not accessible", true}},
 	{model.ErrDamagedLine, reason{"the data is damaged", true}},
@@ -92,7 +102,12 @@ func describeFailure(event model.SessionEvent, err error) (action string, why re
 	case model.SessionRequestedEvent:
 		return describeSessionRequest(typed.Request, err)
 	case model.GoToSessionRequestedEvent:
-		return ticketAction("go to", typed.TicketID), failureReason(err, invalidRequest)
+		why = failureReason(err, invalidRequest)
+		var missing *MissingDirectoryError
+		if errors.As(err, &missing) {
+			why.text = fmt.Sprintf("the directory %s does not exist", shortName(missing.Dir))
+		}
+		return ticketAction("go to", typed.TicketID), why
 	case model.TicketLinkedEvent:
 		return ticketAction("link to", typed.TicketID), failureReason(err, invalidRequest)
 	case model.TicketUnlinkedEvent:
@@ -164,6 +179,10 @@ func failureReason(err error, fallback reason) reason {
 	var missingDirectory *MissingDirectoryError
 	if errors.As(err, &missingDirectory) {
 		return reason{"the directory does not exist", false}
+	}
+	var missingProgram *MissingProgramError
+	if errors.As(err, &missingProgram) {
+		return reason{fmt.Sprintf("the program %s is missing", shortName(missingProgram.Program)), false}
 	}
 	for _, failure := range failureReasons {
 		if errors.Is(err, failure.err) {

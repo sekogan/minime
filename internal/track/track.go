@@ -86,11 +86,6 @@ type Panes interface {
 	MoveToTicket(ctx context.Context, instanceID model.InstanceID, ticketID model.TicketID) error
 }
 
-// ErrorSink takes the errors that do not stop a refresh.
-type ErrorSink interface {
-	Report(err error)
-}
-
 // Tracker brings the stored model up to date.
 type Tracker struct {
 	store     Store
@@ -99,11 +94,10 @@ type Tracker struct {
 	requests  SessionRequests
 	navigator Navigator
 	errorLog  ErrorLog
-	errorSink ErrorSink
 }
 
-func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog, errorSink ErrorSink) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog, errorSink: errorSink}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog}
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
@@ -114,11 +108,13 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 //
 // A session can ask to go to another session by a ticket. Refresh then switches
 // the terminals that show the instance of this session to the most recently used
-// other session of the ticket. It resumes a stopped session first. Without such a session it
-// shows a message there. It also does so after a failure. It does nothing if the
-// request is not recent or if no attached client shows the instance. Only the
-// last valid request of each instance counts. Refresh reports a failure here to
-// the error sink and does not return it. The next call does not try again.
+// other session of the ticket. It resumes a stopped session first. It does not
+// follow a request that is not recent or whose instance no attached client shows.
+// Only the last valid request of each instance counts. The earlier ones give no
+// error. If Refresh cannot follow the last one, it records an error and does not
+// return it. The next call does not try again. Refresh returns a failure to read
+// the ticket and records no error for it. It also returns a failure to record
+// the errors. It does all its other work first.
 //
 // The start of a pending session failed if its first instance has no live pane
 // and never wrote a line to its log. The session is then pending again. Refresh
@@ -150,7 +146,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	skipped := errorCollector{now: now}
 	var moveErr error
 	var unusedBridges []model.InstanceID
-	var goToRequests map[model.InstanceID]model.GoToSessionRequestedEvent
+	var goToRequests map[model.InstanceID]goToRequest
 	err := t.store.Update(ctx, func() error {
 		live, err := t.panes.LiveInstances(ctx)
 		if err != nil {
@@ -197,8 +193,10 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		return err
 	}
 	err = errors.Join(errors.Join(unreadable...), moveErr, t.removeBridges(ctx, unusedBridges))
-	t.goToSessions(ctx, goToRequests, now)
-	return err
+	failed := errorCollector{now: now}
+	readErr := t.goToSessions(ctx, goToRequests, &failed, now)
+	recordErr := t.errorLog.Record(context.WithoutCancel(ctx), failed.userFacingErrors, now)
+	return errors.Join(err, readErr, recordErr)
 }
 
 // PendingInstances returns the instances that the next Refresh has work
@@ -309,7 +307,7 @@ func (t *Tracker) applyLines(ctx context.Context, work *unitOfWork, instanceID m
 		case model.GoToSessionRequestedEvent:
 			err = model.CheckGoToSessionRequest(typed, sessions, now)
 			if err == nil {
-				work.goToRequests[instanceID] = typed
+				work.goToRequests[instanceID] = newGoToRequest(typed, line)
 			}
 		default:
 			changes, err = model.ApplyEvent(instance, sessions, typed, sessionByID, instanceByID, ticketByID, now)

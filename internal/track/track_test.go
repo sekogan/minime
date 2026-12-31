@@ -149,7 +149,9 @@ func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID,
 // It records in an Update only while one runs.
 type fakeErrorLog struct {
 	store *fakeStore
-	err   error
+	// err fails each call. recordErr fails only Record.
+	err       error
+	recordErr error
 }
 
 func (l *fakeErrorLog) RecordInUpdate(_ context.Context, userFacingErrors []model.UserFacingError, now time.Time) error {
@@ -157,6 +159,19 @@ func (l *fakeErrorLog) RecordInUpdate(_ context.Context, userFacingErrors []mode
 		return errOutsideUpdate
 	}
 	return l.add(userFacingErrors, now)
+}
+
+func (l *fakeErrorLog) Record(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if len(userFacingErrors) == 0 {
+		return nil
+	}
+	if l.store.isUpdating {
+		return errNestedUpdate
+	}
+	return errors.Join(l.recordErr, l.add(userFacingErrors, now))
 }
 
 func (l *fakeErrorLog) add(userFacingErrors []model.UserFacingError, now time.Time) error {
@@ -176,27 +191,18 @@ func (l *fakeErrorLog) add(userFacingErrors []model.UserFacingError, now time.Ti
 	return nil
 }
 
-type fakeErrorSink struct {
-	reported []error
-}
-
-func (s *fakeErrorSink) Report(err error) {
-	s.reported = append(s.reported, err)
-}
-
 type fixture struct {
 	store     *fakeStore
 	logs      *fakeLogs
 	panes     *fakePanes
 	navigator *fakeNavigator
 	errorLog  *fakeErrorLog
-	errorSink *fakeErrorSink
 	tracker   *Tracker
 }
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
-	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}, errorSink: &fakeErrorSink{}}
+	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}}
 	f.navigator.store = f.store
 	f.errorLog = &fakeErrorLog{store: f.store}
 	f.tracker = f.newTracker(f.logs)
@@ -204,7 +210,7 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 }
 
 func (f fixture) newTracker(logs Logs) *Tracker {
-	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog, f.errorSink)
+	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog)
 }
 
 // errorTexts returns the text of each recorded error, oldest first.

@@ -13,16 +13,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/internal/track"
 )
 
 const (
 	targetTicketID = model.TicketID("PROJ-1234")
 	stoppedID      = model.SessionID("5b0d1c2e-0000-4000-8000-000000000001")
-	noTicketText   = "No other session of ticket "
-	failedGoToMsg  = "Cannot go to ticket "
 )
 
 // goToFixture is a tmux server with a live session and two terminals that show
@@ -130,6 +130,18 @@ func (f goToFixture) runStatus(t *testing.T, searchPath string) string {
 	return runTmux(t, f.socketPath, "run-shell", command)
 }
 
+// requireErrors checks the texts of all errors. The newest one is the first.
+func (f goToFixture) requireErrors(t *testing.T, ctx context.Context, texts ...string) {
+	t.Helper()
+	listed, err := errorlog.New(f.store).List(ctx, time.Now())
+	require.NoError(t, err)
+	var listedTexts []string
+	for _, userFacingError := range listed {
+		listedTexts = append(listedTexts, userFacingError.Text)
+	}
+	require.Equal(t, texts, listedTexts)
+}
+
 func forEachGoToReader(t *testing.T, test func(t *testing.T, ctx context.Context, f goToFixture, read func())) {
 	t.Helper()
 	for name, read := range goToReaders {
@@ -195,18 +207,13 @@ func TestGoToSessionResumesItsStoppedSession(t *testing.T) {
 	})
 }
 
-func TestGoToSessionWithoutAnotherSessionShowsAMessageOnlyToTheCaller(t *testing.T) {
+func TestGoToSessionWithoutAnotherSessionGivesAnError(t *testing.T) {
 	t.Parallel()
 	forEachGoToReader(t, func(t *testing.T, ctx context.Context, f goToFixture, read func()) {
-		for _, ticketID := range []model.TicketID{targetTicketID, "#(id) ##5"} {
-			f.request(t, ticketID, time.Now())
-			read()
-			for _, terminal := range f.terminals {
-				terminal.waitForTexts(t, noTicketText+string(ticketID))
-			}
-			require.NotContains(t, f.bystander.terminal(t), noTicketText)
-			f.requireTerminalsShow(t, ctx, f.instanceID)
-		}
+		f.request(t, targetTicketID, time.Now())
+		read()
+		f.requireErrors(t, ctx, "Cannot go to ticket PROJ-1234: it has no other session")
+		f.requireTerminalsShow(t, ctx, f.instanceID)
 	})
 }
 
@@ -215,7 +222,6 @@ func (f goToFixture) requireNothingHappened(t *testing.T, ctx context.Context, s
 	require.Equal(t, model.StateStopped, f.loadSession(t, ctx, stoppedID).State)
 	for _, terminal := range f.terminals {
 		require.Equal(t, shown, f.shownPane(t, terminal))
-		require.NotContains(t, terminal.terminal(t), noTicketText)
 	}
 	live, err := f.server.LiveInstances(ctx)
 	require.NoError(t, err)
@@ -226,25 +232,25 @@ func TestOldOrHiddenGoToRequestMovesNoTerminal(t *testing.T) {
 	t.Parallel()
 	forEachGoToReader(t, func(t *testing.T, ctx context.Context, f goToFixture, read func()) {
 		f.addStopped(t, ctx)
-		for _, ticketID := range []model.TicketID{targetTicketID, "PROJ-404"} {
-			f.request(t, ticketID, time.Now().Add(-6*time.Second))
-			read()
-			f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
-		}
+		f.request(t, targetTicketID, time.Now().Add(-6*time.Second))
+		read()
+		f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
 
 		base := f.shownPane(t, f.bystander)
 		for _, terminal := range f.terminals {
 			runTmux(t, f.socketPath, "switch-client", "-c", terminal.clientName(t), "-t", base)
 		}
-		for _, ticketID := range []model.TicketID{targetTicketID, "PROJ-404"} {
-			f.request(t, ticketID, time.Now())
-			read()
-			f.requireNothingHappened(t, ctx, base)
-		}
+		f.request(t, targetTicketID, time.Now())
+		read()
+		f.requireNothingHappened(t, ctx, base)
+		f.requireErrors(t, ctx,
+			"Cannot go to ticket PROJ-1234: the asking session was not on the screen",
+			"Cannot go to ticket PROJ-1234: the request came too late",
+		)
 	})
 }
 
-func TestOpenPickerRefusesAGoToRequestWithAMessage(t *testing.T) {
+func TestOpenPickerRefusesAGoToRequestWithAnError(t *testing.T) {
 	t.Parallel()
 	for _, isTargetLive := range []bool{false, true} {
 		t.Run(fmt.Sprintf("live target %t", isTargetLive), func(t *testing.T) {
@@ -261,12 +267,16 @@ func TestOpenPickerRefusesAGoToRequestWithAMessage(t *testing.T) {
 			target := f.loadSession(t, ctx, targetID)
 			live, err := f.server.LiveInstances(ctx)
 			require.NoError(t, err)
-			withPicker, withoutPicker := f.terminals[0], f.terminals[1]
+			withPicker := f.terminals[0]
 			withPicker.openPopup(t)
 
 			f.request(t, targetTicketID, time.Now())
 
-			withoutPicker.waitForTexts(t, failedGoToMsg+string(targetTicketID)+": "+errPickerOpen.Error())
+			withPicker.waitFor(t, "the picker refuses the request", func() bool {
+				count, err := errorlog.New(f.store).Count(ctx, time.Now())
+				return err == nil && count > 0
+			})
+			f.requireErrors(t, ctx, "Cannot go to ticket PROJ-1234: the picker was open")
 			withPicker.sendKeys(t, "-l", "no such row")
 			withPicker.waitForTexts(t, "> no such row", popupBorderCorner)
 			f.requireTerminalsShow(t, ctx, f.instanceID)
@@ -310,9 +320,9 @@ func TestGoToSessionWithoutTheInstanceProgramFailsCleanly(t *testing.T) {
 		stopped := f.loadSession(t, ctx, stoppedID)
 		f.request(t, targetTicketID, time.Now())
 		read()
-		for _, terminal := range f.terminals {
-			terminal.waitForTexts(t, failedGoToMsg+string(targetTicketID), missing)
-		}
+		listed, err := errorlog.New(f.store).List(ctx, time.Now())
+		require.NoError(t, err)
+		require.Equal(t, "Cannot go to ticket PROJ-1234: the program "+missing+" is missing", listed[0].Text)
 		require.Equal(t, stopped, f.loadSession(t, ctx, stoppedID))
 		f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
 	}
@@ -323,40 +333,26 @@ func TestGoToSessionWithoutTheInstanceProgramFailsCleanly(t *testing.T) {
 	f.requireTerminalsShow(t, ctx, target.InstanceID)
 }
 
-func TestFailedGoToShowsItsCauseInANarrowTerminal(t *testing.T) {
+func TestGoToSessionWhoseDirectoryIsGoneNamesTheDirectory(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*popupWaitTimeout)
 	defer cancel()
 	f := newGoToFixture(t, ctx)
 	f.addStopped(t, ctx)
-	narrow := f.terminals[0]
-	runTmux(t, narrow.outerSocketPath, "resize-window", "-t", narrow.commandTarget, "-x", narrowWindowWidth, "-y", outerWindowHeight)
-	narrow.waitFor(t, "the client is narrow", func() bool {
-		width := runTmux(t, f.socketPath, "list-clients", "-f", "#{==:#{client_name},"+narrow.clientName(t)+"}", "-F", "#{client_width}")
-		return strings.TrimSpace(width) == narrowWindowWidth
-	})
-
+	workDir := f.loadSession(t, ctx, stoppedID).WorkDir
+	require.NoError(t, os.Remove(workDir))
 	f.request(t, targetTicketID, time.Now())
-	f.runStatus(t, newBinDirWithOnlyTmux(t))
-
-	narrow.waitForTexts(t, failedGoToMsg+string(targetTicketID), instanceProgram, "executable file not found")
+	require.NoError(t, runBackgroundWork(ctx, f.launchFixture, f.server, 9))
+	f.requireErrors(t, ctx, "Cannot go to ticket PROJ-1234: the directory "+workDir+" does not exist")
+	f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
 }
 
-func TestGoToThatRanOutOfTimeShowsAMessage(t *testing.T) {
+func TestSwitchToAMissingWindowSaysSo(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*popupWaitTimeout)
 	defer cancel()
 	f := newGoToFixture(t, ctx)
-	ended, end := context.WithCancel(ctx)
-	end()
-
-	text := failedGoToMsg + string(targetTicketID)
-	err := newLazyNavigator(f.store, f.dataDir, f.config.StartCommand, f.server).ShowMessage(ended, f.instanceID, text)
-
-	require.NoError(t, err)
-	for _, terminal := range f.terminals {
-		terminal.waitForTexts(t, text)
-	}
+	require.ErrorIs(t, navigator{server: f.server}.SwitchClients(ctx, f.instanceID, "gone"), track.ErrWindowGone)
 }
 
 // droppingNavigator drops each request to go to another session.
@@ -367,9 +363,5 @@ func (droppingNavigator) Resume(context.Context, model.SessionID, time.Time) (mo
 }
 
 func (droppingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
-	return nil
-}
-
-func (droppingNavigator) ShowMessage(context.Context, model.InstanceID, string) error {
 	return nil
 }

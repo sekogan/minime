@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -31,12 +33,16 @@ func (w tmuxWindows) OpenWindow(ctx context.Context, window launch.Window) error
 		command = append(command, "--"+envFlag, variable)
 	}
 	command = append(append(command, windowMessage(window)), window.Command...)
-	return w.server.OpenWindow(ctx, tmux.Window{
+	err := w.server.OpenWindow(ctx, tmux.Window{
 		InstanceID: window.InstanceID,
 		TicketID:   window.TicketID,
 		WorkDir:    window.WorkDir,
 		Command:    command,
 	})
+	if errors.Is(err, tmux.ErrNotDirectory) {
+		return &track.MissingDirectoryError{Dir: window.WorkDir, Err: err}
+	}
+	return err
 }
 
 // CheckProgram looks up the program as the window does. A relative path counts
@@ -47,6 +53,9 @@ func (w tmuxWindows) CheckProgram(window launch.Window) error {
 		path = filepath.Join(window.WorkDir, path)
 	}
 	_, err := exec.LookPath(path)
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return &track.MissingProgramError{Program: window.Command[0], Err: err}
+	}
 	return err
 }
 

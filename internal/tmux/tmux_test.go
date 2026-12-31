@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -911,7 +910,7 @@ func TestSwitchClientsMovesOnlyTheClientsThatShowTheWindow(t *testing.T) {
 	}
 }
 
-func TestSwitchClientsAndShowMessageLeaveAClientOnAnotherWindowOfTheTmuxSession(t *testing.T) {
+func TestSwitchClientsLeavesAClientOnAnotherWindowOfTheTmuxSession(t *testing.T) {
 	t.Parallel()
 	const thirdInstance = model.InstanceID("p5w2")
 	server := startServer(t)
@@ -924,10 +923,6 @@ func TestSwitchClientsAndShowMessageLeaveAClientOnAnotherWindowOfTheTmuxSession(
 
 	require.NoError(t, server.SwitchClients(testContext(t), testInstance, otherInstance))
 	require.Equal(t, thirdPaneID, server.shownPane(client))
-	require.NoError(t, server.ShowMessage(testContext(t), testInstance, "hidden"))
-	require.NoError(t, server.ShowMessage(testContext(t), thirdInstance, "shown"))
-	requireStatusShows(t, client, "shown")
-	require.NotContains(t, server.tmux("show-messages"), "hidden")
 }
 
 func TestSwitchClientsSkipsAClientThatIsGone(t *testing.T) {
@@ -938,8 +933,6 @@ func TestSwitchClientsSkipsAClientThatIsGone(t *testing.T) {
 	client := attachClient(t, server, testSessionName)
 	server.tmux("set-option", "-s", "command-alias[100]", "list-clients=display-message -p /dev/gone ; list-clients")
 
-	require.NoError(t, server.ShowMessage(testContext(t), testInstance, "still here"))
-	requireStatusShows(t, client, "still here")
 	require.NoError(t, server.SwitchClients(testContext(t), testInstance, otherInstance))
 	server.tmux("set-option", "-s", "-u", "command-alias[100]")
 	require.Equal(t, server.pane(otherInstance).ID, server.shownPane(client))
@@ -951,59 +944,9 @@ func TestSwitchClientsNeedsThePaneOfTheTarget(t *testing.T) {
 	server.open(testInstance, testTicket, longCommand...)
 	client := attachClient(t, server, testSessionName)
 
-	require.ErrorIs(t, server.SwitchClients(testContext(t), testInstance, otherInstance), errNoPane)
+	require.ErrorIs(t, server.SwitchClients(testContext(t), testInstance, otherInstance), ErrNoPane)
 	require.Equal(t, server.pane(testInstance).ID, server.shownPane(client))
 	require.NoError(t, server.SwitchClients(testContext(t), otherInstance, testInstance))
-	require.NoError(t, server.ShowMessage(testContext(t), otherInstance, "nobody"))
-}
-
-func TestMessageIsPrintedLiterallyInEachClientThatShowsTheWindow(t *testing.T) {
-	t.Parallel()
-	server := startServer(t)
-	server.open(testInstance, testTicket, longCommand...)
-	terminals := []testServer{attachClient(t, server, testSessionName), attachClient(t, server, testSessionName)}
-	bystander := attachClient(t, server, baseSessionName)
-	resultPath := filepath.Join(t.TempDir(), "ran")
-
-	for _, text := range []string{
-		"-x #[fg=red]a ##[b #S #{pid} %H 'c' \"d\" $HOME;",
-		"see group/project#5 a##b a#[fg=red]b ###[x #",
-		"$(touch " + resultPath + ")",
-		"#(touch " + resultPath + ")",
-	} {
-		require.NoError(t, server.ShowMessage(testContext(t), testInstance, text))
-		for _, terminal := range terminals {
-			requireStatusShows(t, terminal, text[:min(len(text), 100)])
-		}
-		require.NotContains(t, bystander.tmux("capture-pane", "-p"), text[:10])
-	}
-	require.NoFileExists(t, resultPath)
-}
-
-func TestMessageDoesNotFreezeAnOpenPopup(t *testing.T) {
-	t.Parallel()
-	const popupKey, count = "F5", `i=0; while sleep 0.1; do i=$((i+1)); echo "tick $i."; done`
-	server := startServer(t)
-	server.open(testInstance, testTicket, longCommand...)
-	withPopup, withoutPopup := attachClient(t, server, testSessionName), attachClient(t, server, testSessionName)
-	server.tmux("bind-key", "-n", popupKey, "display-popup", "-E", count)
-	lastTick := func() int {
-		ticks := regexp.MustCompile(`tick (\d+)\.`).FindAllStringSubmatch(withPopup.tmux("capture-pane", "-p"), -1)
-		if len(ticks) == 0 {
-			return 0
-		}
-		tick, err := strconv.Atoi(ticks[len(ticks)-1][1])
-		require.NoError(t, err)
-		return tick
-	}
-	withPopup.tmux("send-keys", popupKey)
-	require.Eventually(t, func() bool { return lastTick() > 0 }, waitTimeout, waitInterval)
-
-	require.NoError(t, server.ShowMessage(testContext(t), testInstance, "still here"))
-	requireStatusShows(t, withoutPopup, "still here")
-	before := lastTick()
-	require.Eventually(t, func() bool { return lastTick() > before+2 }, waitTimeout, waitInterval)
-	require.Contains(t, withoutPopup.tmux("capture-pane", "-p"), "still here", "the message is still there")
 }
 
 func TestMoveShowsNoOtherWindowToTheHooks(t *testing.T) {
@@ -1636,9 +1579,9 @@ func TestShowOutsideTmuxAttachesTheTerminalToThePane(t *testing.T) {
 func TestShowAndCaptureFailForAnInstanceWithoutPane(t *testing.T) {
 	t.Parallel()
 	server := startServer(t)
-	require.ErrorIs(t, server.Show(testContext(t), testInstance), errNoPane)
+	require.ErrorIs(t, server.Show(testContext(t), testInstance), ErrNoPane)
 	_, err := server.Capture(testContext(t), testInstance)
-	require.ErrorIs(t, err, errNoPane)
+	require.ErrorIs(t, err, ErrNoPane)
 }
 
 func TestCaptureReturnsTheTextOfThePane(t *testing.T) {

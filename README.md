@@ -296,14 +296,11 @@ Never put a template value into the script itself. The shell would run a
   session. This is the session of the ticket with the latest activity. minime
   resumes it if it is stopped. A description such as "the PR with the new
   questions" works too. The agent then finds the ticket. The session that you
-  are in and the pending ones do not count. If there is no other session, tmux
-  shows a short message.
+  are in and the pending ones do not count.
 - minime drops such a request after 5 seconds or if no terminal shows the
   session. If an open picker reads it first, minime does not go to the other
-  session. tmux then shows a message that the picker is open. The popup of the
-  picker hides this message in its own terminal. Close the picker and ask
-  again. Without the background watcher only the tmux status line and an open
-  picker read the request.
+  session. Close the picker and ask again. Without the background watcher only
+  the tmux status line and an open picker read the request.
 - Inside a session, "/mm:add-session DESCRIPTION" adds a pending session. The
   section "Sessions from agents" explains it.
 

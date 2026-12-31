@@ -3,6 +3,7 @@ package track
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -18,16 +19,15 @@ const (
 	newInstance    = model.InstanceID("n3w1")
 )
 
-var errNestedUpdate = errors.New("a resume inside an update")
+var errNestedUpdate = errors.New("an update inside an update")
 
 // fakeNavigator fails to resume a session that is not in the store. It also
 // fails to resume inside an Update of the store.
 type fakeNavigator struct {
-	store      *fakeStore
-	calls      []string
-	resumeErr  error
-	switchErr  error
-	messageErr error
+	store     *fakeStore
+	calls     []string
+	resumeErr error
+	switchErr error
 	// afterSwitch runs at the end of each switch.
 	afterSwitch func()
 }
@@ -53,11 +53,6 @@ func (n *fakeNavigator) SwitchClients(_ context.Context, from, to model.Instance
 		n.afterSwitch()
 	}
 	return n.switchErr
-}
-
-func (n *fakeNavigator) ShowMessage(_ context.Context, instanceID model.InstanceID, text string) error {
-	n.calls = append(n.calls, "message "+string(instanceID)+" "+text)
-	return n.messageErr
 }
 
 func goTo(minute int, sessionID model.SessionID, ticketID model.TicketID) model.GoToSessionRequestedEvent {
@@ -95,7 +90,7 @@ func TestGoToSessionSwitchesToItsLiveSessionOnce(t *testing.T) {
 	f.refresh(t, 1)
 	f.refresh(t, 1)
 	require.Equal(t, []string{"switch k3f9 t4r7"}, f.navigator.calls)
-	require.Empty(t, f.errorSink.reported)
+	f.requireErrors(t)
 }
 
 func TestGoToSessionResumesAStoppedSessionBeforeTheSwitch(t *testing.T) {
@@ -121,7 +116,7 @@ func TestGoToSessionPicksFromTheSessionsAfterTheRefresh(t *testing.T) {
 	require.Equal(t, []string{"switch k3f9 m2x7"}, f.navigator.calls)
 }
 
-func TestGoToSessionWithoutAnotherSessionShowsAMessage(t *testing.T) {
+func TestGoToSessionWithoutAnotherSessionGivesAnError(t *testing.T) {
 	t.Parallel()
 	for name, prepare := range map[string]func(f fixture) model.TicketID{
 		"unknown ticket": func(fixture) model.TicketID { return "#(id)" },
@@ -146,34 +141,45 @@ func TestGoToSessionWithoutAnotherSessionShowsAMessage(t *testing.T) {
 			ticketID := prepare(f)
 			f.logs.append(firstInstance, goTo(1, firstSession, ticketID))
 			f.refresh(t, 1)
-			require.Len(t, f.navigator.calls, 1)
-			require.Contains(t, f.navigator.calls[0], "message k3f9 ")
-			require.Contains(t, f.navigator.calls[0], string(ticketID))
-			require.Empty(t, f.errorSink.reported)
+			require.Empty(t, f.navigator.calls)
+			why := "it has no other session"
+			if name == "unknown ticket" {
+				why = "the ticket is unknown"
+			}
+			f.requireErrors(t, "Cannot go to ticket "+string(ticketID)+": "+why)
+			require.Equal(t, firstSession, f.onlyError(t).SessionID)
+			require.Equal(t, firstInstance, f.onlyError(t).InstanceID)
+			require.NotEmpty(t, f.onlyError(t).RawData)
 		})
 	}
 }
 
-func TestOldOrHiddenGoToRequestDoesNothing(t *testing.T) {
+func TestLateEarlyOrHiddenGoToRequestIsNotFollowed(t *testing.T) {
 	t.Parallel()
+	const late, hidden = "the request came too late", "the asking session was not on the screen"
 	for name, test := range map[string]struct {
 		age       time.Duration
 		isVisible bool
-		want      int
+		want      string
 	}{
-		"5 seconds":           {5 * time.Second, true, 1},
-		"more than 5 seconds": {5*time.Second + time.Millisecond, true, 0},
-		"hidden":              {0, false, 0},
+		"5 seconds":           {5 * time.Second, true, ""},
+		"more than 5 seconds": {5*time.Second + time.Millisecond, true, late},
+		"late and hidden":     {time.Minute, false, late},
+		"hidden":              {0, false, hidden},
+		"early":               {-6 * time.Second, true, "the time of the request is wrong"},
 	} {
-		for _, ticketID := range []model.TicketID{testTicketID, "PROJ-404"} {
-			f := newGoToFixture(t)
-			f.panes.visible[firstInstance] = test.isVisible
-			f.logs.append(firstInstance, goTo(1, firstSession, ticketID))
-			require.NoError(t, f.tracker.Refresh(context.Background(), at(1).Add(test.age)), name)
-			require.Empty(t, f.errorSink.reported, name)
-			require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset, name)
-			require.Len(t, f.navigator.calls, test.want, name)
+		f := newGoToFixture(t)
+		f.panes.visible[firstInstance] = test.isVisible
+		f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))
+		require.NoError(t, f.tracker.Refresh(context.Background(), at(1).Add(test.age)), name)
+		require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset, name)
+		if test.want == "" {
+			f.requireErrors(t)
+			require.Len(t, f.navigator.calls, 1, name)
+			continue
 		}
+		f.requireErrors(t, "Cannot go to ticket PROJ-1234: "+test.want)
+		require.Empty(t, f.navigator.calls, name)
 	}
 }
 
@@ -210,49 +216,78 @@ func TestInvalidGoToRequestIsRecordedAndLaterLinesApply(t *testing.T) {
 	}
 }
 
-func TestFailedGoToIsReportedAndShownAndDoesNotFailTheRefresh(t *testing.T) {
+func TestFailedGoToIsRecordedAndDoesNotFailTheRefresh(t *testing.T) {
 	t.Parallel()
-	const message = "message k3f9 Cannot go to ticket PROJ-1234: injected failure"
+	resumeFailure := func(err error) func(f fixture) {
+		return func(f fixture) { f.addStopped(); f.navigator.resumeErr = err }
+	}
+	long := "/" + strings.Repeat("d", 1000)
 	for name, test := range map[string]struct {
-		ticketID model.TicketID
-		fail     func(f fixture)
-		want     []string
+		fail      func(f fixture)
+		want      string
+		wantCause bool
 	}{
-		"visibility": {testTicketID, func(f fixture) { f.panes.visibleErr = errInjected }, nil},
-		"read":       {testTicketID, func(f fixture) { f.store.afterUpdate = func() { f.store.ticketErr = errInjected } }, []string{message}},
-		"resume":     {testTicketID, func(f fixture) { f.addStopped(); f.navigator.resumeErr = errInjected }, []string{"resume stopped", message}},
-		"switch":     {testTicketID, func(f fixture) { f.navigator.switchErr = errInjected }, []string{"switch k3f9 t4r7", message}},
-		"message":    {"PROJ-404", func(f fixture) { f.navigator.messageErr = errInjected }, []string{"message k3f9 No other session of ticket PROJ-404"}},
+		"visibility":        {func(f fixture) { f.panes.visibleErr = errInjected }, "tmux did not respond", true},
+		"session gone":      {resumeFailure(fmt.Errorf("x: %w", model.ErrNotFound)), "the session is gone", false},
+		"missing program":   {resumeFailure(fmt.Errorf("x: %w", &MissingProgramError{Program: "claude", Err: errInjected})), "the program claude is missing", false},
+		"missing directory": {resumeFailure(fmt.Errorf("x: %w", &MissingDirectoryError{Dir: "/gone", Err: errInjected})), "the directory /gone does not exist", false},
+		"long directory":    {resumeFailure(&MissingDirectoryError{Dir: long, Err: errInjected}), "the directory " + shortName(long) + " does not exist", false},
+		"resume":            {resumeFailure(errInjected), "the session did not start", true},
+		"window gone":       {func(f fixture) { f.navigator.switchErr = fmt.Errorf("x: %w", ErrWindowGone) }, "the window of the session is gone", false},
+		"switch":            {func(f fixture) { f.navigator.switchErr = errInjected }, "the terminal did not switch", true},
+		"picker, resume":    {resumeFailure(ErrPickerOpen), "the picker was open", false},
+		"picker, switch":    {func(f fixture) { f.navigator.switchErr = ErrPickerOpen }, "the picker was open", false},
 	} {
 		f := newGoToFixture(t)
-		f.logs.append(firstInstance, goTo(1, firstSession, test.ticketID))
+		f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))
 		f.logs.bridges[orphanInstance] = nil
 		test.fail(f)
 		f.refresh(t, 1)
-		require.Equal(t, test.want, f.navigator.calls, name)
-		require.Len(t, f.errorSink.reported, 1, name)
-		require.ErrorIs(t, f.errorSink.reported[0], errInjected, name)
-		require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance), name)
+		f.requireErrors(t, "Cannot go to ticket PROJ-1234: "+test.want)
+		require.Equal(t, test.wantCause, f.onlyError(t).Cause != "", name)
 		require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset, name)
 		require.Equal(t, []model.InstanceID{orphanInstance}, f.logs.removed, name)
+
+		f.refresh(t, 1)
+		require.Len(t, f.store.userFacingErrors, 1, name)
 	}
 }
 
-func TestMessageOfAFailedGoToIsOneVisibleLine(t *testing.T) {
+func TestFailureToReadTheTicketIsReturnedAndRecordsNothing(t *testing.T) {
 	t.Parallel()
-	for text, want := range map[string]string{
-		"first\nsecond":               "first",
-		"\n first\r\nsecond":          "first",
-		"a\tb\rc\u2028d":              "a b c d",
-		"\x1b[31mred\x07 #(id)\u202e": "[31mred #(id)",
-	} {
-		f := newGoToFixture(t)
-		f.navigator.switchErr = errors.New(text)
-		f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))
-		f.refresh(t, 1)
-		require.Equal(t, "message k3f9 Cannot go to ticket PROJ-1234: "+want, strings.TrimSpace(f.navigator.calls[1]), "%q", text)
-		require.ErrorContains(t, f.errorSink.reported[0], text)
-	}
+	f := newGoToFixture(t)
+	f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))
+	f.store.afterUpdate = func() { f.store.ticketErr = errInjected }
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected)
+	require.Empty(t, f.navigator.calls)
+	f.requireErrors(t)
+}
+
+func TestFailureToRecordIsReturnedAndStopsNoOtherWork(t *testing.T) {
+	t.Parallel()
+	f := newGoToFixture(t)
+	f.startSession(t, secondSession, secondInstance)
+	f.panes.ticketOf[secondInstance] = model.NoTicket
+	f.panes.visible[secondInstance] = true
+	f.logs.append(firstInstance, goTo(1, firstSession, "PROJ-404"))
+	f.logs.append(secondInstance, goTo(1, secondSession, testTicketID))
+	f.logs.bridges[orphanInstance] = nil
+	f.errorLog.recordErr = errInjected
+	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected)
+	require.Equal(t, []string{"switch m2x7 t4r7"}, f.navigator.calls)
+	require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)
+	require.Equal(t, []model.InstanceID{orphanInstance}, f.logs.removed)
+}
+
+func TestFailedGoToIsRecordedAfterTheDeadlineOfTheRefresh(t *testing.T) {
+	t.Parallel()
+	f := newGoToFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.navigator.switchErr = context.Canceled
+	f.navigator.afterSwitch = cancel
+	f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))
+	require.NoError(t, f.tracker.Refresh(ctx, at(1)))
+	f.requireErrors(t, "Cannot go to ticket PROJ-1234: the terminal did not switch")
 }
 
 func TestFailedMoveOrRemovalDoesNotStopTheGoTo(t *testing.T) {
@@ -287,4 +322,5 @@ func TestSwitchDoesNotMakeAHiddenRequestOfTheShownWindowCount(t *testing.T) {
 	f.logs.append(targetInstance, goTo(1, targetSession, "PROJ-404"))
 	f.refresh(t, 1)
 	require.Equal(t, []string{"switch k3f9 t4r7"}, f.navigator.calls)
+	f.requireErrors(t, "Cannot go to ticket PROJ-404: the asking session was not on the screen")
 }

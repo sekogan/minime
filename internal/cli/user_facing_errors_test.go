@@ -52,7 +52,7 @@ func newLineFixture(t *testing.T) lineFixture {
 		f.windows.live[instanceID] = model.NoTicket
 	}
 	f.logPath = filepath.Join(f.bridgesDir, string(senderInstance), bridge.LogFileName)
-	f.tracker = track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{f.allowedDir}, 2), droppingNavigator{}, errorlog.New(f.store), discardingSink{})
+	f.tracker = track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{f.allowedDir}, 2), droppingNavigator{}, errorlog.New(f.store))
 	return f
 }
 

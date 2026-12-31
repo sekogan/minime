@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -28,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/sekogan/minime/internal/model"
@@ -57,10 +59,9 @@ const (
 	insideTmuxVariable    = "TMUX"
 	paneVariable          = "TMUX_PANE"
 	clientVariable        = "MM_TMUX_CLIENT"
-	// formatMarker starts a tmux format in the directory of "-c" and a style
-	// in a message. tmux reads "##" as one "#".
-	formatMarker        = "#"
-	messageMilliseconds = "3000"
+	// formatMarker starts a tmux format in the directory of "-c". tmux reads
+	// "##" as one "#".
+	formatMarker = "#"
 )
 
 var hookNames = []string{"session-window-changed", "client-session-changed"}
@@ -110,19 +111,21 @@ var repairTitle = fmt.Sprintf(
 	kittyQueryTitlePattern, lastGoodTitleOption, lastGoodTitleOption)
 
 var (
-	errBadInstance  = errors.New("bad instance ID")
-	errBadProgram   = errors.New("bad program path")
-	errNoServer     = errors.New("no tmux server")
-	errSharedTag    = errors.New("several panes carry the tag")
-	errTagInUse     = errors.New("a running pane carries the tag already")
-	errBadOutput    = errors.New("unexpected output of tmux")
-	errNotDirectory = errors.New("work directory is not a directory")
-	errNoPane       = errors.New("no pane carries the tag")
-	errDeadPane     = errors.New("the command of the pane ended")
-	errBadName      = errors.New("bad name of a tmux server")
+	errBadInstance = errors.New("bad instance ID")
+	errBadProgram  = errors.New("bad program path")
+	errNoServer    = errors.New("no tmux server")
+	errSharedTag   = errors.New("several panes carry the tag")
+	errTagInUse    = errors.New("a running pane carries the tag already")
+	errBadOutput   = errors.New("unexpected output of tmux")
+	errDeadPane    = errors.New("the command of the pane ended")
+	errBadName     = errors.New("bad name of a tmux server")
 )
 
-var ErrOtherServer = errors.New("this terminal belongs to another tmux server")
+var (
+	ErrOtherServer  = errors.New("this terminal belongs to another tmux server")
+	ErrNoPane       = errors.New("no pane carries the tag")
+	ErrNotDirectory = errors.New("work directory is not a directory")
+)
 
 var (
 	namePattern    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -205,9 +208,9 @@ type Pane struct {
 }
 
 // OpenWindow opens a window for the instance in the tmux session of its
-// ticket. A work directory that is missing is an error. The window stays open
-// as a dead pane if its command fails. tmux then scrolls the top row of the
-// pane out of view.
+// ticket. A work directory that is missing or is no directory is an error that
+// wraps ErrNotDirectory. The window stays open as a dead pane if its command
+// fails. tmux then scrolls the top row of the pane out of view.
 //
 // If a dead pane carries the tag already, the command runs in that pane. Its
 // window stays where it is and keeps its recorded ticket. A pane with the tag
@@ -224,11 +227,14 @@ func (s *Server) OpenWindow(ctx context.Context, window Window) error {
 		return fmt.Errorf("%w: window command", model.ErrMissingInput)
 	}
 	info, err := os.Stat(window.WorkDir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return fmt.Errorf("%w: %w", ErrNotDirectory, err)
+	}
 	if err != nil {
 		return fmt.Errorf("work directory: %w", err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%w: %s", errNotDirectory, window.WorkDir)
+		return fmt.Errorf("%w: %s", ErrNotDirectory, window.WorkDir)
 	}
 	pane, found, err := s.FindPane(ctx, window.InstanceID)
 	if err != nil {
@@ -472,7 +478,7 @@ func switchCommands(clients []string, target string) [][]string {
 // from to the window of the instance to, also when the pane there is dead. The
 // other clients of the target tmux session then show the window too.
 // SwitchClients does nothing if no client shows the window of from. A missing
-// pane of to is an error even then.
+// pane of to is an error that wraps ErrNoPane, even then.
 func (s *Server) SwitchClients(ctx context.Context, from, to model.InstanceID) error {
 	target, err := s.requirePane(ctx, to)
 	if err != nil {
@@ -483,26 +489,6 @@ func (s *Server) SwitchClients(ctx context.Context, from, to model.InstanceID) e
 		return err
 	}
 	return s.runSequence(ctx, switchCommands(clients, target.ID))
-}
-
-// ShowMessage shows the text for a few seconds in the status line of each
-// client that shows the window of the instance. A key ends the message earlier.
-// tmux prints the text as it is and cuts it at the width of the client. The text
-// must be one line without control characters. The panes and the popup of the
-// client show new output meanwhile. Without a status line, output that scrolls
-// can erase the message at once. ShowMessage does nothing if no client shows the
-// window.
-func (s *Server) ShowMessage(ctx context.Context, instanceID model.InstanceID, text string) error {
-	clients, err := s.clientsShowing(ctx, instanceID)
-	if err != nil || len(clients) == 0 {
-		return err
-	}
-	literalText := strings.ReplaceAll(text, formatMarker, formatMarker+formatMarker)
-	var commands [][]string
-	for _, client := range clients {
-		commands = append(commands, []string{"display-message", "-C", "-c", client, "-d", messageMilliseconds, "-l", "--", literalText})
-	}
-	return s.runSequence(ctx, commands)
 }
 
 func (s *Server) clientsShowing(ctx context.Context, instanceID model.InstanceID) ([]string, error) {
@@ -611,7 +597,7 @@ func (s *Server) requirePane(ctx context.Context, instanceID model.InstanceID) (
 		return Pane{}, err
 	}
 	if !found {
-		return Pane{}, fmt.Errorf("%w %q", errNoPane, instanceID)
+		return Pane{}, fmt.Errorf("%w %q", ErrNoPane, instanceID)
 	}
 	return pane, nil
 }

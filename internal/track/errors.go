@@ -19,6 +19,9 @@ type ErrorLog interface {
 	// RecordInUpdate adds the errors as a part of the running Update of the
 	// store.
 	RecordInUpdate(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error
+	// Record adds the errors in an Update of its own. Without errors it does
+	// nothing.
+	Record(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error
 }
 
 // ErrDirectoryNotAllowed is the error for a directory in which no agent can add
@@ -39,6 +42,22 @@ func (e *MissingDirectoryError) Error() string {
 }
 
 func (e *MissingDirectoryError) Unwrap() error {
+	return e.Err
+}
+
+// MissingProgramError is the error for a start command whose program is missing.
+// It has the text of Err and wraps it.
+type MissingProgramError struct {
+	// Program is the program as the start command names it.
+	Program string
+	Err     error
+}
+
+func (e *MissingProgramError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *MissingProgramError) Unwrap() error {
 	return e.Err
 }
 

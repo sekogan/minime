@@ -199,7 +199,7 @@ func TestSyncedTicketIsCreatedAndThenUpdatedInTheStore(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, modelStore.AddInstance(ctx, model.Instance{ID: linkInstance}))
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{linkInstance: model.NoTicket}}
-	tracker := track.New(modelStore, root, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore), discardingSink{})
+	tracker := track.New(modelStore, root, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore))
 	sync := func(changes map[string]string) model.Ticket {
 		t.Helper()
 		ticket, err := parseTicket(syncArguments(linkKey, changes), syncNow)
@@ -244,7 +244,7 @@ func TestSyncAndLinkCommandsLinkTheSessionToAnyTicket(t *testing.T) {
 	}))
 	server, _, _ := startTmuxServer(t)
 	require.NoError(t, server.OpenWindow(ctx, tmux.Window{InstanceID: linkInstance, WorkDir: dir, Command: []string{"sleep", "300"}}))
-	tracker := track.New(modelStore, root, server, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore), discardingSink{})
+	tracker := track.New(modelStore, root, server, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore))
 	want := model.NoTicket
 	for _, id := range []string{linkKey, "group/project#5", "Group/project#5"} {
 		require.NoError(t, linkTicket(&bytes.Buffer{}, linkSessionID, bridgeDir, id, syncNow))
