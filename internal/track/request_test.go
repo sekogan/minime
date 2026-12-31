@@ -157,7 +157,6 @@ func TestRejectedRequestIsReportedOnceAndLaterLinesApply(t *testing.T) {
 			require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
 			require.Len(t, f.store.sessions, 3)
 			require.Contains(t, f.store.sessions, sessionIDFromKey(testKey))
-			require.Zero(t, f.store.refusals)
 		})
 	}
 }

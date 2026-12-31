@@ -91,9 +91,6 @@ type Store interface {
 	StartBucket(ctx context.Context) (model.StartBucket, error)
 	// StartFailures returns the failed starts in a row.
 	StartFailures(ctx context.Context) (model.StartFailures, error)
-	// RequestRefusals returns the refusals of session requests. They can be
-	// old.
-	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error

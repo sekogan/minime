@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -45,11 +44,9 @@ func TestPileUpOfRequestsFillsOnlyTheShareOfItsCreator(t *testing.T) {
 	require.Contains(t, f.store.sessions, sessionIDFromKey("other 0"))
 	require.Equal(t, 1, f.store.pendingReads)
 	require.Len(t, f.errorSink.reported, count-testShare)
-	require.Equal(t, model.RequestRefusals{Count: count - testShare, LastAt: at(2), LastCreatorID: firstSession}, f.store.refusals)
 
 	f.refresh(t, 3)
-	require.Equal(t, count-testShare, f.store.refusals.Count, "a refused request is not tried again")
-	require.Len(t, f.errorSink.reported, count-testShare)
+	require.Len(t, f.errorSink.reported, count-testShare, "a refused request is not tried again")
 }
 
 func TestAllCreatorsTogetherStayWithinTheCap(t *testing.T) {
@@ -63,7 +60,7 @@ func TestAllCreatorsTogetherStayWithinTheCap(t *testing.T) {
 	}
 	f.refresh(t, 2)
 	require.Equal(t, testMaxPending, f.countPending())
-	require.Equal(t, 2, f.store.refusals.Count)
+	require.Len(t, f.errorSink.reported, 2)
 	var refused *model.RequestRefusedError
 	require.ErrorAs(t, f.errorSink.reported[0], &refused)
 	require.Equal(t, model.PendingLimit{Max: testMaxPending}, refused.Limit)
@@ -93,7 +90,6 @@ func TestKnownKeyIsNoRefusalAtTheCap(t *testing.T) {
 	f.requestMany(firstInstance, firstSession, "loop", testShare)
 	f.refresh(t, 2)
 	require.Empty(t, f.errorSink.reported)
-	require.Zero(t, f.store.refusals)
 }
 
 func TestStartedOrRemovedSessionFreesItsPlace(t *testing.T) {
@@ -127,33 +123,19 @@ func TestSessionsOverTheCapStay(t *testing.T) {
 	f.requestMany(firstInstance, firstSession, "new", 1)
 	f.refresh(t, 2)
 	require.Equal(t, 2*testMaxPending, f.countPending())
-	require.Equal(t, 1, f.store.refusals.Count)
+	require.Len(t, f.errorSink.reported, 1)
 }
 
-func TestCountOfRefusalsGoesOnOverRefreshesForADay(t *testing.T) {
-	t.Parallel()
-	f := newRequestFixture(t)
-	f.requestMany(firstInstance, firstSession, "loop", testShare+1)
-	f.refresh(t, 2)
-	f.requestMany(firstInstance, firstSession, "more", 1)
-	f.refresh(t, 3)
-	require.Equal(t, model.RequestRefusals{Count: 2, LastAt: at(3), LastCreatorID: firstSession}, f.store.refusals)
-	f.requestMany(firstInstance, firstSession, "late", 1)
-	require.NoError(t, f.tracker.Refresh(context.Background(), at(3).Add(24*time.Hour)))
-	require.Equal(t, 1, f.store.refusals.Count)
-}
-
-func TestFailedRefreshCountsNoRefusal(t *testing.T) {
+func TestFailedRefreshReportsNoRefusal(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.requestMany(firstInstance, firstSession, "loop", testShare+1)
 	f.store.commitErr = errInjected
 	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(2)), errInjected)
-	require.Zero(t, f.store.refusals)
 	require.Empty(t, f.errorSink.reported)
 	f.store.commitErr = nil
 	f.refresh(t, 3)
-	require.Equal(t, 1, f.store.refusals.Count)
+	require.Len(t, f.errorSink.reported, 1)
 }
 
 func TestRequestsReadNoSessionThatAlreadyWaits(t *testing.T) {
@@ -169,7 +151,7 @@ func TestRequestsReadNoSessionThatAlreadyWaits(t *testing.T) {
 	}
 	f.store.readSessionIDs = nil
 	f.refresh(t, 2)
-	require.Equal(t, 3, f.store.refusals.Count)
+	require.Len(t, f.errorSink.reported, 3)
 	require.Equal(t, 1, f.store.pendingReads)
 	for id, session := range f.store.sessions {
 		if session.State == model.StatePending {
@@ -195,7 +177,7 @@ func TestStartFreesOnePlaceInTheSameRefresh(t *testing.T) {
 			f.refresh(t, 4)
 			require.Contains(t, f.store.sessions, sessionIDFromKey("last 0"))
 			require.Equal(t, testMaxPending, f.countPending())
-			require.Equal(t, refusedBefore+2, f.store.refusals.Count)
+			require.Len(t, f.errorSink.reported, refusedBefore+2)
 		})
 	}
 }

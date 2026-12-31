@@ -856,42 +856,33 @@ func TestStoreKeepsTheStateOfTheLimits(t *testing.T) {
 	dir := t.TempDir()
 	store := newStore(t, dir)
 	bucket := model.StartBucket{FullAt: startTime, PerHour: 2}
-	refusals := model.RequestRefusals{Count: 3, LastAt: startTime.Add(time.Hour), LastCreatorID: "gone"}
 	failures := model.StartFailures{Count: 2, LastSessionID: "gone", RetryAt: startTime.Add(2 * time.Hour)}
 	requireEveryFieldSet(t, bucket)
-	requireEveryFieldSet(t, refusals)
 	requireEveryFieldSet(t, failures)
-	requireStored := func(wantBucket model.StartBucket, wantRefusals model.RequestRefusals, wantFailures model.StartFailures) {
+	requireStored := func(wantBucket model.StartBucket, wantFailures model.StartFailures) {
 		t.Helper()
 		reader := newStore(t, dir)
 		storedBucket, err := reader.StartBucket(ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantBucket, storedBucket)
-		storedRefusals, err := reader.RequestRefusals(ctx)
-		require.NoError(t, err)
-		require.Equal(t, wantRefusals, storedRefusals)
 		storedFailures, err := reader.StartFailures(ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantFailures, storedFailures)
 	}
-	requireStored(model.StartBucket{}, model.RequestRefusals{}, model.StartFailures{})
+	requireStored(model.StartBucket{}, model.StartFailures{})
 	require.NoError(t, store.UpdateStartBucket(ctx, bucket))
-	requireStored(bucket, model.RequestRefusals{}, model.StartFailures{})
-	require.NoError(t, store.UpdateRequestRefusals(ctx, refusals))
-	requireStored(bucket, refusals, model.StartFailures{})
+	requireStored(bucket, model.StartFailures{})
 	require.NoError(t, store.UpdateStartFailures(ctx, failures))
-	requireStored(bucket, refusals, failures)
+	requireStored(bucket, failures)
 	require.ErrorIs(t, store.Update(ctx, func() error {
 		require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
-		require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
 		require.NoError(t, store.UpdateStartFailures(ctx, model.StartFailures{}))
 		return errChange
 	}), errChange)
-	requireStored(bucket, refusals, failures)
+	requireStored(bucket, failures)
 	require.NoError(t, store.UpdateStartBucket(ctx, model.StartBucket{}))
-	require.NoError(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{}))
 	require.NoError(t, store.UpdateStartFailures(ctx, model.StartFailures{}))
-	requireStored(model.StartBucket{}, model.RequestRefusals{}, model.StartFailures{})
+	requireStored(model.StartBucket{}, model.StartFailures{})
 }
 
 func TestStoreRejectsAnInvalidStartBucket(t *testing.T) {
@@ -902,16 +893,6 @@ func TestStoreRejectsAnInvalidStartBucket(t *testing.T) {
 	executeRaw(t, store, "UPDATE limits SET starts_full_at = 1")
 	_, err := store.StartBucket(ctx)
 	require.ErrorIs(t, err, model.ErrInvalidStartBucket)
-}
-
-func TestStoreRejectsInvalidRefusals(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	store := newStore(t, t.TempDir())
-	require.ErrorIs(t, store.UpdateRequestRefusals(ctx, model.RequestRefusals{Count: 1}), model.ErrInvalidRefusals)
-	executeRaw(t, store, "UPDATE limits SET refusal_count = 1")
-	_, err := store.RequestRefusals(ctx)
-	require.ErrorIs(t, err, model.ErrInvalidRefusals)
 }
 
 func TestBadStartFailuresAreAnError(t *testing.T) {

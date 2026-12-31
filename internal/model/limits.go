@@ -12,8 +12,6 @@ var (
 	ErrInvalidStartRate = errors.New("invalid rate of automatic starts")
 	// ErrInvalidStartBucket is the error for a bucket with a bad field.
 	ErrInvalidStartBucket = errors.New("invalid token bucket of automatic starts")
-	// ErrInvalidRefusals is the error for refusals with a bad field.
-	ErrInvalidRefusals = errors.New("invalid refusals of session requests")
 )
 
 // StartLimits are the limits of the automatic starts.
@@ -164,43 +162,4 @@ func (e *RequestRefusedError) Error() string {
 
 func (e *RequestRefusedError) Unwrap() error {
 	return ErrInvalidEvent
-}
-
-// refusalPeriod is the time after which a refusal no longer matters.
-const refusalPeriod = 24 * time.Hour
-
-// RequestRefusals tells how many session requests a limit refused. The zero
-// value means none.
-type RequestRefusals struct {
-	Count int
-	// LastAt is the time of the last refusal.
-	LastAt time.Time
-	// LastCreatorID names the session that sent the last refused request. It
-	// can be gone from the model.
-	LastCreatorID SessionID
-}
-
-// Add returns the refusals with one more of now. The count starts again if the
-// last refusal is not recent.
-func (r RequestRefusals) Add(creatorID SessionID, now time.Time) RequestRefusals {
-	if !r.IsRecent(now) {
-		r.Count = 0
-	}
-	return RequestRefusals{Count: r.Count + 1, LastAt: now, LastCreatorID: creatorID}
-}
-
-// IsRecent reports whether the last refusal is less than 24 hours away from
-// now. A clock that went back can put it after now.
-func (r RequestRefusals) IsRecent(now time.Time) bool {
-	return r.Count > 0 && now.Sub(r.LastAt).Abs() < refusalPeriod
-}
-
-func (r RequestRefusals) Validate() error {
-	if r.Count < 0 {
-		return fmt.Errorf("%w: count %d", ErrInvalidRefusals, r.Count)
-	}
-	if r.Count > 0 && (r.LastAt.IsZero() || r.LastCreatorID == "") {
-		return fmt.Errorf("%w: %d without a time or a creator", ErrInvalidRefusals, r.Count)
-	}
-	return nil
 }

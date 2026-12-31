@@ -105,7 +105,10 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 		requireAdded(key)
 	}
 	request("over the share")
-	f.waitForTexts(t, "2 session requests were refused,", "the last ")
+	require.NoError(t, reporter.SetPriority(f.sessionID, model.PriorityBlocker, time.Now()))
+	f.waitFor(t, "the open list applies the line after the requests", func() bool {
+		return f.loadSession(t, ctx, f.sessionID).Priority == model.PriorityBlocker
+	})
 	_, err = f.store.SessionByID(ctx, launch.SessionIDFromKey("over the share"))
 	require.ErrorIs(t, err, model.ErrNotFound)
 	require.NotContains(t, f.terminal(t), "No automatic session", "the background watcher is off")

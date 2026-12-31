@@ -36,7 +36,7 @@ type SessionRequests struct {
 // first request with a key wins. A later one changes nothing and is no
 // error, also with other parameters. A request that is not valid is an error
 // that wraps model.ErrInvalidEvent. A request over a limit of the pending
-// sessions is a model.RequestRefusedError. applyRequest counts it.
+// sessions is a model.RequestRefusedError.
 func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, event model.SessionRequestedEvent, now time.Time) (model.SessionChanges, error) {
 	err := model.CheckSessionRequest(event, work.sessionsByInstance(instanceID), now)
 	if err != nil {
@@ -55,10 +55,6 @@ func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID
 	}
 	limit, isReached := model.ReachedPendingLimit(total, byCreator, t.requests.MaxPending)
 	if isReached {
-		err = work.addRefusal(ctx, event.SessionID, now)
-		if err != nil {
-			return model.SessionChanges{}, err
-		}
 		return model.SessionChanges{}, &model.RequestRefusedError{Event: event, InstanceID: instanceID, Limit: limit}
 	}
 	workDir, err := t.requests.Directories.ResolveAllowed(event.Request.WorkDir)

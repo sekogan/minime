@@ -340,9 +340,7 @@ allowed too. minime follows all symbolic links before it checks the list.
   pending ones come from the same session. The key
   "automatic-starts.max-pending-sessions" changes the number. This limit also
   applies while the background watcher is off. minime does not try a dropped
-  request again. So ask for at most 25 sessions at once. The top of the
-  session list shows how many requests this limit dropped. The text goes away
-  24 hours after the last one.
+  request again. So ask for at most 25 sessions at once.
 - A request can have a key. The key names the work, such as "PROJ-1234 fix
   app". minime adds one session per key, whichever agent sends it. So a loop
   that sees the same message twice adds no second session. A request without a

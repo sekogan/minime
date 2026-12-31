@@ -151,8 +151,4 @@ func TestStatusCommandKeepsToTheCapOfTheConfig(t *testing.T) {
 	pending, err := f.store.PendingByCreator(ctx)
 	require.NoError(t, err)
 	require.Equal(t, map[model.SessionID]int{f.sessionID: 1}, pending)
-	refusals, err := f.store.RequestRefusals(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 2, refusals.Count)
-	require.Equal(t, f.sessionID, refusals.LastCreatorID)
 }

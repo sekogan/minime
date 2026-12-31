@@ -22,8 +22,6 @@ type unitOfWork struct {
 	sessions        *writeback.Cache[model.SessionID, model.Session]
 	instances       *writeback.Cache[model.InstanceID, model.Instance]
 	transcriptTails map[model.SessionID][]model.TranscriptMessage
-	// refusals is nil until a request is refused.
-	refusals *model.RequestRefusals
 	// startFailures is nil until a start fails or an instance reports its first
 	// state.
 	startFailures       *model.StartFailures
@@ -156,19 +154,6 @@ func (w *unitOfWork) uncountPending(ctx context.Context, id model.SessionID) err
 	return nil
 }
 
-// addRefusal counts a refused request of the creator.
-func (w *unitOfWork) addRefusal(ctx context.Context, creatorID model.SessionID, now time.Time) error {
-	if w.refusals == nil {
-		stored, err := w.store.RequestRefusals(ctx)
-		if err != nil {
-			return err
-		}
-		w.refusals = &stored
-	}
-	*w.refusals = w.refusals.Add(creatorID, now)
-	return nil
-}
-
 func (w *unitOfWork) addStartFailure(ctx context.Context, sessionID model.SessionID, now time.Time) error {
 	return w.changeStartFailures(ctx, func(failures model.StartFailures) model.StartFailures {
 		return failures.Add(sessionID, now)
@@ -254,12 +239,6 @@ func (w *unitOfWork) applyTicket(ctx context.Context, next model.Ticket) error {
 func (w *unitOfWork) flush(ctx context.Context) error {
 	for _, flush := range []func(context.Context) error{w.tickets.Flush, w.sessions.Flush, w.instances.Flush} {
 		err := flush(ctx)
-		if err != nil {
-			return err
-		}
-	}
-	if w.refusals != nil {
-		err := w.store.UpdateRequestRefusals(ctx, *w.refusals)
 		if err != nil {
 			return err
 		}

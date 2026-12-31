@@ -32,10 +32,8 @@ func TestPauseReplacesTheTimeOfTheNextToken(t *testing.T) {
 	require.Equal(t, []string{"3 starts failed, next try at 12:20."}, f.limitLines(t, testNow.Add(15*time.Minute)))
 	require.Equal(t, []string{"3 starts failed, next try is due."}, f.limitLines(t, testNow.Add(20*time.Minute)))
 
-	f.store.refusals = model.RequestRefusals{Count: 1, LastAt: testNow, LastCreatorID: "gone"}
-	require.Len(t, f.limitLines(t, testNow), 3, "the refusals still matter")
 	f.store.failures.Count = 2
-	require.Contains(t, f.limitLines(t, testNow)[2], "No automatic", "two failures are no pause")
+	require.Contains(t, f.limitLines(t, testNow)[0], "No automatic", "two failures are no pause")
 }
 
 func TestPauseLineWaitsUntilTheFirstPendingSessionCanStart(t *testing.T) {

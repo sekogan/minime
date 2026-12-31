@@ -24,7 +24,6 @@ type fakeStore struct {
 	isUpdating   bool
 	tailErr      error
 	bucket       model.StartBucket
-	refusals     model.RequestRefusals
 	failures     model.StartFailures
 	limitsErr    error
 	beforeUpdate func()
@@ -140,10 +139,6 @@ func (s *fakeStore) StartBucket(context.Context) (model.StartBucket, error) {
 
 func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) {
 	return s.failures, s.limitsErr
-}
-
-func (s *fakeStore) RequestRefusals(context.Context) (model.RequestRefusals, error) {
-	return s.refusals, s.limitsErr
 }
 
 func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {

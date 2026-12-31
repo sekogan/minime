@@ -8,22 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRefusalsNeedATimeAndACreator(t *testing.T) {
-	t.Parallel()
-	valid := RequestRefusals{Count: 1, LastAt: time.Unix(1, 0), LastCreatorID: "creator"}
-	require.NoError(t, valid.Validate())
-	require.NoError(t, RequestRefusals{}.Validate())
-	for _, change := range []func(*RequestRefusals){
-		func(r *RequestRefusals) { r.Count = -1 },
-		func(r *RequestRefusals) { r.LastAt = time.Time{} },
-		func(r *RequestRefusals) { r.LastCreatorID = "" },
-	} {
-		invalid := valid
-		change(&invalid)
-		require.ErrorIs(t, invalid.Validate(), ErrInvalidRefusals)
-	}
-}
-
 var (
 	limitsNow = time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	testRate  = StartRate{Burst: 3, PerHour: 2}
@@ -179,20 +163,4 @@ func TestAllCreatorsShareThePlaces(t *testing.T) {
 	limit, isReached := ReachedPendingLimit(4, 0, 4)
 	require.True(t, isReached)
 	require.Equal(t, PendingLimit{Max: 4}, limit)
-}
-
-func TestCountOfRefusalsStartsAgainAfterADay(t *testing.T) {
-	t.Parallel()
-	require.False(t, RequestRefusals{}.IsRecent(limitsNow))
-	refusals := RequestRefusals{}.Add("a", limitsNow)
-	require.Equal(t, RequestRefusals{Count: 1, LastAt: limitsNow, LastCreatorID: "a"}, refusals)
-	later := limitsNow.Add(24*time.Hour - time.Second)
-	require.True(t, refusals.IsRecent(later))
-	refusals = refusals.Add("b", later)
-	require.Equal(t, RequestRefusals{Count: 2, LastAt: later, LastCreatorID: "b"}, refusals)
-	for _, now := range []time.Time{later.Add(24 * time.Hour), later.Add(-24 * time.Hour), later.AddDate(-1000, 0, 0)} {
-		require.False(t, refusals.IsRecent(now), now)
-		require.Equal(t, 1, refusals.Add("a", now).Count, now)
-	}
-	require.True(t, refusals.IsRecent(later.Add(-time.Hour)), "a clock that went back a little")
 }

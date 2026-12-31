@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -77,7 +78,7 @@ func (l *List) originLines(ctx context.Context, session model.Session, width int
 	if session.CreatorSessionID == "" {
 		return nil, nil
 	}
-	name, err := l.creatorName(ctx, session.CreatorSessionID, nil)
+	name, err := l.creatorName(ctx, session.CreatorSessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +87,20 @@ func (l *List) originLines(ctx context.Context, session model.Session, width int
 		lines = append(lines, paint(quietColor, part))
 	}
 	return lines, nil
+}
+
+// creatorName returns the clean name of the session. If the name is empty or the
+// session is removed, creatorName returns the session ID.
+func (l *List) creatorName(ctx context.Context, creatorID model.SessionID) (string, error) {
+	creator, err := l.store.SessionByID(ctx, creatorID)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return "", err
+	}
+	name := cleanLine(creator.DisplayName())
+	if name == "" {
+		name = cleanLine(string(creatorID))
+	}
+	return name, nil
 }
 
 func pendingSessionLines(session model.Session, origin []string, width int, now time.Time) []string {

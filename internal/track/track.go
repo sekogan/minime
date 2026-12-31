@@ -48,8 +48,6 @@ type Store interface {
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 
-	RequestRefusals(ctx context.Context) (model.RequestRefusals, error)
-	UpdateRequestRefusals(ctx context.Context, refusals model.RequestRefusals) error
 	// StartFailures returns the failed starts in a row.
 	StartFailures(ctx context.Context) (model.StartFailures, error)
 	UpdateStartFailures(ctx context.Context, failures model.StartFailures) error
@@ -113,8 +111,7 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 // the model. It moves a live window if the ticket of its foreground
 // session changed. It removes the bridge directory of an instance without
 // a live pane. It adds a pending session for each valid request of a
-// session within the limits of the pending sessions. It counts the requests
-// over a limit in the store.
+// session within the limits of the pending sessions.
 //
 // A session can ask to go to another session by a ticket. Refresh then switches
 // the terminals that show the instance of this session to the most recently used
