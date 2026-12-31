@@ -18,6 +18,7 @@ a container. One static binary runs on the host and in every container.
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision |
+| "internal/errorlog" | the errors that the user must see |
 | "internal/watch" | the loop of the background watcher and the starter of pending sessions |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
@@ -35,7 +36,7 @@ a container. One static binary runs on the host and in every container.
 | Package | May import, besides the standard library |
 |---|---|
 | "model" | nothing |
-| "bridge", "launch", "picker", "watch", "writeback" | "model" |
+| "bridge", "launch", "picker", "errorlog", "watch", "writeback" | "model" |
 | "track" | "model", "writeback" |
 | "store" | "model", "modernc.org/sqlite" |
 | "tmux", "fzf" | "model" |
@@ -57,8 +58,8 @@ Tests may also import testify.
   does so only from a row. Tests may build them and set their fields.
 - The store calls "Validate" on each value that it reads or saves. A new
   rule about the fields of one value belongs there.
-- "track", "launch", "picker" and "watch" are the application layer.
-  They run no program, open no file and read no environment variable.
+- "track", "launch", "picker", "errorlog" and "watch" are the application
+  layer. They run no program, open no file and read no environment variable.
 - An application package declares the interfaces it needs. The
   adapters return concrete types. Only "cli" connects them.
 - The code that applies bridge logs stays in "track". It does not

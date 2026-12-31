@@ -108,7 +108,7 @@ The code follows the ports and adapters architecture. The packages
 have these roles:
 
 - the domain model "model"
-- the application layer "track", "launch", "picker" and "watch"
+- the application layer "track", "launch", "picker", "errorlog" and "watch"
 - the adapter "store" for the database of the model
 - "writeback", a cache of the objects that one transaction changes
 - the adapter "bridge" for the bridge directories
