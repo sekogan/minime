@@ -168,10 +168,10 @@ type growingLogs struct {
 	late model.SessionEvent
 }
 
-func (l growingLogs) Events(instanceID model.InstanceID, from model.LogOffset) ([]model.SessionEvent, []error, model.LogOffset, error) {
-	events, badLines, next, err := l.fakeLogs.Events(instanceID, from)
+func (l growingLogs) Lines(instanceID model.InstanceID, from model.LogOffset) ([]model.LogLine, model.LogOffset, error) {
+	lines, next, err := l.fakeLogs.Lines(instanceID, from)
 	l.append(instanceID, l.late)
-	return events, badLines, next, err
+	return lines, next, err
 }
 
 func TestLineAfterTheOffsetIsLeftToTheNextRefresh(t *testing.T) {

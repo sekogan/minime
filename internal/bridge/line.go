@@ -30,6 +30,8 @@
 //     classes Cc, Cf, Zl and Zp hold the invisible characters.
 //   - "link-ticket" links the session to a ticket. It has "ticket", the
 //     ticket ID. The host skips the line if it does not hold the ticket.
+//     The lines "link-ticket", "unlink-ticket", "priority", "add-session" and
+//     "goto-session" must name a session of the instance.
 //   - "sync-ticket" carries the data of any ticket. It does not link the
 //     session. It has "ticket", "title" and "type" as the tracker names
 //     them. It has "kind", one of "bug", "task", "story", "epic",
@@ -49,9 +51,9 @@
 //     the directory. It also does so while too many sessions wait.
 //   - "goto-session" asks to show another session in place of the session. It
 //     has "ticket", the ticket ID. This field is required. It asks for the most
-//     recently used session of the ticket. The host ignores the line if it is
-//     more than 5 seconds old. It also does so if no terminal shows the window
-//     of the instance.
+//     recently used session of the ticket. The host does not follow it if
+//     it is more than 5 seconds old. It also does not if no terminal shows the
+//     window of the instance.
 //   - "unlink-ticket" has no other fields. It unlinks the session from
 //     its ticket.
 //   - "priority" has "priority", one of "minor", "major", "critical" and
@@ -69,6 +71,7 @@ package bridge
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,8 +98,10 @@ const (
 )
 
 var (
-	errBadLine     = errors.New("bad log line")
-	errMissingPath = errors.New("missing path")
+	errBadLine      = errors.New("bad log line")
+	errMissingPath  = errors.New("missing path")
+	errUnknownState = errors.New("unknown state")
+	errUnknownRole  = errors.New("unknown transcript role")
 )
 
 type line struct {
@@ -248,58 +253,73 @@ func newLine(header model.EventHeader, event string, setFields func(*line)) (lin
 
 var eventsWithState = []string{eventStart, eventPrompt, eventState, eventTurnEnd}
 
+// decodeLine returns an event also for a bad line, as model.LogLine describes
+// it. Each error wraps errBadLine.
 func decodeLine(text []byte) (model.SessionEvent, error) {
+	event, err := decodeEvent(text)
+	if err != nil {
+		return event, fmt.Errorf("%w: %w", errBadLine, err)
+	}
+	return event, nil
+}
+
+func decodeEvent(text []byte) (model.SessionEvent, error) {
 	decoder := json.NewDecoder(bytes.NewReader(text))
 	decoder.DisallowUnknownFields()
 	var decoded line
 	err := decoder.Decode(&decoded)
+	unreadable := model.UnreadableEvent{EventHeader: model.EventHeader{Time: decoded.Time, SessionID: decoded.Session}}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		return unreadable, fmt.Errorf("%w: %w", model.ErrDamagedLine, err)
 	}
 	if decoder.Decode(&json.RawMessage{}) != io.EOF {
-		return nil, fmt.Errorf("%w: text after the JSON object", errBadLine)
+		return unreadable, fmt.Errorf("%w: text after the JSON object", model.ErrDamagedLine)
 	}
-	if decoded.Time.IsZero() {
-		return nil, fmt.Errorf("%w: no time", errBadLine)
+	switch {
+	case decoded.Time.IsZero():
+		return unreadable, fmt.Errorf("%w: no time", model.ErrIncompleteLine)
+	case decoded.Session == "":
+		return unreadable, fmt.Errorf("%w: no session", model.ErrIncompleteLine)
+	case decoded.Event == "":
+		return unreadable, fmt.Errorf("%w: no event", model.ErrIncompleteLine)
 	}
-	if decoded.Session == "" {
-		return nil, fmt.Errorf("%w: no session", errBadLine)
+	event, err := eventFromLine(decoded)
+	if _, isUnreadable := event.(model.UnreadableEvent); isUnreadable {
+		return event, err
 	}
-	err = checkState(decoded)
-	if err != nil {
-		return nil, err
+	hasState := decoded.State != "" || decoded.InTurn != nil
+	if hasState && !slices.Contains(eventsWithState, decoded.Event) {
+		return unreadable, fmt.Errorf("%w in a %q line", model.ErrUnexpectedState, decoded.Event)
 	}
-	return eventFromLine(decoded)
+	return event, cmp.Or(checkState(decoded), err)
 }
 
 func checkState(decoded line) error {
 	if !slices.Contains(eventsWithState, decoded.Event) {
-		if decoded.State != "" || decoded.InTurn != nil {
-			return fmt.Errorf("%w: a state in a %q line", errBadLine, decoded.Event)
-		}
 		return nil
 	}
 	if decoded.State == "" || decoded.InTurn == nil {
-		return fmt.Errorf("%w: no state or no in-turn in a %q line", errBadLine, decoded.Event)
+		return fmt.Errorf("%w: no state or no in-turn in a %q line", model.ErrMissingInput, decoded.Event)
 	}
 	if !slices.Contains(model.LiveStates, decoded.State) {
-		return fmt.Errorf("%w: state %q", errBadLine, decoded.State)
+		return fmt.Errorf("%w: %q", errUnknownState, decoded.State)
 	}
 	return nil
 }
 
+// eventFromLine returns an event also with an error, as decodeLine does.
 func eventFromLine(decoded line) (model.SessionEvent, error) {
 	header := model.EventHeader{Time: decoded.Time, SessionID: decoded.Session, State: decoded.State}
 	header.IsInTurn = decoded.InTurn != nil && *decoded.InTurn
 	switch decoded.Event {
 	case eventStart:
-		if decoded.Source == "" {
-			return nil, fmt.Errorf("%w: no source in a %q line", errBadLine, decoded.Event)
-		}
 		started := model.SessionStartedEvent{EventHeader: header, Source: decoded.Source, SessionName: decoded.Name}
+		if decoded.Source == "" {
+			return started, fmt.Errorf("%w: no source in a %q line", model.ErrMissingInput, decoded.Event)
+		}
 		if decoded.Previous != nil {
 			if decoded.Previous.Session == "" {
-				return nil, fmt.Errorf("%w: no session in \"previous\" of a %q line", errBadLine, decoded.Event)
+				return started, fmt.Errorf("%w: no session in \"previous\" of a %q line", model.ErrMissingInput, decoded.Event)
 			}
 			started.Previous = model.PreviousSession{ID: decoded.Previous.Session, Name: decoded.Previous.Name, HasNoTranscript: decoded.Previous.NoTranscript}
 		}
@@ -309,25 +329,19 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 	case eventState:
 		return model.StateChangedEvent{EventHeader: header}, nil
 	case eventTurnEnd:
-		var transcriptTail []model.TranscriptMessage
+		ended := model.TurnEndedEvent{EventHeader: header}
 		for _, tailMessage := range decoded.TranscriptTail {
 			if !slices.Contains(model.MessageRoles, tailMessage.Role) {
-				return nil, fmt.Errorf("%w: unknown transcript role %q", errBadLine, tailMessage.Role)
+				return ended, fmt.Errorf("%w %q", errUnknownRole, tailMessage.Role)
 			}
-			transcriptTail = append(transcriptTail, model.TranscriptMessage(tailMessage))
+			ended.TranscriptTail = append(ended.TranscriptTail, model.TranscriptMessage(tailMessage))
 		}
-		return model.TurnEndedEvent{EventHeader: header, TranscriptTail: transcriptTail}, nil
+		return ended, nil
 	case eventLinkTicket:
 		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
-		}
-		return model.TicketLinkedEvent{EventHeader: header, TicketID: ticketID}, nil
+		return model.TicketLinkedEvent{EventHeader: header, TicketID: ticketID}, err
 	case eventSyncTicket:
 		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
-		}
 		ticket := model.Ticket{
 			ID:        ticketID,
 			Title:     decoded.Title,
@@ -337,36 +351,32 @@ func eventFromLine(decoded line) (model.SessionEvent, error) {
 			CreatedAt: decoded.Created,
 			UpdatedAt: decoded.Updated,
 		}
-		if err := ticket.ValidateComplete(); err != nil {
-			return nil, fmt.Errorf("%w: %w", errBadLine, err)
+		if err == nil {
+			err = ticket.ValidateComplete()
 		}
-		return model.TicketSyncedEvent{EventHeader: header, Ticket: ticket}, nil
+		return model.TicketSyncedEvent{EventHeader: header, Ticket: ticket}, err
 	case eventAddSession:
 		request, err := requestFromLine(decoded)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
-		}
-		return model.SessionRequestedEvent{EventHeader: header, Request: request}, nil
+		return model.SessionRequestedEvent{EventHeader: header, Request: request}, err
 	case eventGoToSession:
 		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w in a %q line", errBadLine, err, decoded.Event)
-		}
-		return model.GoToSessionRequestedEvent{EventHeader: header, TicketID: ticketID}, nil
+		return model.GoToSessionRequestedEvent{EventHeader: header, TicketID: ticketID}, err
 	case eventUnlinkTicket:
 		return model.TicketUnlinkedEvent{EventHeader: header}, nil
 	case eventPriority:
+		event := model.PrioritySetEvent{EventHeader: header, Priority: decoded.Priority}
 		if decoded.Priority == model.NoPriority {
-			return nil, fmt.Errorf("%w: no priority in a %q line", errBadLine, decoded.Event)
+			return event, &model.FieldError{
+				Field:   model.FieldPriority,
+				Problem: model.ProblemMissing,
+				Err:     fmt.Errorf("%w: no priority in a %q line", model.ErrMissingInput, decoded.Event),
+			}
 		}
-		if err := decoded.Priority.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: %w", errBadLine, err)
-		}
-		return model.PrioritySetEvent{EventHeader: header, Priority: decoded.Priority}, nil
+		return event, decoded.Priority.Validate()
 	case eventEnd:
 		return model.SessionEndedEvent{EventHeader: header, SessionName: decoded.Name, HasNoTranscript: decoded.NoTranscript}, nil
 	default:
-		return nil, fmt.Errorf("%w: unknown event %q", errBadLine, decoded.Event)
+		return model.UnreadableEvent{EventHeader: header}, &model.UnknownEventError{Name: decoded.Event}
 	}
 }
 
@@ -375,7 +385,7 @@ func requestFromLine(decoded line) (model.SessionRequest, error) {
 	if decoded.Ticket != model.NoTicket {
 		ticketID, err := model.ParseTicketID(string(decoded.Ticket))
 		if err != nil {
-			return model.SessionRequest{}, err
+			return request, err
 		}
 		request.TicketID = ticketID
 	}

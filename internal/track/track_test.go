@@ -32,7 +32,7 @@ var (
 )
 
 // badLine stands for a line of a fake log that is not a valid event.
-var badLine model.SessionEvent
+var badLine model.SessionEvent = model.UnreadableEvent{EventHeader: model.EventHeader{SessionID: firstSession}}
 
 func at(minute int) time.Time {
 	return time.Date(2026, 12, 11, 10, minute, 0, 0, time.UTC)
@@ -66,27 +66,27 @@ func (l *fakeLogs) Instances() ([]model.InstanceID, error) {
 	return slices.Sorted(maps.Keys(l.bridges)), nil
 }
 
-func (l *fakeLogs) Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
+func (l *fakeLogs) Lines(instanceID model.InstanceID, from model.LogOffset) (lines []model.LogLine, next model.LogOffset, err error) {
 	l.reads[instanceID] = append(l.reads[instanceID], from)
-	lines, ok := l.bridges[instanceID]
+	events, ok := l.bridges[instanceID]
 	if !ok || l.logless[instanceID] {
-		return nil, nil, from, fmt.Errorf("log of %q: %w", instanceID, fs.ErrNotExist)
+		return nil, from, fmt.Errorf("log of %q: %w", instanceID, fs.ErrNotExist)
 	}
 	if l.badLog[instanceID] {
-		return nil, nil, from, fmt.Errorf("log of %q: %w", instanceID, errInjected)
+		return nil, from, fmt.Errorf("log of %q: %w", instanceID, errInjected)
 	}
 	next, ok = l.next[instanceID]
 	if !ok {
-		next = model.LogOffset(len(lines))
+		next = model.LogOffset(len(events))
 	}
-	for i, line := range lines[from:] {
-		if line == badLine {
-			badLines = append(badLines, fmt.Errorf("log of %q: line %d: %w", instanceID, int(from)+i, errBadLine))
-			continue
+	for _, event := range events[from:] {
+		line := model.LogLine{Event: event, RawText: fmt.Appendf(nil, "raw %v", event)}
+		if event == badLine {
+			line.Err = errBadLine
 		}
-		events = append(events, line)
+		lines = append(lines, line)
 	}
-	return events, badLines, next, nil
+	return lines, next, nil
 }
 
 func (l *fakeLogs) RemoveBridge(instanceID model.InstanceID) error {

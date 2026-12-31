@@ -185,9 +185,7 @@ func TestAddRecordsOneRequestOfTheSession(t *testing.T) {
 		requests = append(requests, model.SessionRequestedEvent{EventHeader: model.EventHeader{Time: syncNow, SessionID: linkSessionID}, Request: addition.request})
 		require.Equal(t, test.want, stdout.String())
 	}
-	events, badLines, _, err := root.Events(linkInstance, 0)
-	require.NoError(t, err)
-	require.Empty(t, badLines)
+	events := loggedEvents(t, root)
 	require.Equal(t, requests, events)
 }
 
@@ -199,9 +197,7 @@ func TestRejectedAddWritesNoLine(t *testing.T) {
 	var stdout bytes.Buffer
 	require.Error(t, addSession(&stdout, linkSessionID, dir, sessionAddition{request: model.SessionRequest{Key: "a"}}, syncNow))
 	require.Empty(t, stdout.String())
-	events, badLines, _, err := root.Events(linkInstance, 0)
-	require.NoError(t, err)
-	require.Empty(t, badLines)
+	events := loggedEvents(t, root)
 	require.Empty(t, events)
 
 	err = Run(context.Background(), append([]string{"session", "add"}, addArguments("--directory", "work")...), &stdout)

@@ -484,7 +484,7 @@ func replayCapture(t *testing.T, name string) []capturedStep {
 	var steps []capturedStep
 	for input := range bytes.Lines(text) {
 		require.NoError(t, log.reporter.Report(bytes.NewReader(input), at(len(steps))))
-		events, badLines, next, err := log.root.Events(testInstance, instance.LogOffset)
+		events, badLines, next, err := readEvents(log.root, testInstance, instance.LogOffset)
 		require.NoError(t, err)
 		require.Empty(t, badLines)
 		require.NoError(t, instance.AdvanceLog(next))

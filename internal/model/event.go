@@ -157,3 +157,9 @@ type SessionEndedEvent struct {
 	// session. Claude Code cannot resume such a session.
 	HasNoTranscript bool
 }
+
+// UnreadableEvent stands for a line that names no usable event. It is never
+// valid. The header holds what could be read.
+type UnreadableEvent struct {
+	EventHeader
+}

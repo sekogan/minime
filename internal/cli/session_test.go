@@ -54,12 +54,19 @@ func newLinkFixture(t *testing.T) linkFixture {
 	return linkFixture{root: root, bridgeDir: dir}
 }
 
+// loggedEvents returns the events of linkInstance. Its log has no bad line.
+func loggedEvents(t *testing.T, root *bridge.Root) []model.SessionEvent {
+	t.Helper()
+	lines, _, err := root.Lines(linkInstance, 0)
+	require.NoError(t, err)
+	events := model.ValidEvents(lines)
+	require.Len(t, events, len(lines))
+	return events
+}
+
 func (f linkFixture) events(t *testing.T) []model.SessionEvent {
 	t.Helper()
-	events, badLines, _, err := f.root.Events(linkInstance, 0)
-	require.NoError(t, err)
-	require.Empty(t, badLines)
-	return events
+	return loggedEvents(t, f.root)
 }
 
 func TestLinkTicketRecordsEachCharacterOfTheID(t *testing.T) {

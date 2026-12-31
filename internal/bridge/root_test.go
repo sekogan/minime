@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +89,17 @@ func logSize(t *testing.T, path string) model.LogOffset {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	return model.LogOffset(info.Size())
+}
+
+// readEvents returns the valid events and the errors of the other lines.
+func readEvents(root *Root, instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
+	lines, next, err := root.Lines(instanceID, from)
+	for _, line := range lines {
+		if line.Err != nil {
+			badLines = append(badLines, line.Err)
+		}
+	}
+	return model.ValidEvents(lines), badLines, next, err
 }
 
 func TestEveryEventTypeSurvivesItsLogLine(t *testing.T) {
@@ -233,7 +243,7 @@ func TestTicketIDOfALineIsCheckedOnTheHost(t *testing.T) {
 		for _, id := range []string{` `, `PROJ-1\nPROJ-2`, `PROJ-1\u001b[31m`, ` PROJ-1\t`} {
 			appendText(t, path, []byte(strings.Replace(text, `"ID"`, `"`+id+`"`, 1)+"\n"))
 		}
-		events, badLines, next, err := root.Events(testInstance, 0)
+		events, badLines, next, err := readEvents(root, testInstance, 0)
 		require.NoError(t, err)
 		require.Equal(t, logSize(t, path), next)
 		require.Len(t, badLines, 3)
@@ -265,19 +275,19 @@ func TestEventsReturnsTheEventsFromTheOffsetAndTheNewOffset(t *testing.T) {
 	appendEvents(t, path, events[2:]...)
 	end := logSize(t, path)
 
-	read, badLines, next, err := root.Events(testInstance, 0)
+	read, badLines, next, err := readEvents(root, testInstance, 0)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Equal(t, events, read)
 	require.Equal(t, end, next)
 
-	read, badLines, next, err = root.Events(testInstance, middle)
+	read, badLines, next, err = readEvents(root, testInstance, middle)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Equal(t, events[2:], read)
 	require.Equal(t, end, next)
 
-	read, badLines, next, err = root.Events(testInstance, end)
+	read, badLines, next, err = readEvents(root, testInstance, end)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Empty(t, read)
@@ -294,44 +304,84 @@ func TestEventsLeavesALineWithoutNewlineForLater(t *testing.T) {
 	require.NoError(t, err)
 	appendText(t, path, text[:len(text)-1])
 
-	read, badLines, next, err := root.Events(testInstance, 0)
+	read, badLines, next, err := readEvents(root, testInstance, 0)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Equal(t, events[:1], read)
 	require.Equal(t, complete, next)
 
 	appendText(t, path, text[len(text)-1:])
-	read, badLines, next, err = root.Events(testInstance, next)
+	read, badLines, next, err = readEvents(root, testInstance, next)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Equal(t, events[1:2], read)
 	require.Equal(t, logSize(t, path), next)
 }
 
-func TestEventsSkipsAndNamesTheLinesItDoesNotUnderstand(t *testing.T) {
+func TestLinesKeepTheirOrderAndTheirRawText(t *testing.T) {
 	t.Parallel()
 	root, path := newBridgeDir(t)
 	events := oneEventOfEachType()
-	badTexts := []string{`{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`, `not JSON`}
 	appendEvents(t, path, events[0])
-	var badOffsets []model.LogOffset
+	badTexts := []string{`{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause"}`, "not JSON \xff", ``}
 	for i, badText := range badTexts {
-		badOffsets = append(badOffsets, logSize(t, path))
 		appendText(t, path, []byte(badText+"\n"))
 		appendEvents(t, path, events[i+1])
 	}
-
-	read, badLines, next, err := root.Events(testInstance, 0)
+	text, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.Equal(t, events[:3], read)
+
+	lines, next, err := root.Lines(testInstance, 0)
+	require.NoError(t, err)
 	require.Equal(t, logSize(t, path), next)
-	require.Len(t, badLines, len(badTexts))
-	for i, badLine := range badLines {
-		require.ErrorIs(t, badLine, errBadLine)
-		require.ErrorContains(t, badLine, strconv.Quote(badTexts[i]))
-		require.ErrorContains(t, badLine, "offset "+strconv.FormatInt(int64(badOffsets[i]), 10))
-		require.ErrorContains(t, badLine, path)
+	require.Len(t, lines, 2*len(badTexts)+1)
+	var rawTexts [][]byte
+	for i, line := range lines {
+		rawTexts = append(rawTexts, line.RawText)
+		if i%2 == 0 {
+			require.NoError(t, line.Err)
+			require.Equal(t, events[i/2], line.Event)
+			continue
+		}
+		require.ErrorIs(t, line.Err, errBadLine)
+		require.Equal(t, badTexts[i/2], string(line.RawText))
 	}
+	require.Equal(t, string(text), string(bytes.Join(rawTexts, []byte("\n")))+"\n")
+	require.Equal(t, events[:len(badTexts)+1], model.ValidEvents(lines))
+}
+
+func TestBadLineTellsWhatCouldBeRead(t *testing.T) {
+	t.Parallel()
+	bare := model.EventHeader{Time: time.Date(2026, 12, 10, 10, 31, 7, 0, time.UTC), SessionID: "s"}
+	stated := bare
+	stated.State = model.StateReady
+	for name, test := range map[string]struct {
+		fields string
+		want   model.SessionEvent
+		err    error
+	}{
+		"unknown field":   {`"event":"end","color":"red"`, model.UnreadableEvent{EventHeader: bare}, model.ErrDamagedLine},
+		"wrong type":      {`"event":7`, model.UnreadableEvent{EventHeader: bare}, model.ErrDamagedLine},
+		"no kind":         {`"ticket":"PROJ-1"`, model.UnreadableEvent{EventHeader: bare}, model.ErrIncompleteLine},
+		"odd state":       {`"event":"goto-session","ticket":"PROJ-1","state":"ready","in-turn":false`, model.UnreadableEvent{EventHeader: bare}, model.ErrUnexpectedState},
+		"no source":       {`"event":"start","state":"ready","in-turn":false`, model.SessionStartedEvent{EventHeader: stated}, model.ErrMissingInput},
+		"no in-turn":      {`"event":"state","state":"ready"`, model.StateChangedEvent{EventHeader: stated}, model.ErrMissingInput},
+		"link, bad ID":    {`"event":"link-ticket","ticket":"a\nb"`, model.TicketLinkedEvent{EventHeader: bare}, model.ErrInvalidTicketID},
+		"goto, no ID":     {`"event":"goto-session"`, model.GoToSessionRequestedEvent{EventHeader: bare}, model.ErrMissingInput},
+		"sync, no title":  {`"event":"sync-ticket","ticket":"PROJ-1"`, model.TicketSyncedEvent{EventHeader: bare, Ticket: model.Ticket{ID: "PROJ-1"}}, model.ErrMissingInput},
+		"bad priority":    {`"event":"priority","priority":"urgent"`, model.PrioritySetEvent{EventHeader: bare, Priority: "urgent"}, model.ErrUnknownPriority},
+		"add, bad ticket": {`"event":"add-session","key":"k","directory":"/a","prompt":"p","ticket":" "`, model.SessionRequestedEvent{EventHeader: bare, Request: model.SessionRequest{Key: "k", WorkDir: "/a", InitialPrompt: "p"}}, model.ErrMissingInput},
+		"add, no prompt":  {`"event":"add-session","key":"k","directory":"/a"`, model.SessionRequestedEvent{EventHeader: bare, Request: model.SessionRequest{Key: "k", WorkDir: "/a"}}, model.ErrMissingInput},
+	} {
+		event, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s",` + test.fields + `}`))
+		require.ErrorIs(t, err, errBadLine, name)
+		require.ErrorIs(t, err, test.err, name)
+		require.Equal(t, test.want, event, name)
+	}
+	var unknown *model.UnknownEventError
+	_, err := decodeLine([]byte(`{"time":"2026-12-10T10:31:07Z","session":"s","event":"pause","state":"ready"}`))
+	require.ErrorAs(t, err, &unknown)
+	require.Equal(t, "pause", unknown.Name)
 }
 
 func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
@@ -339,7 +389,7 @@ func TestEventsRejectsAnOffsetOutsideTheLog(t *testing.T) {
 	root, path := newBridgeDir(t)
 	appendEvents(t, path, oneEventOfEachType()[0])
 	for _, offset := range []model.LogOffset{-1, logSize(t, path) + 1} {
-		_, _, _, err := root.Events(testInstance, offset)
+		_, _, _, err := readEvents(root, testInstance, offset)
 		require.ErrorIs(t, err, errBadOffset, offset)
 	}
 }
@@ -349,17 +399,17 @@ func TestErrorOfATruncatedLogStaysTheSameWhileTheLogGrows(t *testing.T) {
 	root, path := newBridgeDir(t)
 	appendEvents(t, path, oneEventOfEachType()[0])
 	const offset = model.LogOffset(1 << 20)
-	_, _, _, before := root.Events(testInstance, offset)
+	_, _, _, before := readEvents(root, testInstance, offset)
 	require.ErrorIs(t, before, errBadOffset)
 	appendEvents(t, path, oneEventOfEachType()[0])
-	_, _, _, after := root.Events(testInstance, offset)
+	_, _, _, after := readEvents(root, testInstance, offset)
 	require.EqualError(t, after, before.Error())
 }
 
 func TestEventsFailsWithoutALog(t *testing.T) {
 	t.Parallel()
 	root, _ := newBridgeDir(t)
-	_, _, _, err := root.Events(testInstance, 0)
+	_, _, _, err := readEvents(root, testInstance, 0)
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
@@ -367,14 +417,14 @@ func TestEventsRejectsAnInstanceThatIsNotADirectoryName(t *testing.T) {
 	t.Parallel()
 	root, _ := newBridgeDir(t)
 	for _, instanceID := range []model.InstanceID{"", ".", "..", "a/b", "../k3v9"} {
-		_, _, _, err := root.Events(instanceID, 0)
+		_, _, _, err := readEvents(root, instanceID, 0)
 		require.ErrorIs(t, err, errBadInstance, instanceID)
 	}
 }
 
 func TestEventsNeedsARoot(t *testing.T) {
 	t.Parallel()
-	_, _, _, err := NewRoot("").Events(testInstance, 0)
+	_, _, _, err := readEvents(NewRoot(""), testInstance, 0)
 	require.ErrorIs(t, err, errMissingPath)
 }
 
@@ -438,14 +488,14 @@ func TestCreatedBridgeHasAnEmptyLogAndAMissingRootIsCreated(t *testing.T) {
 	instances, err := root.Instances()
 	require.NoError(t, err)
 	require.Equal(t, []model.InstanceID{testInstance}, instances)
-	events, badLines, next, err := root.Events(testInstance, 0)
+	events, badLines, next, err := readEvents(root, testInstance, 0)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Empty(t, events)
 	require.Equal(t, model.LogOffset(0), next)
 
 	appendEvents(t, filepath.Join(dir, LogFileName), oneEventOfEachType()...)
-	events, badLines, _, err = root.Events(testInstance, 0)
+	events, badLines, _, err = readEvents(root, testInstance, 0)
 	require.NoError(t, err)
 	require.Empty(t, badLines)
 	require.Len(t, events, len(oneEventOfEachType()))

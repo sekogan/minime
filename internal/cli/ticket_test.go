@@ -178,9 +178,7 @@ func TestSyncKeepsAHostileTitleInTheLog(t *testing.T) {
 			logged = append(logged, title)
 		}
 	}
-	events, badLines, _, err := root.Events(linkInstance, 0)
-	require.NoError(t, err)
-	require.Empty(t, badLines)
+	events := loggedEvents(t, root)
 	var read []string
 	for _, event := range events {
 		read = append(read, event.(model.TicketSyncedEvent).Ticket.Title)

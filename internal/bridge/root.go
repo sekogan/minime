@@ -34,32 +34,27 @@ func NewRoot(dir string) *Root {
 	return &Root{dir: dir}
 }
 
-// Events returns the events of the log from the offset on, and the offset
-// after the last complete line. badLines holds one error for each line
-// that is not a valid event. The error names the line. A log that cannot
-// be read is an error and returns no events. The text of this error stays
-// the same while the log grows and still cannot be read.
-func (r *Root) Events(instanceID model.InstanceID, from model.LogOffset) (events []model.SessionEvent, badLines []error, next model.LogOffset, err error) {
+// Lines returns the complete lines of the log from the offset on, and the offset
+// after the last one. A log that cannot be read is an error and returns no lines.
+// The text of this error stays the same while the log grows and still cannot be
+// read.
+func (r *Root) Lines(instanceID model.InstanceID, from model.LogOffset) (lines []model.LogLine, next model.LogOffset, err error) {
 	path, err := r.logPath(instanceID)
 	if err != nil {
-		return nil, nil, from, err
+		return nil, from, err
 	}
 	text, err := readFrom(path, from)
 	if err != nil {
-		return nil, nil, from, err
+		return nil, from, err
 	}
 	next = from
 	for {
 		end := bytes.IndexByte(text, lineSeparator)
 		if end < 0 {
-			return events, badLines, next, nil
+			return lines, next, nil
 		}
 		event, err := decodeLine(text[:end])
-		if err != nil {
-			badLines = append(badLines, fmt.Errorf("%s: line at offset %d: %q: %w", path, next, text[:end], err))
-		} else {
-			events = append(events, event)
-		}
+		lines = append(lines, model.LogLine{Event: event, Err: err, RawText: text[:end]})
 		next += model.LogOffset(end + 1)
 		text = text[end+1:]
 	}
