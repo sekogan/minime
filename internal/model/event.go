@@ -7,6 +7,17 @@ type SessionEvent interface {
 	header() EventHeader
 }
 
+// IsForOwnSession reports whether the event is a request that is valid only for
+// a session of the instance that owns the log.
+func IsForOwnSession(event SessionEvent) bool {
+	switch event.(type) {
+	case SessionRequestedEvent, GoToSessionRequestedEvent, TicketLinkedEvent, TicketUnlinkedEvent, PrioritySetEvent:
+		return true
+	default:
+		return false
+	}
+}
+
 // EventHeader holds the fields that every session event has.
 type EventHeader struct {
 	Time      time.Time

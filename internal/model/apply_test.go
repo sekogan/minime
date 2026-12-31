@@ -402,9 +402,6 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		PromptSubmittedEvent{EventHeader: headerWithState(StateWorking, sessionA, 3), PromptHead: "x"},
 		StateChangedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
 		TurnEndedEvent{EventHeader: headerWithState(StateAsking, sessionA, 3)},
-		TicketLinkedEvent{EventHeader: header(sessionA, 3), TicketID: ticketB},
-		TicketUnlinkedEvent{EventHeader: header(sessionA, 3)},
-		PrioritySetEvent{EventHeader: header(sessionA, 3), Priority: PriorityBlocker},
 		SessionEndedEvent{EventHeader: header(sessionA, 3)},
 		SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 3), Source: StartSourceClear},
 		SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 3), Source: StartSourceResume},
@@ -412,8 +409,6 @@ func TestResumeOfALiveSessionMovesItToTheLastLoader(t *testing.T) {
 		apply(t, m, instanceA, event)
 	}
 	require.Equal(t, before, m.Sessions(), "events from the other instance change nothing")
-	_, ticketFound := m.Ticket(ticketB)
-	require.False(t, ticketFound)
 }
 
 func TestEventAboutAnotherSessionChangesNothing(t *testing.T) {
@@ -440,15 +435,6 @@ func TestStartOfAnotherSessionWithAnUnexpectedSourceIsRejected(t *testing.T) {
 	}
 	require.Equal(t, sessions, m.Sessions())
 	require.Equal(t, instances, m.Instances())
-}
-
-func TestPriorityOfAnotherSessionChangesNothing(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
-	require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
-	before := m.Sessions()
-	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionB, 2), Priority: PriorityBlocker})
-	require.Equal(t, before, m.Sessions())
 }
 
 func TestEndOfTheSessionSetsItsNameIfSet(t *testing.T) {
@@ -520,15 +506,41 @@ func TestLinkToAnUnknownTicketIsRejected(t *testing.T) {
 	}
 }
 
-func TestLinkThatChangesNoSessionNeedsNoTicket(t *testing.T) {
+func TestRequestForASessionOfAnotherInstanceIsRejected(t *testing.T) {
 	t.Parallel()
-	for name, sessionID := range map[string]SessionID{"session of another instance": sessionB, "session nobody knows": sessionC} {
-		m := newModelWithLiveSession(t, ticketA)
-		require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
-		before := m.Sessions()
-		apply(t, m, instanceA, TicketLinkedEvent{EventHeader: header(sessionID, 2), TicketID: ticketB})
-		require.Equal(t, before, m.Sessions(), name)
+	newModel := map[string]func(t *testing.T) *memory{
+		"with a session": func(t *testing.T) *memory {
+			t.Helper()
+			m := newModelWithLiveSession(t, ticketA)
+			require.NoError(t, m.StartSession(sessionB, workDirA, NoTicket, "", instanceB, at(1)))
+			return m
+		},
+		"without a session": newInstanceWithoutASession,
 	}
+	for name, sessionID := range map[string]SessionID{"session of another instance": sessionB, "session nobody knows": sessionC} {
+		for _, event := range []SessionEvent{
+			TicketLinkedEvent{EventHeader: header(sessionID, 2), TicketID: ticketB},
+			TicketUnlinkedEvent{EventHeader: header(sessionID, 2)},
+			PrioritySetEvent{EventHeader: header(sessionID, 2), Priority: PriorityMinor},
+		} {
+			for instance, create := range newModel {
+				m := create(t)
+				before := m.Sessions()
+				err := m.Apply(instanceA, event)
+				require.ErrorIs(t, err, ErrInvalidEvent, "%s, instance %s, %T", name, instance, event)
+				require.ErrorIs(t, err, ErrForeignSession, "%s, instance %s, %T", name, instance, event)
+				require.Equal(t, before, m.Sessions(), name)
+			}
+		}
+	}
+}
+
+func TestRequestChangesAStoppedSessionInAnInstanceWithoutOne(t *testing.T) {
+	t.Parallel()
+	m := newInstanceWithoutASession(t)
+	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 2), Priority: PriorityMinor})
+	require.Equal(t, PriorityMinor, requireSession(t, m, sessionA).Priority)
+	require.Equal(t, StateStopped, requireSession(t, m, sessionA).State)
 }
 
 func TestFailedTicketLookupIsNoInvalidEvent(t *testing.T) {

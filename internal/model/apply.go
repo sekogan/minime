@@ -34,7 +34,9 @@ type SessionChanges struct {
 // ApplyEvent returns the changes by one event from the log of the
 // instance. sessions must hold all sessions of the instance. An event can
 // name a session that another instance took away by "/resume". It then
-// changes no session. An event with a state gives a stopped session back to
+// changes no session. A TicketLinkedEvent, a TicketUnlinkedEvent and a
+// PrioritySetEvent must change a session. Otherwise the error wraps
+// ErrInvalidEvent and ErrForeignSession. An event with a state gives a stopped session back to
 // an instance without a session. A TicketSyncedEvent changes its ticket for any
 // session, also for one that the model does not know. An event that the
 // model cannot apply is an error that wraps ErrInvalidEvent. So is an event
@@ -71,13 +73,13 @@ func ApplyEvent(
 	if err != nil {
 		return SessionChanges{}, err
 	}
+	if IsForOwnSession(event) && len(changes.Sessions) == 0 {
+		return SessionChanges{}, foreignSession(event.header().SessionID)
+	}
 	switch typed := event.(type) {
 	case TicketSyncedEvent:
 		changes.Ticket = &typed.Ticket
 	case TicketLinkedEvent:
-		if len(changes.Sessions) == 0 {
-			break
-		}
 		err = checkTicketIsKnown(typed.TicketID, ticketByID)
 		if err != nil {
 			return SessionChanges{}, err
