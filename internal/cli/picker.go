@@ -242,20 +242,13 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	if err != nil {
 		return nil, err
 	}
-	runner, err := fzf.New(fzf.Config{
-		Commands: fzf.Commands{
-			Preview:     []string{setup.ProgramPath, "picker", "preview"},
-			Directories: []string{setup.ProgramPath, "picker", "directories"},
-		},
-		FieldSeparator: picker.FieldSeparator,
-	})
+	chooser, err := newFzfChooser(setup.ProgramPath)
 	if err != nil {
 		return nil, err
 	}
-	errorLog := errorlog.New(modelStore, statusLine{server: server})
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, refusingNavigator{}, errorLog)},
+		Refresher: newRefresher(modelStore, settings, server, refusingNavigator{err: track.ErrPickerOpen}, errorlog.New(modelStore, statusLine{server: server})),
 		Launcher: setupLauncher{
 			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,
@@ -265,8 +258,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 		},
 		Screen:                server,
 		Directories:           fileDirectories{},
-		Chooser:               fzfChooser{runner: runner},
-		ErrorLog:              errorLog,
+		Chooser:               chooser,
 		ProjectMasks:          settings.projectMasks,
 		SessionCommands:       settings.sessionCommands,
 		StartRate:             settings.startLimits.Rate,
@@ -274,9 +266,21 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	})
 }
 
-// fzfChooser shows the menus of the picker in fzf.
+// fzfChooser shows the menus of the package picker in fzf.
 type fzfChooser struct {
 	runner *fzf.Runner
+}
+
+// newFzfChooser takes the path of the running "mm".
+func newFzfChooser(programPath string) (fzfChooser, error) {
+	runner, err := fzf.New(fzf.Config{
+		Commands: fzf.Commands{
+			Preview:     []string{programPath, "picker", "preview"},
+			Directories: []string{programPath, "picker", "directories"},
+		},
+		FieldSeparator: picker.FieldSeparator,
+	})
+	return fzfChooser{runner: runner}, err
 }
 
 func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []string, keys []picker.KeyHint, menu picker.Menu, update func(context.Context, picker.OpenList)) (picker.Choice, error) {
@@ -356,12 +360,18 @@ func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 		return fzf.DirectoryMenu, nil
 	case picker.ErrorList:
 		return fzf.AlertMenu, nil
+	case picker.NoticeMenu:
+		return fzf.NoticeMenu, nil
 	}
 	return 0, fmt.Errorf("%w %d", errUnknownMenu, kind)
 }
 
 type deadlineRefresher struct {
 	tracker *track.Tracker
+}
+
+func newRefresher(modelStore *store.Store, settings pickerSettings, panes track.Panes, navigator track.Navigator, errorLog track.ErrorLog) deadlineRefresher {
+	return deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, panes, navigator, errorLog)}
 }
 
 func (r deadlineRefresher) Refresh(ctx context.Context, now time.Time) error {

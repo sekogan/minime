@@ -110,6 +110,13 @@ var commandTable = []command{
 		run:        runPickerDirectories,
 	},
 	{
+		topic:      "errors",
+		word:       "show",
+		summary:    "Show the errors of the sessions",
+		isPlumbing: true,
+		run:        runErrorsShow,
+	},
+	{
 		topic:      "tmux",
 		word:       "setup",
 		summary:    "Set up tmux and start the background watcher",

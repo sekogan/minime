@@ -295,6 +295,22 @@ func TestOpenPickerRefusesAGoToRequestWithAnError(t *testing.T) {
 	}
 }
 
+func TestErrorPopupRefusesAGoToRequestAndShowsItsError(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*popupWaitTimeout)
+	defer cancel()
+	f := newGoToFixture(t, ctx)
+	f.addStopped(t, ctx)
+	f.request(t, targetTicketID, time.Now())
+	terminal := f.terminals[0]
+	terminal.openErrors(t, oneErrorTitle, "Cannot go to ticket PROJ-1234: the list of errors was open")
+	f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
+	terminal.sendKeys(t, "Enter")
+	terminal.waitForClosedPopup(t)
+	f.requireErrors(t, ctx)
+	f.requireNothingHappened(t, ctx, f.paneID(t, ctx, f.instanceID))
+}
+
 func newBinDirWithOnlyTmux(t *testing.T) string {
 	t.Helper()
 	tmuxPath, err := exec.LookPath("tmux")

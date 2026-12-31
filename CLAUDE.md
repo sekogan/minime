@@ -17,7 +17,7 @@ a container. One static binary runs on the host and in every container.
 | "internal/bridge" | the log between an instance and the host |
 | "internal/track" | brings the model up to date from the logs and tmux |
 | "internal/launch" | starts and resumes an instance |
-| "internal/picker" | rows, order, preview and the accept decision |
+| "internal/picker" | rows, order, preview and the accept decision. Also the list of errors |
 | "internal/errorlog" | the errors that the user must see |
 | "internal/watch" | the loop of the background watcher and the starter of pending sessions |
 | "internal/tmux" | tmux adapter |

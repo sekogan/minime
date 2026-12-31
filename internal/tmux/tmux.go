@@ -88,6 +88,12 @@ const (
 	setupMarkOption = "@minime-setup"
 )
 
+// The keys that open a popup after the prefix key.
+const (
+	pickerKey = "j"
+	errorsKey = "e"
+)
+
 // paneEndHookNames are the hooks that tmux runs after the end of a pane.
 var paneEndHookNames = []string{"pane-exited", "pane-died", "after-kill-pane", "window-unlinked"}
 
@@ -688,14 +694,14 @@ func (s *Server) SetupUnlessDone(ctx context.Context, config SetupConfig) error 
 	if err != nil {
 		return err
 	}
-	if strings.Contains(output, setupMark(config)) {
+	if strings.Contains(output, setupMark(setupCommands(config), config.Version)) {
 		return nil
 	}
 	return s.Setup(ctx, config)
 }
 
-// Setup sets the popup key and the chooser keys. It also sets the hooks
-// and the status counter. The picker in the popup acts on the terminal that
+// Setup sets the popup keys and the chooser keys. It also sets the hooks
+// and the status counter. The picker in its popup acts on the terminal that
 // shows the popup, not on the one used last. Setup keeps the hooks and the
 // status-right of the user. It is safe to repeat.
 func (s *Server) Setup(ctx context.Context, config SetupConfig) error {
@@ -706,7 +712,8 @@ func (s *Server) Setup(ctx context.Context, config SetupConfig) error {
 	if err != nil {
 		return err
 	}
-	commands := append([][]string{{"set-option", "-g", "-u", setupMarkOption}}, setupCommands(config)...)
+	configCommands := setupCommands(config)
+	commands := append([][]string{{"set-option", "-g", "-u", setupMarkOption}}, configCommands...)
 	if !strings.Contains(statusRight, statusCounter) {
 		commands = append(commands, []string{"set-option", "-g", "status-right", statusCounter + statusRight})
 	}
@@ -715,22 +722,24 @@ func (s *Server) Setup(ctx context.Context, config SetupConfig) error {
 			commands = append(commands, []string{"set-hook", "-g", "-u", hook})
 		}
 	}
-	commands = append(commands, []string{"set-option", "-g", setupMarkOption, setupMark(config)})
+	commands = append(commands, []string{"set-option", "-g", setupMarkOption, setupMark(configCommands, config.Version)})
 	return s.runSequence(ctx, commands)
 }
 
-// setupMark returns a text without spaces that identifies the config and all
-// that Setup sets for it.
-func setupMark(config SetupConfig) string {
-	hash := sha256.Sum256(fmt.Appendf(nil, "%q", append(setupCommands(config), []string{statusCounter, config.Version})))
+// setupMark returns a text without spaces that identifies the version and all
+// that Setup sets. The commands are those of setupCommands.
+func setupMark(commands [][]string, version string) string {
+	hash := sha256.Sum256(fmt.Appendf(nil, "%q", append(commands, []string{statusCounter, version})))
 	return hex.EncodeToString(hash[:])
 }
 
 // setupCommands returns the commands of a setup that do not depend on the
 // state of the server. Equal configs give equal commands in the same order.
 func setupCommands(config SetupConfig) [][]string {
-	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" -e "%s=#{q:client_name}" "%s picker open"`, paneVariable, clientVariable, config.ProgramPath)
-	commands := [][]string{{"bind-key", "j", "run-shell", "-C", openPopup}}
+	commands := [][]string{
+		popupBinding(pickerKey, config.ProgramPath+" picker open"),
+		popupBinding(errorsKey, config.ProgramPath+" errors show"),
+	}
 	markSeen := fmt.Sprintf(`run-shell "%s tmux mark-seen %s"`, config.ProgramPath, tagArgument)
 	for _, hook := range hookNames {
 		commands = append(commands, []string{"set-hook", "-g", fmt.Sprintf("%s[%d]", hook, hookSlot), markSeen})
@@ -752,6 +761,13 @@ func setupCommands(config SetupConfig) [][]string {
 		commands = append(commands, []string{"run-shell", "-b", startLoop})
 	}
 	return commands
+}
+
+// popupBinding returns the command that makes the prefix key and the key open the
+// shell command in a popup.
+func popupBinding(key, shellCommand string) []string {
+	openPopup := fmt.Sprintf(`display-popup -EE -w 100%% -h 100%% -s bg=terminal -S bg=terminal -e "%s=#{pane_id}" -e "%s=#{q:client_name}" "%s"`, paneVariable, clientVariable, shellCommand)
+	return []string{"bind-key", key, "run-shell", "-C", openPopup}
 }
 
 // readSetupState returns the status-right of the user. It also returns the

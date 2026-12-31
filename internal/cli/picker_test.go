@@ -32,6 +32,7 @@ const (
 	noRowText         = "No row matches."
 	prefixKey         = "C-b"
 	popupKey          = "j"
+	errorsPopupKey    = "e"
 	outerWindowWidth  = "200"
 	outerWindowHeight = "50"
 	narrowWindowWidth = "80"
@@ -73,9 +74,10 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		err := Run(context.Background(), args, &bytes.Buffer{})
 		require.ErrorIs(t, err, errBadHeight, "%q", args)
 	}
-	args := []string{"picker", "open", "now"}
-	err := Run(context.Background(), args, &bytes.Buffer{})
-	require.ErrorIs(t, err, errUnexpectedArguments, "%q", args)
+	for _, args := range [][]string{{"picker", "open", "now"}, {"errors", "show", "now"}} {
+		err := Run(context.Background(), args, &bytes.Buffer{})
+		require.ErrorIs(t, err, errUnexpectedArguments, "%q", args)
+	}
 }
 
 func TestHomeDirectoryMustBeSetAndAbsolute(t *testing.T) {
@@ -120,14 +122,16 @@ func TestDirectoriesCommandFailsWithoutAnAbsoluteHome(t *testing.T) {
 	}
 }
 
-func TestDirectoriesCommandIsPlumbing(t *testing.T) {
+func TestCommandsThatOnlyProgramsCallArePlumbing(t *testing.T) {
 	t.Parallel()
-	found, _, err := findCommand([]string{"picker", "directories"})
-	require.NoError(t, err)
-	require.True(t, found.isPlumbing)
-	var output bytes.Buffer
-	require.NoError(t, Run(context.Background(), []string{helpFlag}, &output))
-	require.NotContains(t, output.String(), found.name())
+	for _, args := range [][]string{{"picker", "directories"}, {"errors", "show"}} {
+		found, _, err := findCommand(args)
+		require.NoError(t, err)
+		require.True(t, found.isPlumbing)
+		var output bytes.Buffer
+		require.NoError(t, Run(context.Background(), []string{helpFlag}, &output))
+		require.NotContains(t, output.String(), found.name())
+	}
 }
 
 func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
@@ -138,6 +142,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 		picker.TicketMenu:    fzf.ListMenu,
 		picker.DirectoryMenu: fzf.DirectoryMenu,
 		picker.ErrorList:     fzf.AlertMenu,
+		picker.NoticeMenu:    fzf.NoticeMenu,
 	} {
 		converted, err := fzfMenuKind(kind)
 		require.NoError(t, err, "%d", kind)
@@ -210,7 +215,7 @@ func newPickerServer(t *testing.T) pickerFixture {
 }
 
 // newPickerFixture returns a fixture whose terminal runs an attached
-// client of the tmux server. The popup key is set.
+// client of the tmux server. The popup keys are set.
 func newPickerFixture(t *testing.T) pickerFixture {
 	t.Helper()
 	f := newPickerServer(t)

@@ -1,5 +1,4 @@
-// Package fzf shows the menus of the picker in fzf. It runs the "fzf"
-// program.
+// Package fzf shows menus in fzf. It runs the "fzf" program.
 //
 // Each row is a hidden row ID, the field separator and the text that the
 // user sees. The first row names the columns. fzf never offers it as a

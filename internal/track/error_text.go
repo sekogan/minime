@@ -73,6 +73,7 @@ var failureReasons = []struct {
 	{errNoVisibility, reason{"tmux did not respond", true}},
 	{errNoOtherSession, reason{"it has no other session", false}},
 	{ErrPickerOpen, reason{"the picker was open", false}},
+	{ErrErrorListOpen, reason{"the list of errors was open", false}},
 	{errSessionGone, reason{"the session is gone", false}},
 	{errFailedResume, reason{"the session did not start", true}},
 	{ErrWindowGone, reason{"the window of the session is gone", false}},

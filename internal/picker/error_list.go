@@ -17,11 +17,13 @@ const (
 	sessionHeader     = "SESSION"
 	errorTextHeader   = "ERROR"
 	timesColor        = "\x1b[1m"
-	// windowNamePrefix starts every name of Screen.WindowNames. A row leaves it
-	// out.
+	// windowNamePrefix starts every name of ErrorWindows.WindowNames. A row
+	// leaves it out.
 	windowNamePrefix  = "mm-"
 	previewLabelWidth = 9
 )
+
+const noErrorsText = "There are no errors"
 
 // ErrorLog keeps the errors of the sessions that the user must see.
 type ErrorLog interface {
@@ -33,47 +35,90 @@ type ErrorLog interface {
 	Dismiss(ctx context.Context, listed []model.UserFacingError, now time.Time) error
 }
 
-var errorListKeys = []KeyHint{
-	{Key: KeyEnter, Words: "dismiss all"},
-	{Key: KeyEsc, Words: "later"},
-	{Key: KeyCtrlC},
+// ErrorStore keeps the sessions and the instances that the errors name. An
+// unknown ID is an error that wraps model.ErrNotFound.
+type ErrorStore interface {
+	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
+	Instances(ctx context.Context) ([]model.Instance, error)
 }
 
-// showErrors shows the recent errors and dismisses them if the user presses
-// Enter. Without errors it shows nothing. isClosed reports whether the user
-// closed the picker.
-func (p *Picker) showErrors(ctx context.Context, now func() time.Time) (isClosed bool, err error) {
+// ErrorWindows names the windows of the instances.
+type ErrorWindows interface {
+	PaneTitleReader
+	// WindowNames returns the name under which the user finds the window of each
+	// instance that has a live pane. Other windows can have the same name.
+	WindowNames(ctx context.Context) (map[model.InstanceID]string, error)
+}
+
+// ErrorViewer shows the errors of the sessions.
+type ErrorViewer struct {
+	parts ErrorViewerParts
+}
+
+// ErrorViewerParts are the parts that an error viewer works with. All of them
+// are required.
+type ErrorViewerParts struct {
+	Store     ErrorStore
+	Refresher Refresher
+	Windows   ErrorWindows
+	Chooser   Chooser
+	ErrorLog  ErrorLog
+}
+
+func NewErrorViewer(parts ErrorViewerParts) (*ErrorViewer, error) {
+	if parts.Store == nil || parts.Refresher == nil || parts.Windows == nil ||
+		parts.Chooser == nil || parts.ErrorLog == nil {
+		return nil, errMissingPart
+	}
+	return &ErrorViewer{parts: parts}, nil
+}
+
+var (
+	errorListKeys = []KeyHint{
+		{Key: KeyEnter, Words: "dismiss all"},
+		{Key: KeyEsc, Words: "close"},
+		{Key: KeyCtrlC},
+	}
+	noErrorsKeys = []KeyHint{
+		{Key: KeyEsc, Words: "close"},
+		{Key: KeyEnter},
+		{Key: KeyCtrlC},
+	}
+)
+
+// Open brings the model up to date and shows the recent errors until the user
+// closes the list. Enter dismisses exactly the listed errors. Esc and Ctrl-C keep
+// them. Without errors Open shows a notice. now returns the current time. Open
+// calls it for each step.
+func (v *ErrorViewer) Open(ctx context.Context, now func() time.Time) error {
 	openedAt := now()
-	listed, err := p.errorLog.List(ctx, openedAt)
+	err := v.parts.Refresher.Refresh(ctx, openedAt)
 	if err != nil {
-		return false, fmt.Errorf("cannot show the errors of the sessions: %w", err)
+		return err
+	}
+	listed, err := v.parts.ErrorLog.List(ctx, openedAt)
+	if err != nil {
+		return fmt.Errorf("cannot show the errors of the sessions: %w", err)
 	}
 	if len(listed) == 0 {
-		return false, nil
+		_, err = v.parts.Chooser.Run(ctx, "", "", []string{noErrorsText}, noErrorsKeys, Menu{Kind: NoticeMenu}, nil)
+		return err
 	}
-	rows, err := p.list.errorRows(ctx, listed, openedAt)
+	rows, err := v.rows(ctx, listed, openedAt)
 	if err != nil {
-		return false, fmt.Errorf("cannot show the errors of the sessions: %w", err)
+		return fmt.Errorf("cannot show the errors of the sessions: %w", err)
 	}
-	choice, err := p.chooser.Run(ctx, "", "", []string{errorListTitle(len(listed))}, errorListKeys, Menu{Kind: ErrorList}, func(ctx context.Context, open OpenList) {
+	choice, err := v.parts.Chooser.Run(ctx, "", "", []string{errorListTitle(len(listed))}, errorListKeys, Menu{Kind: ErrorList}, func(ctx context.Context, open OpenList) {
 		_ = open.SetRows(ctx, rows)
 	})
+	if err != nil || choice.Key != KeyEnter {
+		return err
+	}
+	err = v.parts.ErrorLog.Dismiss(ctx, listed, now())
 	if err != nil {
-		return false, fmt.Errorf("cannot show the errors of the sessions: %w", err)
+		return fmt.Errorf("cannot dismiss the errors of the sessions: %w", err)
 	}
-	switch choice.Key {
-	case KeyEnter:
-		err = p.errorLog.Dismiss(ctx, listed, now())
-		if err != nil {
-			return false, fmt.Errorf("cannot dismiss the errors of the sessions: %w", err)
-		}
-		return false, nil
-	case KeyEsc:
-		return false, nil
-	case KeyCtrlC:
-		return true, nil
-	}
-	return false, fmt.Errorf("%w: key %d", errBadChoice, choice.Key)
+	return nil
 }
 
 func errorListTitle(count int) string {
@@ -83,10 +128,10 @@ func errorListTitle(count int) string {
 	return fmt.Sprintf("THERE ARE %d ERRORS:", count)
 }
 
-// errorRows returns the rows of the error list in the format of OpenList. They
+// rows returns the rows of the error list in the format of OpenList. They
 // are in the order of the errors. The ages are those at now.
-func (l *List) errorRows(ctx context.Context, listed []model.UserFacingError, now time.Time) (string, error) {
-	senders, err := l.errorSenders(ctx, listed)
+func (v *ErrorViewer) rows(ctx context.Context, listed []model.UserFacingError, now time.Time) (string, error) {
+	senders, err := v.senders(ctx, listed)
 	if err != nil {
 		return "", err
 	}
@@ -125,14 +170,14 @@ type errorSender struct {
 	window string
 }
 
-// errorSenders returns the sender of each error. A window that is gone has the
+// senders returns the sender of each error. A window that is gone has the
 // ID of its instance as its name.
-func (l *List) errorSenders(ctx context.Context, listed []model.UserFacingError) ([]errorSender, error) {
-	windowNames, err := l.screen.WindowNames(ctx)
+func (v *ErrorViewer) senders(ctx context.Context, listed []model.UserFacingError) ([]errorSender, error) {
+	windowNames, err := v.parts.Windows.WindowNames(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names, err := l.sessionNames(ctx, nil)
+	titles, err := foregroundTitles(ctx, v.parts.Windows, v.parts.Store)
 	if err != nil {
 		return nil, err
 	}
@@ -146,10 +191,10 @@ func (l *List) errorSenders(ctx context.Context, listed []model.UserFacingError)
 		}
 		sender.name = "window " + cleanLine(strings.TrimPrefix(windowName, windowNamePrefix))
 		if userFacingError.SessionID != "" {
-			session, err := l.store.SessionByID(ctx, userFacingError.SessionID)
+			session, err := v.parts.Store.SessionByID(ctx, userFacingError.SessionID)
 			switch {
 			case err == nil:
-				sender.name = cleanNameOrID(sessionDisplayName(session, names.paneTitles), session.ID)
+				sender.name = cleanNameOrID(sessionDisplayName(session, titles), session.ID)
 			case !errors.Is(err, model.ErrNotFound):
 				return nil, err
 			}

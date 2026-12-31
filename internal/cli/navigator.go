@@ -58,14 +58,16 @@ func newLazyNavigator(modelStore *store.Store, dataDir string, startCommand laun
 	}}
 }
 
-// refusingNavigator refuses each request to go to another session, because the
-// picker is open.
-type refusingNavigator struct{}
-
-func (refusingNavigator) Resume(context.Context, model.SessionID, time.Time) (model.InstanceID, error) {
-	return "", track.ErrPickerOpen
+// refusingNavigator refuses each request to go to another session. Every method
+// returns err.
+type refusingNavigator struct {
+	err error
 }
 
-func (refusingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
-	return track.ErrPickerOpen
+func (n refusingNavigator) Resume(context.Context, model.SessionID, time.Time) (model.InstanceID, error) {
+	return "", n.err
+}
+
+func (n refusingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
+	return n.err
 }

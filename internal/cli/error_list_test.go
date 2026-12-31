@@ -11,7 +11,14 @@ import (
 
 const oneErrorTitle = "THERE IS 1 ERROR:"
 
-func TestPickerShowsABadRequestUntilEnterDismissesIt(t *testing.T) {
+// openErrors opens the popup of the errors and waits for the texts.
+func (f pickerFixture) openErrors(t *testing.T, texts ...string) {
+	t.Helper()
+	f.sendKeys(t, prefixKey, errorsPopupKey)
+	f.waitForTexts(t, append(texts, popupBorderCorner)...)
+}
+
+func TestErrorPopupShowsABadRequestUntilEnterDismissesIt(t *testing.T) {
 	t.Parallel()
 	const damagedText = "Cannot read a request: the data is damaged"
 	f := newPickerFixture(t)
@@ -23,36 +30,56 @@ func TestPickerShowsABadRequestUntilEnterDismissesIt(t *testing.T) {
 	waitForCount := func(count string) {
 		t.Helper()
 		require.NoError(t, f.server.RefreshStatus(ctx))
-		other.waitFor(t, "the status line shows "+count, func() bool { return strings.Contains(other.terminal(t), "  "+count+"  ") })
+		other.waitForTexts(t, "  "+count)
 	}
 	f.appendBadLine(t, "not JSON")
 	waitForCount("1 error")
 
-	f.sendKeys(t, prefixKey, popupKey)
-	f.waitForTexts(t, oneErrorTitle, damagedText, "Raw data", "not JSON")
-	require.NotContains(t, f.terminal(t), createCommandText)
+	f.openErrors(t, oneErrorTitle, damagedText, "Raw data", "not JSON", "Enter dismiss all", "Esc close")
 	f.appendBadLine(t, `{"event":"end"}`)
 	waitForCount("2 errors")
 	f.sendKeys(t, "Enter")
-	f.waitForRows(t)
-	other.waitFor(t, "the new error stays", func() bool { return strings.Contains(other.terminal(t), "  1 error  ") })
-	f.sendKeys(t, "Escape")
 	f.waitForClosedPopup(t)
+	require.NotContains(t, f.terminal(t), createCommandText, "no other menu opens")
+	other.waitForTexts(t, "  1 error")
 
-	f.sendKeys(t, prefixKey, popupKey)
-	f.waitForTexts(t, oneErrorTitle, "the data is not complete")
-	require.NotContains(t, f.terminal(t), damagedText)
-	f.sendKeys(t, "Escape")
-	f.waitForRows(t)
-	f.sendKeys(t, "Escape")
-	f.waitForClosedPopup(t)
+	for _, key := range []string{"Escape", "C-c"} {
+		f.openErrors(t, oneErrorTitle, "the data is not complete")
+		require.NotContains(t, f.terminal(t), damagedText)
+		f.sendKeys(t, key)
+		f.waitForClosedPopup(t)
+	}
 
-	f.sendKeys(t, prefixKey, popupKey)
-	f.waitForTexts(t, oneErrorTitle)
+	f.openErrors(t, oneErrorTitle)
 	f.sendKeys(t, "-l", "text")
 	f.sendKeys(t, "Enter")
 	pressed := time.Now()
-	f.waitForRows(t)
+	f.waitForClosedPopup(t)
 	other.waitFor(t, "the red count goes away", func() bool { return !strings.Contains(other.terminal(t), "1 error") })
 	require.Less(t, time.Since(pressed), checkedChangeDelay)
+}
+
+func TestErrorPopupWithoutErrorsSaysSoUntilAKeyClosesIt(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	for _, key := range []string{"Enter", "Escape", "C-c"} {
+		f.openErrors(t, "There are no errors", "Esc close")
+		require.NotContains(t, f.terminal(t), "dismiss")
+		f.sendKeys(t, key)
+		f.waitForClosedPopup(t)
+	}
+}
+
+func TestPickerOpensOnTheSessionsAlthoughThereAreErrors(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	f.appendBadLine(t, "not JSON")
+	f.openErrors(t, oneErrorTitle)
+	f.sendKeys(t, "Escape")
+	f.waitForClosedPopup(t)
+	f.openPopup(t)
+	require.NotContains(t, f.terminal(t), oneErrorTitle)
+	f.sendKeys(t, "Enter")
+	f.waitForClosedPopup(t)
+	f.openErrors(t, oneErrorTitle)
 }

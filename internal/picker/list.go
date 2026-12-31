@@ -274,8 +274,21 @@ func glyphCell(glyph string) string {
 	return glyph
 }
 
+// PaneTitleReader reads the pane titles of the instances.
+type PaneTitleReader interface {
+	// PaneTitles returns the pane title of each instance that has a
+	// live pane. A title can be empty. An instance without a live pane
+	// has no entry.
+	PaneTitles(ctx context.Context) (map[model.InstanceID]string, error)
+}
+
+type instanceReader interface {
+	Instances(ctx context.Context) ([]model.Instance, error)
+}
+
 // Screen shows the windows of instances to the user.
 type Screen interface {
+	PaneTitleReader
 	// Show shows the window of the instance to the user.
 	Show(ctx context.Context, instanceID model.InstanceID) error
 	// Capture returns the visible text of the window of a live instance.
@@ -283,13 +296,6 @@ type Screen interface {
 	// CurrentInstance returns the instance whose window the user sees
 	// now. It is empty if the user sees no window of an instance.
 	CurrentInstance(ctx context.Context) (model.InstanceID, error)
-	// PaneTitles returns the pane title of each instance that has a
-	// live pane. A title can be empty. An instance without a live pane
-	// has no entry.
-	PaneTitles(ctx context.Context) (map[model.InstanceID]string, error)
-	// WindowNames returns the name under which the user finds the window of each
-	// instance that has a live pane. Other windows can have the same name.
-	WindowNames(ctx context.Context) (map[model.InstanceID]string, error)
 }
 
 // List prints the rows and the previews of the picker.
@@ -489,15 +495,11 @@ type sessionNames struct {
 }
 
 func (l *List) sessionNames(ctx context.Context, sessions []model.Session) (sessionNames, error) {
-	paneTitles, err := l.screen.PaneTitles(ctx)
+	titles, err := foregroundTitles(ctx, l.screen, l.store)
 	if err != nil {
 		return sessionNames{}, err
 	}
-	instances, err := l.store.Instances(ctx)
-	if err != nil {
-		return sessionNames{}, err
-	}
-	return sessionNames{paneTitles: foregroundTitles(instances, paneTitles), projects: l.projectNames(sessions)}, nil
+	return sessionNames{paneTitles: titles, projects: l.projectNames(sessions)}, nil
 }
 
 func sessionListRow(columns []column, summary model.SessionSummary, names sessionNames, now time.Time) row {
@@ -528,7 +530,15 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	}
 }
 
-func foregroundTitles(instances []model.Instance, paneTitles map[model.InstanceID]string) map[model.SessionID]string {
+func foregroundTitles(ctx context.Context, panes PaneTitleReader, store instanceReader) (map[model.SessionID]string, error) {
+	paneTitles, err := panes.PaneTitles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	instances, err := store.Instances(ctx)
+	if err != nil {
+		return nil, err
+	}
 	titles := make(map[model.SessionID]string, len(paneTitles))
 	for _, instance := range instances {
 		title, ok := paneTitles[instance.ID]
@@ -536,7 +546,7 @@ func foregroundTitles(instances []model.Instance, paneTitles map[model.InstanceI
 			titles[instance.ForegroundSessionID] = title
 		}
 	}
-	return titles
+	return titles, nil
 }
 
 // sessionDisplayName prefers the pane title of a foreground session, even

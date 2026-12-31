@@ -227,16 +227,18 @@ func TestFailedGoToIsRecordedAndDoesNotFailTheRefresh(t *testing.T) {
 		want      string
 		wantCause bool
 	}{
-		"visibility":        {func(f fixture) { f.panes.visibleErr = errInjected }, "tmux did not respond", true},
-		"session gone":      {resumeFailure(fmt.Errorf("x: %w", model.ErrNotFound)), "the session is gone", false},
-		"missing program":   {resumeFailure(fmt.Errorf("x: %w", &MissingProgramError{Program: "claude", Err: errInjected})), "the program claude is missing", false},
-		"missing directory": {resumeFailure(fmt.Errorf("x: %w", &MissingDirectoryError{Dir: "/gone", Err: errInjected})), "the directory /gone does not exist", false},
-		"long directory":    {resumeFailure(&MissingDirectoryError{Dir: long, Err: errInjected}), "the directory " + shortName(long) + " does not exist", false},
-		"resume":            {resumeFailure(errInjected), "the session did not start", true},
-		"window gone":       {func(f fixture) { f.navigator.switchErr = fmt.Errorf("x: %w", ErrWindowGone) }, "the window of the session is gone", false},
-		"switch":            {func(f fixture) { f.navigator.switchErr = errInjected }, "the terminal did not switch", true},
-		"picker, resume":    {resumeFailure(ErrPickerOpen), "the picker was open", false},
-		"picker, switch":    {func(f fixture) { f.navigator.switchErr = ErrPickerOpen }, "the picker was open", false},
+		"visibility":         {func(f fixture) { f.panes.visibleErr = errInjected }, "tmux did not respond", true},
+		"session gone":       {resumeFailure(fmt.Errorf("x: %w", model.ErrNotFound)), "the session is gone", false},
+		"missing program":    {resumeFailure(fmt.Errorf("x: %w", &MissingProgramError{Program: "claude", Err: errInjected})), "the program claude is missing", false},
+		"missing directory":  {resumeFailure(fmt.Errorf("x: %w", &MissingDirectoryError{Dir: "/gone", Err: errInjected})), "the directory /gone does not exist", false},
+		"long directory":     {resumeFailure(&MissingDirectoryError{Dir: long, Err: errInjected}), "the directory " + shortName(long) + " does not exist", false},
+		"resume":             {resumeFailure(errInjected), "the session did not start", true},
+		"window gone":        {func(f fixture) { f.navigator.switchErr = fmt.Errorf("x: %w", ErrWindowGone) }, "the window of the session is gone", false},
+		"switch":             {func(f fixture) { f.navigator.switchErr = errInjected }, "the terminal did not switch", true},
+		"picker, resume":     {resumeFailure(ErrPickerOpen), "the picker was open", false},
+		"picker, switch":     {func(f fixture) { f.navigator.switchErr = ErrPickerOpen }, "the picker was open", false},
+		"error list, resume": {resumeFailure(ErrErrorListOpen), "the list of errors was open", false},
+		"error list, switch": {func(f fixture) { f.navigator.switchErr = ErrErrorListOpen }, "the list of errors was open", false},
 	} {
 		f := newGoToFixture(t)
 		f.logs.append(firstInstance, goTo(1, firstSession, testTicketID))

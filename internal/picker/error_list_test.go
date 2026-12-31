@@ -19,12 +19,10 @@ type fakeErrorLog struct {
 	stored     []model.UserFacingError
 	listErr    error
 	dismissErr error
-	lists      int
 	dismissed  [][]model.UserFacingError
 }
 
 func (l *fakeErrorLog) List(context.Context, time.Time) ([]model.UserFacingError, error) {
-	l.lists++
 	return slices.Clone(l.stored), l.listErr
 }
 
@@ -62,101 +60,106 @@ func (f fixture) previewText(t *testing.T, row RowID) string {
 	return preview.String()
 }
 
-func TestErrorListComesBeforeTheSessionsOnlyIfThereAreErrors(t *testing.T) {
-	t.Parallel()
-	for count, title := range map[int]string{1: "THERE IS 1 ERROR:", 2: "THERE ARE 2 ERRORS:"} {
-		f := newFixture(t, nil, openSessions())
-		require.NoError(t, f.open(quit))
-		require.Equal(t, []Menu{sessionsMenu}, menusOf(f.chooser.runs))
+func (f fixture) errorViewerParts() ErrorViewerParts {
+	return ErrorViewerParts{Store: f.store, Refresher: f.refresher, Windows: f.screen, Chooser: f.chooser, ErrorLog: f.errorLog}
+}
 
-		f.chooser.runs = nil
-		for i := range count {
-			f.errorLog.stored = append(f.errorLog.stored, failed("i-build", "", strings.Repeat("x", i+1)))
-		}
-		require.NoError(t, f.open(back, quit))
-		require.Equal(t, []Menu{errorList, sessionsMenu}, menusOf(f.chooser.runs))
-		require.Equal(t, []string{title}, f.chooser.runs[0].header)
-		require.Empty(t, f.chooser.runs[0].prompt)
-		require.Equal(t, []Key{KeyEnter, KeyEsc, KeyCtrlC}, keysOf(f.chooser.keys[1]))
+// openErrors opens the error viewer. The user presses the key.
+func (f fixture) openErrors(key Choice) error {
+	f.chooser.choices = []Choice{key}
+	return f.errorViewer.Open(context.Background(), clock)
+}
+
+func TestNewErrorViewerRejectsAMissingPart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	for _, remove := range []func(parts *ErrorViewerParts){
+		func(parts *ErrorViewerParts) { parts.Store = nil },
+		func(parts *ErrorViewerParts) { parts.Refresher = nil },
+		func(parts *ErrorViewerParts) { parts.Windows = nil },
+		func(parts *ErrorViewerParts) { parts.Chooser = nil },
+		func(parts *ErrorViewerParts) { parts.ErrorLog = nil },
+	} {
+		parts := f.errorViewerParts()
+		remove(&parts)
+		_, err := NewErrorViewer(parts)
+		require.ErrorIs(t, err, errMissingPart)
 	}
 }
 
-func TestEnterDismissesTheListedErrorsBeforeTheSessions(t *testing.T) {
+func TestErrorListHasATitleWithTheNumberOfErrors(t *testing.T) {
+	t.Parallel()
+	for count, title := range map[int]string{1: "THERE IS 1 ERROR:", 2: "THERE ARE 2 ERRORS:"} {
+		f := newFixture(t, nil, openSessions())
+		f.refresher.change = func() {
+			for i := range count {
+				f.errorLog.stored = append(f.errorLog.stored, failed("i-build", "", strings.Repeat("x", i+1)))
+			}
+		}
+		require.NoError(t, f.openErrors(back))
+		require.Equal(t, []chooserRun{{header: []string{title}, menu: errorList}}, f.chooser.runs)
+		require.Equal(t, []Key{KeyEnter, KeyEsc, KeyCtrlC}, keysOf(f.chooser.keys[0]))
+	}
+}
+
+func TestEnterDismissesExactlyTheListedErrors(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, openSessions())
 	listed := []model.UserFacingError{failed("i-build", "build", "one"), failed("i-build", "", "two")}
 	f.errorLog.stored = slices.Clone(listed)
-	f.chooser.whileOpen = func(menu Menu, _ func(context.Context, OpenList)) {
-		if menu.Kind == ErrorList {
-			f.errorLog.stored = append(f.errorLog.stored, failed("i-build", "", "new"))
-		} else {
-			require.Len(t, f.errorLog.dismissed, 1)
-		}
+	f.chooser.whileOpen = func(Menu, func(context.Context, OpenList)) {
+		require.Empty(t, f.errorLog.dismissed)
+		f.errorLog.stored = append(f.errorLog.stored, failed("i-build", "", "new"))
 	}
-	require.NoError(t, f.open(accept("", ""), quit))
+	require.NoError(t, f.openErrors(accept("", "")))
 	require.Equal(t, [][]model.UserFacingError{listed}, f.errorLog.dismissed)
-	require.Equal(t, []Menu{errorList, sessionsMenu}, menusOf(f.chooser.runs))
-	require.Empty(t, f.chooser.runs[1].header)
+	require.Len(t, f.chooser.runs, 1)
 }
 
-func TestEscKeepsTheErrorsAndTheListDoesNotComeBack(t *testing.T) {
+func TestEscAndCtrlCKeepTheErrors(t *testing.T) {
 	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1", Title: "One", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, openSessions())
-	f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
-	require.NoError(t, f.open(back, switchMode, accept("", ticketRowID(ticket.ID)), back, back), "the last Esc closes the picker")
-	require.Equal(t, []Menu{errorList, sessionsMenu, ticketsMenu, ticketList(ticket.ID, TicketsView)}, menusOf(f.chooser.runs[:4]))
-	require.Equal(t, MainList, f.chooser.runs[4].menu.Kind)
-	require.Len(t, f.chooser.runs, 5)
-	require.Equal(t, 1, f.errorLog.lists)
-	require.Empty(t, f.errorLog.dismissed)
+	for _, key := range []Choice{back, quit} {
+		f := newFixture(t, nil, openSessions())
+		f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
+		require.NoError(t, f.openErrors(key))
+		require.Len(t, f.chooser.runs, 1)
+		require.Empty(t, f.errorLog.dismissed)
+	}
 }
 
-func TestCtrlCInTheErrorListClosesThePickerAndKeepsTheErrors(t *testing.T) {
+func TestWithoutErrorsEveryKeyClosesTheNotice(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, nil, openSessions())
-	f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
-	require.NoError(t, f.open(quit))
-	require.Equal(t, []Menu{errorList}, menusOf(f.chooser.runs))
-	require.Empty(t, f.errorLog.dismissed)
+	for _, key := range []Choice{accept("", ""), back, quit} {
+		f := newFixture(t, nil, openSessions())
+		require.NoError(t, f.openErrors(key))
+		require.Equal(t, []chooserRun{{header: []string{"There are no errors"}, menu: Menu{Kind: NoticeMenu}}}, f.chooser.runs)
+		require.ElementsMatch(t, []Key{KeyEnter, KeyEsc, KeyCtrlC}, keysOf(f.chooser.keys[0]))
+		require.Empty(t, f.errorLog.dismissed)
+	}
 }
 
-func TestFailureOfTheErrorListShowsAboveTheSessions(t *testing.T) {
+func TestErrorViewerReturnsEachFailure(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
-		breakIt func(f fixture)
-		choices []Choice
-		want    string
+		breakIt  func(f fixture)
+		want     string
+		wantRuns int
 	}{
-		"list":    {func(f fixture) { f.errorLog.listErr = errFake }, []Choice{quit}, "cannot show"},
-		"names":   {func(f fixture) { f.screen.titlesErr = errFake }, []Choice{quit}, "cannot show"},
-		"dismiss": {func(f fixture) { f.errorLog.dismissErr = errFake }, []Choice{accept("", ""), quit}, "cannot dismiss"},
-		"key":     {func(fixture) {}, []Choice{switchMode, quit}, errBadChoice.Error()},
+		"refresh": {func(f fixture) { f.refresher.err = errFake }, "", 0},
+		"list":    {func(f fixture) { f.errorLog.listErr = errFake }, "cannot show", 0},
+		"names":   {func(f fixture) { f.screen.titlesErr = errFake }, "cannot show", 0},
+		"chooser": {func(f fixture) { f.chooser.err = errFake }, "", 1},
+		"dismiss": {func(f fixture) { f.errorLog.dismissErr = errFake }, "cannot dismiss", 1},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, nil, openSessions())
-			f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
-			test.breakIt(f)
-			require.NoError(t, f.open(test.choices...))
-			last := f.chooser.runs[len(f.chooser.runs)-1]
-			require.Equal(t, sessionsMenu, last.menu)
-			require.Contains(t, withoutColors(strings.Join(last.header, "")), test.want)
-		})
+		f := newFixture(t, nil, openSessions())
+		f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
+		test.breakIt(f)
+		err := f.openErrors(accept("", ""))
+		require.ErrorIs(t, err, errFake, name)
+		require.ErrorContains(t, err, test.want, name)
+		require.Len(t, f.chooser.runs, test.wantRuns, name)
+		require.Empty(t, f.errorLog.dismissed, name)
 	}
-}
-
-func TestEndOfTheContextInTheErrorListEndsOpen(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil, openSessions())
-	f.errorLog.stored = []model.UserFacingError{failed("i-build", "", "one")}
-	ctx, cancel := context.WithCancel(context.Background())
-	f.chooser.whileOpen = func(Menu, func(context.Context, OpenList)) {
-		cancel()
-		f.chooser.err = ctx.Err()
-	}
-	require.ErrorIs(t, f.picker.Open(ctx, clock, never), context.Canceled)
-	require.Len(t, f.chooser.runs, 1)
 }
 
 func TestRowOfAnErrorNamesItsSender(t *testing.T) {
@@ -182,7 +185,7 @@ func TestRowOfAnErrorNamesItsSender(t *testing.T) {
 		f.errorLog.stored = append(f.errorLog.stored, failed(sender.instanceID, sender.sessionID, "text"))
 	}
 	shown := f.recordRows(t)
-	require.NoError(t, f.open(quit))
+	require.NoError(t, f.openErrors(quit))
 	require.Len(t, shown.rows, len(senders))
 	for i, sender := range senders {
 		require.Contains(t, shown.rows[i].text, "  "+sender.wantRow+"  ")
@@ -201,7 +204,7 @@ func TestErrorListShowsHowOftenAndWhenAnErrorHappened(t *testing.T) {
 	f.errorLog.stored = []model.UserFacingError{failed("k3f9", "", "one"), repeated}
 	f.errorLog.stored[0].RawData = ""
 	shown := f.recordRows(t)
-	require.NoError(t, f.open(quit))
+	require.NoError(t, f.openErrors(quit))
 	require.NotContains(t, shown.rows[0].text, "1x")
 	require.Contains(t, shown.rows[0].text, "2m")
 	require.Contains(t, shown.rows[1].text, "14x")
@@ -220,7 +223,7 @@ func TestPreviewOfAnErrorStaysAsListedAfterTheErrorIsGone(t *testing.T) {
 	f := newFixture(t, nil, openSessions())
 	f.errorLog.stored = []model.UserFacingError{failed("i-build", "build", "one")}
 	shown := f.recordRows(t)
-	require.NoError(t, f.open(accept("", ""), quit))
+	require.NoError(t, f.openErrors(accept("", "")))
 	delete(f.store.sessions, "build")
 	require.Empty(t, f.errorLog.stored)
 	preview := f.previewText(t, shown.rows[0].id)
@@ -239,7 +242,7 @@ func TestErrorListCleansEveryTextFromOutside(t *testing.T) {
 	f.screen.windowNames = map[model.InstanceID]string{"i-build": dirty}
 	f.errorLog.stored = []model.UserFacingError{dirtyError, fromWindow}
 	shown := f.recordRows(t)
-	require.NoError(t, f.open(quit))
+	require.NoError(t, f.openErrors(quit))
 	require.Len(t, shown.rows, 2, "no text breaks a row")
 	for _, row := range shown.rows {
 		require.Regexp(t, `^[A-Za-z0-9_.~%+:-]+$`, string(row.id))

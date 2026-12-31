@@ -1105,11 +1105,13 @@ func TestSetupUsesOneSlotOfEachHookAndKeepsTheOthers(t *testing.T) {
 		require.Len(t, ours, 1, "%q", lines)
 		require.Contains(t, ours[0], "#{"+tagOption+"}")
 	}
-	binding := server.tmux("list-keys", "-T", "prefix", "j")
-	require.Contains(t, binding, "mm picker open")
-	require.Contains(t, binding, "-EE", "the popup must stay open after an error")
-	require.Contains(t, binding, "-s bg=terminal", "the popup must not take the background of popup-style")
-	require.Contains(t, binding, "-S bg=terminal", "the popup border must not take the background of popup-border-style")
+	for key, command := range map[string]string{"j": "mm picker open", "e": "mm errors show"} {
+		binding := server.tmux("list-keys", "-T", "prefix", key)
+		require.Contains(t, binding, command)
+		require.Contains(t, binding, "-EE", "the popup must stay open after an error")
+		require.Contains(t, binding, "-s bg=terminal", "the popup must not take the background of popup-style")
+		require.Contains(t, binding, "-S bg=terminal", "the popup border must not take the background of popup-border-style")
+	}
 }
 
 func TestSetupUsesOneSlotOfTheTitleHookAndKeepsTheOthers(t *testing.T) {
@@ -1799,16 +1801,21 @@ func TestDeadlineEndsACallToAServerThatDoesNotAnswer(t *testing.T) {
 	require.Less(t, time.Since(started), waitTimeout)
 }
 
-// dropPopupKey removes a setting of Setup. The setting comes back only if
-// Setup runs again.
-func (s testServer) dropPopupKey() {
+// dropPopupKeys removes settings of Setup. They come back only if Setup runs
+// again.
+func (s testServer) dropPopupKeys() {
 	s.t.Helper()
 	s.tmux("bind-key", "j", "display-message", "dropped")
+	s.tmux("unbind-key", "e")
 }
 
-func (s testServer) hasPopupKey() bool {
+// hasPopupKeys fails the test if the server has only one of the two keys.
+func (s testServer) hasPopupKeys() bool {
 	s.t.Helper()
-	return strings.Contains(s.tmux("list-keys", "-T", "prefix", "j"), "picker open")
+	bindings := s.tmux("list-keys", "-T", "prefix")
+	hasPicker, hasErrors := strings.Contains(bindings, "picker open"), strings.Contains(bindings, "errors show")
+	require.Equal(s.t, hasPicker, hasErrors, "%s", bindings)
+	return hasPicker
 }
 
 func TestSetupUnlessDoneRunsOncePerServerAndConfig(t *testing.T) {
@@ -1817,15 +1824,15 @@ func TestSetupUnlessDoneRunsOncePerServerAndConfig(t *testing.T) {
 	for range 2 {
 		server := startServer(t)
 		require.NoError(t, server.SetupUnlessDone(testContext(t), config))
-		require.True(t, server.hasPopupKey())
+		require.True(t, server.hasPopupKeys())
 		for range 5 {
-			server.dropPopupKey()
+			server.dropPopupKeys()
 			require.NoError(t, server.SetupUnlessDone(testContext(t), config))
-			require.False(t, server.hasPopupKey())
+			require.False(t, server.hasPopupKeys())
 		}
 
 		require.NoError(t, server.Setup(testContext(t), config))
-		require.True(t, server.hasPopupKey())
+		require.True(t, server.hasPopupKeys())
 	}
 	require.NoError(t, newStoppedServer(t).SetupUnlessDone(testContext(t), config))
 }
@@ -1840,10 +1847,22 @@ func TestSetupUnlessDoneRunsAfterAChangeOfTheConfig(t *testing.T) {
 		"version": {ProgramPath: "/new/mm", IsBackgroundWatcherOn: true, Version: "2"},
 	} {
 		require.NoError(t, server.Setup(testContext(t), done))
-		server.dropPopupKey()
+		server.dropPopupKeys()
 		require.NoError(t, server.SetupUnlessDone(testContext(t), config))
-		require.True(t, server.hasPopupKey(), name)
+		require.True(t, server.hasPopupKeys(), name)
 	}
+}
+
+func TestSetupUnlessDoneRunsAfterTheSetupOfAnotherVersionWithTheSameConfig(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	config := SetupConfig{ProgramPath: "/new/mm", Version: "1"}
+	otherCommands := slices.DeleteFunc(setupCommands(config), func(command []string) bool {
+		return slices.Equal(command[:2], []string{"bind-key", "e"})
+	})
+	server.tmux("set-option", "-g", setupMarkOption, setupMark(otherCommands, config.Version))
+	require.NoError(t, server.SetupUnlessDone(testContext(t), config))
+	require.True(t, server.hasPopupKeys())
 }
 
 func TestSetupUnlessDoneRunsAfterASetupThatFailedHalfway(t *testing.T) {
@@ -1855,14 +1874,14 @@ func TestSetupUnlessDoneRunsAfterASetupThatFailedHalfway(t *testing.T) {
 	} {
 		server := startServer(t)
 		prepare(server)
-		server.dropPopupKey()
+		server.dropPopupKeys()
 		server.tmux("set-option", "-s", "command-alias[100]", "set-hook=send-keys -t =missing: --")
 		require.Error(t, server.Setup(testContext(t), config), name)
-		require.True(t, server.hasPopupKey(), "%s: a part of the setup runs", name)
+		require.True(t, server.hasPopupKeys(), "%s: a part of the setup runs", name)
 
 		server.tmux("set-option", "-s", "-u", "command-alias[100]")
-		server.dropPopupKey()
+		server.dropPopupKeys()
 		require.NoError(t, server.SetupUnlessDone(testContext(t), config))
-		require.True(t, server.hasPopupKey(), name)
+		require.True(t, server.hasPopupKeys(), name)
 	}
 }

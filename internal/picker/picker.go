@@ -1,6 +1,7 @@
 // Package picker builds the rows and the previews of the picker. It acts
 // on the row that the user chose or on the text that the user typed. It
-// runs no program and opens no file.
+// also shows the errors of the sessions in a list of their own. It runs no
+// program and opens no file.
 package picker
 
 import (
@@ -56,7 +57,7 @@ var ErrNotDirectory = errors.New("not a directory")
 var (
 	errNoRow        = errors.New("no row matches")
 	errBadChoice    = errors.New("bad choice from the menu")
-	errMissingPart  = errors.New("missing part of the picker")
+	errMissingPart  = errors.New("missing part")
 	errRelativeHome = errors.New("the home directory is not an absolute path")
 	errBadDirectory = errors.New("the text is not an absolute path or a path under ~/")
 	errBadMode      = errors.New("bad mode of the menu")
@@ -302,7 +303,7 @@ type Choice struct {
 	Position int
 }
 
-// MenuKind is the kind of a menu of the picker.
+// MenuKind is the kind of a menu.
 type MenuKind int
 
 const (
@@ -318,9 +319,11 @@ const (
 	// ErrorList shows the errors of the sessions. It has no typed text. Its rows
 	// do not change while it is open.
 	ErrorList
+	// NoticeMenu shows only its header lines. It has no rows and no typed text.
+	NoticeMenu
 )
 
-// Menu describes one menu of the picker.
+// Menu describes one menu.
 type Menu struct {
 	Kind MenuKind
 	// TicketID names the ticket of a ticket list. In a directory menu it is the
@@ -384,11 +387,12 @@ type Chooser interface {
 	// closes it. The prompt stands before the typed text. The hint stands in
 	// place of the typed text while there is none. It can be empty. The header
 	// lines stand above the column names. A key that Run cannot offer is an
-	// error. The error list has no prompt and no hint.
+	// error. The error list and a notice have no prompt and no hint.
 	//
 	// A list opens without rows. Run calls update in a goroutine of its own to
 	// fill the list. The context of update ends when the menu closes. Run
-	// returns after update returned. update is nil for a directory menu.
+	// returns after update returned. update is nil for a directory menu and for a
+	// notice.
 	Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(ctx context.Context, list OpenList)) (Choice, error)
 }
 
@@ -401,7 +405,6 @@ type Picker struct {
 	screen                Screen
 	directories           Directories
 	chooser               Chooser
-	errorLog              ErrorLog
 	commands              []SessionCommand
 	startRate             model.StartRate
 	isBackgroundWatcherOn bool
@@ -416,7 +419,6 @@ type Parts struct {
 	Screen      Screen
 	Directories Directories
 	Chooser     Chooser
-	ErrorLog    ErrorLog
 	// ProjectMasks are the masks of NewList. The list can be empty.
 	ProjectMasks []ProjectMask
 	// SessionCommands are the session commands of the sessions view and of
@@ -439,8 +441,7 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		return nil, fmt.Errorf("%w: %q", errRelativeHome, homeDir)
 	}
 	if parts.Store == nil || parts.Refresher == nil || parts.Launcher == nil ||
-		parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil ||
-		parts.ErrorLog == nil {
+		parts.Screen == nil || parts.Directories == nil || parts.Chooser == nil {
 		return nil, errMissingPart
 	}
 	err := parts.StartRate.Validate()
@@ -455,7 +456,6 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 		screen:                parts.Screen,
 		directories:           parts.Directories,
 		chooser:               parts.Chooser,
-		errorLog:              parts.ErrorLog,
 		commands:              parts.SessionCommands,
 		startRate:             parts.StartRate,
 		isBackgroundWatcherOn: parts.IsBackgroundWatcherOn,
@@ -466,10 +466,6 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 // Open runs the picker until it shows a window or the user closes it. now
 // returns the current time. Open calls it for each step. after returns a
 // channel that gets a value after the duration, as time.After does.
-//
-// If there are recent errors of sessions, Open first shows a list of them. Enter
-// dismisses exactly the listed errors. A failure to show or to dismiss them does
-// not stop Open. It shows in the main list like an error of a choice.
 //
 // An open list follows the model and the preview of the current row. It also
 // follows the ages and the pane titles. It gets new rows only after a change
@@ -504,15 +500,9 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time, after func(time
 			return err
 		}
 	}
-	isClosed, choiceErr := p.showErrors(ctx, now)
-	if isClosed {
-		return nil
-	}
-	if choiceErr != nil && ctx.Err() != nil {
-		return choiceErr
-	}
 	menu := newListMenu(model.NoTicket, SessionsView)
 	var previous menuStack
+	var choiceErr error
 	for {
 		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {

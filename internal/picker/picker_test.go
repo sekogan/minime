@@ -279,6 +279,7 @@ type fixture struct {
 	chooser     *fakeChooser
 	errorLog    *fakeErrorLog
 	picker      *Picker
+	errorViewer *ErrorViewer
 	list        *List
 }
 
@@ -298,6 +299,8 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 	f.picker, err = New(testHomeDir, f.parts())
 	require.NoError(t, err)
 	f.list = f.picker.list
+	f.errorViewer, err = NewErrorViewer(f.errorViewerParts())
+	require.NoError(t, err)
 	return f
 }
 
@@ -309,7 +312,6 @@ func (f fixture) parts() Parts {
 		Screen:                f.screen,
 		Directories:           f.directories,
 		Chooser:               f.chooser,
-		ErrorLog:              f.errorLog,
 		StartRate:             testStartRate,
 		IsBackgroundWatcherOn: true,
 	}

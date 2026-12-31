@@ -425,7 +425,9 @@ The picker process keeps the rows and the preview of an open list up to
 date. It finds each change itself. Reason: another process can change
 the model in any command. No writer has to know about open lists.
 
-The list of errors is an exception. It keeps the rows and the previews that it
+The list of errors has a command of its own. The picker does not know the
+errors. The package "picker" holds both, because they share the menus and the
+cleaning of text. The list of errors keeps the rows and the previews that it
 opened with. Reason: Enter dismisses exactly the errors that the user saw.
 
 The package "picker" does not know whether it runs inside tmux. The

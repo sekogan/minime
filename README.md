@@ -94,8 +94,8 @@ A session can be linked to a ticket of any tracker.
    and after each installation of "mm".
 
    The first line also repairs the settings of "mm" after a reload of
-   "~/.tmux.conf". Without it a reload can remove the counter, the key of the
-   picker or a hook. The picker does not notice this. Run "mm tmux setup" by
+   "~/.tmux.conf". Without it a reload can remove the counter, a key or a hook.
+   The picker does not notice this. Run "mm tmux setup" by
    hand then.
 
    Every tmux server reads this file. "mm tmux setup" does nothing in a
@@ -216,7 +216,7 @@ Never put a template value into the script itself. The shell would run a
 - "mm" in a terminal outside tmux opens the picker. The chosen session
   then opens in the same terminal.
 - In the tmux server of "mm" the prefix key and then "j" open the picker
-  too.
+  too. The prefix key and then "e" open the list of errors.
 - "tmux -L minime attach" also brings you to the sessions. Use your name in
   place of "minime" if you set "tmux.server".
 - Inside another tmux server "mm" stops with an error. Run it in a terminal
@@ -298,9 +298,9 @@ Never put a template value into the script itself. The shell would run a
   questions" works too. The agent then finds the ticket. The session that you
   are in and the pending ones do not count.
 - minime drops such a request after 5 seconds or if no terminal shows the
-  session. If an open picker reads it first, minime does not go to the other
-  session. Close the picker and ask again. Without the background watcher only
-  the tmux status line and an open picker read the request.
+  session. If the picker or the list of errors reads it first, minime does not
+  go to the other session. Close it and ask again. Without the background
+  watcher only these two and the tmux status line read the request.
 - Inside a session, "/mm:add-session DESCRIPTION" adds a pending session. The
   section "Sessions from agents" explains it.
 

@@ -95,8 +95,6 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 		request(key)
 		if f.commandTarget == "" {
 			f.startTerminal(t, f.pickerOutsideTmux(t))
-			f.waitForTexts(t, oneErrorTitle, "the directory is not allowed")
-			f.sendKeys(t, "Escape")
 		}
 		f.waitForTexts(t, key)
 		requireAdded(key)

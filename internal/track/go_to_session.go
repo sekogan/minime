@@ -30,6 +30,9 @@ var (
 	// ErrPickerOpen is the error of a Navigator that refuses each request
 	// because the picker is open.
 	ErrPickerOpen = errors.New("the picker is open")
+	// ErrErrorListOpen is the error of a Navigator that refuses each request
+	// because the list of errors is open.
+	ErrErrorListOpen = errors.New("the list of errors is open")
 	// ErrWindowGone is the error for an instance without a window.
 	ErrWindowGone = errors.New("the window is gone")
 )

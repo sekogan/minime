@@ -222,7 +222,7 @@ func TestDismissRemovesOnlyWhatTheCallerListed(t *testing.T) {
 	require.Equal(t, model.InstanceID("j"), left[0].InstanceID)
 
 	require.NoError(t, log.Dismiss(ctx, left, testNow))
-	require.NoError(t, log.Dismiss(ctx, left, testNow), "another picker dismissed them")
+	require.NoError(t, log.Dismiss(ctx, left, testNow), "another process dismissed them")
 	require.Empty(t, store.stored)
 	record(t, log, testNow, failed("i", "seen", testNow))
 	require.Equal(t, 1, list(t, log, testNow)[0].Count, "a dismissed error is new again")
