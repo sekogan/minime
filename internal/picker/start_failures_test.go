@@ -24,16 +24,16 @@ func newPausedFixture(t *testing.T) fixture {
 func TestPauseReplacesTheTimeOfTheNextToken(t *testing.T) {
 	t.Parallel()
 	f := newPausedFixture(t)
-	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.limitLines(t, testNow))
+	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.systemStatusLines(t, testNow))
 	f.store.bucket = emptyUntil(testNow.Add(5 * time.Minute))
-	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.limitLines(t, testNow))
+	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.systemStatusLines(t, testNow))
 	f.store.bucket = emptyUntil(testNow.Add(20 * time.Minute))
-	require.Equal(t, []string{"3 starts failed, next try at 12:20."}, f.limitLines(t, testNow), "the later time counts")
-	require.Equal(t, []string{"3 starts failed, next try at 12:20."}, f.limitLines(t, testNow.Add(15*time.Minute)))
-	require.Equal(t, []string{"3 starts failed, next try is due."}, f.limitLines(t, testNow.Add(20*time.Minute)))
+	require.Equal(t, []string{"3 starts failed, next try at 12:20."}, f.systemStatusLines(t, testNow), "the later time counts")
+	require.Equal(t, []string{"3 starts failed, next try at 12:20."}, f.systemStatusLines(t, testNow.Add(15*time.Minute)))
+	require.Equal(t, []string{"3 starts failed, next try is due."}, f.systemStatusLines(t, testNow.Add(20*time.Minute)))
 
 	f.store.failures.Count = 2
-	require.Contains(t, f.limitLines(t, testNow)[0], "No automatic", "two failures are no pause")
+	require.Contains(t, f.systemStatusLines(t, testNow)[0], "No automatic", "two failures are no pause")
 }
 
 func TestPauseLineWaitsUntilTheFirstPendingSessionCanStart(t *testing.T) {
@@ -45,11 +45,11 @@ func TestPauseLineWaitsUntilTheFirstPendingSessionCanStart(t *testing.T) {
 	f := newFixture(t, nil, []model.Session{heldLonger, held})
 	f.store.failures = pausedUntil(testNow.Add(10 * time.Minute))
 	for _, now := range []time.Time{testNow, testNow.Add(20 * time.Minute)} {
-		require.Equal(t, []string{"3 starts failed, next try at 12:55."}, f.limitLines(t, now))
+		require.Equal(t, []string{"3 starts failed, next try at 12:55."}, f.systemStatusLines(t, now))
 	}
-	require.Equal(t, []string{"3 starts failed, next try is due."}, f.limitLines(t, testNow.Add(55*time.Minute)))
+	require.Equal(t, []string{"3 starts failed, next try is due."}, f.systemStatusLines(t, testNow.Add(55*time.Minute)))
 	f.store.save(pendingSession("new", model.NoTicket, time.Minute), model.Instance{})
-	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.limitLines(t, testNow))
+	require.Equal(t, []string{"3 starts failed, next try at 12:10."}, f.systemStatusLines(t, testNow))
 }
 
 func TestPauseLineShowsTheTimeAfterAFailureJustAfterNow(t *testing.T) {
@@ -58,17 +58,17 @@ func TestPauseLineShowsTheTimeAfterAFailureJustAfterNow(t *testing.T) {
 	failed.StartFailedAt = testNow.Add(time.Millisecond)
 	f := newFixture(t, nil, []model.Session{failed})
 	f.store.failures = pausedUntil(failed.StartFailedAt.Add(time.Hour))
-	require.Equal(t, []string{"3 starts failed, next try at 13:01."}, f.limitLines(t, testNow))
+	require.Equal(t, []string{"3 starts failed, next try at 13:01."}, f.systemStatusLines(t, testNow))
 }
 
 func TestPauseShowsOnlyWithAPendingSessionAndTheWatcher(t *testing.T) {
 	t.Parallel()
 	f := newPausedFixture(t)
 	f.picker.isBackgroundWatcherOn = false
-	require.Empty(t, f.limitLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow))
 	f = newFixture(t, nil, openSessions())
 	f.store.failures = pausedUntil(testNow.Add(time.Minute))
-	require.Empty(t, f.limitLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow))
 }
 
 func TestPauseLineFitsANarrowList(t *testing.T) {
@@ -77,7 +77,7 @@ func TestPauseLineFitsANarrowList(t *testing.T) {
 	f.store.failures.Count = 99
 	now := time.Date(2026, 12, 11, 23, 50, 0, 0, time.UTC)
 	f.store.failures.RetryAt = now.Add(time.Hour)
-	lines := f.limitLines(t, now)
+	lines := f.systemStatusLines(t, now)
 	require.Equal(t, []string{"99 starts failed, next try at 00:50."}, lines, "no date after midnight")
 	require.LessOrEqual(t, utf8.RuneCountInString(lines[0]), errorWidth)
 }

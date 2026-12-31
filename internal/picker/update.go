@@ -33,8 +33,8 @@ func (p *Picker) choose(ctx context.Context, prompt, hint string, header []strin
 type updater struct {
 	picker *Picker
 	menu   Menu
-	// header holds the header lines that the list opened with. The limit lines
-	// stand below them.
+	// header holds the header lines that the list opened with. The lines of the
+	// system status stand below them.
 	header []string
 
 	// rows are the rows that the list shows. version is the version of the
@@ -44,10 +44,10 @@ type updater struct {
 	rows    string
 	version int64
 	ageTime time.Time
-	// limitLines are the limit lines that the list shows.
-	limitLines []string
-	// areLimitLinesOld tells that the last update of the limit lines failed.
-	areLimitLinesOld bool
+	// systemStatusLines are the lines of the system status that the list shows.
+	systemStatusLines []string
+	// areSystemStatusLinesOld tells that the last update of these lines failed.
+	areSystemStatusLinesOld bool
 
 	// preview is the text of the last compared preview. It belongs to
 	// previewRow.
@@ -80,8 +80,8 @@ func (u *updater) updateRows(ctx context.Context, open OpenList, now time.Time) 
 		ageTime = now
 	}
 	if isSameModel && ageTime.Equal(u.ageTime) {
-		if u.areLimitLinesOld {
-			u.updateLimitLines(ctx, open, now)
+		if u.areSystemStatusLinesOld {
+			u.updateSystemStatusLines(ctx, open, now)
 		}
 		return false
 	}
@@ -95,23 +95,23 @@ func (u *updater) updateRows(ctx context.Context, open OpenList, now time.Time) 
 		return false
 	}
 	u.rows, u.version, u.ageTime = rows, version, ageTime
-	u.updateLimitLines(ctx, open, now)
+	u.updateSystemStatusLines(ctx, open, now)
 	return isNew
 }
 
-// updateLimitLines changes the header only in the sessions view. After a failure
-// the list keeps its lines and the next call tries again.
-func (u *updater) updateLimitLines(ctx context.Context, open OpenList, now time.Time) {
+// updateSystemStatusLines changes the header only in the sessions view. After a
+// failure the list keeps its lines and the next call tries again.
+func (u *updater) updateSystemStatusLines(ctx context.Context, open OpenList, now time.Time) {
 	if u.menu.Kind != MainList || u.menu.Mode != SessionsView {
 		return
 	}
-	lines, err := u.picker.limitLines(ctx, now)
-	if err == nil && !slices.Equal(lines, u.limitLines) {
+	lines, err := u.picker.systemStatusLines(ctx, now)
+	if err == nil && !slices.Equal(lines, u.systemStatusLines) {
 		err = open.SetHeader(ctx, slices.Concat(u.header, lines))
 	}
-	u.areLimitLinesOld = err != nil
+	u.areSystemStatusLinesOld = err != nil
 	if err == nil {
-		u.limitLines = lines
+		u.systemStatusLines = lines
 	}
 }
 

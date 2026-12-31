@@ -462,8 +462,8 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 //
 // An open list follows the model and the preview of the current row. It also
 // follows the ages and the pane titles. It gets new rows only after a change
-// of their text. The sessions view shows lines for each limit that stopped a
-// session. They come and go while the list is open.
+// of their text. The sessions view shows the system status in its header. These
+// lines come and go while the list is open.
 //
 // An error of a choice shows in the same menu, and the typed text stays. From
 // the first call of the launcher or of Screen.Show on, Open returns every error.

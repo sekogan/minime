@@ -14,12 +14,12 @@ const (
 	clockWithDateLayout = "2006-01-02 15:04"
 )
 
-// limitLines tells when the next session starts by itself if a limit or a pause
-// holds the automatic starts at now. Otherwise it returns no line. Both matter
-// only to a pending session and only while the background watcher is on. The text
-// about the pause replaces the one about the limit. The lines fit a list with a
-// width of errorWidth.
-func (p *Picker) limitLines(ctx context.Context, now time.Time) ([]string, error) {
+// systemStatusLines tells when the next session starts by itself if a limit or
+// a pause holds the automatic starts at now. Otherwise it returns no line. Both
+// matter only to a pending session and only while the background watcher is on.
+// The text about the pause replaces the one about the limit. The lines fit a
+// list with a width of errorWidth.
+func (p *Picker) systemStatusLines(ctx context.Context, now time.Time) ([]string, error) {
 	if !p.isBackgroundWatcherOn {
 		return nil, nil
 	}

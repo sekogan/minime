@@ -20,45 +20,45 @@ func emptyUntil(nextAt time.Time) model.StartBucket {
 	return model.StartBucket{FullAt: nextAt.Add(30 * time.Minute), PerHour: testStartRate.PerHour}
 }
 
-func (f fixture) limitLines(t *testing.T, now time.Time) []string {
+func (f fixture) systemStatusLines(t *testing.T, now time.Time) []string {
 	t.Helper()
-	lines, err := f.picker.limitLines(context.Background(), now)
+	lines, err := f.picker.systemStatusLines(context.Background(), now)
 	require.NoError(t, err)
 	return lines
 }
 
-func TestLimitLinesShowOnlyWhatMatters(t *testing.T) {
+func TestSystemStatusLinesShowOnlyWhatMatters(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
-	require.Empty(t, f.limitLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow))
 
 	f.store.bucket = emptyUntil(testNow.Add(29*time.Minute + time.Second))
-	require.Equal(t, []string{"No automatic session starts", "until 12:30."}, f.limitLines(t, testNow))
-	require.Empty(t, f.limitLines(t, testNow.Add(30*time.Minute)), "a token is back")
+	require.Equal(t, []string{"No automatic session starts", "until 12:30."}, f.systemStatusLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow.Add(30*time.Minute)), "a token is back")
 }
 
 func TestEmptyBucketMattersOnlyToAPendingSession(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, openSessions())
 	f.store.bucket = emptyUntil(testNow.Add(time.Minute))
-	require.Empty(t, f.limitLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow))
 }
 
 func TestEmptyBucketMattersOnlyWithTheBackgroundWatcher(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
 	f.store.bucket = emptyUntil(testNow.Add(time.Minute))
-	require.Len(t, f.limitLines(t, testNow), 2)
+	require.Len(t, f.systemStatusLines(t, testNow), 2)
 	f.picker.isBackgroundWatcherOn = false
-	require.Empty(t, f.limitLines(t, testNow))
+	require.Empty(t, f.systemStatusLines(t, testNow))
 }
 
-func TestLimitLinesFitANarrowList(t *testing.T) {
+func TestSystemStatusLinesFitANarrowList(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
 	now := time.Date(2026, 12, 11, 23, 50, 0, 0, time.UTC)
 	f.store.bucket = emptyUntil(now.Add(20 * time.Minute))
-	lines := f.limitLines(t, now)
+	lines := f.systemStatusLines(t, now)
 	require.Len(t, lines, 2)
 	for _, line := range lines {
 		require.LessOrEqual(t, utf8.RuneCountInString(line), errorWidth, line)
@@ -79,7 +79,7 @@ func TestNextStartOnAnotherDayShowsItsDate(t *testing.T) {
 	}
 }
 
-func TestOpenListKeepsItsLimitLinesRight(t *testing.T) {
+func TestOpenListKeepsItsSystemStatusLinesRight(t *testing.T) {
 	t.Parallel()
 	withOpenList(t, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)), func(l *openList) {
 		require.Zero(t, l.headers, "no limit matters")
@@ -112,7 +112,7 @@ func TestOpenListKeepsItsLimitLinesRight(t *testing.T) {
 	})
 }
 
-func TestLimitLinesStandBelowTheErrorOfAChoice(t *testing.T) {
+func TestSystemStatusLinesStandBelowTheErrorOfAChoice(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
 	f.store.bucket = emptyUntil(testNow.Add(time.Minute))
@@ -123,7 +123,7 @@ func TestLimitLinesStandBelowTheErrorOfAChoice(t *testing.T) {
 	require.Equal(t, "an error", l.header[0])
 }
 
-func TestOnlyTheSessionsViewShowsLimitLines(t *testing.T) {
+func TestOnlyTheSessionsViewShowsSystemStatusLines(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1", Title: "One", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
