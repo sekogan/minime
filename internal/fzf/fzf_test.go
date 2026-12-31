@@ -36,6 +36,7 @@ const (
 	testHeader     = "TEST-HEADER"
 	infoHeader     = "TEST-INFO-HEADER"
 	headerTail     = "TEST-HEADER-TAIL"
+	alertHeader    = "IT'S AN ALERT {q} $(id) 100%:"
 	headerID       = "id-header"
 	borderCorner   = "╭"
 	borderLine     = "─"
@@ -44,8 +45,10 @@ const (
 	longRowEnd     = "TEST-ROW-END"
 	heightMark     = "height="
 	menuHeight     = 30
-	testPrompt     = "TEST-PROMPT-{q} > "
-	previewPrefix  = "PREVIEW-OF-"
+	// frameWidth is the width of both sides of the frame of an alert menu.
+	frameWidth    = 4
+	testPrompt    = "TEST-PROMPT-{q} > "
+	previewPrefix = "PREVIEW-OF-"
 	// previewTimeMark stands before the time of a run of the preview helper.
 	previewTimeMark = "PREVIEW-TIME-"
 	resultFileName  = "result.json"
@@ -96,6 +99,7 @@ const (
 var (
 	testList   = Menu{Kind: ListMenu}
 	headerList = Menu{Kind: ListMenu, TicketID: testTicket}
+	testAlert  = Menu{Kind: AlertMenu}
 )
 
 // testKeys are the keys of testList. Every other test menu has more. Ctrl-C
@@ -170,6 +174,8 @@ func runHelper(args []string) int {
 		switch {
 		case menu.Kind == DirectoryMenu:
 			keys = directoryKeys
+		case menu.Kind == AlertMenu:
+			header = []string{alertHeader}
 		case menu.TicketID == testTicket:
 			header = []string{infoHeader, headerTail, ""}
 			keys = headerListKeys
@@ -322,7 +328,7 @@ func openMenuWithRows(t *testing.T, shown Menu, shownText string, rows ...string
 	socketRootDir, err := os.MkdirTemp("", "it's a ")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(socketRootDir) })
-	if shown.Kind == ListMenu && len(rows) > 0 {
+	if shown.Kind != DirectoryMenu && len(rows) > 0 {
 		m.setRows(rows...)
 	}
 	m.tmux("-f", os.DevNull, "new-session", "-d", "-x", strconv.Itoa(menuWidth), "-y", strconv.Itoa(menuHeight),
@@ -364,6 +370,12 @@ func (m menu) tmux(args ...string) string {
 	output, err := exec.CommandContext(ctx, "tmux", append([]string{"-S", m.socketPath}, args...)...).CombinedOutput()
 	require.NoError(m.t, err, "tmux %q: %s", args, output)
 	return string(output)
+}
+
+// screenWithColors returns the screen with its escape sequences.
+func (m menu) screenWithColors() string {
+	m.t.Helper()
+	return m.tmux("capture-pane", "-p", "-e")
 }
 
 func (m menu) screen() string {
@@ -1086,6 +1098,57 @@ func TestDirectoryMenuEndsOnEscAndCtrlC(t *testing.T) {
 		m := openMenu(t, recentMenu(model.NoTicket), "other-three of no-ticket")
 		m.pressKey(key)
 		require.Equal(t, wanted, m.waitForChoice().Key, key)
+	}
+}
+
+// barWidth returns the number of cells that the bar of an alert menu fills.
+func (m menu) barWidth() int {
+	m.t.Helper()
+	bar := regexp.MustCompile(`\x1b\[48;5;160m([^\x1b]*)\x1b`).FindStringSubmatch(m.screenWithColors())
+	if bar == nil {
+		return 0
+	}
+	require.Contains(m.t, bar[1], alertHeader)
+	return len(bar[1])
+}
+
+func TestAlertMenuShowsItsHeaderAsABarOfTheFullWidth(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testAlert, alertHeader)
+	require.Equal(t, menuWidth-frameWidth-alertBarMargin, m.barWidth())
+	m.tmux("resize-window", "-x", strconv.Itoa(menuWidth/2))
+	m.waitFor("a narrower bar", func(string) bool { return m.barWidth() == menuWidth/2-frameWidth-alertBarMargin })
+	m.waitForScreen(previewPrefix + "id-alpha")
+	screen := m.screen()
+	require.Less(t, strings.Index(screen, alertHeader), strings.Index(screen, testHeader))
+	require.Less(t, strings.Index(screen, "beta row"), strings.Index(screen, previewPrefix), "the preview is below the rows")
+	require.True(t, strings.HasPrefix(m.screenWithColors(), "\x1b[38;5;160m"+borderCorner), "the frame is red")
+	require.Contains(t, screen, "Esc "+escWords)
+}
+
+func TestAlertMenuIgnoresTextAndTheOtherKeysThatCloseFzf(t *testing.T) {
+	t.Parallel()
+	m := openMenu(t, testAlert, previewPrefix+"id-alpha")
+	m.typeText("beta")
+	for _, key := range []string{"C-d", "C-g", "C-q", "C-z", "Tab", "M-Enter"} {
+		m.pressKey(key)
+	}
+	m.pressKey("Down")
+	m.waitForScreen(previewPrefix + "id-beta")
+	screen := m.screen()
+	require.Contains(t, screen, "alpha row")
+	require.Contains(t, screen, "beta row")
+	require.Equal(t, 2, strings.Count(screen, "beta"), "only the row and its preview")
+	m.pressKey("Enter")
+	require.Equal(t, Choice{Key: Enter, RowID: "id-beta"}, m.waitForChoice())
+}
+
+func TestAlertMenuEndsOnEscAndCtrlC(t *testing.T) {
+	t.Parallel()
+	for name, key := range map[string]Key{"Escape": Esc, "C-c": Interrupt} {
+		m := openMenu(t, testAlert, "beta row")
+		m.pressKey(name)
+		require.Equal(t, key, m.waitForChoice().Key)
 	}
 }
 

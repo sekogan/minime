@@ -17,6 +17,9 @@
 // Before the first rows they wait for these rows. Esc and Ctrl-C end the wait.
 // The directory menu does not wait, because its rows can take long to load.
 //
+// An alert menu shows rows to read. It has no search line, and no key acts on a
+// row. So its keys do not wait either.
+//
 // Run does not act on a choice. It returns the choice after fzf has ended. So
 // the terminal is free again.
 package fzf
@@ -59,6 +62,13 @@ const (
 	// keyNameStyle makes the name of a key in the footer bold.
 	keyNameStyle = "\x1b[1m"
 	styleReset   = "\x1b[0m"
+	// alertColor is the color of the frame of an alert menu and of its bar.
+	alertColor = "160"
+	// alertBarStyle is bold white text on alertColor.
+	alertBarStyle = "\x1b[1;38;5;231;48;5;" + alertColor + "m"
+	// alertBarMargin is the number of cells inside the frame that the bar of an
+	// alert menu leaves free.
+	alertBarMargin = 8
 	// headerEnd ends the header text. fzf drops one newline at the end of
 	// the header. So an empty last line needs one more.
 	headerEnd = "\n"
@@ -194,6 +204,10 @@ const (
 	// preview. It shows the directories of its mode. The best match of the
 	// typed text comes first.
 	DirectoryMenu
+	// AlertMenu shows the rows that the caller gives it and their previews below
+	// them. It has a red frame. Each header line is a red bar, a little narrower
+	// than the frame. There is no search line, so typed text does nothing.
+	AlertMenu
 )
 
 // Mode selects the rows of a directory menu. It is the mode argument of the
@@ -203,23 +217,24 @@ type Mode string
 // Menu describes the menu that fzf shows.
 type Menu struct {
 	Kind MenuKind
-	// TicketID names the ticket of a directory menu. It can be empty. A list
-	// ignores it.
+	// TicketID names the ticket of a directory menu. It can be empty. The other
+	// menus ignore it.
 	TicketID model.TicketID
-	// Mode is the mode of a directory menu, which needs one. A list ignores
-	// it.
+	// Mode is the mode of a directory menu, which needs one. The other menus
+	// ignore it.
 	Mode Mode
-	// Query is the typed text that the menu starts with.
+	// Query is the typed text that the menu starts with. It must be empty for an
+	// alert menu.
 	Query string
 	// Position is the position of the cursor among the matching rows when a
 	// list opens. A position after the last row means the last row. 0 means
 	// the first row. After a start on a later row the cursor follows that
 	// row. Text that the user types before the rows are there cancels the
-	// position. A directory menu ignores the position.
+	// position. The other menus ignore the position.
 	Position int
 	// RowID names the row that the cursor starts on in place of Position. The
 	// cursor then follows that row. Position counts if RowID is empty or if the
-	// row does not match.
+	// row does not match. The other menus ignore it.
 	RowID string
 }
 
@@ -250,8 +265,8 @@ func New(config Config) (*Runner, error) {
 // The keys close the menu. Any other key that closes fzf makes Run fail. A key
 // that fzf cannot offer is an error.
 //
-// A list opens without rows. Run calls update in a goroutine of its own to
-// fill the list. The context of update ends when the menu closes. Run
+// A list and an alert menu open without rows. Run calls update in a goroutine of
+// its own to fill them. The context of update ends when the menu closes. Run
 // returns after update returned. A directory menu ignores update.
 func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, keys []KeyHint, menu Menu, update func(ctx context.Context, list *List)) (Choice, error) {
 	args, names, err := r.arguments(prompt, hint, header, keys, menu)
@@ -259,7 +274,7 @@ func (r *Runner) Run(ctx context.Context, prompt, hint string, header []string, 
 		return Choice{}, err
 	}
 	command := exec.CommandContext(ctx, fzfProgram, args...)
-	if menu.Kind == ListMenu {
+	if menu.Kind != DirectoryMenu {
 		list, err := newList(r.config.FieldSeparator)
 		if err != nil {
 			return Choice{}, fmt.Errorf("directory for the updates of the list: %w", err)
@@ -309,12 +324,15 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 		if err != nil {
 			return nil, nil, err
 		}
+	case AlertMenu:
+		menuArgs = r.alertArguments(header)
+		header = nil
 	default:
 		return nil, nil, fmt.Errorf("%w: %d", errBadMenu, menu.Kind)
 	}
 	var expectedNames []string
 	for i, hint := range keys {
-		if menu.Kind != DirectoryMenu && slices.Contains(waitingKeys, hint.Key) {
+		if menu.Kind == ListMenu && slices.Contains(waitingKeys, hint.Key) {
 			menuArgs = append(menuArgs, waitingAcceptBind(names[i]))
 			continue
 		}
@@ -350,18 +368,47 @@ func headerText(lines []string) string {
 }
 
 func (r *Runner) listArguments(menu Menu) []string {
-	args := []string{
-		"--no-sort",
-		"--id-nth=" + rowIDIndex,
-		"--no-hscroll",
-		"--ellipsis=" + ellipsis,
-		"--bind=resize:refresh-preview",
-		"--preview=" + shellLine(r.config.Commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
-	}
+	args := append(r.rowArguments(), "--id-nth="+rowIDIndex, "--bind=resize:refresh-preview")
 	if menu.Position > 1 || menu.RowID != "" {
 		args = append(args, startPositionBind(menu.Position, menu.RowID, menu.Query))
 	}
 	return append(args, cursorMoveBinds...)
+}
+
+// rowArguments are the arguments of each menu that gets its rows from the caller.
+func (r *Runner) rowArguments() []string {
+	return []string{
+		"--no-sort",
+		"--no-hscroll",
+		"--ellipsis=" + ellipsis,
+		"--preview=" + shellLine(r.config.Commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
+	}
+}
+
+func (r *Runner) alertArguments(header []string) []string {
+	args := append(r.rowArguments(),
+		"--no-input",
+		"--header-lines-border=none",
+		"--border=rounded",
+		"--preview-window=down,40%,border-top,wrap-word,noinfo",
+		"--color=border:"+alertColor+",preview-border:"+alertColor+",scrollbar:"+alertColor+",preview-scrollbar:"+alertColor+",pointer:"+alertColor,
+		"--bind=double-click:ignore,ctrl-d:ignore,ctrl-g:ignore,ctrl-q:ignore,ctrl-z:ignore",
+	)
+	if len(header) == 0 {
+		return append(args, "--bind=resize:refresh-preview")
+	}
+	showBar := "transform-header:" + alertBarCommand(header)
+	return append(args, "--bind=start:"+showBar, "--bind=resize:refresh-preview+"+showBar)
+}
+
+// alertBarCommand returns a shell command that prints each line as a bar. Only a
+// shell that fzf starts can run it.
+func alertBarCommand(lines []string) string {
+	padded := make([]string, 0, len(lines))
+	for _, line := range lines {
+		padded = append(padded, " "+line)
+	}
+	return fmt.Sprintf(`printf '%s%%-'"$((FZF_COLUMNS - %d))"'s%s\n' %s`, alertBarStyle, alertBarMargin, styleReset, shellLine(padded))
 }
 
 // startPositionBind moves the cursor to the row once, after fzf has loaded
