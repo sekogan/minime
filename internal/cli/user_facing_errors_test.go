@@ -52,7 +52,7 @@ func newLineFixture(t *testing.T) lineFixture {
 		f.windows.live[instanceID] = model.NoTicket
 	}
 	f.logPath = filepath.Join(f.bridgesDir, string(senderInstance), bridge.LogFileName)
-	f.tracker = track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{f.allowedDir}, 2), droppingNavigator{}, errorlog.New(f.store), noStatusLine{})
+	f.tracker = track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{f.allowedDir}, 2), droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
 	return f
 }
 
@@ -69,7 +69,7 @@ func (f lineFixture) refreshAndList(t *testing.T) []model.UserFacingError {
 	t.Helper()
 	ctx := context.Background()
 	require.NoError(t, f.tracker.Refresh(ctx, f.now))
-	listed, err := errorlog.New(f.store).List(ctx, f.now)
+	listed, err := errorlog.New(f.store, noStatusLine{}).List(ctx, f.now)
 	require.NoError(t, err)
 	return listed
 }

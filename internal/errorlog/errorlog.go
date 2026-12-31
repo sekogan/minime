@@ -25,18 +25,28 @@ type Store interface {
 	RemoveUserFacingError(ctx context.Context, instanceID model.InstanceID, text string) error
 }
 
-// Log is the list of the user-facing errors.
-type Log struct {
-	store Store
+// StatusLine shows the user the number of errors.
+type StatusLine interface {
+	// Redraw brings the status line of every terminal up to date. The program that
+	// calls it can end during the call. So the caller must finish its changes
+	// first.
+	Redraw(ctx context.Context) error
 }
 
-func New(store Store) *Log {
-	return &Log{store: store}
+// Log is the list of the user-facing errors.
+type Log struct {
+	store      Store
+	statusLine StatusLine
+}
+
+func New(store Store, statusLine StatusLine) *Log {
+	return &Log{store: store, statusLine: statusLine}
 }
 
 // Record adds the errors in an Update of its own. They are in the order in which
 // they happened, oldest first. model.NewUserFacingError makes them. Record
 // follows the rules of model.AddUserFacingErrors. Without errors it does nothing.
+// Record does not redraw the status line.
 func (l *Log) Record(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error {
 	if len(userFacingErrors) == 0 {
 		return nil
@@ -53,6 +63,13 @@ func (l *Log) RecordInUpdate(ctx context.Context, userFacingErrors []model.UserF
 	return l.change(ctx, func(stored []model.UserFacingError) []model.UserFacingError {
 		return model.AddUserFacingErrors(stored, userFacingErrors, now)
 	})
+}
+
+// RedrawStatusLine shows the current number of errors in the status line. It must
+// not run in an Update. The program can end during the call, so it must be the
+// last step of the caller. A failure of the redraw is ignored.
+func (l *Log) RedrawStatusLine(ctx context.Context) {
+	_ = l.statusLine.Redraw(ctx)
 }
 
 // List returns the errors that are recent at now, the newest first.
@@ -74,12 +91,19 @@ func (l *Log) Count(ctx context.Context, now time.Time) (int, error) {
 
 // Dismiss removes the errors that an earlier List returned. An error that
 // happened again since then stays. An error that is gone already is no error.
+// After a success Dismiss redraws the status line. The program can end during
+// the redraw. A failure of the redraw is ignored.
 func (l *Log) Dismiss(ctx context.Context, listed []model.UserFacingError, now time.Time) error {
-	return l.store.Update(ctx, func() error {
+	err := l.store.Update(ctx, func() error {
 		return l.change(ctx, func(stored []model.UserFacingError) []model.UserFacingError {
 			return model.DismissUserFacingErrors(stored, listed, now)
 		})
 	})
+	if err != nil {
+		return err
+	}
+	l.RedrawStatusLine(ctx)
+	return nil
 }
 
 // change replaces the stored errors by the result of next. It must run in an

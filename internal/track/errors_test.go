@@ -211,17 +211,16 @@ func TestRefreshRedrawsTheStatusLineOnceAfterNewErrors(t *testing.T) {
 	t.Parallel()
 	f := newGoToFixture(t)
 	f.refresh(t, 1)
-	require.Empty(t, f.statusLine.redraws)
+	require.Empty(t, f.errorLog.redraws)
 
-	f.statusLine.err = errInjected
 	f.logs.append(firstInstance, badLine, goTo(1, firstSession, "PROJ-404"))
 	f.refresh(t, 1)
 	f.refresh(t, 1)
-	require.Equal(t, []int{2}, f.statusLine.redraws)
+	require.Equal(t, []int{2}, f.errorLog.redraws)
 
 	f.logs.append(firstInstance, goTo(1, firstSession, "PROJ-404"))
 	f.refresh(t, 1)
-	require.Equal(t, []int{2, 3}, f.statusLine.redraws)
+	require.Equal(t, []int{2, 3}, f.errorLog.redraws)
 }
 
 func TestRefreshWithoutANewSavedErrorRedrawsNothing(t *testing.T) {
@@ -233,5 +232,5 @@ func TestRefreshWithoutANewSavedErrorRedrawsNothing(t *testing.T) {
 	f.logs.append(firstInstance, badLine)
 	f.store.commitErr = errInjected
 	require.ErrorIs(t, f.tracker.Refresh(t.Context(), at(1)), errInjected)
-	require.Empty(t, f.statusLine.redraws)
+	require.Empty(t, f.errorLog.redraws)
 }

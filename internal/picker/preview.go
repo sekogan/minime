@@ -32,6 +32,8 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 		lines = []string{fmt.Sprintf("Choose a directory. Then start a new session for the ticket %s there.", cleanLine(value))}
 	case sessionCommandRow:
 		lines, err = l.sessionCommandPreview(value)
+	case errorRow:
+		lines = []string{value}
 	case forgetTicketRow:
 		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. This does not change the tracker.", cleanLine(value))}
 	}
@@ -96,11 +98,7 @@ func (l *List) creatorName(ctx context.Context, creatorID model.SessionID) (stri
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return "", err
 	}
-	name := cleanLine(creator.DisplayName())
-	if name == "" {
-		name = cleanLine(string(creatorID))
-	}
-	return name, nil
+	return cleanNameOrID(creator.DisplayName(), creatorID), nil
 }
 
 func pendingSessionLines(session model.Session, origin []string, width int, now time.Time) []string {

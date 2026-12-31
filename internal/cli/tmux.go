@@ -95,7 +95,7 @@ func runTmuxMarkSeen(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server), statusLine{server: server}).MarkSeen(ctx, instanceID, time.Now())
+	wasUnread, err := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server), errorlog.New(modelStore, statusLine{server: server})).MarkSeen(ctx, instanceID, time.Now())
 	if err != nil || !wasUnread {
 		return err
 	}
@@ -124,14 +124,15 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
-	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server), statusLine{server: server})
+	errorLog := errorlog.New(modelStore, statusLine{server: server})
+	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server), errorLog)
 	now := time.Now()
 	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, now)
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
 	}
-	errorCount, countErr := errorlog.New(modelStore).Count(ctx, now)
+	errorCount, countErr := errorLog.Count(ctx, now)
 	_, err = io.WriteString(os.Stdout, tmux.StatusText(errorCount, counts))
 	return errors.Join(refreshErr, countErr, err)
 }
@@ -169,9 +170,9 @@ func (s statusLine) Redraw(ctx context.Context) error {
 
 // newTracker needs the allowed directories and the most pending sessions for
 // every refresh. A refresh reads each request of an agent only once.
-func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes, navigator track.Navigator, statusLine track.StatusLine) *track.Tracker {
+func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes, navigator track.Navigator, errorLog track.ErrorLog) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), navigator, errorlog.New(modelStore), statusLine)
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), navigator, errorLog)
 }
 
 func newSessionRequests(allowedDirs []string, maxPending int) track.SessionRequests {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
 	"github.com/sekogan/minime/internal/tmux"
@@ -21,7 +22,7 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	}
 	limited := deadlineLauncher{launcher: launcher, limits: &settings.startLimits}
 	goTo := navigator{server: server, newLauncher: func() (deadlineLauncher, error) { return limited, nil }}
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server}, goTo, statusLine{server: server})}
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, runningPanes{Server: server}, goTo, errorlog.New(modelStore, statusLine{server: server}))}
 	starter := watch.NewStarter(modelStore, limited)
 	return func(ctx context.Context) error {
 		return watch.Run(ctx, refresher, starter, time.Now)

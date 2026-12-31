@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
@@ -273,7 +274,7 @@ func newLaunchFixture(t *testing.T) launchFixture {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.store.Close() })
 	f.launcher = f.launcherOf(t, f.store, f.standIn)
-	f.tracker = newTracker(f.store, f.dataDir, nil, defaultMaxPending, server, droppingNavigator{}, noStatusLine{})
+	f.tracker = newTracker(f.store, f.dataDir, nil, defaultMaxPending, server, droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
 	return f
 }
 

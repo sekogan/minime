@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sekogan/minime/internal/dirs"
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
@@ -251,9 +252,10 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	if err != nil {
 		return nil, err
 	}
+	errorLog := errorlog.New(modelStore, statusLine{server: server})
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, refusingNavigator{}, statusLine{server: server})},
+		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, refusingNavigator{}, errorLog)},
 		Launcher: setupLauncher{
 			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,
@@ -264,6 +266,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 		Screen:                server,
 		Directories:           fileDirectories{},
 		Chooser:               fzfChooser{runner: runner},
+		ErrorLog:              errorLog,
 		ProjectMasks:          settings.projectMasks,
 		SessionCommands:       settings.sessionCommands,
 		StartRate:             settings.startLimits.Rate,
@@ -351,6 +354,8 @@ func fzfMenuKind(kind picker.MenuKind) (fzf.MenuKind, error) {
 		return fzf.ListMenu, nil
 	case picker.DirectoryMenu:
 		return fzf.DirectoryMenu, nil
+	case picker.ErrorList:
+		return fzf.AlertMenu, nil
 	}
 	return 0, fmt.Errorf("%w %d", errUnknownMenu, kind)
 }

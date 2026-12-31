@@ -18,7 +18,7 @@ func TestErrorLogWorksOnTheDatabase(t *testing.T) {
 	modelStore, err := store.Open(ctx, t.TempDir())
 	require.NoError(t, err)
 	defer func() { require.NoError(t, modelStore.Close()) }()
-	log := errorlog.New(modelStore)
+	log := errorlog.New(modelStore, noStatusLine{})
 	now := time.Now()
 	failed := func(text string) model.UserFacingError {
 		return model.NewUserFacingError("k3f9", "", text, "", "", now)

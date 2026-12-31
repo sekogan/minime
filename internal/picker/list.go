@@ -254,7 +254,7 @@ func (l tableLine) text() string {
 		glyphCell(l.glyph)+" "+paint(l.wordColor, word)+padding(word, stateWordWidth)+
 			markGap+paint(l.markColor, fit(l.mark, markWidth))+markGap+
 			paint(l.priorityColor, fit(l.priority, priorityWidth))+markGap+
-			paint(l.ageColor, padding(ageText, ageWidth)+ageText),
+			paint(l.ageColor, alignRight(ageText, ageWidth)),
 		paint(l.cellColor, joinColumns(l.cells...)),
 	)
 }
@@ -287,6 +287,9 @@ type Screen interface {
 	// live pane. A title can be empty. An instance without a live pane
 	// has no entry.
 	PaneTitles(ctx context.Context) (map[model.InstanceID]string, error)
+	// WindowNames returns the name under which the user finds the window of each
+	// instance that has a live pane. Other windows can have the same name.
+	WindowNames(ctx context.Context) (map[model.InstanceID]string, error)
 }
 
 // List prints the rows and the previews of the picker.
@@ -544,6 +547,10 @@ func sessionDisplayName(session model.Session, paneTitles map[model.SessionID]st
 		return title
 	}
 	return session.DisplayName()
+}
+
+func cleanNameOrID(name string, sessionID model.SessionID) string {
+	return cmp.Or(cleanLine(name), cleanLine(string(sessionID)))
 }
 
 func sessionGroup(session model.Session) int {

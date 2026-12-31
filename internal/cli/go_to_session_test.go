@@ -133,7 +133,7 @@ func (f goToFixture) runStatus(t *testing.T, searchPath string) string {
 // requireErrors checks the texts of all errors. The newest one is the first.
 func (f goToFixture) requireErrors(t *testing.T, ctx context.Context, texts ...string) {
 	t.Helper()
-	listed, err := errorlog.New(f.store).List(ctx, time.Now())
+	listed, err := errorlog.New(f.store, noStatusLine{}).List(ctx, time.Now())
 	require.NoError(t, err)
 	var listedTexts []string
 	for _, userFacingError := range listed {
@@ -273,7 +273,7 @@ func TestOpenPickerRefusesAGoToRequestWithAnError(t *testing.T) {
 			f.request(t, targetTicketID, time.Now())
 
 			withPicker.waitFor(t, "the picker refuses the request", func() bool {
-				count, err := errorlog.New(f.store).Count(ctx, time.Now())
+				count, err := errorlog.New(f.store, noStatusLine{}).Count(ctx, time.Now())
 				return err == nil && count > 0
 			})
 			f.requireErrors(t, ctx, "Cannot go to ticket PROJ-1234: the picker was open")
@@ -320,7 +320,7 @@ func TestGoToSessionWithoutTheInstanceProgramFailsCleanly(t *testing.T) {
 		stopped := f.loadSession(t, ctx, stoppedID)
 		f.request(t, targetTicketID, time.Now())
 		read()
-		listed, err := errorlog.New(f.store).List(ctx, time.Now())
+		listed, err := errorlog.New(f.store, noStatusLine{}).List(ctx, time.Now())
 		require.NoError(t, err)
 		require.Equal(t, "Cannot go to ticket PROJ-1234: the program "+missing+" is missing", listed[0].Text)
 		require.Equal(t, stopped, f.loadSession(t, ctx, stoppedID))

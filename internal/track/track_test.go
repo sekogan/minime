@@ -149,9 +149,11 @@ func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID,
 // It records in an Update only while one runs.
 type fakeErrorLog struct {
 	store *fakeStore
-	// err fails each call. recordErr fails only Record.
+	// err fails RecordInUpdate and Record. recordErr fails only Record.
 	err       error
 	recordErr error
+	// redraws holds the number of saved errors at each redraw.
+	redraws []int
 }
 
 func (l *fakeErrorLog) RecordInUpdate(_ context.Context, userFacingErrors []model.UserFacingError, now time.Time) error {
@@ -191,29 +193,20 @@ func (l *fakeErrorLog) add(userFacingErrors []model.UserFacingError, now time.Ti
 	return nil
 }
 
-// fakeStatusLine records the number of saved errors at each redraw.
-type fakeStatusLine struct {
-	store   *fakeStore
-	redraws []int
-	err     error
-}
-
-func (l *fakeStatusLine) Redraw(context.Context) error {
+func (l *fakeErrorLog) RedrawStatusLine(context.Context) {
 	if l.store.isUpdating {
-		return errNestedUpdate
+		panic(errNestedUpdate)
 	}
 	l.redraws = append(l.redraws, len(l.store.userFacingErrors))
-	return l.err
 }
 
 type fixture struct {
-	store      *fakeStore
-	logs       *fakeLogs
-	panes      *fakePanes
-	navigator  *fakeNavigator
-	errorLog   *fakeErrorLog
-	statusLine *fakeStatusLine
-	tracker    *Tracker
+	store     *fakeStore
+	logs      *fakeLogs
+	panes     *fakePanes
+	navigator *fakeNavigator
+	errorLog  *fakeErrorLog
+	tracker   *Tracker
 }
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
@@ -221,13 +214,12 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}}
 	f.navigator.store = f.store
 	f.errorLog = &fakeErrorLog{store: f.store}
-	f.statusLine = &fakeStatusLine{store: f.store}
 	f.tracker = f.newTracker(f.logs)
 	return f
 }
 
 func (f fixture) newTracker(logs Logs) *Tracker {
-	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog, f.statusLine)
+	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog)
 }
 
 // errorTexts returns the text of each recorded error, oldest first.

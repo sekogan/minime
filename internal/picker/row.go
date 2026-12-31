@@ -9,9 +9,9 @@ import (
 	"github.com/sekogan/minime/internal/model"
 )
 
-// RowID names one row: a session, a ticket, a directory or a command. It
-// holds only letters, digits and the characters "-_.~%+:". So it is safe
-// as a field of a row and as an argument of a command line.
+// RowID names one row: a session, a ticket, a directory, a command or an
+// error. It holds only letters, digits and the characters "-_.~%+:". So it is
+// safe as a field of a row and as an argument of a command line.
 type RowID string
 
 // rowKind is the kind of object or command that a row stands for.
@@ -25,6 +25,7 @@ const (
 	sessionCommandRow     rowKind = "session-command"
 	forgetTicketRow       rowKind = "forget-ticket"
 	directoryRow          rowKind = "directory"
+	errorRow              rowKind = "error"
 	kindSeparator                 = ":"
 	partSeparator                 = "/"
 )
@@ -45,7 +46,7 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, directoryRow:
+	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, directoryRow, errorRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
@@ -90,6 +91,12 @@ func forgetTicketRowID(ticketID model.TicketID) RowID {
 
 func directoryRowID(dir string) RowID {
 	return newRowID(directoryRow, dir)
+}
+
+// errorRowID takes the clean text of the preview of the error. So the preview
+// always fits the row, also after the error changed or went away in the store.
+func errorRowID(preview string) RowID {
+	return newRowID(errorRow, preview)
 }
 
 // sessionCommandRowID takes NoTicket for a free session. The ticket ID is

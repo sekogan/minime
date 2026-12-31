@@ -122,6 +122,11 @@ type fakeScreen struct {
 	// if it is set.
 	titlesErr    error
 	beforeTitles func()
+	windowNames  map[model.InstanceID]string
+}
+
+func (s *fakeScreen) WindowNames(context.Context) (map[model.InstanceID]string, error) {
+	return s.windowNames, nil
 }
 
 func (s *fakeScreen) Show(_ context.Context, instanceID model.InstanceID) error {
@@ -272,6 +277,7 @@ type fixture struct {
 	screen      *fakeScreen
 	directories *fakeDirectories
 	chooser     *fakeChooser
+	errorLog    *fakeErrorLog
 	picker      *Picker
 	list        *List
 }
@@ -286,6 +292,7 @@ func newFixture(t *testing.T, tickets []model.Ticket, sessions []model.Session) 
 		screen:      &fakeScreen{t: t, store: store, texts: map[model.InstanceID]string{}, titles: map[model.InstanceID]string{}},
 		directories: &fakeDirectories{missing: map[string]bool{}, failing: map[string]bool{}, links: map[string]string{}},
 		chooser:     &fakeChooser{t: t},
+		errorLog:    &fakeErrorLog{},
 	}
 	var err error
 	f.picker, err = New(testHomeDir, f.parts())
@@ -302,6 +309,7 @@ func (f fixture) parts() Parts {
 		Screen:                f.screen,
 		Directories:           f.directories,
 		Chooser:               f.chooser,
+		ErrorLog:              f.errorLog,
 		StartRate:             testStartRate,
 		IsBackgroundWatcherOn: true,
 	}

@@ -75,6 +75,21 @@ func (s *fakeStore) wrote() error {
 	return s.writeErr
 }
 
+// fakeStatusLine records the number of stored errors at each redraw. Every
+// redraw fails.
+type fakeStatusLine struct {
+	store   *fakeStore
+	redraws []int
+}
+
+func (l *fakeStatusLine) Redraw(context.Context) error {
+	if l.store.isUpdating {
+		panic(errNestedUpdate)
+	}
+	l.redraws = append(l.redraws, len(l.store.stored))
+	return errInjected
+}
+
 func failed(instanceID model.InstanceID, text string, at time.Time) model.UserFacingError {
 	return model.NewUserFacingError(instanceID, "", text, "", "", at)
 }
@@ -104,7 +119,8 @@ func texts(userFacingErrors []model.UserFacingError) []string {
 
 func TestListShowsTheNewestErrorFirst(t *testing.T) {
 	t.Parallel()
-	log := New(&fakeStore{})
+	store := &fakeStore{}
+	log := New(store, &fakeStatusLine{store: store})
 	record(t, log, testNow, failed("i", "a", testNow), failed("i", "b", testNow), failed("j", "c", testNow))
 	require.Equal(t, []string{"c", "b", "a"}, texts(list(t, log, testNow)))
 	later := testNow.Add(time.Minute)
@@ -129,7 +145,7 @@ func TestFloodOfErrorsCausesFewWrites(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			store := &fakeStore{}
-			log := New(store)
+			log := New(store, &fakeStatusLine{store: store})
 			var flood []model.UserFacingError
 			for i := range count {
 				flood = append(flood, failed("i", test.textOf(i), testNow))
@@ -147,7 +163,7 @@ func TestFloodOfErrorsCausesFewWrites(t *testing.T) {
 func TestRecordWritesOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	store := &fakeStore{}
-	log := New(store)
+	log := New(store, &fakeStatusLine{store: store})
 	record(t, log, testNow, failed("i", "a", testNow), failed("i", "b", testNow))
 	store.writes = 0
 	record(t, log, testNow)
@@ -160,7 +176,7 @@ func TestRecordInUpdateIsAPartOfTheUpdateOfTheCaller(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := &fakeStore{}
-	log := New(store)
+	log := New(store, &fakeStatusLine{store: store})
 	added := []model.UserFacingError{failed("i", "a", testNow)}
 	require.ErrorIs(t, store.Update(ctx, func() error {
 		require.NoError(t, log.RecordInUpdate(ctx, added, testNow))
@@ -181,7 +197,7 @@ func TestOldErrorsAreHiddenAndGoAwayWithTheNextWrite(t *testing.T) {
 		"dismiss": func(log *Log, now time.Time) error { return log.Dismiss(ctx, nil, now) },
 	} {
 		store := &fakeStore{}
-		log := New(store)
+		log := New(store, &fakeStatusLine{store: store})
 		record(t, log, testNow, failed("i", "old", testNow))
 		later := testNow.Add(24 * time.Hour)
 		require.Len(t, list(t, log, later.Add(-time.Second)), 1, name)
@@ -196,7 +212,7 @@ func TestDismissRemovesOnlyWhatTheCallerListed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := &fakeStore{}
-	log := New(store)
+	log := New(store, &fakeStatusLine{store: store})
 	record(t, log, testNow, failed("i", "seen", testNow), failed("i", "repeated", testNow))
 	listed := list(t, log, testNow)
 	record(t, log, testNow, failed("i", "repeated", testNow), failed("j", "seen", testNow))
@@ -212,11 +228,30 @@ func TestDismissRemovesOnlyWhatTheCallerListed(t *testing.T) {
 	require.Equal(t, 1, list(t, log, testNow)[0].Count, "a dismissed error is new again")
 }
 
+func TestOnlyASuccessfulDismissRedrawsTheStatusLine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := &fakeStore{}
+	statusLine := &fakeStatusLine{store: store}
+	log := New(store, statusLine)
+	record(t, log, testNow, failed("i", "a", testNow), failed("i", "b", testNow))
+	require.Empty(t, statusLine.redraws, "the caller of Record redraws")
+	listed := list(t, log, testNow)[:1]
+	store.writeErr = errInjected
+	require.ErrorIs(t, log.Dismiss(ctx, listed, testNow), errInjected)
+	require.Empty(t, statusLine.redraws)
+	store.writeErr = nil
+	require.NoError(t, log.Dismiss(ctx, listed, testNow), "a failed redraw is ignored")
+	require.Equal(t, []int{1}, statusLine.redraws)
+	log.RedrawStatusLine(ctx)
+	require.Equal(t, []int{1, 1}, statusLine.redraws)
+}
+
 func TestFailureOfTheStoreIsReturnedAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := &fakeStore{}
-	log := New(store)
+	log := New(store, &fakeStatusLine{store: store})
 	record(t, log, testNow, failed("i", "a", testNow))
 	before := slices.Clone(store.stored)
 	store.writeErr = errInjected

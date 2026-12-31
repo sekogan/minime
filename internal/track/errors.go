@@ -22,14 +22,10 @@ type ErrorLog interface {
 	// Record adds the errors in an Update of its own. Without errors it does
 	// nothing.
 	Record(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error
-}
-
-// StatusLine shows the user the number of errors.
-type StatusLine interface {
-	// Redraw brings the status line of every terminal up to date. The program that
-	// calls it can end during the call. So the caller must finish its changes
-	// first.
-	Redraw(ctx context.Context) error
+	// RedrawStatusLine shows the current number of errors in the status line. It
+	// must not run in an Update. The program can end during the call, so it must
+	// be the last step of the caller. A failure of the redraw is ignored.
+	RedrawStatusLine(ctx context.Context)
 }
 
 // ErrDirectoryNotAllowed is the error for a directory in which no agent can add

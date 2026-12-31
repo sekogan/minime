@@ -108,6 +108,10 @@ func padding(line string, width int) string {
 	return strings.Repeat(" ", max(width-utf8.RuneCountInString(line), 0))
 }
 
+func alignRight(text string, width int) string {
+	return padding(text, width) + text
+}
+
 // fit cuts or pads the line to width characters. The width wholeText
 // leaves it as it is.
 func fit(line string, width int) string {

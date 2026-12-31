@@ -138,6 +138,7 @@ func TestEveryMenuKindOfThePickerHasAKindOfFzf(t *testing.T) {
 		picker.TicketList:    fzf.ListMenu,
 		picker.TicketMenu:    fzf.ListMenu,
 		picker.DirectoryMenu: fzf.DirectoryMenu,
+		picker.ErrorList:     fzf.AlertMenu,
 	} {
 		converted, err := fzfMenuKind(kind)
 		require.NoError(t, err, "%d", kind)
@@ -1181,10 +1182,10 @@ func TestRefreshIgnoresAnUnreachableStatusLine(t *testing.T) {
 	require.NoError(t, err)
 	broken := statusLine{server: server}
 	require.Error(t, broken.Redraw(ctx))
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests(nil, 1), droppingNavigator{}, errorlog.New(f.store), broken)
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests(nil, 1), droppingNavigator{}, errorlog.New(f.store, broken))
 	f.appendText(t, "not JSON\n")
 	require.NoError(t, tracker.Refresh(ctx, f.now))
-	count, err := errorlog.New(f.store).Count(ctx, f.now)
+	count, err := errorlog.New(f.store, noStatusLine{}).Count(ctx, f.now)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 }

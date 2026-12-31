@@ -88,17 +88,16 @@ type Panes interface {
 
 // Tracker brings the stored model up to date.
 type Tracker struct {
-	store      Store
-	logs       Logs
-	panes      Panes
-	requests   SessionRequests
-	navigator  Navigator
-	errorLog   ErrorLog
-	statusLine StatusLine
+	store     Store
+	logs      Logs
+	panes     Panes
+	requests  SessionRequests
+	navigator Navigator
+	errorLog  ErrorLog
 }
 
-func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog, statusLine StatusLine) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog, statusLine: statusLine}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog}
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
@@ -202,7 +201,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	readErr := t.goToSessions(ctx, goToRequests, &failed, now)
 	recordErr := t.errorLog.Record(context.WithoutCancel(ctx), failed.userFacingErrors, now)
 	if len(skipped.userFacingErrors) > 0 || len(failed.userFacingErrors) > 0 && recordErr == nil {
-		_ = t.statusLine.Redraw(ctx)
+		t.errorLog.RedrawStatusLine(ctx)
 	}
 	return errors.Join(err, readErr, recordErr)
 }
