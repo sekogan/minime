@@ -146,9 +146,7 @@ func ReachedPendingLimit(total, byCreator, maxPending int) (PendingLimit, bool) 
 type RequestRefusedError struct {
 	// Event holds the whole request, its creator and its time.
 	Event SessionRequestedEvent
-	// InstanceID names the instance whose log holds the request.
-	InstanceID InstanceID
-	Limit      PendingLimit
+	Limit PendingLimit
 }
 
 func (e *RequestRefusedError) Error() string {

@@ -57,7 +57,7 @@ func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID
 	}
 	limit, isReached := model.ReachedPendingLimit(total, byCreator, t.requests.MaxPending)
 	if isReached {
-		return model.SessionChanges{}, &model.RequestRefusedError{Event: event, InstanceID: instanceID, Limit: limit}
+		return model.SessionChanges{}, &model.RequestRefusedError{Event: event, Limit: limit}
 	}
 	workDir, err := t.requests.Directories.ResolveAllowed(event.Request.WorkDir)
 	if err != nil {
