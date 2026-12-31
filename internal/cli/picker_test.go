@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
@@ -1066,6 +1067,38 @@ func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testin
 	require.Error(t, err)
 	require.Contains(t, errorText, string(f.instanceID))
 	require.Contains(t, status, "1 "+string(model.StateAsking))
+}
+
+func (f pickerFixture) appendBadLine(t *testing.T, text string) {
+	t.Helper()
+	file, err := os.OpenFile(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName), os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = file.WriteString(text + "\n")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+}
+
+func TestTmuxStatusCountsTheErrorsThatItRecordedItself(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	runTmux(t, f.socketPath, "set-option", "-g", "status", "off")
+	require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
+	attention, _, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.NotContains(t, attention, "error")
+
+	f.appendBadLine(t, "not JSON")
+	for range 2 {
+		status, _, err := f.runMM(t, ctx, "tmux", "status")
+		require.NoError(t, err)
+		require.Equal(t, "#[bg=colour160,fg=colour231]  1 error  #[default]  "+attention, status)
+	}
+	f.appendBadLine(t, `{"event":"end"}`)
+	status, _, err := f.runMM(t, ctx, "tmux", "status")
+	require.NoError(t, err)
+	require.Contains(t, status, "  2 errors  ")
 }
 
 func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {

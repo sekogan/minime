@@ -125,13 +125,15 @@ func runTmuxStatus(ctx context.Context, args []string) (err error) {
 	}
 	defer func() { err = errors.Join(err, modelStore.Close()) }()
 	tracker := newTracker(modelStore, dataDir, settings.allowedDirs, settings.maxPending, server, newLazyNavigator(modelStore, dataDir, settings.startCommand, server))
-	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, time.Now())
+	now := time.Now()
+	refreshErr := deadlineRefresher{tracker: tracker}.Refresh(ctx, now)
 	counts, err := countAttention(ctx, modelStore, excludedID)
 	if err != nil {
 		return errors.Join(refreshErr, err)
 	}
-	_, err = io.WriteString(os.Stdout, tmux.StatusText(counts))
-	return errors.Join(refreshErr, err)
+	errorCount, countErr := errorlog.New(modelStore).Count(ctx, now)
+	_, err = io.WriteString(os.Stdout, tmux.StatusText(errorCount, counts))
+	return errors.Join(refreshErr, countErr, err)
 }
 
 // countAttention leaves out the foreground session of the excluded

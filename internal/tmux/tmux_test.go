@@ -1658,30 +1658,39 @@ func TestIsVisibleNeedsAClientThatShowsTheWindow(t *testing.T) {
 
 func TestStatusTextHidesACountOfZero(t *testing.T) {
 	t.Parallel()
-	require.Empty(t, StatusText(model.AttentionCounts{}))
+	require.Empty(t, StatusText(0, model.AttentionCounts{}))
 
-	both := StatusText(model.AttentionCounts{Asking: 2, UnreadReady: 1})
+	both := StatusText(0, model.AttentionCounts{Asking: 2, UnreadReady: 1})
 	require.Contains(t, both, "2 asking")
 	require.Contains(t, both, "1 unread")
 
-	asking := StatusText(model.AttentionCounts{Asking: 3})
+	asking := StatusText(0, model.AttentionCounts{Asking: 3})
 	require.Contains(t, asking, "3 asking")
 	require.NotContains(t, asking, "unread")
 
-	unread := StatusText(model.AttentionCounts{UnreadReady: 4})
+	unread := StatusText(0, model.AttentionCounts{UnreadReady: 4})
 	require.Contains(t, unread, "4 unread")
 	require.NotContains(t, unread, "asking")
 }
 
-func TestStatusTextHoldsNoTmuxStyle(t *testing.T) {
+func TestStatusTextWithoutErrorsHoldsNoTmuxStyle(t *testing.T) {
 	t.Parallel()
 	for _, counts := range []model.AttentionCounts{
 		{Asking: 2, UnreadReady: 1},
 		{Asking: 3},
 		{UnreadReady: 4},
 	} {
-		require.NotContains(t, StatusText(counts), "#[")
+		require.NotContains(t, StatusText(0, counts), "#[")
 	}
+}
+
+func TestStatusTextStartsWithTheStyledNumberOfErrors(t *testing.T) {
+	t.Parallel()
+	const style = "#[bg=colour160,fg=colour231]"
+	require.Equal(t, style+"  1 error  #[default]  ", StatusText(1, model.AttentionCounts{}))
+	require.Equal(t, style+"  2 errors  #[default]  ", StatusText(2, model.AttentionCounts{}))
+	counts := model.AttentionCounts{Asking: 2, UnreadReady: 1}
+	require.Equal(t, StatusText(2, model.AttentionCounts{})+StatusText(0, counts), StatusText(2, counts))
 }
 
 func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {
