@@ -1703,10 +1703,31 @@ func TestStatusTextWithoutErrorsHoldsNoTmuxStyle(t *testing.T) {
 func TestStatusTextStartsWithTheStyledNumberOfErrors(t *testing.T) {
 	t.Parallel()
 	const style = "#[bg=colour160,fg=colour231]"
-	require.Equal(t, style+"  1 error  #[default]  ", StatusText(1, model.AttentionCounts{}))
-	require.Equal(t, style+"  2 errors  #[default]  ", StatusText(2, model.AttentionCounts{}))
+	for count, text := range map[int]string{1: " 1 error", 2: " 2 errors"} {
+		status := StatusText(count, model.AttentionCounts{})
+		require.True(t, strings.HasPrefix(status, style+text), "%q", status)
+		require.True(t, strings.HasSuffix(status, " #[default] "), "%q", status)
+	}
 	counts := model.AttentionCounts{Asking: 2, UnreadReady: 1}
 	require.Equal(t, StatusText(2, model.AttentionCounts{})+StatusText(0, counts), StatusText(2, counts))
+}
+
+func TestStatusLineNamesThePrefixKeyNextToTheErrors(t *testing.T) {
+	t.Parallel()
+	server := startServer(t)
+	status := StatusText(5, model.AttentionCounts{Asking: 2})
+	setupScriptProgram(t, server, "[ \"$2\" = status ] || exit 0\nprintf '%s' '"+status+"'\n")
+	server.tmux("set-option", "-g", "status-interval", "0")
+	terminal := attachClient(t, server, baseSessionName)
+	requireStatusShows(t, terminal, " 5 errors (C-b e)  2 asking ")
+	for _, prefix := range []string{"C-a", "#", "M-#", "%", ",", "}", "'", "(", ")", "["} {
+		server.tmux("set-option", "-g", "prefix", prefix)
+		requireStatusShows(t, terminal, " 5 errors ("+prefix+" e)  2 asking ")
+	}
+	server.tmux("set-option", "-g", "prefix", "None")
+	requireStatusShows(t, terminal, " 5 errors  2 asking ")
+	server.tmux("set-option", "-t", sessionTarget(baseSessionName), "prefix", "C-x")
+	requireStatusShows(t, terminal, " 5 errors (C-x e)  2 asking ")
 }
 
 func TestSetupPutsTheCounterOnceInFrontOfStatusRight(t *testing.T) {

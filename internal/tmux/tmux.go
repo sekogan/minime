@@ -81,9 +81,13 @@ const (
 	statusOption          = "@minime-status"
 	statusCounter         = "#{E:" + statusOption + "}"
 	statusInterval        = "10"
-	statusCounterGap      = " · "
+	statusCounterGap      = "  "
 	statusCounterTrailing = " "
-	errorCounterFormat    = "#[bg=colour160,fg=colour231]  %s  #[default]  "
+	errorCounterFormat    = "#[bg=colour160,fg=colour231] %s" + errorsKeyHint + " #[default] "
+	// errorsKeyHint is a tmux format that names the keys of the errors popup. It is
+	// empty without a prefix key. tmux expands it in the output of a "#()" command,
+	// so it always names the prefix key of the session that the client shows.
+	errorsKeyHint = "#{?#{==:#{prefix},None},, (#{prefix} " + errorsKey + ")}"
 	// setupMarkOption holds the mark of the last complete setup.
 	setupMarkOption = "@minime-setup"
 )
@@ -616,10 +620,11 @@ func (s *Server) requirePane(ctx context.Context, instanceID model.InstanceID) (
 	return pane, nil
 }
 
-// StatusText returns the status counter. The number of errors comes first in a
-// tmux style that ends with the number. The rest has no style. The text is empty
-// if there is no error and no session needs the user. Otherwise it ends with a
-// space that sets it apart from what follows.
+// StatusText returns the status counter as a tmux format. The number of errors
+// comes first, with the keys that show them. This part has a tmux style that ends
+// with it. The rest has no style. The text is empty if there is no error and no
+// session needs the user. Otherwise it ends with a space that sets it apart from
+// what follows.
 func StatusText(errorCount int, counts model.AttentionCounts) string {
 	return errorCountText(errorCount) + attentionText(counts)
 }

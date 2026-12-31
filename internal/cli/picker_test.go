@@ -1099,12 +1099,12 @@ func TestTmuxStatusCountsTheErrorsThatItRecordedItself(t *testing.T) {
 	for range 2 {
 		status, _, err := f.runMM(t, ctx, "tmux", "status")
 		require.NoError(t, err)
-		require.Equal(t, "#[bg=colour160,fg=colour231]  1 error  #[default]  "+attention, status)
+		require.Equal(t, tmux.StatusText(1, model.AttentionCounts{})+attention, status)
 	}
 	f.appendBadLine(t, `{"event":"end"}`)
 	status, _, err := f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err)
-	require.Contains(t, status, "  2 errors  ")
+	require.Equal(t, tmux.StatusText(2, model.AttentionCounts{})+attention, status)
 }
 
 func TestNewErrorRedrawsTheStatusLineOfAllClientsWithoutALoop(t *testing.T) {
@@ -1160,7 +1160,7 @@ func TestNewErrorRedrawsTheStatusLineOfAllClientsWithoutALoop(t *testing.T) {
 			failLine(t, ctx, f)
 
 			other.waitFor(t, "the status line counts the error", func() bool {
-				return strings.Contains(other.terminal(t), "  1 error  ")
+				return strings.Contains(other.terminal(t), " 1 error (C-b e) ")
 			})
 			time.Sleep(quietStatusPeriod)
 			after := countRuns()

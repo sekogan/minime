@@ -30,7 +30,7 @@ func TestErrorPopupShowsABadRequestUntilEnterDismissesIt(t *testing.T) {
 	waitForCount := func(count string) {
 		t.Helper()
 		require.NoError(t, f.server.RefreshStatus(ctx))
-		other.waitForTexts(t, "  "+count)
+		other.waitForTexts(t, " "+count+" (C-b e) ")
 	}
 	f.appendBadLine(t, "not JSON")
 	waitForCount("1 error")
@@ -41,7 +41,7 @@ func TestErrorPopupShowsABadRequestUntilEnterDismissesIt(t *testing.T) {
 	f.sendKeys(t, "Enter")
 	f.waitForClosedPopup(t)
 	require.NotContains(t, f.terminal(t), createCommandText, "no other menu opens")
-	other.waitForTexts(t, "  1 error")
+	other.waitForTexts(t, " 1 error (C-b e) ")
 
 	for _, key := range []string{"Escape", "C-c"} {
 		f.openErrors(t, oneErrorTitle, "the data is not complete")
