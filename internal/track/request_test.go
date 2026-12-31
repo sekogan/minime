@@ -3,6 +3,7 @@ package track
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"maps"
 	"strings"
 	"testing"
@@ -22,8 +23,13 @@ const (
 type fakeDirectories struct{}
 
 func (fakeDirectories) ResolveAllowed(path string) (string, error) {
-	if strings.Contains(path, "secret") {
-		return "", errInjected
+	switch {
+	case strings.Contains(path, "secret"):
+		return "", fmt.Errorf("%w: %q", ErrDirectoryNotAllowed, path)
+	case strings.Contains(path, "missing"):
+		return "", &MissingDirectoryError{Dir: path, Err: errInjected}
+	case strings.Contains(path, "locked"):
+		return "", &fs.PathError{Op: "stat", Path: path, Err: errInjected}
 	}
 	return "/resolved" + path, nil
 }
@@ -71,11 +77,11 @@ func TestRequestAddsAPendingSession(t *testing.T) {
 		ID: sessionIDFromKey(testKey), WorkDir: "/resolved" + workDir, Name: " 1", PromptHead: requestedPrompt, InitialPrompt: requestedPrompt,
 		State: model.StatePending, StateSince: at(1), CreatorSessionID: firstSession, CreatedAt: at(1),
 	}, f.store.session(t, sessionIDFromKey(testKey)))
-	require.Empty(t, f.errorSink.reported)
+	f.requireErrors(t)
 	require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset)
 }
 
-func TestFirstRequestWithAKeyWinsWithoutAReport(t *testing.T) {
+func TestFirstRequestWithAKeyWinsWithoutAnError(t *testing.T) {
 	t.Parallel()
 	other := request(2, testKey, "PROJ-404")
 	other.Request.WorkDir, other.Request.InitialPrompt = "/secret", "something else"
@@ -95,7 +101,7 @@ func TestFirstRequestWithAKeyWinsWithoutAReport(t *testing.T) {
 	f.refresh(t, 5)
 	require.Equal(t, added, f.store.session(t, sessionIDFromKey(testKey)))
 	require.Len(t, f.store.sessions, 3)
-	require.Empty(t, f.errorSink.reported)
+	f.requireErrors(t)
 }
 
 func TestRequestAddsARemovedSessionAgain(t *testing.T) {
@@ -123,7 +129,7 @@ func TestRequestAfterTheRemovalOfItsSessionInTheSameRefreshAddsItAgain(t *testin
 	require.Empty(t, f.store.tails[requested])
 }
 
-func TestRejectedRequestIsReportedOnceAndLaterLinesApply(t *testing.T) {
+func TestRejectedRequestIsRecordedOnceAndLaterLinesApply(t *testing.T) {
 	t.Parallel()
 	change := func(change func(*model.SessionRequestedEvent)) model.SessionRequestedEvent {
 		event := request(1, "bad", model.NoTicket)
@@ -132,16 +138,16 @@ func TestRejectedRequestIsReportedOnceAndLaterLinesApply(t *testing.T) {
 	}
 	for name, test := range map[string]struct {
 		event model.SessionRequestedEvent
-		want  error
+		want  string
 	}{
-		"no prompt":         {change(func(e *model.SessionRequestedEvent) { e.Request.InitialPrompt = "" }), model.ErrMissingInput},
-		"relative path":     {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir = "work" }), model.ErrInvalidRequest},
-		"future":            {change(func(e *model.SessionRequestedEvent) { e.Time = at(1000) }), model.ErrFutureTime},
-		"unknown creator":   {change(func(e *model.SessionRequestedEvent) { e.SessionID = clearedSession }), model.ErrInvalidEvent},
-		"foreign creator":   {change(func(e *model.SessionRequestedEvent) { e.SessionID = secondSession }), model.ErrInvalidEvent},
-		"directory":         {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir = "/secret" }), errInjected},
-		"unknown ticket":    {change(func(e *model.SessionRequestedEvent) { e.Request.TicketID = "PROJ-404" }), model.ErrNotFound},
-		"directory, ticket": {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir, e.Request.TicketID = "/secret", "PROJ-404" }), errInjected},
+		"no prompt":         {change(func(e *model.SessionRequestedEvent) { e.Request.InitialPrompt = "" }), "Cannot add a session: the prompt is missing"},
+		"relative path":     {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir = "work" }), "Cannot add a session in work: the directory is not a full path"},
+		"future":            {change(func(e *model.SessionRequestedEvent) { e.Time = at(1000) }), "Cannot add a session: the time of the request is wrong"},
+		"unknown creator":   {change(func(e *model.SessionRequestedEvent) { e.SessionID = clearedSession }), "Cannot add a session: the request names a session of another window"},
+		"foreign creator":   {change(func(e *model.SessionRequestedEvent) { e.SessionID = secondSession }), "Cannot add a session: the request names a session of another window"},
+		"directory":         {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir = "/secret" }), "Cannot add a session in /secret: the directory is not allowed"},
+		"unknown ticket":    {change(func(e *model.SessionRequestedEvent) { e.Request.TicketID = "PROJ-404" }), "Cannot add a session: ticket PROJ-404 is unknown"},
+		"directory, ticket": {change(func(e *model.SessionRequestedEvent) { e.Request.WorkDir, e.Request.TicketID = "/secret", "PROJ-404" }), "Cannot add a session in /secret: the directory is not allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -151,10 +157,8 @@ func TestRejectedRequestIsReportedOnceAndLaterLinesApply(t *testing.T) {
 			f.logs.append(firstInstance, test.event, request(2, testKey, model.NoTicket))
 			f.refresh(t, 3)
 			f.refresh(t, 4)
-			require.Len(t, f.errorSink.reported, 1)
-			require.ErrorIs(t, f.errorSink.reported[0], test.want)
-			require.ErrorIs(t, f.errorSink.reported[0], model.ErrInvalidEvent)
-			require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
+			f.requireErrors(t, test.want)
+			require.Equal(t, firstInstance, f.store.userFacingErrors[0].InstanceID)
 			require.Len(t, f.store.sessions, 3)
 			require.Contains(t, f.store.sessions, sessionIDFromKey(testKey))
 		})
@@ -176,7 +180,7 @@ func TestRequestTakesATicketOfTheStoreOrOfTheSameRefresh(t *testing.T) {
 		added := f.store.session(t, sessionIDFromKey(testKey))
 		require.Equal(t, testTicketID, added.TicketID)
 		require.Equal(t, "Fix timeout 1", added.Name)
-		require.Empty(t, f.errorSink.reported)
+		f.requireErrors(t)
 		require.True(t, f.store.session(t, firstSession).IsFree())
 	}
 }
@@ -220,7 +224,7 @@ func TestFailedStoreUndoesARequest(t *testing.T) {
 			require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(2)), errInjected)
 			require.Equal(t, before, f.store.sessions)
 			require.Zero(t, f.store.instance(t, firstInstance).LogOffset)
-			require.Empty(t, f.errorSink.reported)
+			f.requireErrors(t)
 
 			f.store.sessionErr, f.store.ticketErr, f.store.writeErr, f.store.commitErr = nil, nil, nil, nil
 			f.refresh(t, 3)

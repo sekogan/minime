@@ -25,7 +25,11 @@ type fakeStore struct {
 	sessions  map[model.SessionID]model.Session
 	tails     map[model.SessionID][]model.TranscriptMessage
 	failures  model.StartFailures
-	updates   int
+	// userFacingErrors holds what fakeErrorLog recorded. batches counts its calls
+	// with errors.
+	userFacingErrors []model.UserFacingError
+	batches          int
+	updates          int
 	// pendingReads counts the calls of PendingByCreator. readSessionIDs holds
 	// the ID of each call of SessionByID.
 	pendingReads   int

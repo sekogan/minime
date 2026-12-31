@@ -12,7 +12,9 @@ import (
 // Directories looks at the directories of the host.
 type Directories interface {
 	// ResolveAllowed returns the path of an existing directory without
-	// symbolic links. A directory that the user does not allow is an error.
+	// symbolic links. A directory that the user does not allow is an error that
+	// wraps ErrDirectoryNotAllowed. A path that is missing or no directory is a
+	// MissingDirectoryError.
 	ResolveAllowed(path string) (string, error)
 }
 
@@ -59,7 +61,7 @@ func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID
 	}
 	workDir, err := t.requests.Directories.ResolveAllowed(event.Request.WorkDir)
 	if err != nil {
-		return model.SessionChanges{}, rejectedRequest(event, err)
+		return model.SessionChanges{}, rejectedRequest(event, fmt.Errorf("%w: %w", errUnusableDirectory, err))
 	}
 	var ticket model.Ticket
 	var ticketSessions []model.Session

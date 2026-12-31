@@ -98,10 +98,11 @@ const (
 )
 
 var (
-	errBadLine      = errors.New("bad log line")
-	errMissingPath  = errors.New("missing path")
-	errUnknownState = errors.New("unknown state")
-	errUnknownRole  = errors.New("unknown transcript role")
+	errBadLine         = errors.New("bad log line")
+	errMissingPath     = errors.New("missing path")
+	errUnknownState    = errors.New("unknown state")
+	errUnexpectedState = errors.New("unexpected state")
+	errUnknownRole     = errors.New("unknown transcript role")
 )
 
 type line struct {
@@ -287,15 +288,18 @@ func decodeEvent(text []byte) (model.SessionEvent, error) {
 	if _, isUnreadable := event.(model.UnreadableEvent); isUnreadable {
 		return event, err
 	}
-	hasState := decoded.State != "" || decoded.InTurn != nil
-	if hasState && !slices.Contains(eventsWithState, decoded.Event) {
-		return unreadable, fmt.Errorf("%w in a %q line", model.ErrUnexpectedState, decoded.Event)
+	stateErr := checkState(decoded)
+	if errors.Is(stateErr, errUnexpectedState) {
+		return unreadable, stateErr
 	}
-	return event, cmp.Or(checkState(decoded), err)
+	return event, cmp.Or(stateErr, err)
 }
 
 func checkState(decoded line) error {
 	if !slices.Contains(eventsWithState, decoded.Event) {
+		if decoded.State != "" || decoded.InTurn != nil {
+			return fmt.Errorf("%w in a %q line", errUnexpectedState, decoded.Event)
+		}
 		return nil
 	}
 	if decoded.State == "" || decoded.InTurn == nil {

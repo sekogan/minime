@@ -27,8 +27,10 @@ const (
 )
 
 var (
-	errInjected = errors.New("injected failure")
-	errBadLine  = errors.New("bad line")
+	errInjected      = errors.New("injected failure")
+	errBadLine       = fmt.Errorf("bad line: %w", model.ErrDamagedLine)
+	errOutsideUpdate = errors.New("a record outside of an update")
+	errWrongTime     = errors.New("an error with another time than the refresh")
 )
 
 // badLine stands for a line of a fake log that is not a valid event.
@@ -143,6 +145,37 @@ func (p *fakePanes) MoveToTicket(_ context.Context, instanceID model.InstanceID,
 	return nil
 }
 
+// fakeErrorLog keeps the errors in the store. So an Update that fails undoes them.
+// It records in an Update only while one runs.
+type fakeErrorLog struct {
+	store *fakeStore
+	err   error
+}
+
+func (l *fakeErrorLog) RecordInUpdate(_ context.Context, userFacingErrors []model.UserFacingError, now time.Time) error {
+	if !l.store.isUpdating {
+		return errOutsideUpdate
+	}
+	return l.add(userFacingErrors, now)
+}
+
+func (l *fakeErrorLog) add(userFacingErrors []model.UserFacingError, now time.Time) error {
+	if len(userFacingErrors) == 0 || l.err != nil {
+		return l.err
+	}
+	for _, userFacingError := range userFacingErrors {
+		if err := userFacingError.Validate(); err != nil {
+			return err
+		}
+		if !userFacingError.LastAt.Equal(now) {
+			return errWrongTime
+		}
+	}
+	l.store.batches++
+	l.store.userFacingErrors = slices.Concat(l.store.userFacingErrors, userFacingErrors)
+	return nil
+}
+
 type fakeErrorSink struct {
 	reported []error
 }
@@ -156,6 +189,7 @@ type fixture struct {
 	logs      *fakeLogs
 	panes     *fakePanes
 	navigator *fakeNavigator
+	errorLog  *fakeErrorLog
 	errorSink *fakeErrorSink
 	tracker   *Tracker
 }
@@ -164,8 +198,27 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	t.Helper()
 	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}, errorSink: &fakeErrorSink{}}
 	f.navigator.store = f.store
-	f.tracker = New(f.store, f.logs, f.panes, fakeRequests(), f.navigator, f.errorSink)
+	f.errorLog = &fakeErrorLog{store: f.store}
+	f.tracker = f.newTracker(f.logs)
 	return f
+}
+
+func (f fixture) newTracker(logs Logs) *Tracker {
+	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog, f.errorSink)
+}
+
+// errorTexts returns the text of each recorded error, oldest first.
+func (f fixture) errorTexts() []string {
+	var texts []string
+	for _, userFacingError := range f.store.userFacingErrors {
+		texts = append(texts, userFacingError.Text)
+	}
+	return texts
+}
+
+func (f fixture) requireErrors(t *testing.T, texts ...string) {
+	t.Helper()
+	require.Equal(t, texts, f.errorTexts())
 }
 
 func (f fixture) startSession(t *testing.T, id model.SessionID, instanceID model.InstanceID) {
@@ -322,7 +375,7 @@ func TestSyncAndLinkInOneRefreshLinkTheSessionToTheNewTicket(t *testing.T) {
 		require.Equal(t, map[model.TicketID]model.Ticket{testTicketID: ticket}, f.store.tickets)
 		require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID)
 		require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
-		require.Empty(t, f.errorSink.reported)
+		f.requireErrors(t)
 	}
 }
 
@@ -337,7 +390,7 @@ func TestLinkBeforeTheSyncOfItsTicketIsRejected(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
 	require.True(t, f.store.session(t, firstSession).IsFree())
 	require.Contains(t, f.store.tickets, testTicketID)
-	require.Len(t, f.errorSink.reported, 1)
+	f.requireErrors(t, "Cannot link to ticket PROJ-1234: the ticket is unknown")
 }
 
 func TestSyncOfAnyTicketAddsItAndMovesNoWindow(t *testing.T) {
@@ -602,17 +655,15 @@ func TestWindowThatVanishesUnderADialogStopsTheSessionDuringItsTurn(t *testing.T
 	}
 }
 
-func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
+func TestBadLineIsRecordedOnceAndTheOtherLinesApply(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
 		line model.SessionEvent
-		want error
+		want string
 	}{
-		"not an event":   {badLine, errBadLine},
-		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, model.ErrInvalidEvent},
-		"future ticket":  {model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("Fix timeout", 1000)}, model.ErrFutureTime},
-		"unknown ticket": {model.TicketLinkedEvent{EventHeader: header(2, firstSession), TicketID: testTicketID}, model.ErrInvalidEvent},
-		"unknown source": {model.SessionStartedEvent{EventHeader: headerWithState(model.StateReady, 2, clearedSession), Source: "unknown"}, model.ErrInvalidEvent},
+		"not an event":   {badLine, "Cannot read a request: the data is damaged"},
+		"rejected event": {model.TicketLinkedEvent{EventHeader: header(2, firstSession)}, "Cannot link to a ticket: the ticket ID is not valid"},
+		"future ticket":  {model.TicketSyncedEvent{EventHeader: header(2, firstSession), Ticket: completeTicket("Fix timeout", 1000)}, "Cannot sync ticket PROJ-1234: the update time is wrong"},
 	} {
 		for _, isLive := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, live %t", name, isLive), func(t *testing.T) {
@@ -636,32 +687,39 @@ func TestBadLineIsReportedOnceAndTheOtherLinesApply(t *testing.T) {
 				require.Equal(t, "other log", f.store.session(t, secondSession).PromptHead)
 				require.True(t, f.store.session(t, firstSession).IsFree())
 				require.Empty(t, f.store.tickets)
-				require.Len(t, f.errorSink.reported, 1)
-				require.ErrorIs(t, f.errorSink.reported[0], test.want)
-				require.ErrorContains(t, f.errorSink.reported[0], string(firstInstance))
+				f.requireErrors(t, test.want)
+				require.Equal(t, firstInstance, f.store.userFacingErrors[0].InstanceID)
+				require.Equal(t, fmt.Sprintf("raw %v", test.line), f.store.userFacingErrors[0].RawData)
 				if isLive {
 					require.Equal(t, model.LogOffset(3), f.store.instance(t, firstInstance).LogOffset)
 				}
 
 				require.NoError(t, f.tracker.Refresh(context.Background(), at(6)))
-				require.Len(t, f.errorSink.reported, 1)
+				f.requireErrors(t, test.want)
 			})
 		}
 	}
 }
 
-func TestBadLineOfAnUndoneRefreshIsReportedOnlyByTheNextOne(t *testing.T) {
+func TestBadLineOfAnUndoneRefreshIsRecordedOnlyByTheNextOne(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, firstInstance)
-	f.startSession(t, firstSession, firstInstance)
-	f.logs.append(firstInstance, badLine)
-	f.store.commitErr = errInjected
-	require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected)
-	require.Empty(t, f.errorSink.reported)
+	for name, fail := range map[string]func(f fixture, err error){
+		"commit": func(f fixture, err error) { f.store.commitErr = err },
+		"record": func(f fixture, err error) { f.errorLog.err = err },
+	} {
+		f := newFixture(t, firstInstance)
+		f.startSession(t, firstSession, firstInstance)
+		f.logs.append(firstInstance, badLine)
+		fail(f, errInjected)
+		require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(1)), errInjected, name)
+		f.requireErrors(t)
+		require.Zero(t, f.store.instance(t, firstInstance).LogOffset, name)
 
-	f.store.commitErr = nil
-	require.NoError(t, f.tracker.Refresh(context.Background(), at(2)))
-	require.Len(t, f.errorSink.reported, 1)
+		fail(f, nil)
+		f.refresh(t, 2)
+		f.requireErrors(t, "Cannot read a request: the data is damaged")
+		require.Equal(t, model.LogOffset(1), f.store.instance(t, firstInstance).LogOffset, name)
+	}
 }
 
 func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
@@ -693,7 +751,7 @@ func TestFailedLookupDuringAnEventUndoesTheRefresh(t *testing.T) {
 			require.ErrorIs(t, f.tracker.Refresh(context.Background(), at(3)), errInjected)
 			require.Equal(t, before, f.store.sessions)
 			require.Zero(t, f.store.instance(t, firstInstance).LogOffset)
-			require.Empty(t, f.errorSink.reported)
+			f.requireErrors(t)
 		})
 	}
 }
@@ -707,7 +765,7 @@ func TestReturnOfTheLastSessionReportsNoBadLineAgain(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
 	require.Equal(t, firstInstance, f.store.session(t, firstSession).InstanceID)
 	require.Contains(t, f.logs.reads[firstInstance], model.LogOffset(0))
-	require.Empty(t, f.errorSink.reported)
+	f.requireErrors(t)
 }
 
 func TestRealUpdateAppliesAfterATicketFromTheFuture(t *testing.T) {
@@ -725,7 +783,7 @@ func TestRealUpdateAppliesAfterATicketFromTheFuture(t *testing.T) {
 	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(5, firstSession), Ticket: ticket})
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(1001)))
 	require.Equal(t, ticket, f.store.tickets[testTicketID])
-	require.Len(t, f.errorSink.reported, 1)
+	require.Len(t, f.store.userFacingErrors, 1)
 }
 
 func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
@@ -745,7 +803,7 @@ func TestTicketFromTheFutureStaysRejectedWhenItsTimeHasPassed(t *testing.T) {
 		require.Equal(t, firstInstance, session.InstanceID)
 		require.True(t, session.IsFree())
 		require.NotContains(t, f.store.tickets, testTicketID)
-		require.Len(t, f.errorSink.reported, 1)
+		require.Len(t, f.store.userFacingErrors, 1)
 	}
 }
 
@@ -758,7 +816,7 @@ func TestBadLineIsWorkForTheNextRefresh(t *testing.T) {
 	pending, err := f.tracker.PendingInstances(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []model.InstanceID{firstInstance}, pending)
-	require.Empty(t, f.errorSink.reported)
+	f.requireErrors(t)
 
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(1)))
 	pending, err = f.tracker.PendingInstances(context.Background())

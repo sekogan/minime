@@ -98,11 +98,12 @@ type Tracker struct {
 	panes     Panes
 	requests  SessionRequests
 	navigator Navigator
+	errorLog  ErrorLog
 	errorSink ErrorSink
 }
 
-func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorSink ErrorSink) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorSink: errorSink}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog, errorSink ErrorSink) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog, errorSink: errorSink}
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
@@ -126,8 +127,8 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 // neither is a missing bridge directory.
 //
 // Refresh skips a line that is not a valid event and an event that the
-// model rejects. It reports each of them once to the error sink, after the
-// store wrote the model.
+// model rejects. It records an error for each of them together with the changes
+// of the model. If this fails, the next call reads the lines again.
 //
 // A log that cannot be read does not stop the refresh of the other
 // instances. Refresh returns its error after the store wrote the model.
@@ -145,7 +146,8 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 // A failed move or removal does not undo the changes of the model. Refresh
 // returns the error and the next call tries again.
 func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
-	var unreadable, badLines []error
+	var unreadable []error
+	skipped := errorCollector{now: now}
 	var moveErr error
 	var unusedBridges []model.InstanceID
 	var goToRequests map[model.InstanceID]model.GoToSessionRequestedEvent
@@ -162,7 +164,7 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		unreadable, badLines, err = t.applyLogs(ctx, work, bridges, live, now)
+		unreadable, err = t.applyLogs(ctx, work, bridges, live, &skipped, now)
 		if err != nil {
 			return err
 		}
@@ -182,6 +184,10 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
+		err = t.errorLog.RecordInUpdate(ctx, skipped.userFacingErrors, now)
+		if err != nil {
+			return err
+		}
 		moveErr = t.moveWindows(ctx, misplaced)
 		unusedBridges = bridgesWithoutPane(bridges, live)
 		goToRequests = work.goToRequests
@@ -189,9 +195,6 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	})
 	if err != nil {
 		return err
-	}
-	for _, badLine := range badLines {
-		t.errorSink.Report(badLine)
 	}
 	err = errors.Join(errors.Join(unreadable...), moveErr, t.removeBridges(ctx, unusedBridges))
 	t.goToSessions(ctx, goToRequests, now)
@@ -257,10 +260,9 @@ func (t *Tracker) MarkSeen(ctx context.Context, instanceID model.InstanceID, now
 
 // applyLogs applies the new events of the logs to the model. It skips a log
 // that it cannot read. unreadable holds the errors of these logs. A missing
-// bridge directory is one of them only if the instance is live. badLines
-// holds the errors of the lines that it skipped. err must undo the whole
-// change.
-func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID, now time.Time) (unreadable, badLines []error, err error) {
+// bridge directory is one of them only if the instance is live. skipped gets the
+// errors of the lines that it skipped. err must undo the whole change.
+func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []model.InstanceID, live map[model.InstanceID]model.TicketID, skipped *errorCollector, now time.Time) (unreadable []error, err error) {
 	for _, instance := range work.sortedInstances(func(model.Instance) bool { return true }) {
 		lines, next, err := t.readNewLines(instance, bridges)
 		if err != nil {
@@ -270,65 +272,65 @@ func (t *Tracker) applyLogs(ctx context.Context, work *unitOfWork, bridges []mod
 			}
 			continue
 		}
-		rejected, err := t.applyLines(ctx, work, instance.ID, lines, next, now)
+		err = t.applyLines(ctx, work, instance.ID, lines, next, skipped, now)
 		if err != nil {
-			return nil, nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
+			return nil, fmt.Errorf("log of instance %q: %w", instance.ID, err)
 		}
 		if instance.LogOffset == 0 && model.HasReported(model.ValidEvents(lines)) {
 			err = work.clearStartFailures(ctx)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
-		badLines = append(badLines, rejected...)
 	}
-	return unreadable, badLines, nil
+	return unreadable, nil
 }
 
 // applyLines skips the lines without a valid event and the events that are
-// rejected. rejected holds their errors.
-func (t *Tracker) applyLines(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, lines []model.LogLine, next model.LogOffset, now time.Time) (rejected []error, err error) {
+// rejected. skipped gets their errors.
+func (t *Tracker) applyLines(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, lines []model.LogLine, next model.LogOffset, skipped *errorCollector, now time.Time) error {
 	sessionByID := func(id model.SessionID) (model.Session, error) { return work.sessions.Get(ctx, id) }
 	instanceByID := func(id model.InstanceID) (model.Instance, error) { return work.instances.Get(ctx, id) }
 	ticketByID := func(id model.TicketID) (model.Ticket, error) { return work.tickets.Get(ctx, id) }
 	for _, line := range lines {
 		if line.Err != nil {
-			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, line.Err))
+			skipped.addSkippedLine(instanceID, work.sessionsByInstance(instanceID), line, line.Err)
 			continue
 		}
 		instance, err := instanceByID(instanceID)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		sessions := work.sessionsByInstance(instanceID)
 		var changes model.SessionChanges
 		switch typed := line.Event.(type) {
 		case model.SessionRequestedEvent:
 			changes, err = t.applyRequest(ctx, work, instanceID, typed, now)
 		case model.GoToSessionRequestedEvent:
-			err = model.CheckGoToSessionRequest(typed, work.sessionsByInstance(instanceID), now)
+			err = model.CheckGoToSessionRequest(typed, sessions, now)
 			if err == nil {
 				work.goToRequests[instanceID] = typed
 			}
 		default:
-			changes, err = model.ApplyEvent(instance, work.sessionsByInstance(instanceID), typed, sessionByID, instanceByID, ticketByID, now)
+			changes, err = model.ApplyEvent(instance, sessions, typed, sessionByID, instanceByID, ticketByID, now)
 		}
 		if errors.Is(err, model.ErrInvalidEvent) {
-			rejected = append(rejected, fmt.Errorf("log of instance %q: %w", instanceID, err))
+			skipped.addSkippedLine(instanceID, sessions, line, err)
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		err = work.apply(ctx, changes)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	instance, err := instanceByID(instanceID)
 	if err != nil || instance.LogOffset == next {
-		return rejected, err
+		return err
 	}
-	return rejected, work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
+	return work.instances.Update(ctx, instanceID, func(instance *model.Instance) error { return instance.AdvanceLog(next) })
 }
 
 // stopInstancesWithoutPane does not report a log that it cannot read.

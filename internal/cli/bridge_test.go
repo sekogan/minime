@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
@@ -141,7 +142,7 @@ func TestEndLineWithAStateDoesNotStopTheRefreshOfOtherInstances(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(bridgeDir, bridge.LogFileName), []byte(text+"\n"), 0o600))
 	}
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{badInstance: model.NoTicket, goodInstance: model.NoTicket}}
-	require.NoError(t, track.New(modelStore, root, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, discardingSink{}).Refresh(ctx, start.Add(time.Hour)))
+	require.NoError(t, track.New(modelStore, root, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore), discardingSink{}).Refresh(ctx, start.Add(time.Hour)))
 	for id, want := range map[model.SessionID]model.SessionState{"stopped": model.StateStopped, "other": model.StateWorking} {
 		stored, err := modelStore.SessionByID(ctx, id)
 		require.NoError(t, err)
@@ -169,7 +170,7 @@ func TestClearKeepsTheLastNameAndDropsAnEmptySession(t *testing.T) {
 	transcriptPath := filepath.Join(dir, "renamed.jsonl")
 	require.NoError(t, os.WriteFile(transcriptPath, []byte(`{"type":"custom-title","customTitle":"design layout"}`+"\n"), 0o600))
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{instanceID: model.NoTicket}}
-	tracker := track.New(modelStore, bridges, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, discardingSink{})
+	tracker := track.New(modelStore, bridges, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore), discardingSink{})
 
 	for i, hook := range []string{
 		`{"hook_event_name":"SessionStart","session_id":"renamed","source":"startup"}`,

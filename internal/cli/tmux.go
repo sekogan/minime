@@ -11,6 +11,7 @@ import (
 
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/dirs"
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
@@ -154,7 +155,7 @@ func countAttention(ctx context.Context, modelStore *store.Store, excludedID mod
 // every refresh. A refresh reads each request of an agent only once.
 func newTracker(modelStore *store.Store, dataDir string, allowedDirs []string, maxPending int, panes track.Panes, navigator track.Navigator) *track.Tracker {
 	logs := bridge.NewRoot(filepath.Join(dataDir, bridgesDirName))
-	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), navigator, discardingSink{})
+	return track.New(modelStore, logs, panes, newSessionRequests(allowedDirs, maxPending), navigator, errorlog.New(modelStore), discardingSink{})
 }
 
 func newSessionRequests(allowedDirs []string, maxPending int) track.SessionRequests {
@@ -171,7 +172,14 @@ func newSessionRequests(allowedDirs []string, maxPending int) track.SessionReque
 type allowedDirectories []string
 
 func (d allowedDirectories) ResolveAllowed(path string) (string, error) {
-	return dirs.ResolveAllowed(path, d)
+	resolvedDir, err := dirs.ResolveAllowed(path, d)
+	switch {
+	case errors.Is(err, dirs.ErrNotAllowed):
+		return "", fmt.Errorf("%w: %w", track.ErrDirectoryNotAllowed, err)
+	case errors.Is(err, dirs.ErrNotDirectory):
+		return "", &track.MissingDirectoryError{Dir: path, Err: err}
+	}
+	return resolvedDir, err
 }
 
 type discardingSink struct{}

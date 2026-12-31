@@ -363,7 +363,7 @@ func TestBadLineTellsWhatCouldBeRead(t *testing.T) {
 		"unknown field":   {`"event":"end","color":"red"`, model.UnreadableEvent{EventHeader: bare}, model.ErrDamagedLine},
 		"wrong type":      {`"event":7`, model.UnreadableEvent{EventHeader: bare}, model.ErrDamagedLine},
 		"no kind":         {`"ticket":"PROJ-1"`, model.UnreadableEvent{EventHeader: bare}, model.ErrIncompleteLine},
-		"odd state":       {`"event":"goto-session","ticket":"PROJ-1","state":"ready","in-turn":false`, model.UnreadableEvent{EventHeader: bare}, model.ErrUnexpectedState},
+		"odd state":       {`"event":"goto-session","ticket":"PROJ-1","state":"ready","in-turn":false`, model.UnreadableEvent{EventHeader: bare}, errUnexpectedState},
 		"no source":       {`"event":"start","state":"ready","in-turn":false`, model.SessionStartedEvent{EventHeader: stated}, model.ErrMissingInput},
 		"no in-turn":      {`"event":"state","state":"ready"`, model.StateChangedEvent{EventHeader: stated}, model.ErrMissingInput},
 		"link, bad ID":    {`"event":"link-ticket","ticket":"a\nb"`, model.TicketLinkedEvent{EventHeader: bare}, model.ErrInvalidTicketID},

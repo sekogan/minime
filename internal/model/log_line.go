@@ -12,8 +12,6 @@ var (
 	ErrDamagedLine = errors.New("damaged line")
 	// ErrIncompleteLine means that the time, the session or the kind is missing.
 	ErrIncompleteLine = errors.New("incomplete line")
-	// ErrUnexpectedState means that the line has a state and must not have one.
-	ErrUnexpectedState = errors.New("unexpected state")
 )
 
 // UnknownEventError is the error for a line of an unknown kind.

@@ -187,30 +187,25 @@ func TestOnlyTheLastValidGoToRequestOfAnInstanceCounts(t *testing.T) {
 	)
 	f.refresh(t, 1)
 	require.Equal(t, []string{"switch k3f9 t4r7"}, f.navigator.calls)
-	require.Len(t, f.errorSink.reported, 1)
+	f.requireErrors(t, "Cannot go to ticket PROJ-405: the request names a session of another window")
 }
 
-func TestInvalidGoToRequestIsReportedAndLaterLinesApply(t *testing.T) {
+func TestInvalidGoToRequestIsRecordedAndLaterLinesApply(t *testing.T) {
 	t.Parallel()
-	withState := goTo(1, firstSession, testTicketID)
-	withState.State = model.StateReady
 	for name, test := range map[string]struct {
 		event model.GoToSessionRequestedEvent
-		want  error
+		want  string
 	}{
-		"foreign session": {goTo(1, targetSession, testTicketID), model.ErrInvalidEvent},
-		"unknown session": {goTo(1, clearedSession, testTicketID), model.ErrInvalidEvent},
-		"no ticket":       {goTo(1, firstSession, model.NoTicket), model.ErrMissingInput},
-		"future":          {goTo(1000, firstSession, testTicketID), model.ErrFutureTime},
-		"state":           {withState, model.ErrInvalidEvent},
+		"foreign session": {goTo(1, targetSession, testTicketID), "Cannot go to ticket PROJ-1234: the request names a session of another window"},
+		"unknown session": {goTo(1, clearedSession, testTicketID), "Cannot go to ticket PROJ-1234: the request names a session of another window"},
+		"no ticket":       {goTo(1, firstSession, model.NoTicket), "Cannot go to a ticket: the ticket ID is not valid"},
+		"future":          {goTo(1000, firstSession, testTicketID), "Cannot go to ticket PROJ-1234: the time of the request is wrong"},
 	} {
 		f := newGoToFixture(t)
 		f.logs.append(firstInstance, test.event, model.PrioritySetEvent{EventHeader: header(1, firstSession), Priority: model.PriorityMinor})
 		f.refresh(t, 1)
 		require.Empty(t, f.navigator.calls, name)
-		require.Len(t, f.errorSink.reported, 1, name)
-		require.ErrorIs(t, f.errorSink.reported[0], model.ErrInvalidEvent, name)
-		require.ErrorIs(t, f.errorSink.reported[0], test.want, name)
+		f.requireErrors(t, test.want)
 		require.Equal(t, model.PriorityMinor, f.store.session(t, firstSession).Priority, name)
 	}
 }

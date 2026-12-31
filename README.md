@@ -334,8 +334,7 @@ allowed too. minime follows all symbolic links before it checks the list.
 - With "background-watcher: false" the next "mm" command applies the request.
   Only you can then start the session.
 - minime drops a request if its directory is not allowed or does not exist. It
-  also drops one with a ticket that it does not hold. Neither you nor the agent
-  gets a message.
+  also drops one with a ticket that it does not hold.
 - minime also drops a request while 50 sessions are pending or while 25
   pending ones come from the same session. The key
   "automatic-starts.max-pending-sessions" changes the number. This limit also
