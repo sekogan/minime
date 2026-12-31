@@ -31,18 +31,18 @@ type SessionChanges struct {
 	RemovedInstanceID InstanceID
 }
 
-// ApplyEvent returns the changes by one event from the log of the
-// instance. sessions must hold all sessions of the instance. An event can
-// name a session that another instance took away by "/resume". It then
-// changes no session. A TicketLinkedEvent, a TicketUnlinkedEvent and a
-// PrioritySetEvent must change a session. Otherwise the error wraps
-// ErrInvalidEvent and ErrForeignSession. An event with a state gives a stopped session back to
-// an instance without a session. A TicketSyncedEvent changes its ticket for any
-// session, also for one that the model does not know. An event that the
-// model cannot apply is an error that wraps ErrInvalidEvent. So is an event
-// whose ticket has a time that ValidateReportedTime rejects. So is a
-// TicketLinkedEvent that would link a session to an unknown ticket. So is a
-// SessionRequestedEvent. So is a GoToSessionRequestedEvent.
+// ApplyEvent returns the changes by one event from the log of the instance.
+// sessions must hold all sessions of the instance. An event can name a session
+// that another instance took away by "/resume". It then changes no session. A
+// TicketLinkedEvent, a TicketUnlinkedEvent and a PrioritySetEvent must change a
+// session. Otherwise the error wraps ErrInvalidEvent and ErrForeignSession. An
+// event with a state gives a stopped session back to an instance without a
+// session. A TicketSyncedEvent changes its ticket for any session, also for one
+// that the model does not know. An event that the model cannot apply is an
+// error that wraps ErrInvalidEvent. So is an event whose ticket has a time that
+// ValidateReportedTime rejects. So is a TicketLinkedEvent that would link a
+// session to an unknown ticket. So is a SessionRequestedEvent. So is a
+// GoToSessionRequestedEvent.
 //
 // A start can name a session that an instance with sessions does not hold.
 // Its source must then be "clear", "resume" or "fork". Any other source is an
