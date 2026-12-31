@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -71,12 +70,8 @@ func TestEveryCommandThatRefreshesAddsTheRequestedSession(t *testing.T) {
 	defer cancel()
 	allowedDir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	file, err := os.OpenFile(filepath.Join(f.configHomeDir, relativeConfigPath), os.O_WRONLY|os.O_APPEND, 0)
-	require.NoError(t, err)
 	const share = 3
-	_, err = fmt.Fprintf(file, "  max-pending-sessions: %d\nallowed-directories: [%q]\n", 2*share, allowedDir)
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
+	appendText(t, filepath.Join(f.configHomeDir, relativeConfigPath), fmt.Sprintf("  max-pending-sessions: %d\nallowed-directories: [%q]\n", 2*share, allowedDir))
 	reporter := bridge.NewReporter(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName))
 	request := func(key string) {
 		outside := model.SessionRequest{Key: key + " outside", WorkDir: "/", InitialPrompt: key}

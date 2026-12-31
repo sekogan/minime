@@ -52,11 +52,8 @@ func (f pendingFixture) appendStart(t *testing.T, session model.Session, now tim
 
 func (f pendingFixture) appendLine(t *testing.T, session model.Session, now time.Time, fields string) {
 	t.Helper()
-	log, err := os.OpenFile(filepath.Join(f.bridgesDir, string(session.InstanceID), bridge.LogFileName), os.O_WRONLY|os.O_APPEND, 0)
-	require.NoError(t, err)
-	_, err = fmt.Fprintf(log, `{"time":%q,"session":%q,%s}`+"\n", now.Format(time.RFC3339Nano), session.ID, fields)
-	require.NoError(t, err)
-	require.NoError(t, log.Close())
+	line := fmt.Sprintf(`{"time":%q,"session":%q,%s}`+"\n", now.Format(time.RFC3339Nano), session.ID, fields)
+	appendText(t, filepath.Join(f.bridgesDir, string(session.InstanceID), bridge.LogFileName), line)
 }
 
 func TestForgedEndOfASessionFreesNoPlace(t *testing.T) {

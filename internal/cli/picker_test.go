@@ -1076,11 +1076,7 @@ func TestTmuxStatusAfterAFailedRefreshPrintsTheStoredCountsAndTheError(t *testin
 
 func (f pickerFixture) appendBadLine(t *testing.T, text string) {
 	t.Helper()
-	file, err := os.OpenFile(filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName), os.O_APPEND|os.O_WRONLY, 0)
-	require.NoError(t, err)
-	_, err = file.WriteString(text + "\n")
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
+	appendText(t, filepath.Join(f.dataDir, bridgesDirName, string(f.instanceID), bridge.LogFileName), text+"\n")
 }
 
 func TestTmuxStatusCountsTheErrorsThatItRecordedItself(t *testing.T) {
@@ -1182,7 +1178,7 @@ func TestRefreshIgnoresAnUnreachableStatusLine(t *testing.T) {
 	broken := statusLine{server: server}
 	require.Error(t, broken.Redraw(ctx))
 	tracker := newTracker(f.store, filepath.Dir(f.bridgesDir), nil, 1, f.windows, droppingNavigator{}, errorlog.New(f.store, broken))
-	f.appendText(t, "not JSON\n")
+	appendText(t, f.logPath, "not JSON\n")
 	require.NoError(t, tracker.Refresh(ctx, f.now))
 	count, err := errorlog.New(f.store, noStatusLine{}).Count(ctx, f.now)
 	require.NoError(t, err)

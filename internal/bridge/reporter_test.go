@@ -490,11 +490,7 @@ func TestPriorityLineWithoutAKnownPriorityIsABadLine(t *testing.T) {
 	for _, priority := range []string{``, `,"priority":"urgent"`} {
 		log := newReportedLog(t)
 		log.report(t, "session-start-startup", 1)
-		file, err := os.OpenFile(log.path, os.O_WRONLY|os.O_APPEND, 0)
-		require.NoError(t, err)
-		_, err = file.WriteString(`{"time":"2026-12-10T10:31:07Z","session":"x","event":"priority"` + priority + "}\n")
-		require.NoError(t, err)
-		require.NoError(t, file.Close())
+		appendText(t, log.path, []byte(`{"time":"2026-12-10T10:31:07Z","session":"x","event":"priority"`+priority+"}\n"))
 		_, badLines, _, err := readEvents(log.root, testInstance, 0)
 		require.NoError(t, err)
 		require.Len(t, badLines, 1, "%q", priority)

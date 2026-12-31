@@ -55,9 +55,10 @@ func newLineFixture(t *testing.T) lineFixture {
 	return f
 }
 
-func (f lineFixture) appendText(t *testing.T, text string) {
+// appendText fails if the file does not exist.
+func appendText(t *testing.T, path, text string) {
 	t.Helper()
-	file, err := os.OpenFile(f.logPath, os.O_WRONLY|os.O_APPEND, 0)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	require.NoError(t, err)
 	_, err = file.WriteString(text)
 	require.NoError(t, err)
@@ -189,7 +190,7 @@ func TestEachBadLineGivesItsText(t *testing.T) {
 				t.Parallel()
 				f := newLineFixture(t)
 				line := f.line(t, event, test.change)
-				f.appendText(t, line+"\n")
+				appendText(t, f.logPath, line+"\n")
 				listed := f.refreshAndList(t)
 				require.Len(t, listed, 1)
 				require.Equal(t, test.want, listed[0].Text)
@@ -208,11 +209,11 @@ func TestEachBadLineGivesItsText(t *testing.T) {
 func TestDamagedLinesAndTheLimitsOfPendingSessionsGiveTheirTexts(t *testing.T) {
 	t.Parallel()
 	f := newLineFixture(t)
-	f.appendText(t, "not JSON \xff\n\n"+f.line(t, "end")+"{}\n")
+	appendText(t, f.logPath, "not JSON \xff\n\n"+f.line(t, "end")+"{}\n")
 	for _, key := range []string{"first", "over the share"} {
-		f.appendText(t, f.line(t, "add-session", fields{"key": key})+"\n")
+		appendText(t, f.logPath, f.line(t, "add-session", fields{"key": key})+"\n")
 	}
-	f.appendText(t, "not JSON\n")
+	appendText(t, f.logPath, "not JSON\n")
 	listed := f.refreshAndList(t)
 	require.Len(t, listed, 2)
 	require.Equal(t, "Cannot read a request: the data is damaged", listed[0].Text)
@@ -223,7 +224,7 @@ func TestDamagedLinesAndTheLimitsOfPendingSessionsGiveTheirTexts(t *testing.T) {
 	require.Equal(t, senderID, listed[1].SessionID)
 	require.NoError(t, f.store.AddSession(context.Background(), model.Session{ID: "other", WorkDir: "/work", State: model.StatePending, StateSince: f.now}))
 
-	f.appendText(t, f.line(t, "add-session", fields{"key": "over the limit"})+"\n")
+	appendText(t, f.logPath, f.line(t, "add-session", fields{"key": "over the limit"})+"\n")
 	require.Equal(t, "Cannot add a session: too many sessions are pending", f.refreshAndList(t)[0].Text)
 }
 
@@ -240,7 +241,7 @@ func TestFloodOfBadLinesIsAppliedInOneRefresh(t *testing.T) {
 		text.WriteString(f.line(t, "link-ticket", fields{"ticket": fmt.Sprintf("PROJ-404-%d", i)}) + "\n")
 		text.WriteString("not JSON\n")
 	}
-	f.appendText(t, text.String())
+	appendText(t, f.logPath, text.String())
 	ctx, cancel := context.WithTimeout(context.Background(), floodTimeout)
 	defer cancel()
 	require.NoError(t, f.tracker.Refresh(ctx, f.now))
