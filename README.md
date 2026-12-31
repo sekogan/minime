@@ -467,8 +467,27 @@ Leave out steps 1 and 2 if you checked out a tag.
    "create a new session: " and "...". An old key "name" is an error.
 9. Add the key "start-command" to the config file if it is missing. It is
    required after version 0.20.2. See "The start command".
-10. Set "background-watcher: true" and open the picker. Leave out this step to
+10. Is your old version 0.19.0, 0.21.0 or one in between? Then run "mm store
+    upgrade". Run it too if "mm" reports the wrong schema version 9. End all
+    sessions and close every picker first, as in steps 5 and 6. The command
+    keeps the old database as "model-v9.db" in the data directory. A second
+    upgrade replaces this copy. Move it to another place to keep it.
+11. Set "background-watcher: true" and open the picker. Leave out this step to
     keep the background watcher off.
+
+To go back to the older version:
+
+1. Repeat steps 4 to 6.
+2. Run "tmux -L minime kill-server". Use your name in place of "minime" if
+   you set "tmux.server". With the name "default" this also ends your other
+   tmux sessions. Without this step the status line of tmux can make a new
+   empty database.
+3. Move "model.db" away together with its "-wal" and "-shm" files. Then
+   rename "model-v9.db" to "model.db".
+4. Install the older version.
+5. Repeat step 11 to turn the background watcher on again.
+
+The changes since the upgrade are lost.
 
 ### Update from a much older version
 
@@ -523,7 +542,7 @@ list this way:
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 10 of "Update".
+   sign go on with step 11 of "Update".
 4. Keep the changed file if you go on with v0.17.0 or a later version of the
    list. These versions do not know "title" and "directory" in
    "new-session-commands". Rename "title" back to "name" and remove
@@ -564,6 +583,7 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 8. Go on with v0.19.0 of the
   list.
+- "mm" reports the wrong schema version 9. Go on with step 10 of "Update".
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of
