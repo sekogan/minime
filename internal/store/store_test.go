@@ -748,7 +748,7 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
 		"PRAGMA user_version = 11": "Install a newer",
-		"PRAGMA user_version = 8":  "version 8: this \"mm\" needs version 10",
+		"PRAGMA user_version = 9":  "version 9: this \"mm\" needs version 10",
 		"PRAGMA user_version = 0":  "needs version 10",
 	} {
 		dir := t.TempDir()
@@ -757,7 +757,6 @@ func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 		require.ErrorIs(t, err, errSchemaVersion)
 		require.ErrorContains(t, err, dir)
 		require.ErrorContains(t, err, wanted)
-		require.NotContains(t, err.Error(), "mm store upgrade")
 	}
 }
 

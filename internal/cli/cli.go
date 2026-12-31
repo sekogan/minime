@@ -49,7 +49,6 @@ var commandTable = []command{
 		summary: "Create an example config file",
 		run:     runConfigInit,
 	},
-	storeUpgradeCommand,
 	{
 		topic:     "session",
 		word:      "link-ticket",

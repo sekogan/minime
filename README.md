@@ -447,7 +447,7 @@ Leave out steps 1 and 2 if you checked out a tag.
 1. Run "git pull".
 2. Read this section again in the new README. It can name versions that
    you must not skip. Then go on with step 3 there.
-3. Run "mm --version". If it prints a version before 0.19.0, follow
+3. Run "mm --version". If it prints a version before 0.22.0, follow
    "Update from a much older version" below first. That section also
    helps if you already installed a version that is too new.
 4. Set "background-watcher: false" in the config file. Otherwise a pending
@@ -457,33 +457,8 @@ Leave out steps 1 and 2 if you checked out a tag.
 6. Run the installed "mm" once in a terminal outside tmux. It reads the last
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
-8. Did the old version print 0.19.0 or an earlier version? Then rename the key
-   "name" to "title" in each entry of "new-session-commands" in the config
-   file. The title is now the whole text of the row. minime no longer adds
-   "create a new session: " and "...". An old key "name" is an error.
-9. Add the key "start-command" to the config file if it is missing. It is
-   required after version 0.20.2. See "The start command".
-10. Is your old version 0.19.0, 0.21.0 or one in between? Then run "mm store
-    upgrade". Run it too if "mm" reports the wrong schema version 9. End all
-    sessions and close every picker first, as in steps 5 and 6. The command
-    keeps the old database as "model-v9.db" in the data directory. A second
-    upgrade replaces this copy. Move it to another place to keep it.
-11. Set "background-watcher: true" and open the picker. Leave out this step to
-    keep the background watcher off.
-
-To go back to the older version:
-
-1. Repeat steps 4 to 6.
-2. Run "tmux -L minime kill-server". Use your name in place of "minime" if
-   you set "tmux.server". With the name "default" this also ends your other
-   tmux sessions. Without this step the status line of tmux can make a new
-   empty database.
-3. Move "model.db" away together with its "-wal" and "-shm" files. Then
-   rename "model-v9.db" to "model.db".
-4. Install the older version.
-5. Repeat step 11 to turn the background watcher on again.
-
-The changes since the upgrade are lost.
+8. Set "background-watcher: true" and open the picker. Leave out this step to
+   keep the background watcher off.
 
 ### Update from a much older version
 
@@ -508,11 +483,14 @@ help with such a change. So do not skip the versions of this list:
   "automatic-starts".
 - v0.18.0: the database gets schema version 8.
 - v0.19.0: the database gets schema version 9.
+- v0.22.0: the database gets schema version 10. The key "name" in
+  "new-session-commands" of the config file becomes "title". The key
+  "start-command" is required.
 
 Install each version of the list that is newer than yours, in the order of
 the list:
 
-1. Run "git fetch --tags" and then "git checkout v0.19.0" with the tag
+1. Run "git fetch --tags" and then "git checkout v0.22.0" with the tag
    of the version.
 2. Follow the section "Update" of the README there. Leave out its steps 1
    and 2.
@@ -538,9 +516,9 @@ list this way:
    - Remove the sections "jira" and "watchers". Keep the file with the Jira
      API token. The versions before v0.16.0 need it.
 3. Run "mm" in a terminal outside tmux. Look for the signs below. Without a
-   sign go on with step 11 of "Update".
+   sign go on with step 8 of "Update".
 4. Keep the changed file if you go on with v0.17.0 or a later version of the
-   list. These versions do not know "title" and "directory" in
+   list. The versions before v0.22.0 do not know "title" and "directory" in
    "new-session-commands". Rename "title" back to "name" and remove
    "directory". They do not know "start-command" either, so remove it. Before
    you install an older version of the list, put the copy back. Rename or
@@ -554,8 +532,8 @@ list this way:
 | "ticket-session-prompts" | before v0.14.0 |
 | "new-session-commands" and its "show-in" | v0.14.0 and later |
 | "name" in "new-session-commands" | v0.14.0 to v0.19.0 |
-| "title" and "directory" in "new-session-commands" | none. Only versions after v0.19.0 know them |
-| "start-command" | none. Only versions after v0.20.2 know it. It is required |
+| "title" and "directory" in "new-session-commands" | v0.22.0 and later |
+| "start-command" | v0.22.0 and later. It is required |
 | "allowed-directories" | v0.15.0 and later |
 | "background-watcher" | v0.16.0 and later |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
@@ -579,7 +557,8 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 8. Go on with v0.19.0 of the
   list.
-- "mm" reports the wrong schema version 9. Go on with step 10 of "Update".
+- "mm" reports the wrong schema version 9. Go on with v0.22.0 of the
+  list.
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of
