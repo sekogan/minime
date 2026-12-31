@@ -925,6 +925,12 @@ func TestErrorAboveAListIsCleanAndWhole(t *testing.T) {
 	require.Equal(t, text+" end", shown)
 }
 
+func TestOnlyAnErrorHasTheErrorColor(t *testing.T) {
+	t.Parallel()
+	require.Contains(t, errorHeader(errFake)[0], errorColor)
+	require.Equal(t, []string{noRowText}, errorHeader(errNoRow), "a hint")
+}
+
 func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}

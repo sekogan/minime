@@ -596,7 +596,7 @@ func errorHeader(err error) []string {
 	case err == nil:
 		return nil
 	case errors.Is(err, errNoRow):
-		return []string{paint(errorColor, noRowText)}
+		return []string{noRowText}
 	}
 	var header []string
 	for _, line := range wrap(cleanLine(err.Error()), errorWidth) {
