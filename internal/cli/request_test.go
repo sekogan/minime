@@ -15,7 +15,6 @@ import (
 	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
-	"github.com/sekogan/minime/internal/track"
 )
 
 func (f pendingFixture) countByState(t *testing.T, ctx context.Context) map[model.SessionState]int {
@@ -35,7 +34,7 @@ func TestSessionsOfAnAgentWaitAtTheSessionLimitAndStartUnderIt(t *testing.T) {
 	ctx := context.Background()
 	f := newPendingFixture(t, 0)
 	workDir := t.TempDir()
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
+	tracker := newTracker(f.store, filepath.Dir(f.bridgesDir), []string{workDir}, defaultMaxPending, f.windows, droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
 	creator, instance, err := model.NewSession("creator", "/work", model.NoTicket, "", creatorInstance, time.Now())
 	require.NoError(t, err)
 	require.NoError(t, f.store.Update(ctx, func() error {

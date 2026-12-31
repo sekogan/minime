@@ -17,7 +17,6 @@ import (
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/model"
-	"github.com/sekogan/minime/internal/track"
 )
 
 const (
@@ -52,7 +51,7 @@ func newLineFixture(t *testing.T) lineFixture {
 		f.windows.live[instanceID] = model.NoTicket
 	}
 	f.logPath = filepath.Join(f.bridgesDir, string(senderInstance), bridge.LogFileName)
-	f.tracker = track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{f.allowedDir}, 2), droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
+	f.tracker = newTracker(f.store, filepath.Dir(f.bridgesDir), []string{f.allowedDir}, 2, f.windows, droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
 	return f
 }
 

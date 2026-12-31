@@ -13,7 +13,6 @@ import (
 	"github.com/sekogan/minime/internal/bridge"
 	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/model"
-	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/internal/watch"
 )
 
@@ -120,7 +119,7 @@ func TestChainOfCreatorsDoesNotPassTheRateOfTheStarts(t *testing.T) {
 	limits := &model.StartLimits{MaxInstances: 5, Rate: model.StartRate{Burst: 3, PerHour: 1}}
 	f := newPendingFixture(t, 1)
 	workDir := t.TempDir()
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
+	tracker := newTracker(f.store, filepath.Dir(f.bridgesDir), []string{workDir}, defaultMaxPending, f.windows, droppingNavigator{}, errorlog.New(f.store, noStatusLine{}))
 	now := time.Now()
 	for link := range 6 {
 		f.startWithin(t, limits, now)

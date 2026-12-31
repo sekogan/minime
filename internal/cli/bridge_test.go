@@ -21,7 +21,6 @@ import (
 	"github.com/sekogan/minime/internal/launch"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/store"
-	"github.com/sekogan/minime/internal/track"
 )
 
 func TestBridgeReportTakesNoArguments(t *testing.T) {
@@ -142,7 +141,7 @@ func TestEndLineWithAStateDoesNotStopTheRefreshOfOtherInstances(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(bridgeDir, bridge.LogFileName), []byte(text+"\n"), 0o600))
 	}
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{badInstance: model.NoTicket, goodInstance: model.NoTicket}}
-	require.NoError(t, track.New(modelStore, root, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore, noStatusLine{})).Refresh(ctx, start.Add(time.Hour)))
+	require.NoError(t, newTracker(modelStore, dir, nil, defaultMaxPending, windows, droppingNavigator{}, errorlog.New(modelStore, noStatusLine{})).Refresh(ctx, start.Add(time.Hour)))
 	for id, want := range map[model.SessionID]model.SessionState{"stopped": model.StateStopped, "other": model.StateWorking} {
 		stored, err := modelStore.SessionByID(ctx, id)
 		require.NoError(t, err)
@@ -164,13 +163,13 @@ func TestClearKeepsTheLastNameAndDropsAnEmptySession(t *testing.T) {
 	require.NoError(t, modelStore.Update(ctx, func() error {
 		return errors.Join(modelStore.AddInstance(ctx, instance), modelStore.AddSession(ctx, session))
 	}))
-	bridges := bridge.NewRoot(t.TempDir())
+	bridges := bridge.NewRoot(filepath.Join(dir, bridgesDirName))
 	bridgeDir, err := bridges.CreateBridge(instanceID)
 	require.NoError(t, err)
 	transcriptPath := filepath.Join(dir, "renamed.jsonl")
 	require.NoError(t, os.WriteFile(transcriptPath, []byte(`{"type":"custom-title","customTitle":"design layout"}`+"\n"), 0o600))
 	windows := &fakeWindows{live: map[model.InstanceID]model.TicketID{instanceID: model.NoTicket}}
-	tracker := track.New(modelStore, bridges, windows, newSessionRequests(nil, defaultMaxPending), droppingNavigator{}, errorlog.New(modelStore, noStatusLine{}))
+	tracker := newTracker(modelStore, dir, nil, defaultMaxPending, windows, droppingNavigator{}, errorlog.New(modelStore, noStatusLine{}))
 
 	for i, hook := range []string{
 		`{"hook_event_name":"SessionStart","session_id":"renamed","source":"startup"}`,

@@ -21,7 +21,6 @@ import (
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
-	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -1182,7 +1181,7 @@ func TestRefreshIgnoresAnUnreachableStatusLine(t *testing.T) {
 	require.NoError(t, err)
 	broken := statusLine{server: server}
 	require.Error(t, broken.Redraw(ctx))
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests(nil, 1), droppingNavigator{}, errorlog.New(f.store, broken))
+	tracker := newTracker(f.store, filepath.Dir(f.bridgesDir), nil, 1, f.windows, droppingNavigator{}, errorlog.New(f.store, broken))
 	f.appendText(t, "not JSON\n")
 	require.NoError(t, tracker.Refresh(ctx, f.now))
 	count, err := errorlog.New(f.store, noStatusLine{}).Count(ctx, f.now)
