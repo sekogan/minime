@@ -25,7 +25,7 @@ func (f launchFixture) runPassAt(t *testing.T, ctx context.Context, command []st
 	modelStore, err := f.store.Clone(ctx)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, modelStore.Close()) }()
-	refresher := deadlineRefresher{tracker: newTracker(modelStore, f.dataDir, nil, defaultMaxPending, f.server, droppingNavigator{})}
+	refresher := deadlineRefresher{tracker: newTracker(modelStore, f.dataDir, nil, defaultMaxPending, f.server, droppingNavigator{}, noStatusLine{})}
 	starter := watch.NewStarter(modelStore, deadlineLauncher{launcher: f.launcherOf(t, modelStore, command), limits: limits})
 	require.NoError(t, watch.Run(ctx, refresher, starter, func() time.Time { return now }))
 }
@@ -166,7 +166,7 @@ func (f pendingFixture) refreshInNewProcess(t *testing.T, now time.Time) {
 	modelStore, err := f.store.Clone(context.Background())
 	require.NoError(t, err)
 	defer func() { require.NoError(t, modelStore.Close()) }()
-	require.NoError(t, newTracker(modelStore, filepath.Dir(f.bridgesDir), nil, defaultMaxPending, f.windows, droppingNavigator{}).Refresh(context.Background(), now))
+	require.NoError(t, newTracker(modelStore, filepath.Dir(f.bridgesDir), nil, defaultMaxPending, f.windows, droppingNavigator{}, noStatusLine{}).Refresh(context.Background(), now))
 }
 
 func TestWatcherRestartKeepsThePause(t *testing.T) {

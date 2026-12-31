@@ -253,7 +253,7 @@ func newPicker(modelStore *store.Store, settings pickerSettings, setup tmux.Setu
 	}
 	return picker.New(settings.homeDir, picker.Parts{
 		Store:     modelStore,
-		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, refusingNavigator{})},
+		Refresher: deadlineRefresher{tracker: newTracker(modelStore, settings.dataDir, settings.allowedDirs, settings.maxPending, server, refusingNavigator{}, statusLine{server: server})},
 		Launcher: setupLauncher{
 			deadlineLauncher: deadlineLauncher{launcher: launcher},
 			server:           server,

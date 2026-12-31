@@ -191,13 +191,29 @@ func (l *fakeErrorLog) add(userFacingErrors []model.UserFacingError, now time.Ti
 	return nil
 }
 
+// fakeStatusLine records the number of saved errors at each redraw.
+type fakeStatusLine struct {
+	store   *fakeStore
+	redraws []int
+	err     error
+}
+
+func (l *fakeStatusLine) Redraw(context.Context) error {
+	if l.store.isUpdating {
+		return errNestedUpdate
+	}
+	l.redraws = append(l.redraws, len(l.store.userFacingErrors))
+	return l.err
+}
+
 type fixture struct {
-	store     *fakeStore
-	logs      *fakeLogs
-	panes     *fakePanes
-	navigator *fakeNavigator
-	errorLog  *fakeErrorLog
-	tracker   *Tracker
+	store      *fakeStore
+	logs       *fakeLogs
+	panes      *fakePanes
+	navigator  *fakeNavigator
+	errorLog   *fakeErrorLog
+	statusLine *fakeStatusLine
+	tracker    *Tracker
 }
 
 func newFixture(t *testing.T, live ...model.InstanceID) fixture {
@@ -205,12 +221,13 @@ func newFixture(t *testing.T, live ...model.InstanceID) fixture {
 	f := fixture{store: newFakeStore(), logs: newFakeLogs(), panes: newFakePanes(live...), navigator: &fakeNavigator{}}
 	f.navigator.store = f.store
 	f.errorLog = &fakeErrorLog{store: f.store}
+	f.statusLine = &fakeStatusLine{store: f.store}
 	f.tracker = f.newTracker(f.logs)
 	return f
 }
 
 func (f fixture) newTracker(logs Logs) *Tracker {
-	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog)
+	return New(f.store, logs, f.panes, fakeRequests(), f.navigator, f.errorLog, f.statusLine)
 }
 
 // errorTexts returns the text of each recorded error, oldest first.

@@ -35,7 +35,7 @@ func TestSessionsOfAnAgentWaitAtTheSessionLimitAndStartUnderIt(t *testing.T) {
 	ctx := context.Background()
 	f := newPendingFixture(t, 0)
 	workDir := t.TempDir()
-	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), droppingNavigator{}, errorlog.New(f.store))
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests([]string{workDir}, defaultMaxPending), droppingNavigator{}, errorlog.New(f.store), noStatusLine{})
 	creator, instance, err := model.NewSession("creator", "/work", model.NoTicket, "", creatorInstance, time.Now())
 	require.NoError(t, err)
 	require.NoError(t, f.store.Update(ctx, func() error {

@@ -24,6 +24,14 @@ type ErrorLog interface {
 	Record(ctx context.Context, userFacingErrors []model.UserFacingError, now time.Time) error
 }
 
+// StatusLine shows the user the number of errors.
+type StatusLine interface {
+	// Redraw brings the status line of every terminal up to date. The program that
+	// calls it can end during the call. So the caller must finish its changes
+	// first.
+	Redraw(ctx context.Context) error
+}
+
 // ErrDirectoryNotAllowed is the error for a directory in which no agent can add
 // a session.
 var ErrDirectoryNotAllowed = errors.New("the directory is not allowed")

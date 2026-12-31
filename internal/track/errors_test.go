@@ -206,3 +206,32 @@ func TestFloodOfBadLinesKeepsFewErrorsInMemory(t *testing.T) {
 	}
 	require.Equal(t, count/2, total)
 }
+
+func TestRefreshRedrawsTheStatusLineOnceAfterNewErrors(t *testing.T) {
+	t.Parallel()
+	f := newGoToFixture(t)
+	f.refresh(t, 1)
+	require.Empty(t, f.statusLine.redraws)
+
+	f.statusLine.err = errInjected
+	f.logs.append(firstInstance, badLine, goTo(1, firstSession, "PROJ-404"))
+	f.refresh(t, 1)
+	f.refresh(t, 1)
+	require.Equal(t, []int{2}, f.statusLine.redraws)
+
+	f.logs.append(firstInstance, goTo(1, firstSession, "PROJ-404"))
+	f.refresh(t, 1)
+	require.Equal(t, []int{2, 3}, f.statusLine.redraws)
+}
+
+func TestRefreshWithoutANewSavedErrorRedrawsNothing(t *testing.T) {
+	t.Parallel()
+	f := newGoToFixture(t)
+	f.logs.append(firstInstance, goTo(1, firstSession, "PROJ-404"))
+	f.errorLog.recordErr = errInjected
+	require.ErrorIs(t, f.tracker.Refresh(t.Context(), at(1)), errInjected)
+	f.logs.append(firstInstance, badLine)
+	f.store.commitErr = errInjected
+	require.ErrorIs(t, f.tracker.Refresh(t.Context(), at(1)), errInjected)
+	require.Empty(t, f.statusLine.redraws)
+}

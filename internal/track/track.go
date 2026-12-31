@@ -88,16 +88,17 @@ type Panes interface {
 
 // Tracker brings the stored model up to date.
 type Tracker struct {
-	store     Store
-	logs      Logs
-	panes     Panes
-	requests  SessionRequests
-	navigator Navigator
-	errorLog  ErrorLog
+	store      Store
+	logs       Logs
+	panes      Panes
+	requests   SessionRequests
+	navigator  Navigator
+	errorLog   ErrorLog
+	statusLine StatusLine
 }
 
-func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog) *Tracker {
-	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog}
+func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigator Navigator, errorLog ErrorLog, statusLine StatusLine) *Tracker {
+	return &Tracker{store: store, logs: logs, panes: panes, requests: requests, navigator: navigator, errorLog: errorLog, statusLine: statusLine}
 }
 
 // Refresh applies the new lines of the bridge logs and the pane scan to
@@ -115,6 +116,10 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 // return it. The next call does not try again. Refresh returns a failure to read
 // the ticket and records no error for it. It also returns a failure to record
 // the errors. It does all its other work first.
+//
+// A Refresh that recorded an error redraws the status line as its last step. A
+// failure of the redraw is not returned. A line of a log gives an error only
+// once. So a caller that runs Refresh at each redraw causes no endless redraws.
 //
 // The start of a pending session failed if its first instance has no live pane
 // and never wrote a line to its log. The session is then pending again. Refresh
@@ -196,6 +201,9 @@ func (t *Tracker) Refresh(ctx context.Context, now time.Time) error {
 	failed := errorCollector{now: now}
 	readErr := t.goToSessions(ctx, goToRequests, &failed, now)
 	recordErr := t.errorLog.Record(context.WithoutCancel(ctx), failed.userFacingErrors, now)
+	if len(skipped.userFacingErrors) > 0 || len(failed.userFacingErrors) > 0 && recordErr == nil {
+		_ = t.statusLine.Redraw(ctx)
+	}
 	return errors.Join(err, readErr, recordErr)
 }
 

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sekogan/minime/internal/bridge"
+	"github.com/sekogan/minime/internal/errorlog"
 	"github.com/sekogan/minime/internal/fzf"
 	"github.com/sekogan/minime/internal/model"
 	"github.com/sekogan/minime/internal/picker"
 	"github.com/sekogan/minime/internal/tmux"
+	"github.com/sekogan/minime/internal/track"
 	"github.com/sekogan/minime/plugin"
 )
 
@@ -42,6 +45,8 @@ const (
 	// user sees a session. Without a redraw by "mm tmux mark-seen" the
 	// status line of the test changes only after about 5 seconds.
 	seenStatusDelay = 3 * time.Second
+	// quietStatusPeriod is long enough for some runs of the status command.
+	quietStatusPeriod = time.Second
 )
 
 func TestPickerCommandsCheckTheirArguments(t *testing.T) {
@@ -1099,6 +1104,89 @@ func TestTmuxStatusCountsTheErrorsThatItRecordedItself(t *testing.T) {
 	status, _, err := f.runMM(t, ctx, "tmux", "status")
 	require.NoError(t, err)
 	require.Contains(t, status, "  2 errors  ")
+}
+
+func TestNewErrorRedrawsTheStatusLineOfAllClientsWithoutALoop(t *testing.T) {
+	t.Parallel()
+	for name, failLine := range map[string]func(t *testing.T, ctx context.Context, f pickerFixture){
+		"background watcher": func(t *testing.T, ctx context.Context, f pickerFixture) {
+			t.Helper()
+			f.appendBadLine(t, "not JSON")
+			require.NoError(t, runBackgroundWork(ctx, f.launchFixture, f.server, 9))
+		},
+		"picker": func(t *testing.T, _ context.Context, f pickerFixture) {
+			t.Helper()
+			f.openPopup(t)
+			runTmux(t, f.socketPath, "set-option", "-g", "status-interval", "0")
+			time.Sleep(quietStatusPeriod)
+			f.appendBadLine(t, "not JSON")
+		},
+		"status command": func(t *testing.T, ctx context.Context, f pickerFixture) {
+			t.Helper()
+			f.appendBadLine(t, "not JSON")
+			_, _, err := f.runMM(t, ctx, "tmux", "status")
+			require.NoError(t, err)
+		},
+		"status line": func(t *testing.T, ctx context.Context, f pickerFixture) {
+			t.Helper()
+			f.appendBadLine(t, "not JSON")
+			require.NoError(t, f.server.RefreshStatus(ctx))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newPickerFixture(t)
+			ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+			defer cancel()
+			runTmux(t, f.socketPath, "set-option", "-g", "status-interval", "0")
+			runsPath := filepath.Join(t.TempDir(), "runs")
+			runTmux(t, f.socketPath, "set-option", "-ga", "status-left", "#(echo run >> "+shellQuote(t, runsPath)+")")
+			countRuns := func() int {
+				runs, err := os.ReadFile(runsPath)
+				if errors.Is(err, os.ErrNotExist) {
+					return 0
+				}
+				require.NoError(t, err)
+				return strings.Count(string(runs), "run")
+			}
+			other := f
+			other.attachTerminal(t)
+			require.NoError(t, f.tracker.Refresh(ctx, time.Now()))
+			f.waitFor(t, "the first status line", func() bool { return countRuns() > 0 })
+			time.Sleep(quietStatusPeriod)
+			before := countRuns()
+
+			failLine(t, ctx, f)
+
+			other.waitFor(t, "the status line counts the error", func() bool {
+				return strings.Contains(other.terminal(t), "  1 error  ")
+			})
+			time.Sleep(quietStatusPeriod)
+			after := countRuns()
+			require.Greater(t, after, before)
+			time.Sleep(quietStatusPeriod)
+			require.Equal(t, after, countRuns(), "the redraw ends")
+			require.Less(t, after-before, 20)
+		})
+	}
+}
+
+func TestRefreshIgnoresAnUnreachableStatusLine(t *testing.T) {
+	t.Parallel()
+	f := newLineFixture(t)
+	ctx := context.Background()
+	noDirectory := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(noDirectory, nil, 0o600))
+	server, err := tmux.NewOnSocket(filepath.Join(noDirectory, "socket"))
+	require.NoError(t, err)
+	broken := statusLine{server: server}
+	require.Error(t, broken.Redraw(ctx))
+	tracker := track.New(f.store, f.bridges, f.windows, newSessionRequests(nil, 1), droppingNavigator{}, errorlog.New(f.store), broken)
+	f.appendText(t, "not JSON\n")
+	require.NoError(t, tracker.Refresh(ctx, f.now))
+	count, err := errorlog.New(f.store).Count(ctx, f.now)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
 }
 
 func TestTmuxStatusLineDropsAReadySessionAsSoonAsTheUserSeesIt(t *testing.T) {

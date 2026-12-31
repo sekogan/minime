@@ -365,3 +365,9 @@ func (droppingNavigator) Resume(context.Context, model.SessionID, time.Time) (mo
 func (droppingNavigator) SwitchClients(context.Context, model.InstanceID, model.InstanceID) error {
 	return nil
 }
+
+type noStatusLine struct{}
+
+func (noStatusLine) Redraw(context.Context) error {
+	return nil
+}
