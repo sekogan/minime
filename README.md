@@ -108,8 +108,13 @@ A session can be linked to a ticket of any tracker.
    "mm tmux setup" puts a counter in front of "status-right". Keep the
    line after any line that sets "status-right".
 
-4. Run "mm" in a terminal outside tmux. The start of the first session
-   creates the tmux server.
+4. Open the picker in a terminal outside tmux:
+
+   ```
+   mm
+   ```
+
+   The start of the first session creates the tmux server.
 
 ## The start command
 

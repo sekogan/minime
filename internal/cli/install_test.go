@@ -14,20 +14,38 @@ import (
 
 var tmuxConfPattern = regexp.MustCompile(`run-shell "(\S+) tmux setup"`)
 
-func TestInstallRunsConfigInit(t *testing.T) {
-	t.Parallel()
-	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "Makefile"))
-	require.NoError(t, err)
-	require.Contains(t, string(content), "mm config init")
-	require.Contains(t, string(content), relativeConfigPath)
-}
+var (
+	readmeStepsPattern   = regexp.MustCompile(`(?ms)^## Install$.*?^2\. (.*?)^## `)
+	readmeBlockPattern   = regexp.MustCompile("(?ms)^   ```\n(.*?)^   ```$")
+	nextStepsLinePattern = regexp.MustCompile(`(?m)^ {7}(\S.*)$`)
+)
 
-func TestReadmeRunsConfigInit(t *testing.T) {
+func TestReadmeAndInstallGiveTheSameNextSteps(t *testing.T) {
 	t.Parallel()
-	content, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))
+	readme, err := os.ReadFile(filepath.Join(moduleRoot(t), "README.md"))
 	require.NoError(t, err)
-	require.Contains(t, string(content), "mm config init")
-	require.Contains(t, string(content), relativeConfigPath)
+	steps := readmeStepsPattern.FindStringSubmatch(string(readme))
+	require.NotNil(t, steps, "the README has no steps after the installation")
+	var readmeLines []string
+	for _, block := range readmeBlockPattern.FindAllStringSubmatch(steps[1], -1) {
+		for line := range strings.Lines(block[1]) {
+			readmeLines = append(readmeLines, strings.ReplaceAll(strings.TrimSpace(line), "$HOME/.local/bin/mm", programName))
+		}
+	}
+
+	prefix := "/opt/minime"
+	output, err := exec.CommandContext(t.Context(), "make", "-s", "-C", moduleRoot(t), "next-steps", "PREFIX="+prefix).Output()
+	require.NoError(t, err)
+	var installLines []string
+	for _, match := range nextStepsLinePattern.FindAllStringSubmatch(string(output), -1) {
+		installLines = append(installLines, strings.ReplaceAll(match[1], prefix+"/bin/mm", programName))
+	}
+
+	require.Contains(t, readmeLines, programName+" config init")
+	require.Contains(t, readmeLines, programName)
+	require.Equal(t, readmeLines, installLines)
+	require.Contains(t, steps[1], relativeConfigPath)
+	require.Contains(t, string(output), relativeConfigPath)
 }
 
 func TestUninstallRemovesTheBinaryWithoutACallOfIt(t *testing.T) {

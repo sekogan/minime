@@ -127,6 +127,7 @@ detail of that package.
 | "make test" | runs all tests under a timeout |
 | "make lint" | runs golangci-lint |
 | "make install" | installs "mm" into "$(PREFIX)/bin" |
+| "make next-steps" | prints the steps that follow an installation. "make install" ends with them |
 | "make uninstall" | removes the installed binary |
 | "make clean" | removes "bin/" |
 | "make dev-image" | rebuilds the image of the development container from scratch |

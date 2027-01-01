@@ -38,16 +38,32 @@ install: check-prefix build
 	install -m 0755 $(BINARY) $(PREFIX)/bin/.mm.new
 	mv -f $(PREFIX)/bin/.mm.new $(PREFIX)/bin/mm
 	@echo
+	@$(MAKE) --no-print-directory next-steps
+
+.PHONY: next-steps
+next-steps: check-prefix
 	@echo 'Next steps. Do them once.'
 	@echo
-	@echo '1. Run "$(PREFIX)/bin/mm config init". It prints the path of the new config file.'
+	@echo '1. Create the config file:'
+	@echo
+	@echo '       $(PREFIX)/bin/mm config init'
+	@echo
+	@echo '   The command prints the path of the new config file.'
 	@echo '   That file is $$XDG_CONFIG_HOME/minime/config.yaml, or ~/.config/minime/config.yaml if XDG_CONFIG_HOME is unset.'
 	@echo '   minime keeps its data in $$XDG_DATA_HOME/minime, or in ~/.local/share/minime if XDG_DATA_HOME is unset.'
 	@echo
-	@echo '2. Optional. Add this line to ~/.tmux.conf. Without it the first "mm" does the same.'
-	@echo '   run-shell "$(PREFIX)/bin/mm tmux setup"'
+	@echo '2. Optional. Add these lines to ~/.tmux.conf:'
 	@echo
-	@echo '3. Run "$(PREFIX)/bin/mm" in a terminal outside tmux. It opens the picker.'
+	@echo '       run-shell "$(PREFIX)/bin/mm tmux setup"'
+	@echo '       set -g status-left-length 40'
+	@echo
+	@echo '   Without the first line the first "mm" does the same.'
+	@echo '   The second line makes room for longer session names.'
+	@echo
+	@echo '3. Open the picker in a terminal outside tmux:'
+	@echo
+	@echo '       $(PREFIX)/bin/mm'
+	@echo
 	@echo '   The sessions run in the tmux server "minime". The key tmux.server in the config file changes the name.'
 
 .PHONY: uninstall
