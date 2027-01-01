@@ -208,6 +208,24 @@ func TestListsLeaveOutRemovedObjectsUntilTheUserAsksForThem(t *testing.T) {
 	}
 }
 
+func TestOnlyRowsOfRemovedObjectsAreCrossedOut(t *testing.T) {
+	t.Parallel()
+	gone := model.Ticket{ID: "PROJ-2", Title: "old title", ActivityAt: testNow, RemovedAt: testNow}
+	f := newFixture(t, []model.Ticket{{ID: removalTicket, Title: "new title", ActivityAt: testNow}, gone}, []model.Session{
+		removed(t, pendingSession("gone", removalTicket, time.Hour)),
+		session("stopped", removalTicket, model.StateStopped, time.Hour, false),
+	})
+	for row, menu := range map[RowID]Menu{sessionRowID("gone"): sessionsMenu, ticketRowID(gone.ID): ticketsMenu} {
+		text := findRow(t, printRows(t, f.list, showingRemoved(menu)), row).text
+		require.Contains(t, text, removedColor+removedWord+colorReset)
+		outside := withoutColors(strings.Replace(textOutside(text, crossedOut), removedWord, "", 1))
+		require.Len(t, strings.Fields(outside), 1, "%q: only the glyph is left", outside)
+	}
+	for row, menu := range map[RowID]Menu{sessionRowID("stopped"): sessionsMenu, ticketRowID(removalTicket): ticketsMenu} {
+		require.NotContains(t, findRow(t, printRows(t, f.list, showingRemoved(menu)), row).text, crossedOut)
+	}
+}
+
 func TestListOfARemovedTicketShowsItsSessionsWithoutTheCommand(t *testing.T) {
 	t.Parallel()
 	f := newRemovalFixture(t, removed(t, session("stopped", removalTicket, model.StateStopped, time.Hour, false)))

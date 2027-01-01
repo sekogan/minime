@@ -39,7 +39,9 @@ const (
 	parkedColor    = "\x1b[38;5;33m"
 	pendingColor   = "\x1b[38;5;172m"
 	unreadColor    = "\x1b[33m"
+	removedColor   = "\x1b[38;5;167m"
 	quietColor     = "\x1b[2m"
+	crossedOut     = "\x1b[2;9m"
 	blockerColor   = "\x1b[1;31m"
 	criticalColor  = "\x1b[31m"
 	promptColor    = "\x1b[1m"
@@ -55,12 +57,17 @@ const (
 )
 
 // stateStyle is the look of the state of a row. The glyph is one
-// character that a terminal shows glyphWidth cells wide. A quiet row
-// needs nothing from the user, so all its text is dim.
+// character that a terminal shows glyphWidth cells wide. color belongs to the
+// word of the state. textColor belongs to the cells of the row. It is empty
+// for a row that can need the user.
 type stateStyle struct {
-	glyph   string
-	color   string
-	isQuiet bool
+	glyph     string
+	color     string
+	textColor string
+}
+
+func removedStyle(glyph string) stateStyle {
+	return stateStyle{glyph: glyph, color: removedColor, textColor: crossedOut}
 }
 
 // kindGlyphs holds the glyph of every kind except model.TicketKindOther.
@@ -85,9 +92,8 @@ var kindWords = map[model.TicketKind]string{
 
 const otherTicketGlyph = "🎫"
 
-// ticketStyle returns the look of a ticket row and the word of its kind.
-// Only the row of a removed ticket is quiet. The others are not, because the
-// tickets view holds only tickets.
+// ticketStyle returns the look of a ticket row and the word of its kind. The
+// word of a removed ticket is removedWord.
 func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 	glyph, ok := kindGlyphs[ticket.Kind]
 	word := kindWords[ticket.Kind]
@@ -95,7 +101,10 @@ func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 		glyph = otherTicketGlyph
 		word = strings.ToLower(cleanLine(string(ticket.Type)))
 	}
-	return stateStyle{glyph: glyph, color: quietColor, isQuiet: ticket.IsRemoved()}, word
+	if ticket.IsRemoved() {
+		return removedStyle(glyph), removedWord
+	}
+	return stateStyle{glyph: glyph, color: quietColor}, word
 }
 
 // priorityStyle is the look of the priority cell of a row. The symbol
@@ -121,7 +130,7 @@ var stateStyles = map[model.SessionState]stateStyle{
 	model.StateWaiting: {glyph: "⏳", color: busyColor},
 	model.StateReady:   {glyph: "✅", color: readyColor},
 	model.StatePending: {glyph: "📥", color: pendingColor},
-	model.StateStopped: {glyph: "💤", color: quietColor, isQuiet: true},
+	model.StateStopped: {glyph: "💤", color: quietColor, textColor: quietColor},
 }
 
 // The sort groups of the rows, from the top of the list. The sessions of
@@ -402,9 +411,6 @@ func (l *List) ticketsViewRows(ctx context.Context, areRemovedShown bool, now ti
 			continue
 		}
 		style, word := ticketStyle(ticket)
-		if ticket.IsRemoved() {
-			word = removedWord
-		}
 		shownID := cleanLine(string(ticket.ID))
 		text := rowText(shape.columns, style, rowCells{
 			word:     word,
@@ -553,7 +559,7 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 		style, word = stateStyle{glyph: style.glyph, color: parkedColor}, parkedWord
 	}
 	if session.IsRemoved() {
-		style, word = stateStyle{glyph: style.glyph, color: quietColor, isQuiet: true}, removedWord
+		style, word = removedStyle(style.glyph), removedWord
 	}
 	return row{
 		id: sessionRowID(session.ID),
@@ -672,10 +678,6 @@ func rowText(columns []column, style stateStyle, cells rowCells) string {
 		mark, markColor = unreadMark, unreadColor
 	}
 	priority := priorityStyles[cells.priority]
-	cellColor := ""
-	if style.isQuiet {
-		cellColor = quietColor
-	}
 	texts := make([]string, 0, len(columns))
 	for _, c := range columns {
 		texts = append(texts, fit(c.text(cells), c.width))
@@ -689,9 +691,9 @@ func rowText(columns []column, style stateStyle, cells rowCells) string {
 		priority:      priority.symbol,
 		priorityColor: priority.color,
 		age:           cells.age,
-		ageColor:      quietColor,
+		ageColor:      cmp.Or(style.textColor, quietColor),
 		cells:         texts,
-		cellColor:     cellColor,
+		cellColor:     style.textColor,
 	}.text()
 }
 

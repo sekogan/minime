@@ -84,7 +84,7 @@ func printRows(t *testing.T, list *List, shown Menu) []printedRow {
 var ownColors = strings.NewReplacer(
 	commandColor, "", askingColor, "", busyColor, "", parkedColor, "", pendingColor, "",
 	readyColor, "", unreadColor, "", quietColor, "", promptColor, "", blockerColor, "",
-	criticalColor, "", colorReset, "",
+	criticalColor, "", removedColor, "", crossedOut, "", colorReset, "",
 )
 
 func withoutColors(text string) string {
