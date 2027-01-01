@@ -289,6 +289,9 @@ Never put a template value into the script itself. The shell would run a
   from its ticket.
 - Inside a session, "/mm:set-priority major" sets the priority of the session.
   The priority of a linked ticket wins over it.
+- After "/clear" the new session has no ticket and no priority of its own. After
+  "/branch" it has both from the old session. The directory stays the same in
+  both cases.
 - Inside a session, "/mm:sync-ticket PROJ-1234" gives minime the current data
   of the ticket. The agent fetches it with its own tools. So this works for
   any tracker that the agent can read. minime adds the ticket or updates it

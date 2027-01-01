@@ -233,33 +233,24 @@ func TestStartedOrResumedSessionIsRead(t *testing.T) {
 	require.False(t, requireSession(t, m, sessionA).IsUnread())
 }
 
-func TestClearInheritsTheTicketLinkOfThePreviousSession(t *testing.T) {
+func TestClearStartsAFreeSessionInTheSameDirectory(t *testing.T) {
 	t.Parallel()
-	for _, ticketID := range []TicketID{ticketA, NoTicket} {
-		t.Run("ticket "+string(ticketID), func(t *testing.T) {
-			t.Parallel()
-			m := newModelWithLiveSession(t, ticketID)
-			require.NoError(t, m.AdvanceLog(instanceA, 100))
-			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 1), Source: StartSourceClear})
-
-			previous := requireSession(t, m, sessionA)
-			require.Equal(t, StateStopped, previous.State)
-			next := requireSession(t, m, sessionB)
-			require.Equal(t, instanceA, next.InstanceID)
-			require.Equal(t, ticketID, next.TicketID)
-			require.Equal(t, workDirA, next.WorkDir)
-			require.Equal(t, LogOffset(100), requireInstance(t, m, instanceA).LogOffset, "the log of the instance stays applied")
-			require.False(t, next.IsUnread())
-		})
-	}
-}
-
-func TestClearInheritsThePriorityOfThePreviousSession(t *testing.T) {
-	t.Parallel()
-	m := newModelWithLiveSession(t, NoTicket)
+	m := newModelWithLiveSession(t, ticketA)
 	apply(t, m, instanceA, PrioritySetEvent{EventHeader: header(sessionA, 1), Priority: PriorityBlocker})
+	require.NoError(t, m.AdvanceLog(instanceA, 100))
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 2), Source: StartSourceClear})
-	require.Equal(t, PriorityBlocker, requireSession(t, m, sessionB).Priority)
+
+	previous := requireSession(t, m, sessionA)
+	require.Equal(t, StateStopped, previous.State)
+	require.Equal(t, ticketA, previous.TicketID)
+	require.Equal(t, PriorityBlocker, previous.Priority)
+	next := requireSession(t, m, sessionB)
+	require.Equal(t, instanceA, next.InstanceID)
+	require.True(t, next.IsFree())
+	require.Empty(t, next.Priority)
+	require.Equal(t, workDirA, next.WorkDir)
+	require.Equal(t, LogOffset(100), requireInstance(t, m, instanceA).LogOffset, "the log of the instance stays applied")
+	require.False(t, next.IsUnread())
 }
 
 func TestClearRejectsASessionThatIsNotNew(t *testing.T) {

@@ -160,7 +160,8 @@ func TestClearAfterTheReturnOfTheLastSessionIsTracked(t *testing.T) {
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(7)))
 	cleared := f.store.session(t, clearedSession)
 	require.Equal(t, firstInstance, cleared.InstanceID)
-	require.Equal(t, testTicketID, cleared.TicketID)
+	require.True(t, cleared.IsFree())
+	require.Equal(t, model.NoTicket, f.panes.ticketOf[firstInstance])
 }
 
 type growingLogs struct {

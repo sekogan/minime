@@ -53,6 +53,11 @@ type SessionChanges struct {
 // the ID of this session, the session also gets the name in Previous. It is
 // removed instead if Previous says that it has no transcript.
 //
+// A session that is new to the model gets the directory of the foreground
+// session. Only a start by "fork" also gives it the ticket and the priority.
+// Without a foreground session the values come from the session with the
+// lowest ID.
+//
 // sessionByID, instanceByID and ticketByID must return an error that wraps
 // ErrNotFound for an unknown ID. ApplyEvent returns any other error of them
 // as it is.
@@ -367,7 +372,7 @@ func switchSession(
 	}
 	if isNew {
 		next = Session{ID: event.SessionID, WorkDir: previous.WorkDir}
-		if event.Source != StartSourceResume {
+		if event.Source == StartSourceFork {
 			next.TicketID = previous.TicketID
 			next.Priority = previous.Priority
 		}

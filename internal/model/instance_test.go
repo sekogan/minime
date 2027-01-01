@@ -130,9 +130,12 @@ func TestSwitchRemovesAPreviousSessionWithoutATranscript(t *testing.T) {
 		require.False(t, found, source)
 		next := requireSession(t, m, sessionB)
 		require.Equal(t, workDirA, next.WorkDir, source)
-		if source != StartSourceResume {
+		if source == StartSourceFork {
 			require.Equal(t, ticketA, next.TicketID, source)
 			require.Equal(t, PriorityMinor, next.Priority, source)
+		} else {
+			require.True(t, next.IsFree(), source)
+			require.Empty(t, next.Priority, source)
 		}
 		require.Equal(t, sessionB, requireInstance(t, m, instanceA).ForegroundSessionID, source)
 		requireInvariants(t, m)
@@ -162,18 +165,21 @@ func newInstanceWithoutAForegroundSession(t *testing.T) *memory {
 	return m
 }
 
-func TestClearOrForkWithoutAForegroundSessionInheritsFromTheLowestSessionID(t *testing.T) {
+func TestClearOrForkWithoutAForegroundSessionTakesValuesFromTheLowestSessionID(t *testing.T) {
 	t.Parallel()
-	for _, source := range []StartSource{StartSourceClear, StartSourceFork} {
+	for source, want := range map[StartSource]Session{
+		StartSourceClear: {TicketID: NoTicket},
+		StartSourceFork:  {TicketID: ticketA, Priority: PriorityMajor},
+	} {
 		t.Run(string(source), func(t *testing.T) {
 			t.Parallel()
 			m := newInstanceWithoutAForegroundSession(t)
 			remaining := m.LiveSessions()
 			apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionC, 1), Source: source})
 			added := requireSession(t, m, sessionC)
-			require.Equal(t, ticketA, added.TicketID)
+			require.Equal(t, want.TicketID, added.TicketID)
 			require.Equal(t, workDirA, added.WorkDir)
-			require.Equal(t, PriorityMajor, added.Priority)
+			require.Equal(t, want.Priority, added.Priority)
 			require.Equal(t, sessionC, requireInstance(t, m, instanceA).ForegroundSessionID)
 			require.Equal(t, append(remaining, added), m.LiveSessions(), "no session stops")
 			requireInvariants(t, m)
