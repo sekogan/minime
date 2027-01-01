@@ -167,7 +167,8 @@ const (
 	// quitAction closes the picker from any menu.
 	quitAction
 	// switchModeAction shows the same menu in the other mode. It keeps the
-	// typed text.
+	// typed text. In the main list the cursor goes from a session to its ticket
+	// and back.
 	switchModeAction
 	// forgetAction removes the chosen session from the model and shows the
 	// same menu again.
@@ -351,6 +352,9 @@ type Menu struct {
 	// then follows that row. Position counts if Row is empty or if the list does
 	// not show the row.
 	Row RowID
+	// SessionRow is the row of the session that the user left with Tab. Only the
+	// tickets view can have one. It is empty if the session had no ticket.
+	SessionRow RowID
 	// FirstMessage is the first message of the new session in a directory
 	// menu. It is empty for a session without one. In a ticket menu it still
 	// holds the placeholder of the ticket.
@@ -585,6 +589,10 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 	case acceptTextAction:
 		return p.accept(ctx, menu, choice.Query, "", now)
 	case switchModeAction:
+		if menu.Kind == MainList {
+			next, err = p.otherView(ctx, menu, choice)
+			return next, false, err
+		}
 		return otherMode(menu, choice.Query), false, nil
 	case forgetAction:
 		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
@@ -691,6 +699,48 @@ func otherMode(menu Menu, query string) Menu {
 	menu.Mode = otherModes[menu.Mode]
 	menu.Query, menu.Position, menu.Row = query, 0, ""
 	return menu
+}
+
+// otherView returns the other view of the main list. The cursor starts on the
+// ticket of the chosen session. On the way back it starts on that session if
+// the user chose its ticket. In every other case it starts on the first row.
+func (p *Picker) otherView(ctx context.Context, menu Menu, choice Choice) (Menu, error) {
+	next := otherMode(menu, choice.Query)
+	next.SessionRow = ""
+	session := choice.Row
+	if menu.Mode == TicketsView {
+		session = menu.SessionRow
+	}
+	ticket, err := p.linkedTicketRow(ctx, session)
+	switch {
+	case err != nil || ticket == "":
+	case menu.Mode == SessionsView:
+		next.Row, next.SessionRow = ticket, session
+	case choice.Row == ticket:
+		next.Row = session
+	}
+	return next, err
+}
+
+// linkedTicketRow returns the row of the ticket of the session. It is empty for
+// a session without a ticket, for a session that is gone and for a row that is
+// not a session.
+func (p *Picker) linkedTicketRow(ctx context.Context, row RowID) (RowID, error) {
+	if row == "" {
+		return "", nil
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil || kind != sessionRow {
+		return "", err
+	}
+	session, err := p.store.SessionByID(ctx, model.SessionID(value))
+	if errors.Is(err, model.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil || session.IsFree() {
+		return "", err
+	}
+	return ticketRowID(session.TicketID), nil
 }
 
 // menuHint tells what the user can type in the menu.

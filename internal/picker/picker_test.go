@@ -552,6 +552,119 @@ func TestTabSwitchesTheViewOfTheMainListAndKeepsTheTypedText(t *testing.T) {
 	require.Equal(t, []Menu{sessionsMenu, withQuery(ticketsMenu, "proj"), withQuery(sessionsMenu, "build")}, menusOf(f.chooser.runs))
 }
 
+var tabTickets = []model.Ticket{
+	{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"},
+	{ID: "PROJ-1200", Title: "Fix the login page", Type: "Bug"},
+}
+
+// newTabFixture has the session "linked" of the first ticket and the free
+// session "free".
+func newTabFixture(t *testing.T) fixture {
+	t.Helper()
+	return newFixture(t, tabTickets, []model.Session{
+		session("linked", tabTickets[0].ID, model.StateReady, time.Minute, false),
+		session("free", model.NoTicket, model.StateReady, time.Minute, false),
+	})
+}
+
+func tab(query string, row RowID) Choice {
+	return Choice{Key: KeyTab, Query: query, Row: row}
+}
+
+func (f fixture) lastMenu() Menu {
+	return f.chooser.runs[len(f.chooser.runs)-1].menu
+}
+
+func TestTabOnASessionStartsOnItsTicketAndKeepsTheTypedText(t *testing.T) {
+	t.Parallel()
+	f := newTabFixture(t)
+	require.NoError(t, f.open(tab("export", sessionRowID("linked")), quit))
+	want := withQuery(ticketsMenu, "export")
+	want.Row, want.SessionRow = ticketRowID(tabTickets[0].ID), sessionRowID("linked")
+	require.Equal(t, want, f.lastMenu())
+}
+
+func TestTabOnARowWithoutATicketStartsOnTheFirstRow(t *testing.T) {
+	t.Parallel()
+	for _, row := range []RowID{"", sessionRowID("free"), sessionRowID("gone"), startFreeSessionRowID()} {
+		f := newTabFixture(t)
+		require.NoError(t, f.open(tab("", row), quit))
+		require.Equal(t, ticketsMenu, f.lastMenu(), "%q", row)
+	}
+}
+
+func TestTabBackAfterARowWithoutATicketStartsOnTheFirstRow(t *testing.T) {
+	t.Parallel()
+	for _, row := range []RowID{"", sessionRowID("free"), startFreeSessionRowID()} {
+		f := newTabFixture(t)
+		require.NoError(t, f.open(tab("", row), tab("", ticketRowID(tabTickets[0].ID)), quit))
+		require.Equal(t, sessionsMenu, f.lastMenu(), "%q", row)
+	}
+}
+
+func TestTabBackFromTheTicketOfTheSessionStartsOnTheSession(t *testing.T) {
+	t.Parallel()
+	f := newTabFixture(t)
+	require.NoError(t, f.open(tab("", sessionRowID("linked")), tab("csv", ticketRowID(tabTickets[0].ID)), quit))
+	want := withQuery(sessionsMenu, "csv")
+	want.Row = sessionRowID("linked")
+	require.Equal(t, want, f.lastMenu())
+}
+
+func TestTabBackFromAnotherRowStartsOnTheFirstRow(t *testing.T) {
+	t.Parallel()
+	for _, row := range []RowID{"", ticketRowID(tabTickets[1].ID)} {
+		f := newTabFixture(t)
+		require.NoError(t, f.open(tab("", sessionRowID("linked")), tab("", row), quit))
+		require.Equal(t, sessionsMenu, f.lastMenu(), "%q", row)
+	}
+}
+
+func TestTabBackToASessionThatIsGoneStartsOnTheFirstRow(t *testing.T) {
+	t.Parallel()
+	f := newTabFixture(t)
+	f.chooser.whileOpen = func(menu Menu, _ func(context.Context, OpenList)) {
+		if menu.Mode == TicketsView {
+			delete(f.store.sessions, "linked")
+		}
+	}
+	require.NoError(t, f.open(tab("", sessionRowID("linked")), tab("", ticketRowID(tabTickets[0].ID)), quit))
+	require.Equal(t, sessionsMenu, f.lastMenu())
+}
+
+func TestTabBackAfterAVisitOfTheTicketStartsOnTheSession(t *testing.T) {
+	t.Parallel()
+	f := newTabFixture(t)
+	ticket := ticketRowID(tabTickets[0].ID)
+	require.NoError(t, f.open(tab("", sessionRowID("linked")), accept("", ticket), back, tab("", ticket), quit))
+	want := sessionsMenu
+	want.Row = sessionRowID("linked")
+	require.Equal(t, want, f.lastMenu())
+}
+
+func TestTheListOfATicketDoesNotKeepTheSessionThatTabLeft(t *testing.T) {
+	t.Parallel()
+	f := newTabFixture(t)
+	require.NoError(t, f.open(tab("", sessionRowID("linked")), accept("", ticketRowID(tabTickets[0].ID)), quit))
+	require.Equal(t, ticketList(tabTickets[0].ID, TicketsView), f.lastMenu())
+}
+
+func TestAStoreErrorAfterTabShowsInTheSameMenu(t *testing.T) {
+	t.Parallel()
+	for _, opening := range [][]Choice{
+		{tab("proj", sessionRowID("linked"))},
+		{tab("", sessionRowID("linked")), tab("proj", ticketRowID(tabTickets[0].ID))},
+	} {
+		f := newTabFixture(t)
+		f.chooser.whileOpen = func(Menu, func(context.Context, OpenList)) {
+			if len(f.chooser.runs) == len(opening) {
+				f.store.sessionErr = errFake
+			}
+		}
+		require.Contains(t, f.openWithFailure(t, opening...), errFake.Error())
+	}
+}
+
 func TestEachViewOfTheMainListNamesItselfAndTheOtherView(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)

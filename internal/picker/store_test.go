@@ -23,6 +23,7 @@ type fakeStore struct {
 	version      int64
 	isUpdating   bool
 	tailErr      error
+	sessionErr   error
 	bucket       model.StartBucket
 	failures     model.StartFailures
 	limitsErr    error
@@ -142,6 +143,9 @@ func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) 
 }
 
 func (s *fakeStore) SessionByID(_ context.Context, id model.SessionID) (model.Session, error) {
+	if s.sessionErr != nil {
+		return model.Session{}, s.sessionErr
+	}
 	return lookUp(s.sessions, id)
 }
 
