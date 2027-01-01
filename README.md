@@ -592,7 +592,7 @@ The signs are:
 1. Set "background-watcher: false" in the config file. Otherwise a pending
    session starts when you end another one. Then end all sessions.
 2. Run "make uninstall" with the same "PREFIX". It removes the binary.
-3. Remove the line from "~/.tmux.conf" by hand.
+3. Remove the lines from "~/.tmux.conf" by hand.
 4. Remove the systemd timer if an old version installed it. See "Remove an old
    timer".
 
