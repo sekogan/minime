@@ -3,6 +3,12 @@
 -- blocker. NULL means that no priority is set.
 -- A NULL in created_at or updated_at means that the time is not known.
 -- updated_at is the time of the last update in the tracker.
+-- activity_at is the time of the last activity of the ticket in minime. It
+-- starts when the ticket is added. It does not count the present sessions of
+-- the ticket. NULL means that the time is not known.
+-- expired_at is the time when a check found that the session or the ticket is
+-- old. The grace period before the removal starts then. NULL means that no grace
+-- period runs.
 -- creator_session_id is no reference. The session that it names can be
 -- gone. The same holds for last_failed_session_id.
 -- is_pending_start is 1 for the first instance of a pending session.
@@ -22,13 +28,15 @@
 -- last_at is the time of the last occurrence. The row with the highest id is the
 -- one that happened last.
 CREATE TABLE tickets (
-  id         TEXT PRIMARY KEY CHECK (id <> ''),
-  title      TEXT NOT NULL,
-  type       TEXT NOT NULL,
-  kind       TEXT NOT NULL,
-  priority   INTEGER CHECK (priority > 0),
-  created_at INTEGER,
-  updated_at INTEGER
+  id          TEXT PRIMARY KEY CHECK (id <> ''),
+  title       TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  priority    INTEGER CHECK (priority > 0),
+  created_at  INTEGER,
+  updated_at  INTEGER,
+  activity_at INTEGER,
+  expired_at  INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE instances (
   id                    TEXT PRIMARY KEY CHECK (id <> ''),
@@ -55,6 +63,7 @@ CREATE TABLE sessions (
   created_at              INTEGER,
   start_failed_at         INTEGER,
   parked_at               INTEGER,
+  expired_at              INTEGER,
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
@@ -79,4 +88,4 @@ CREATE TABLE user_facing_errors (
   last_at     INTEGER NOT NULL,
   UNIQUE (instance_id, text)
 ) STRICT;
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;

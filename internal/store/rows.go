@@ -21,12 +21,13 @@ var priorityNumbers = map[model.Priority]int64{
 	model.PriorityBlocker:  40,
 }
 
-// ticketRow is a row of the table "tickets". The priority 0, the
-// createdAt 0 and the updatedAt 0 stand for NULL.
+// ticketRow is a row of the table "tickets". The priority 0 stands for NULL.
+// So does the 0 in each of the times.
 type ticketRow struct {
 	id, title, ticketType, kind string
 	priority                    int64
 	createdAt, updatedAt        int64
+	activityAt, expiredAt       int64
 }
 
 // instanceRow is a row of the table "instances". An empty
@@ -41,7 +42,8 @@ type instanceRow struct {
 // sessionRow is a row of the table "sessions" without the column
 // "transcript_tail". In ticketID, instanceID, initialPrompt and
 // creatorSessionID an empty text stands for NULL. In priority and createdAt
-// a 0 stands for NULL. The same holds for startFailedAt and parkedAt.
+// a 0 stands for NULL. The same holds for startFailedAt, parkedAt and
+// expiredAt.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -55,6 +57,7 @@ type sessionRow struct {
 	createdAt                               int64
 	startFailedAt                           int64
 	parkedAt                                int64
+	expiredAt                               int64
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -88,7 +91,7 @@ func execute(ctx context.Context, target executor, statements []statement) error
 // columns returns pointers to the fields in the order of the columns in
 // ticketColumns.
 func (r *ticketRow) columns() []any {
-	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt, &r.updatedAt}
+	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt, &r.updatedAt, &r.activityAt, &r.expiredAt}
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
@@ -97,13 +100,15 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 		return model.Ticket{}, fmt.Errorf("ticket %q: %w", r.id, err)
 	}
 	ticket := model.Ticket{
-		ID:        model.TicketID(r.id),
-		Title:     r.title,
-		Type:      model.TicketType(r.ticketType),
-		Kind:      model.TicketKind(r.kind),
-		Priority:  priority,
-		CreatedAt: optionalTimeFromMillis(r.createdAt),
-		UpdatedAt: optionalTimeFromMillis(r.updatedAt),
+		ID:         model.TicketID(r.id),
+		Title:      r.title,
+		Type:       model.TicketType(r.ticketType),
+		Kind:       model.TicketKind(r.kind),
+		Priority:   priority,
+		CreatedAt:  optionalTimeFromMillis(r.createdAt),
+		UpdatedAt:  optionalTimeFromMillis(r.updatedAt),
+		ActivityAt: optionalTimeFromMillis(r.activityAt),
+		ExpiredAt:  optionalTimeFromMillis(r.expiredAt),
 	}
 	return ticket, ticket.Validate()
 }
@@ -125,6 +130,8 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 		priority:   priority,
 		createdAt:  optionalMillisFromTime(ticket.CreatedAt),
 		updatedAt:  optionalMillisFromTime(ticket.UpdatedAt),
+		activityAt: optionalMillisFromTime(ticket.ActivityAt),
+		expiredAt:  optionalMillisFromTime(ticket.ExpiredAt),
 	}
 	return row, nil
 }
@@ -136,7 +143,7 @@ func (r *sessionRow) columns() []any {
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
-		&r.creatorSessionID, &r.createdAt, &r.startFailedAt, &r.parkedAt,
+		&r.creatorSessionID, &r.createdAt, &r.startFailedAt, &r.parkedAt, &r.expiredAt,
 	}
 }
 
@@ -162,6 +169,7 @@ func (r sessionRow) toSession() (model.Session, error) {
 		CreatedAt:            optionalTimeFromMillis(r.createdAt),
 		StartFailedAt:        optionalTimeFromMillis(r.startFailedAt),
 		ParkedAt:             optionalTimeFromMillis(r.parkedAt),
+		ExpiredAt:            optionalTimeFromMillis(r.expiredAt),
 	}
 	return session, session.Validate()
 }
@@ -192,6 +200,7 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		createdAt:            optionalMillisFromTime(session.CreatedAt),
 		startFailedAt:        optionalMillisFromTime(session.StartFailedAt),
 		parkedAt:             optionalMillisFromTime(session.ParkedAt),
+		expiredAt:            optionalMillisFromTime(session.ExpiredAt),
 	}, nil
 }
 

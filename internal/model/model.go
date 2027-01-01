@@ -150,6 +150,10 @@ type Session struct {
 	// the session is not parked. A session in any state can be parked. Only
 	// Session.Unpark ends the park.
 	ParkedAt time.Time
+	// ExpiredAt is the time when a check found that the session is old. The
+	// grace period before the removal starts then. It is zero if no grace period
+	// runs. A park or a change of the state clears it.
+	ExpiredAt time.Time
 }
 
 // IsFree reports whether the session is linked to no ticket.
@@ -254,7 +258,8 @@ func ComparePriorities(a, b Priority) int {
 	return slices.Index(Priorities, a) - slices.Index(Priorities, b)
 }
 
-// Ticket holds what the tracker says about a ticket.
+// Ticket holds what the tracker says about a ticket. ActivityAt and
+// ExpiredAt do not come from the tracker.
 type Ticket struct {
 	ID    TicketID
 	Title string
@@ -271,6 +276,13 @@ type Ticket struct {
 	// UpdatedAt is the time of the last update in the tracker. It is zero
 	// if it is not known.
 	UpdatedAt time.Time
+	// ActivityAt is the time of the last activity of the ticket in minime. It
+	// starts when minime adds the ticket. It does not count the present
+	// sessions of the ticket. It is zero if it is not known.
+	ActivityAt time.Time
+	// ExpiredAt is the time when a check found that the ticket is old. The grace
+	// period before the removal starts then. It is zero if no grace period runs.
+	ExpiredAt time.Time
 }
 
 // updatePrecision is the precision of the times that Ticket.Update
@@ -282,7 +294,8 @@ const updatePrecision = time.Millisecond
 // UpdatedAt, the ticket keeps its own data. Data with the same time applies.
 // A zero time is older than any known time. A creation time does not change.
 // So a ticket without one takes it from older data too, and data without one
-// does not clear it. Both must have the same ID.
+// does not clear it. ActivityAt and ExpiredAt do not change either. Both
+// must have the same ID.
 func (t Ticket) Update(next Ticket) Ticket {
 	if next.UpdatedAt.Truncate(updatePrecision).Before(t.UpdatedAt.Truncate(updatePrecision)) {
 		if t.CreatedAt.IsZero() {
@@ -293,6 +306,7 @@ func (t Ticket) Update(next Ticket) Ticket {
 	if next.CreatedAt.IsZero() {
 		next.CreatedAt = t.CreatedAt
 	}
+	next.ActivityAt, next.ExpiredAt = t.ActivityAt, t.ExpiredAt
 	return next
 }
 
@@ -396,6 +410,9 @@ func (s Session) Validate() error {
 	}
 	if s.CreatorSessionID != "" && s.CreatedAt.IsZero() {
 		return fmt.Errorf("%w %q: creator %q without a creation time", ErrInvalidSession, s.ID, s.CreatorSessionID)
+	}
+	if !s.ExpiredAt.IsZero() && (s.State != StateStopped || s.IsParked()) {
+		return fmt.Errorf("%w %q: a grace period of a session that is parked or not stopped", ErrInvalidSession, s.ID)
 	}
 	switch s.State {
 	case StateStopped:

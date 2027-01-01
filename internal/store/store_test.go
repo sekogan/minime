@@ -114,14 +114,14 @@ func instanceWithSessions(ctx context.Context, store *Store, instanceID model.In
 func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime}
+	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime, ActivityAt: startTime.Add(time.Minute), ExpiredAt: startTime.Add(time.Hour)}
 	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID, IsPendingStart: true}
 	live := model.Session{
 		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
 		State: model.StateAsking, StateSince: startTime,
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
-	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true}
+	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true, ExpiredAt: startTime.Add(time.Hour)}
 	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second), ParkedAt: startTime.Add(time.Second)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
@@ -136,6 +136,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	updated := newStore(t, t.TempDir())
 	require.NoError(t, updated.AddTicket(ctx, model.Ticket{ID: ticket.ID}))
 	require.NoError(t, updated.UpdateTicket(ctx, ticket))
+	require.NoError(t, updated.UpdateTicketActivity(ctx, ticket))
 	require.NoError(t, updated.AddInstance(ctx, model.Instance{ID: instance.ID}))
 	require.NoError(t, updated.AddSession(ctx, model.Session{ID: live.ID, State: model.StateStopped}))
 	require.NoError(t, updated.UpdateSession(ctx, live))
@@ -263,6 +264,26 @@ func TestOlderTicketDataGivesOnlyAMissingCreationTime(t *testing.T) {
 		want.CreatedAt = older.CreatedAt
 		require.Equal(t, want, read, name)
 	}
+}
+
+func TestTrackerDataAndActivityOfATicketDoNotReplaceEachOther(t *testing.T) {
+	t.Parallel()
+	store := newStore(t, t.TempDir())
+	ctx := context.Background()
+	stored := model.Ticket{ID: ticketID, Title: "old", UpdatedAt: startTime, ActivityAt: startTime, ExpiredAt: startTime.Add(time.Hour)}
+	require.NoError(t, store.AddTicket(ctx, stored))
+	synced := model.Ticket{ID: ticketID, Title: "new", UpdatedAt: startTime.Add(time.Minute), ActivityAt: startTime.Add(time.Minute)}
+	require.NoError(t, store.UpdateTicket(ctx, synced))
+	stored.Title, stored.UpdatedAt = synced.Title, synced.UpdatedAt
+	read, err := store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, stored, read)
+
+	require.NoError(t, store.UpdateTicketActivity(ctx, model.Ticket{ID: ticketID, Title: "other", ActivityAt: startTime.Add(2 * time.Hour)}))
+	stored.ActivityAt, stored.ExpiredAt = startTime.Add(2*time.Hour), time.Time{}
+	read, err = store.TicketByID(ctx, ticketID)
+	require.NoError(t, err)
+	require.Equal(t, stored, read)
 }
 
 func TestTicketDataFinerThanTheStoredTimeAppliesAgain(t *testing.T) {
@@ -443,6 +464,7 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 		"add a stored session":          {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, linkedInstance)) }, model.ErrAlreadyExists},
 		"add a stored session, stopped": {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, "")) }, model.ErrAlreadyExists},
 		"update an unknown ticket":      {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
+		"activity of an unknown ticket": {func(s *Store) error { return s.UpdateTicketActivity(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
 		"remove an unknown ticket":      {func(s *Store) error { return s.RemoveTicket(ctx, "PROJ-9") }, model.ErrNotFound},
 		"invalid ticket":                {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: ticketID, Kind: "x"}) }, model.ErrUnknownTicketKind},
 		"add an instance without an ID": {func(s *Store) error { return s.AddInstance(ctx, model.Instance{}) }, model.ErrMissingInput},
@@ -747,9 +769,9 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 11": "Install a newer",
-		"PRAGMA user_version = 9":  "version 9: this \"mm\" needs version 10",
-		"PRAGMA user_version = 0":  "needs version 10",
+		"PRAGMA user_version = 12": "Install a newer",
+		"PRAGMA user_version = 9":  "version 9: this \"mm\" needs version 11",
+		"PRAGMA user_version = 0":  "needs version 11",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)

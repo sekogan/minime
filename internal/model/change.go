@@ -115,9 +115,10 @@ func (s *Session) MarkSeen(now time.Time) {
 }
 
 // Park sets the time of the park to now, also for a session that is already
-// parked.
+// parked. It ends the grace period.
 func (s *Session) Park(now time.Time) {
 	s.ParkedAt = now
+	s.ExpiredAt = time.Time{}
 }
 
 // Unpark ends the park. It changes nothing if the session is not parked.
@@ -151,6 +152,7 @@ func (s *Session) setState(state SessionState, now time.Time) {
 	}
 	s.State = state
 	s.StateSince = now
+	s.ExpiredAt = time.Time{}
 }
 
 func (s *Session) attach(instanceID InstanceID) {
