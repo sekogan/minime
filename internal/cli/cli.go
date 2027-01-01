@@ -96,7 +96,7 @@ var commandTable = []command{
 	{
 		topic:      "picker",
 		word:       "preview",
-		arguments:  "<width> <height> <id>",
+		arguments:  "[--show-removed-sessions] <width> <height> <id>",
 		summary:    "Show the preview of a picker row",
 		isPlumbing: true,
 		run:        runPickerPreview,

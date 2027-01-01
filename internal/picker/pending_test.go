@@ -13,7 +13,7 @@ import (
 
 const pendingTicket = model.TicketID("PROJ-1234")
 
-func forget(query string, row RowID) Choice {
+func pressCtrlX(query string, row RowID) Choice {
 	return Choice{Key: KeyCtrlX, Query: query, Row: row}
 }
 
@@ -38,7 +38,7 @@ func TestPendingSessionsStandBetweenLiveAndStoppedOnesInTheStartOrder(t *testing
 	rows := printRows(t, f.list, sessionsMenu)
 	require.Equal(t, []RowID{
 		sessionRowID("live"), sessionRowID("c-blocker"), sessionRowID("b-old"), sessionRowID("a-new"),
-		sessionRowID("stopped"), startFreeSessionRowID(),
+		sessionRowID("stopped"), startFreeSessionRowID(), showRemovedSessionsRowID(),
 	}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, sessionRowID("b-old")).text, "2m", "the age counts from the pending state")
 	for _, row := range rows {
@@ -95,47 +95,10 @@ func TestEnterOnAPendingSessionStartsAndShowsIt(t *testing.T) {
 	}
 }
 
-func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing.T) {
-	t.Parallel()
-	for _, state := range []model.SessionState{model.StatePending, model.StateStopped} {
-		for name, opening := range map[string][]Choice{
-			"sessions view": nil,
-			"ticket list":   {switchMode, accept("", ticketRowID(pendingTicket))},
-		} {
-			chosen := session("chosen", pendingTicket, state, time.Hour, false)
-			other := session("other", pendingTicket, state, time.Hour, false)
-			f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{chosen, other})
-			choice := at(3, forget("text", sessionRowID(chosen.ID)))
-			require.NoError(t, f.open(append(opening, choice, quit)...), name)
-			require.Equal(t, []model.Session{other}, f.store.allSessions(), name)
-			require.Contains(t, f.store.tickets, pendingTicket, name)
-			menus := menusOf(f.chooser.runs)
-			reopened := withQuery(menus[len(menus)-2], "text")
-			reopened.Position, reopened.Row = 3, choice.Row
-			require.Equal(t, reopened, menus[len(menus)-1], name)
-		}
-	}
-}
-
-func TestForgottenSessionLeavesItsActivityToTheTicket(t *testing.T) {
-	t.Parallel()
-	for name, test := range map[string]struct{ ticketAgo, wantAgo time.Duration }{
-		"newer session": {ticketAgo: 3 * time.Hour, wantAgo: time.Hour},
-		"older session": {ticketAgo: time.Minute, wantAgo: time.Minute},
-	} {
-		ticket := model.Ticket{ID: pendingTicket, Title: "fix it", ActivityAt: testNow.Add(-test.ticketAgo), ExpiredAt: testNow.Add(-time.Second)}
-		f := newFixture(t, []model.Ticket{ticket}, []model.Session{session("chosen", pendingTicket, model.StateStopped, time.Hour, false)})
-		require.NoError(t, f.open(forget("", sessionRowID("chosen")), quit), name)
-		require.Empty(t, f.store.sessions, name)
-		ticket.ActivityAt, ticket.ExpiredAt = testNow.Add(-test.wantAgo), time.Time{}
-		require.Equal(t, ticket, f.store.tickets[pendingTicket], name)
-	}
-}
-
 func TestOtherViewAfterCtrlXOpensAtTheFirstRow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{pendingSession("chosen", model.NoTicket, time.Hour)})
-	require.NoError(t, f.open(at(2, forget("", sessionRowID("chosen"))), switchMode, quit))
+	require.NoError(t, f.open(at(2, pressCtrlX("", sessionRowID("chosen"))), switchMode, quit))
 	menus := menusOf(f.chooser.runs)
 	require.Equal(t, 2, menus[1].Position)
 	require.Equal(t, sessionRowID("chosen"), menus[1].Row)
@@ -148,12 +111,12 @@ func TestCtrlXOnALiveSessionOrAnotherRowChangesNothing(t *testing.T) {
 	live := session("live", model.NoTicket, model.StateReady, time.Hour, true)
 	for _, row := range []RowID{
 		"", sessionRowID(live.ID), sessionRowID("gone"), startFreeSessionRowID(),
-		startTicketSessionRowID(pendingTicket), forgetTicketRowID(pendingTicket),
+		startTicketSessionRowID(pendingTicket), showRemovedSessionsRowID(),
 	} {
 		f := newFixture(t, []model.Ticket{{ID: pendingTicket}}, []model.Session{live})
-		require.NoError(t, f.open(switchMode, accept("", ticketRowID(pendingTicket)), forget("", row), quit), "%q", row)
+		require.NoError(t, f.open(switchMode, accept("", ticketRowID(pendingTicket)), pressCtrlX("", row), quit), "%q", row)
 		require.Zero(t, f.store.writes, "%q", row)
-		reopened := ticketList(pendingTicket, TicketsView)
+		reopened := ticketListOf(pendingTicket)
 		reopened.Row = row
 		require.Equal(t, reopened, f.chooser.runs[3].menu, "%q", row)
 	}
@@ -173,23 +136,23 @@ func TestCtrlXKeepsASessionThatBecameLiveAfterTheListWasShown(t *testing.T) {
 					f.store.save(live, model.Instance{ID: live.InstanceID, ForegroundSessionID: live.ID})
 				}
 			})
-			require.NoError(t, f.open(forget("", sessionRowID(live.ID)), quit), name)
+			require.NoError(t, f.open(pressCtrlX("", sessionRowID(live.ID)), quit), name)
 			require.Equal(t, live, f.session(t, live.ID), name)
 			require.Zero(t, f.store.writes, name)
 		}
 	}
 }
 
-func TestOnlyListsWithSessionsOfferTheKeysOfSessions(t *testing.T) {
+func TestEachMenuOffersOnlyItsKeys(t *testing.T) {
 	t.Parallel()
 	for _, offered := range []struct {
 		menu Menu
 		keys []Key
 	}{
 		{menu: sessionsMenu, keys: []Key{KeyEnter, KeyTab, KeyAltP, KeyCtrlX, KeyAltN, KeyAltT, KeyEsc, KeyCtrlC}},
-		{menu: ticketsMenu, keys: []Key{KeyEnter, KeyTab, KeyEsc, KeyCtrlC}},
-		{menu: ticketList(pendingTicket, TicketsView), keys: []Key{KeyEnter, KeyAltP, KeyCtrlX, KeyAltN, KeyEsc, KeyCtrlC}},
-		{menu: Menu{Kind: TicketMenu, Mode: TicketsView}, keys: []Key{KeyEnter, KeyAltEnter, KeyEsc, KeyCtrlC}},
+		{menu: ticketsMenu, keys: []Key{KeyEnter, KeyTab, KeyCtrlX, KeyEsc, KeyCtrlC}},
+		{menu: ticketListOf(pendingTicket), keys: []Key{KeyEnter, KeyAltP, KeyCtrlX, KeyAltN, KeyEsc, KeyCtrlC}},
+		{menu: ticketMenu(""), keys: []Key{KeyEnter, KeyAltEnter, KeyEsc, KeyCtrlC}},
 		{menu: directoryMenu(pendingTicket), keys: []Key{KeyEnter, KeyAltEnter, KeyTab, KeyEsc, KeyCtrlC}},
 	} {
 		hints := keyHints(menuBindings(offered.menu))

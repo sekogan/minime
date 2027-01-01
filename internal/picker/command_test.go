@@ -153,7 +153,7 @@ func TestSessionCommandRowsPrecedeTheCreateCommandInTheirOrder(t *testing.T) {
 		sessionCommandRowID(commandTicket.ID, "develop"),
 		sessionCommandRowID(commandTicket.ID, "explore"),
 		startTicketSessionRowID(commandTicket.ID),
-		forgetTicketRowID(commandTicket.ID),
+		showRemovedSessionsRowID(),
 	}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, sessionCommandRowID(commandTicket.ID, "explore")).text, "explore")
 }
@@ -169,6 +169,7 @@ func TestSessionCommandRowsStandBetweenTheSessionsAndTheCreateCommandInTheSessio
 		sessionCommandRowID(model.NoTicket, "develop"),
 		sessionCommandRowID(model.NoTicket, "explore"),
 		startFreeSessionRowID(),
+		showRemovedSessionsRowID(),
 	}, rowIDs(rows))
 }
 
@@ -188,13 +189,14 @@ func TestEachListShowsTheCommandsOfItsPlaceInTheirOrder(t *testing.T) {
 		sessionCommandRowID(model.NoTicket, "b"),
 		sessionCommandRowID(model.NoTicket, "a"),
 		startFreeSessionRowID(),
+		showRemovedSessionsRowID(),
 	}, rowIDs(printRows(t, f.list, sessionsMenu)))
 	require.Equal(t, []RowID{
 		sessionCommandRowID(commandTicket.ID, "d"),
 		sessionCommandRowID(commandTicket.ID, "c"),
 		sessionCommandRowID(commandTicket.ID, "a"),
 		startTicketSessionRowID(commandTicket.ID),
-		forgetTicketRowID(commandTicket.ID),
+		showRemovedSessionsRowID(),
 	}, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))))
 }
 
@@ -231,7 +233,7 @@ func TestPreviewOfASessionCommandRowShowsThePromptForTheTicket(t *testing.T) {
 	require.Contains(t, lines[0], "Choose a directory")
 	require.Contains(t, lines, "/start-ticket-dev PROJ-1188")
 
-	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, sessionCommandRowID(commandTicket.ID, "gone"), testWidth, testHeight, testNow)
+	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, sessionCommandRowID(commandTicket.ID, "gone"), testWidth, testHeight, false, testNow)
 	require.ErrorIs(t, err, errUnknownSessionCommand)
 }
 
@@ -261,7 +263,7 @@ func TestSessionCommandRowOfTheSessionsViewStartsAFreeSessionWithItsPrompt(t *te
 var triageRow = sessionCommandRowID(model.NoTicket, "triage")
 
 func ticketMenu(prompt string) Menu {
-	return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: prompt}
+	return Menu{Kind: TicketMenu, FirstMessage: prompt}
 }
 
 func TestCommandWithATicketAsksForTheTicketAndThenForTheDirectory(t *testing.T) {
@@ -336,7 +338,7 @@ func TestBuiltInCommandForATicketShowsOnlyInTheSessionsViewAfterTheOtherCommands
 	f.list.commands = append(f.list.commands, NewTicketCommand("/link"))
 	rows := printRows(t, f.list, sessionsMenu)
 	builtInRow := sessionCommandRowID(model.NoTicket, ticketCommandTitle)
-	require.Equal(t, []RowID{sessionCommandRowID(model.NoTicket, "explore"), startFreeSessionRowID(), builtInRow}, rowIDs(rows))
+	require.Equal(t, []RowID{sessionCommandRowID(model.NoTicket, "explore"), startFreeSessionRowID(), builtInRow, showRemovedSessionsRowID()}, rowIDs(rows))
 	require.Contains(t, findRow(t, rows, builtInRow).text, "^ create a new session for a ticket...")
 	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandTitle))
 	lines := previewOf(t, f, builtInRow, testWidth)
@@ -454,7 +456,7 @@ func TestAltNCreatesASessionOfTheListWhateverTheRowAndTheText(t *testing.T) {
 	}{
 		{list: sessionsMenu, ticketID: model.NoTicket},
 		{
-			list:     ticketList(commandTicket.ID, TicketsView),
+			list:     ticketListOf(commandTicket.ID),
 			opening:  []Choice{switchMode, accept("", ticketRowID(commandTicket.ID))},
 			ticketID: commandTicket.ID,
 		},

@@ -116,10 +116,8 @@ func isGlyph(r rune) bool {
 	return false
 }
 
-// ticketListOf returns the ticket list of the ticket. The view of a
-// ticket list does not change its rows.
 func ticketListOf(ticketID model.TicketID) Menu {
-	return ticketList(ticketID, SessionsView)
+	return Menu{Kind: TicketList, TicketID: ticketID}
 }
 
 func rowIDs(rows []printedRow) []RowID {
@@ -215,24 +213,26 @@ func requireAllBefore(t *testing.T, rows []printedRow, earlier, later []RowID) {
 	}
 }
 
-func TestSessionsViewHoldsEverySessionAndOneCommand(t *testing.T) {
+func TestSessionsViewHoldsEverySessionAndItsCommands(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, sessionsMenu)
 
-	require.Len(t, rows, len(f.store.allSessions())+1)
+	require.Len(t, rows, len(f.store.allSessions())+2)
 	for _, s := range f.store.allSessions() {
 		findRow(t, rows, sessionRowID(s.ID))
 	}
 	findRow(t, rows, startFreeSessionRowID())
+	findRow(t, rows, showRemovedSessionsRowID())
 }
 
-func TestTicketsViewHoldsOnlyEveryTicket(t *testing.T) {
+func TestTicketsViewHoldsEveryTicketAndItsCommand(t *testing.T) {
 	t.Parallel()
 	f := orderFixture(t)
 	rows := printRows(t, f.list, ticketsMenu)
 
-	require.Len(t, rows, len(f.store.allTickets()))
+	require.Len(t, rows, len(f.store.allTickets())+1)
+	require.Equal(t, showRemovedTicketsRowID(), rows[len(rows)-1].id)
 	for _, ticket := range f.store.allTickets() {
 		findRow(t, rows, ticketRowID(ticket.ID))
 	}
@@ -301,7 +301,7 @@ func TestGroupsThatWaitForTheUserPutTheOldestFirstAndOthersTheLatest(t *testing.
 func TestTicketIsNeverUnreadAndSortsByTheActivityOfItsSessions(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, ticketsMenu)
-	require.Equal(t, []RowID{ticketRowID(unreadTicket), ticketRowID(stoppedTicket), ticketRowID(emptyTicket)}, rowIDs(rows),
+	require.Equal(t, []RowID{ticketRowID(unreadTicket), ticketRowID(stoppedTicket), ticketRowID(emptyTicket), showRemovedTicketsRowID()}, rowIDs(rows),
 		"a ticket has the last activity of its sessions")
 	for _, row := range rows {
 		require.NotContains(t, row.text, unreadMark, "%q", row.text)
@@ -317,7 +317,7 @@ func TestTicketWithoutASessionShowsAndSortsByItsOwnActivity(t *testing.T) {
 		{ID: "PROJ-3", ActivityAt: hoursAgo(3)},
 	}, []model.Session{session("linked", "PROJ-1", model.StateStopped, 4*time.Hour, false)})
 	rows := printRows(t, f.list, ticketsMenu)
-	require.Equal(t, []RowID{ticketRowID("PROJ-3"), ticketRowID("PROJ-1"), ticketRowID("PROJ-2")}, rowIDs(rows))
+	require.Equal(t, []RowID{ticketRowID("PROJ-3"), ticketRowID("PROJ-1"), ticketRowID("PROJ-2"), showRemovedTicketsRowID()}, rowIDs(rows))
 	for i, want := range []string{"3h", "4h", "5h"} {
 		require.Contains(t, withoutColors(rows[i].text), " "+want+" ")
 	}
@@ -333,7 +333,7 @@ func TestPriorityDoesNotOrderTheTicketsView(t *testing.T) {
 		session("new", "PROJ-2", model.StateStopped, time.Minute, false),
 	})
 	rows := printRows(t, f.list, ticketsMenu)
-	require.Equal(t, []RowID{ticketRowID("PROJ-2"), ticketRowID("PROJ-1")}, rowIDs(rows))
+	require.Equal(t, []RowID{ticketRowID("PROJ-2"), ticketRowID("PROJ-1"), showRemovedTicketsRowID()}, rowIDs(rows))
 }
 
 func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
@@ -347,10 +347,10 @@ func TestTicketRowShowsTheNumberOfItsSessions(t *testing.T) {
 	}
 }
 
-func TestCreateCommandStandsAfterTheSessions(t *testing.T) {
+func TestCommandsStandAfterTheSessions(t *testing.T) {
 	t.Parallel()
 	rows := printRows(t, orderFixture(t).list, sessionsMenu)
-	require.Equal(t, startFreeSessionRowID(), rows[len(rows)-1].id)
+	require.Equal(t, []RowID{startFreeSessionRowID(), showRemovedSessionsRowID()}, rowIDs(rows[len(rows)-2:]))
 }
 
 func TestGroupWinsOverTheOrderOfIDsAndOverActivity(t *testing.T) {
@@ -801,18 +801,14 @@ func TestTicketListHoldsTheSessionsOfTheTicketAndItsCommands(t *testing.T) {
 	rows := printRows(t, f.list, ticketListOf(unreadTicket))
 	require.Equal(t, []RowID{
 		sessionRowID("asking-read"), sessionRowID("linked-unread"),
-		startTicketSessionRowID(unreadTicket),
+		startTicketSessionRowID(unreadTicket), showRemovedSessionsRowID(),
 	}, rowIDs(rows))
 	askingText := findRow(t, rows, sessionRowID("asking-read")).text
 	require.Contains(t, askingText, "prompt of asking-read")
 	require.NotContains(t, askingText, string(unreadTicket))
 
 	rows = printRows(t, f.list, ticketListOf(emptyTicket))
-	require.Equal(t, []RowID{startTicketSessionRowID(emptyTicket), forgetTicketRowID(emptyTicket)}, rowIDs(rows),
-		"only a ticket without sessions can be forgotten")
-
-	rows = printRows(t, f.list, ticketListOf(stoppedTicket))
-	require.NotContains(t, rowIDs(rows), forgetTicketRowID(stoppedTicket), "a stopped session still holds its ticket")
+	require.Equal(t, []RowID{startTicketSessionRowID(emptyTicket), showRemovedSessionsRowID()}, rowIDs(rows))
 
 	_, err := f.list.menuRows(context.Background(), ticketListOf("PROJ-9999"), testNow)
 	require.ErrorIs(t, err, model.ErrNotFound)

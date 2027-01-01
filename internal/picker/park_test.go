@@ -105,7 +105,7 @@ func TestAltPOnARowWithoutASessionChangesNothing(t *testing.T) {
 	t.Parallel()
 	for _, row := range []RowID{
 		"", sessionRowID("gone"), startFreeSessionRowID(), startTicketSessionRowID(parkTicket),
-		forgetTicketRowID(parkTicket), ticketRowID(parkTicket),
+		showRemovedSessionsRowID(), ticketRowID(parkTicket),
 	} {
 		f := newFixture(t, []model.Ticket{{ID: parkTicket}}, nil)
 		require.NoError(t, f.open(switchMode, accept("", ticketRowID(parkTicket)), pressAltP("", row), quit), "%q", row)

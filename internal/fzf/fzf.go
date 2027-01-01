@@ -133,10 +133,11 @@ var keyNames = map[Key]struct{ option, shown string }{
 // Commands are the command lines that fzf runs. Each is a program and
 // its first arguments.
 type Commands struct {
-	// Preview prints the preview of a row. The adapter appends the width
-	// of the preview text in cells, the height of the preview in lines and
-	// then the row ID. Both sizes are decimal numbers. The height is
-	// positive. fzf shows the preview from its first line.
+	// Preview prints the preview of a row. The adapter appends the
+	// PreviewArguments of the menu. Then it appends the width of the preview
+	// text in cells, the height of the preview in lines and the row ID. Both
+	// sizes are decimal numbers. The height is positive. fzf shows the preview
+	// from its first line.
 	Preview []string
 	// Directories prints the header line and then the rows of the
 	// directory menu. The adapter appends the mode of the menu. Then it
@@ -245,6 +246,9 @@ type Menu struct {
 	// cursor then follows that row. Position counts if RowID is empty or if the
 	// row does not match. The other menus ignore it.
 	RowID string
+	// PreviewArguments are more arguments of the preview command. The list can
+	// be empty. A directory menu and a notice ignore them.
+	PreviewArguments []string
 }
 
 // Runner shows menus in fzf.
@@ -334,7 +338,7 @@ func (r *Runner) arguments(prompt, hint string, header []string, keys []KeyHint,
 			return nil, nil, err
 		}
 	case AlertMenu:
-		menuArgs = r.alertArguments(header)
+		menuArgs = r.alertArguments(menu, header)
 		header = nil
 	case NoticeMenu:
 		menuArgs = noInputArguments
@@ -379,7 +383,7 @@ func headerText(lines []string) string {
 }
 
 func (r *Runner) listArguments(menu Menu) []string {
-	args := append(r.rowArguments(), "--id-nth="+rowIDIndex, "--bind=resize:refresh-preview")
+	args := append(r.rowArguments(menu), "--id-nth="+rowIDIndex, "--bind=resize:refresh-preview")
 	if menu.Position > 1 || menu.RowID != "" {
 		args = append(args, startPositionBind(menu.Position, menu.RowID, menu.Query))
 	}
@@ -387,17 +391,18 @@ func (r *Runner) listArguments(menu Menu) []string {
 }
 
 // rowArguments are the arguments of each menu that gets its rows from the caller.
-func (r *Runner) rowArguments() []string {
+func (r *Runner) rowArguments(menu Menu) []string {
+	previewCommand := slices.Concat(r.config.Commands.Preview, menu.PreviewArguments)
 	return []string{
 		"--no-sort",
 		"--no-hscroll",
 		"--ellipsis=" + ellipsis,
-		"--preview=" + shellLine(r.config.Commands.Preview) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
+		"--preview=" + shellLine(previewCommand) + " " + previewWidthArgument + " " + previewHeightArgument + " " + rowIDField,
 	}
 }
 
-func (r *Runner) alertArguments(header []string) []string {
-	args := append(slices.Concat(r.rowArguments(), noInputArguments),
+func (r *Runner) alertArguments(menu Menu, header []string) []string {
+	args := append(slices.Concat(r.rowArguments(menu), noInputArguments),
 		"--header-lines-border=none",
 		"--border=rounded",
 		"--preview-window=down,40%,border-top,wrap-word,noinfo",

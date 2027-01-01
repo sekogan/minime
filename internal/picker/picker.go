@@ -70,17 +70,20 @@ type Store interface {
 	// error, nothing is written.
 	Update(ctx context.Context, change func() error) error
 
+	// SessionSummaries also returns the removed sessions.
 	SessionSummaries(ctx context.Context) ([]model.SessionSummary, error)
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	// ForegroundSession also returns model.ErrNotFound for an instance
 	// without a foreground session.
 	ForegroundSession(ctx context.Context, instanceID model.InstanceID) (model.Session, error)
 	Instances(ctx context.Context) ([]model.Instance, error)
+	// TicketSummaries also returns the removed tickets.
 	TicketSummaries(ctx context.Context) ([]model.TicketSummary, error)
 	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+	// TicketWithSessions also returns the removed sessions.
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 	// WorkDirs returns one item for each pair of a directory and a
-	// ticket.
+	// ticket. It leaves out the removed sessions.
 	WorkDirs(ctx context.Context) ([]model.WorkDirUse, error)
 	// Version returns a number that changes after each change of the model
 	// by another process. It can also change without one.
@@ -94,15 +97,11 @@ type Store interface {
 	StartFailures(ctx context.Context) (model.StartFailures, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
-	DeleteSession(ctx context.Context, sessionID model.SessionID) error
 	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
 	// tracker. It stores the ActivityAt, the ExpiredAt and the RemovedAt of the
 	// ticket as they are. So the caller must change a ticket that it loaded in
 	// the same Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
-	// DeleteTicket returns an error that wraps model.ErrInUse for a
-	// ticket with a session.
-	DeleteTicket(ctx context.Context, ticketID model.TicketID) error
 }
 
 // Refresher brings the stored model up to date with the bridge logs and
@@ -120,12 +119,14 @@ type Launcher interface {
 	// instance. NoTicket starts a free session. A prompt that is not
 	// empty is the first message of the session.
 	Start(ctx context.Context, workDir string, ticketID model.TicketID, prompt string, now time.Time) (model.InstanceID, error)
-	// Resume gives a stopped session a new instance and returns it. For a
-	// session that has an instance it returns that instance.
+	// Resume gives a stopped session a new instance and returns it. It restores
+	// a removed session and its ticket. For a session that has an instance it
+	// returns that instance.
 	Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 	// StartPending starts a pending session in a new instance and returns
-	// it. No limit of live sessions stops the start. For a session that
-	// has an instance it returns that instance.
+	// it. It restores a removed session and its ticket. No limit of live
+	// sessions stops the start. For a session that has an instance it returns
+	// that instance.
 	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 
@@ -170,9 +171,9 @@ const (
 	// typed text. In the main list the cursor goes from a session to its ticket
 	// and back.
 	switchModeAction
-	// forgetAction removes the chosen session from the model and shows the
-	// same menu again.
-	forgetAction
+	// removeAction removes the chosen session or ticket or restores a removed
+	// one. Then it shows the same menu again.
+	removeAction
 	// parkAction parks the chosen session or ends its park. Then it shows the
 	// same menu again.
 	parkAction
@@ -189,10 +190,10 @@ const (
 type Mode string
 
 const (
-	// SessionsView shows every session and the commands that create a free
+	// SessionsView shows the sessions and the commands that create a free
 	// session.
 	SessionsView Mode = "sessions"
-	// TicketsView shows every ticket.
+	// TicketsView shows the tickets.
 	TicketsView Mode = "tickets"
 	// RecentDirectories are the work directories of the sessions.
 	RecentDirectories Mode = "recent"
@@ -227,7 +228,7 @@ type binding struct {
 }
 
 var (
-	forgetBinding              = binding{key: KeyCtrlX, action: forgetAction, words: "forget"}
+	removeBinding              = binding{key: KeyCtrlX, action: removeAction, words: "remove"}
 	parkBinding                = binding{key: KeyAltP, action: parkAction, words: "park"}
 	acceptTextBinding          = binding{key: KeyAltEnter, action: acceptTextAction, words: "as typed"}
 	createSessionBinding       = binding{key: KeyAltN, action: createSessionAction}
@@ -243,7 +244,9 @@ func menuBindings(menu Menu) []binding {
 			{key: KeyTab, action: switchModeAction, words: modeWords[otherModes[menu.Mode]]},
 		}
 		if menu.Mode == SessionsView {
-			bindings = append(bindings, parkBinding, forgetBinding, createSessionBinding, createTicketSessionBinding)
+			bindings = append(bindings, parkBinding, removeBinding, createSessionBinding, createTicketSessionBinding)
+		} else {
+			bindings = append(bindings, removeBinding)
 		}
 		return append(bindings,
 			binding{key: KeyEsc, action: quitAction, words: "close"},
@@ -253,7 +256,7 @@ func menuBindings(menu Menu) []binding {
 		return []binding{
 			{key: KeyEnter, action: acceptAction, words: "choose"},
 			parkBinding,
-			forgetBinding,
+			removeBinding,
 			createSessionBinding,
 			{key: KeyEsc, action: backAction, words: "back"},
 			{key: KeyCtrlC, action: quitAction, words: "close"},
@@ -317,8 +320,8 @@ const (
 	MainList MenuKind = iota + 1
 	// TicketList shows the sessions and the commands of one ticket.
 	TicketList
-	// TicketMenu asks for the ticket of a session command. It shows the rows
-	// of the tickets view.
+	// TicketMenu asks for the ticket of a session command. It shows the tickets
+	// that are not removed, in the order of the tickets view.
 	TicketMenu
 	// DirectoryMenu asks for the directory of a new session.
 	DirectoryMenu
@@ -328,6 +331,13 @@ const (
 	// NoticeMenu shows only its header lines. It has no rows and no typed text.
 	NoticeMenu
 )
+
+// ShownRemoved tells which removed objects the lists show. They show the other
+// objects too.
+type ShownRemoved struct {
+	Sessions bool
+	Tickets  bool
+}
 
 // Menu describes one menu.
 type Menu struct {
@@ -339,9 +349,8 @@ type Menu struct {
 	// UnknownTicketID is the ticket that the user typed for a new free
 	// session. The store does not hold it. Only a directory menu has one.
 	UnknownTicketID model.TicketID
-	// Mode is the view of the main list or the mode of the directory menu.
-	// In a ticket list it is the view that opens after the ticket is
-	// forgotten. In a ticket menu it is TicketsView.
+	// Mode is the view of the main list or the mode of the directory menu. The
+	// other menus have none.
 	Mode Mode
 	// Query is the typed text that the menu starts with.
 	Query string
@@ -365,14 +374,9 @@ type Menu struct {
 	// Dir is the absolute path of the directory of the new session. It is
 	// empty if the user must choose the directory.
 	Dir string
-}
-
-// newListMenu returns the main list for NoTicket.
-func newListMenu(ticketID model.TicketID, view Mode) Menu {
-	if ticketID == model.NoTicket {
-		return Menu{Kind: MainList, Mode: view}
-	}
-	return Menu{Kind: TicketList, TicketID: ticketID, Mode: view}
+	// ShownRemoved has no effect on the list of a removed ticket. This list
+	// always shows its removed sessions. A ticket menu ignores it too.
+	ShownRemoved ShownRemoved
 }
 
 // OpenList is a list that the user sees now.
@@ -421,6 +425,8 @@ type Picker struct {
 	startRate             model.StartRate
 	isBackgroundWatcherOn bool
 	list                  *List
+	// shownRemoved is the setting for all lists until the picker closes.
+	shownRemoved ShownRemoved
 }
 
 // Parts are the parts that a picker works with.
@@ -482,7 +488,8 @@ func New(homeDir string, parts Parts) (*Picker, error) {
 // An open list follows the model and the preview of the current row. It also
 // follows the ages and the pane titles. It gets new rows only after a change
 // of their text. The sessions view shows the system status in its header. These
-// lines come and go while the list is open.
+// lines come and go while the list is open. Open starts without the removed
+// sessions and tickets in the lists.
 //
 // An error of a choice shows in the same menu, and the typed text stays. From
 // the first call of the launcher or of Screen.Show on, Open returns every error.
@@ -512,10 +519,12 @@ func (p *Picker) Open(ctx context.Context, now func() time.Time, after func(time
 			return err
 		}
 	}
-	menu := newListMenu(model.NoTicket, SessionsView)
+	p.shownRemoved = ShownRemoved{}
+	menu := Menu{Kind: MainList, Mode: SessionsView}
 	var previous menuStack
 	var choiceErr error
 	for {
+		menu.ShownRemoved = p.shownRemoved
 		prompt, header, err := p.menuTexts(ctx, menu)
 		if err != nil {
 			before, ok := previous.pop()
@@ -594,8 +603,8 @@ func (p *Picker) act(ctx context.Context, menu Menu, chosen action, choice Choic
 			return next, false, err
 		}
 		return otherMode(menu, choice.Query), false, nil
-	case forgetAction:
-		return reopenedMenu(menu, choice), false, p.forgetSession(ctx, choice.Row, now)
+	case removeAction:
+		return reopenedMenu(menu, choice), false, p.toggleRemoval(ctx, choice.Row, now)
 	case parkAction:
 		return reopenedMenu(menu, choice), false, p.togglePark(ctx, choice.Row, now)
 	case createSessionAction:
@@ -621,53 +630,121 @@ func errorHeader(err error) []string {
 	case errors.Is(err, errNoRow):
 		return []string{noRowText}
 	}
+	text := err.Error()
+	var liveSessionsErr *model.LiveSessionsError
+	if errors.As(err, &liveSessionsErr) {
+		text = liveSessionsText(liveSessionsErr)
+	}
 	var header []string
-	for _, line := range wrap(cleanLine(err.Error()), errorWidth) {
+	for _, line := range wrap(cleanLine(text), errorWidth) {
 		header = append(header, paint(errorColor, line))
 	}
 	return header
 }
 
-// forgetSession does nothing for a live session and for a row that is not
-// a session.
-func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) error {
-	sessionID, err := sessionIDFromRow(row)
-	if err != nil || sessionID == "" {
+func liveSessionsText(err *model.LiveSessionsError) string {
+	sessions := "sessions are"
+	if err.Count == 1 {
+		sessions = "sessions is"
+	}
+	return fmt.Sprintf("Cannot remove %s: %d of its %s live.", err.TicketID, err.Count, sessions)
+}
+
+// toggleRemoval removes the session or the ticket of the row. It restores a
+// removed one. The stored object decides this, because the row can be old. It
+// does nothing for a live session and for any other row. A ticket with a live
+// session is a *model.LiveSessionsError.
+func (p *Picker) toggleRemoval(ctx context.Context, row RowID, now time.Time) error {
+	if row == "" {
+		return nil
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil || kind != sessionRow && kind != ticketRow {
 		return err
 	}
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
 		return err
 	}
-	return p.changeSession(ctx, sessionID, func(session model.Session) error {
-		if session.IsLive() {
-			return nil
-		}
-		if !session.IsFree() {
-			ticket, err := p.store.TicketByID(ctx, session.TicketID)
-			if err != nil {
-				return err
-			}
-			ticket.ReleaseSession(session)
-			err = p.store.UpdateTicket(ctx, ticket)
-			if err != nil {
-				return err
-			}
-		}
-		return p.store.DeleteSession(ctx, session.ID)
+	if kind == ticketRow {
+		return p.toggleTicketRemoval(ctx, model.TicketID(value), now)
+	}
+	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
+		return p.toggleSessionRemoval(ctx, session, now)
 	})
 }
 
-// togglePark does nothing for a row that is not a session.
+// toggleSessionRemoval must run inside Update of the store.
+func (p *Picker) toggleSessionRemoval(ctx context.Context, session model.Session, now time.Time) error {
+	if session.IsLive() {
+		return nil
+	}
+	if session.IsRemoved() {
+		session.Restore()
+	} else {
+		err := session.Remove(now)
+		if err != nil {
+			return err
+		}
+	}
+	err := p.store.UpdateSession(ctx, session)
+	if err != nil || session.IsFree() {
+		return err
+	}
+	ticket, err := p.store.TicketByID(ctx, session.TicketID)
+	if err != nil {
+		return err
+	}
+	if session.IsRemoved() {
+		ticket.ReleaseSession(session)
+	}
+	ticket.RestoreFor(session)
+	return p.store.UpdateTicket(ctx, ticket)
+}
+
+// toggleTicketRemoval does nothing if the ticket is gone.
+func (p *Picker) toggleTicketRemoval(ctx context.Context, ticketID model.TicketID, now time.Time) error {
+	return p.store.Update(ctx, func() error {
+		ticket, sessions, err := p.store.TicketWithSessions(ctx, ticketID)
+		if errors.Is(err, model.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var changed []model.Session
+		if ticket.IsRemoved() {
+			changed = ticket.Restore(sessions)
+		} else {
+			changed, err = ticket.Remove(sessions, now)
+			if err != nil {
+				return err
+			}
+		}
+		for _, session := range changed {
+			err = p.store.UpdateSession(ctx, session)
+			if err != nil {
+				return err
+			}
+		}
+		return p.store.UpdateTicket(ctx, ticket)
+	})
+}
+
+// togglePark does nothing for a removed session and for a row that is not a
+// session.
 func (p *Picker) togglePark(ctx context.Context, row RowID, now time.Time) error {
 	sessionID, err := sessionIDFromRow(row)
 	if err != nil || sessionID == "" {
 		return err
 	}
 	return p.changeSession(ctx, sessionID, func(session model.Session) error {
-		if session.IsParked() {
+		switch {
+		case session.IsRemoved():
+			return nil
+		case session.IsParked():
 			session.Unpark()
-		} else {
+		default:
 			session.Park(now)
 		}
 		return p.store.UpdateSession(ctx, session)
@@ -736,13 +813,11 @@ func (p *Picker) linkedTicketRow(ctx context.Context, row RowID) (RowID, error) 
 
 // menuHint tells what the user can type in the menu.
 func menuHint(menu Menu) string {
-	switch {
-	case menu.Kind == TicketMenu:
+	switch menu.Kind {
+	case TicketMenu:
 		return typedTicketHint
-	case menu.Kind == DirectoryMenu:
+	case DirectoryMenu:
 		return typedDirectoryHint
-	case menu.Kind == MainList && menu.Mode == TicketsView:
-		return filterHint
 	}
 	return commandsHint
 }
@@ -829,7 +904,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		}
 		return Menu{}, true, p.showSession(ctx, session, now)
 	case ticketRow:
-		return newListMenu(model.TicketID(value), menu.Mode), false, nil
+		return Menu{Kind: TicketList, TicketID: model.TicketID(value)}, false, nil
 	case startFreeSessionRow, startTicketSessionRow:
 		return Menu{Kind: DirectoryMenu, TicketID: model.TicketID(value), Mode: RecentDirectories}, false, nil
 	case sessionCommandRow:
@@ -840,7 +915,6 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if ticketID == model.NoTicket && command.needsTicket() {
 			return Menu{
 				Kind:              TicketMenu,
-				Mode:              TicketsView,
 				FirstMessage:      command.prompt,
 				UnknownTicketOnly: command.unknownTicketOnly,
 				Dir:               command.dir,
@@ -854,12 +928,12 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 			return Menu{}, false, err
 		}
 		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
-	case forgetTicketRow:
-		err = p.store.DeleteTicket(ctx, model.TicketID(value))
-		if err != nil {
-			return Menu{}, false, err
-		}
-		return newListMenu(model.NoTicket, menu.Mode), false, nil
+	case showRemovedSessionsRow:
+		p.shownRemoved.Sessions = !p.shownRemoved.Sessions
+		return reopenedMenu(menu, Choice{Row: row}), false, nil
+	case showRemovedTicketsRow:
+		p.shownRemoved.Tickets = !p.shownRemoved.Tickets
+		return reopenedMenu(menu, Choice{Row: row}), false, nil
 	}
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
 }

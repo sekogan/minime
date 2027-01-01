@@ -162,6 +162,10 @@ func (s *fakeStore) TicketSummaries(context.Context) ([]model.TicketSummary, err
 	for _, ticket := range s.allTickets() {
 		summary := model.TicketSummary{Ticket: ticket}
 		for _, session := range s.linkedSessions(ticket.ID) {
+			if session.IsRemoved() {
+				summary.RemovedSessionCount++
+				continue
+			}
 			summary.SessionCount++
 			if session.StateSince.After(summary.LastActivity) {
 				summary.LastActivity = session.StateSince
@@ -183,7 +187,8 @@ func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (mo
 
 func (s *fakeStore) WorkDirs(context.Context) ([]model.WorkDirUse, error) {
 	var uses []model.WorkDirUse
-	for _, session := range s.allSessions() {
+	isListed := func(session model.Session) bool { return !session.IsRemoved() }
+	for _, session := range s.sessionsWhere(isListed) {
 		uses = append(uses, model.WorkDirUse{WorkDir: session.WorkDir, TicketID: session.TicketID, LastActivity: session.StateSince})
 	}
 	return uses, nil
@@ -203,16 +208,6 @@ func (s *fakeStore) UpdateSession(_ context.Context, session model.Session) erro
 	return s.check()
 }
 
-func (s *fakeStore) DeleteSession(_ context.Context, id model.SessionID) error {
-	_, err := lookUp(s.sessions, id)
-	if err != nil {
-		return err
-	}
-	s.writes++
-	delete(s.sessions, id)
-	return nil
-}
-
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	_, err := lookUp(s.tickets, ticket.ID)
 	if err != nil {
@@ -220,19 +215,6 @@ func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	}
 	s.writes++
 	s.tickets[ticket.ID] = ticket
-	return nil
-}
-
-func (s *fakeStore) DeleteTicket(_ context.Context, id model.TicketID) error {
-	_, err := lookUp(s.tickets, id)
-	if err != nil {
-		return err
-	}
-	if len(s.linkedSessions(id)) > 0 {
-		return fmt.Errorf("ticket %q: %w", id, model.ErrInUse)
-	}
-	s.writes++
-	delete(s.tickets, id)
 	return nil
 }
 

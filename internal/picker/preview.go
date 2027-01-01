@@ -14,8 +14,10 @@ import (
 
 // WritePreview prints the preview of the row. The width is in terminal
 // cells and the height is in lines. Only the preview of a live or a
-// stopped session is cut to the height.
-func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, height int, now time.Time) error {
+// stopped session is cut to the height. The preview of a ticket shows the same
+// sessions as its list. areRemovedSessionsShown has the meaning of
+// ShownRemoved.Sessions.
+func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, height int, areRemovedSessionsShown bool, now time.Time) error {
 	kind, value, err := parseRowID(row)
 	if err != nil {
 		return err
@@ -25,7 +27,7 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 	case sessionRow:
 		lines, err = l.sessionPreview(ctx, model.SessionID(value), width, height, now)
 	case ticketRow:
-		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, now)
+		lines, err = l.ticketPreview(ctx, model.TicketID(value), width, areRemovedSessionsShown, now)
 	case startFreeSessionRow:
 		lines = []string{"Choose a directory. Then start a new session there."}
 	case startTicketSessionRow:
@@ -34,14 +36,24 @@ func (l *List) WritePreview(ctx context.Context, w io.Writer, row RowID, width, 
 		lines, err = l.sessionCommandPreview(value)
 	case errorRow:
 		lines = []string{value}
-	case forgetTicketRow:
-		lines = []string{fmt.Sprintf("Remove the ticket %s from mm. This does not change the tracker.", cleanLine(value))}
+	case showRemovedSessionsRow:
+		lines = removedPreview("sessions")
+	case showRemovedTicketsRow:
+		lines = removedPreview("tickets")
 	}
 	if err != nil {
 		return err
 	}
 	_, err = io.WriteString(w, strings.Join(lines, "\n")+"\n")
 	return err
+}
+
+func removedPreview(objects string) []string {
+	return []string{
+		fmt.Sprintf("Turn the removed %s in the lists on or off.", objects),
+		"This lasts until the picker closes.",
+		"Ctrl-X removes or restores the chosen row.",
+	}
 }
 
 func (l *List) sessionPreview(ctx context.Context, id model.SessionID, width, height int, now time.Time) ([]string, error) {
@@ -102,7 +114,7 @@ func (l *List) creatorName(ctx context.Context, creatorID model.SessionID) (stri
 }
 
 func pendingSessionLines(session model.Session, origin []string, width int, now time.Time) []string {
-	lines := []string{paint(quietColor, "Enter starts this session.")}
+	lines := []string{enterHint(session, "starts")}
 	lines = append(lines, wrap("Directory: "+cleanLine(session.WorkDir), max(width, 1))...)
 	if !session.StartFailedAt.IsZero() {
 		lines = append(lines, wrap(fmt.Sprintf("The last start failed %s ago.", age(session.StartFailedAt, now)), max(width, 1))...)
@@ -132,7 +144,14 @@ func stoppedSessionLines(session model.Session, origin []string, tail []model.Tr
 		lines = append(lines, paint(quietColor, "The session ended during a turn. The tail may miss its end."))
 	}
 	lines = append(lines, origin...)
-	return append(lines, paint(quietColor, "Enter resumes this session."))
+	return append(lines, enterHint(session, "resumes"))
+}
+
+func enterHint(session model.Session, verb string) string {
+	if session.IsRemoved() {
+		verb = "restores and " + verb
+	}
+	return paint(quietColor, "Enter "+verb+" this session.")
 }
 
 func messageLines(message model.TranscriptMessage, width int) []string {
@@ -163,11 +182,12 @@ func lastLines(lines []string, height int) []string {
 	return lines[max(len(lines)-height, 0):]
 }
 
-func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, now time.Time) ([]string, error) {
+func (l *List) ticketPreview(ctx context.Context, id model.TicketID, width int, areRemovedShown bool, now time.Time) ([]string, error) {
 	ticket, sessions, err := l.store.TicketWithSessions(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	sessions = shownSessions(ticket, sessions, areRemovedShown)
 	names, err := l.sessionNames(ctx, sessions)
 	if err != nil {
 		return nil, err

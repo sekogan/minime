@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1495,4 +1496,16 @@ func TestListWithoutASocketIsAnErrorThatNamesTheCause(t *testing.T) {
 	entries, err := os.ReadDir(longDir)
 	require.NoError(t, err)
 	require.Empty(t, entries)
+}
+
+func TestPreviewArgumentsStandBetweenTheCommandAndTheSizes(t *testing.T) {
+	t.Parallel()
+	runner, err := New(testConfig("/mm"))
+	require.NoError(t, err)
+	for _, kind := range []MenuKind{ListMenu, AlertMenu} {
+		args, _, err := runner.arguments(testPrompt, testHint, nil, testKeys, Menu{Kind: kind, PreviewArguments: []string{"--more", "a b"}})
+		require.NoError(t, err)
+		want := "--preview=" + shellLine([]string{"/mm", previewMarker, "--more", "a b"}) + " " + previewWidthArgument
+		require.True(t, slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, want) }), "%q", args)
+	}
 }

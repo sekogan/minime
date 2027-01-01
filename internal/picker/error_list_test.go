@@ -56,7 +56,7 @@ func (f fixture) recordRows(t *testing.T) *openList {
 func (f fixture) previewText(t *testing.T, row RowID) string {
 	t.Helper()
 	var preview bytes.Buffer
-	require.NoError(t, f.list.WritePreview(context.Background(), &preview, row, testWidth, testHeight, testNow))
+	require.NoError(t, f.list.WritePreview(context.Background(), &preview, row, testWidth, testHeight, false, testNow))
 	return preview.String()
 }
 
@@ -177,7 +177,7 @@ func TestRowOfAnErrorNamesItsSender(t *testing.T) {
 	}{
 		{titled.InstanceID, titled.ID, "fix the parser", "mm-PROJ-1240"},
 		{titled.InstanceID, "", "window PROJ-1240", "mm-PROJ-1240"},
-		{titled.InstanceID, "forgotten", "window PROJ-1240", "mm-PROJ-1240"},
+		{titled.InstanceID, "deleted", "window PROJ-1240", "mm-PROJ-1240"},
 		{"k3f9", named.ID, "review the login …", "k3f9, closed"},
 		{"k3f9", "", "window k3f9", "k3f9, closed"},
 	}

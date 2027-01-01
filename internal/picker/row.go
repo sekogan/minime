@@ -23,11 +23,14 @@ const (
 	startFreeSessionRow   rowKind = "new-free"
 	startTicketSessionRow rowKind = "new-session"
 	sessionCommandRow     rowKind = "session-command"
-	forgetTicketRow       rowKind = "forget-ticket"
-	directoryRow          rowKind = "directory"
-	errorRow              rowKind = "error"
-	kindSeparator                 = ":"
-	partSeparator                 = "/"
+	// showRemovedSessionsRow and showRemovedTicketsRow also stand for the
+	// opposite command. So the cursor can stay on the row.
+	showRemovedSessionsRow rowKind = "show-removed-sessions"
+	showRemovedTicketsRow  rowKind = "show-removed-tickets"
+	directoryRow           rowKind = "directory"
+	errorRow               rowKind = "error"
+	kindSeparator                  = ":"
+	partSeparator                  = "/"
 )
 
 var errBadRow = errors.New("bad row ID")
@@ -46,11 +49,11 @@ func parseRowID(row RowID) (rowKind, string, error) {
 		return "", "", fmt.Errorf("%w %q: %w", errBadRow, row, err)
 	}
 	switch rowKind(kind) {
-	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, forgetTicketRow, directoryRow, errorRow:
+	case sessionRow, ticketRow, startTicketSessionRow, sessionCommandRow, directoryRow, errorRow:
 		if value == "" {
 			return "", "", fmt.Errorf("%w %q: no ID", errBadRow, row)
 		}
-	case startFreeSessionRow:
+	case startFreeSessionRow, showRemovedSessionsRow, showRemovedTicketsRow:
 		if value != "" {
 			return "", "", fmt.Errorf("%w %q: unexpected ID", errBadRow, row)
 		}
@@ -98,8 +101,12 @@ func createSessionRowID(ticketID model.TicketID) RowID {
 	return startTicketSessionRowID(ticketID)
 }
 
-func forgetTicketRowID(ticketID model.TicketID) RowID {
-	return newRowID(forgetTicketRow, string(ticketID))
+func showRemovedSessionsRowID() RowID {
+	return newRowID(showRemovedSessionsRow, "")
+}
+
+func showRemovedTicketsRowID() RowID {
+	return newRowID(showRemovedTicketsRow, "")
 }
 
 func directoryRowID(dir string) RowID {

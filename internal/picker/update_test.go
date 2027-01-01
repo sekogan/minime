@@ -282,7 +282,7 @@ func TestTicketMenuShowsATicketThatArrivesWhileItIsOpen(t *testing.T) {
 	t.Parallel()
 	f := commandFixture(t, "triage=look at {ticket}")
 	l := &openList{t: t}
-	u := &updater{picker: f.picker, menu: Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: "look at {ticket}"}}
+	u := &updater{picker: f.picker, menu: ticketMenu("look at {ticket}")}
 	require.True(t, u.updateRows(context.Background(), l, testNow))
 	require.Equal(t, []RowID{ticketRowID(commandTicket.ID)}, rowIDs(l.rows))
 	added := model.Ticket{ID: "PROJ-9", Title: "New", Type: "Task"}

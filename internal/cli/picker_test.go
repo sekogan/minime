@@ -56,6 +56,7 @@ func TestPickerCommandsCheckTheirArguments(t *testing.T) {
 		{"picker", "preview", "80"},
 		{"picker", "preview", "80", "20"},
 		{"picker", "preview", "80", "20", "a", "b"},
+		{"picker", "preview", showRemovedSessionsFlag, "80", "20"},
 		{"picker", "directories"},
 		{"picker", "directories", "recent", "PROJ-1", "PROJ-2"},
 	} {
@@ -386,7 +387,7 @@ func (f pickerFixture) chooseBuildSession(t *testing.T) {
 	f.sendKeys(t, "-l", "build")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/3") && !strings.Contains(screen, createCommandText)
+		return strings.Contains(screen, "1/4") && !strings.Contains(screen, createCommandText)
 	})
 	f.sendKeys(t, "Enter")
 }
@@ -563,7 +564,7 @@ func TestPickerInAPopupStartsAFreeSessionInARecentDirectoryThroughTheConfiguredC
 	f.sendKeys(t, "-l", "new session...")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "1/3") && !strings.Contains(screen, standInPaneTitle)
+		return strings.Contains(screen, "1/4") && !strings.Contains(screen, standInPaneTitle)
 	})
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the directory menu shows the recent directory", func() bool {
@@ -606,7 +607,7 @@ func TestPickerInAPopupOpensTheDirectoryMenuOnAltNAndGoesBackOnEsc(t *testing.T)
 	require.Equal(t, 1, strings.Count(f.terminal(t), "Alt-N"), "only the row names the key")
 
 	f.sendKeys(t, "-l", "nothing matches")
-	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/3") })
+	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/4") })
 	f.sendKeys(t, "M-n")
 	f.waitFor(t, "the directory menu without the typed text", func() bool {
 		screen := f.terminal(t)
@@ -625,7 +626,7 @@ func TestPickerInAPopupOpensTheTicketMenuOnAltTAndGoesBackOnEsc(t *testing.T) {
 	require.Equal(t, 1, strings.Count(f.terminal(t), "Alt-T"), "only the row names the key")
 
 	f.sendKeys(t, "-l", "nothing matches")
-	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/3") })
+	f.waitFor(t, "no row matches", func() bool { return strings.Contains(f.terminal(t), "0/4") })
 	f.sendKeys(t, "M-t")
 	f.waitFor(t, "the ticket menu without the typed text", func() bool {
 		screen := f.terminal(t)
@@ -637,38 +638,65 @@ func TestPickerInAPopupOpensTheTicketMenuOnAltTAndGoesBackOnEsc(t *testing.T) {
 	})
 }
 
-func TestPickerInAPopupForgetsAPendingSessionAndStartsAnother(t *testing.T) {
+func TestPickerInAPopupRemovesAPendingSessionAndStartsAnother(t *testing.T) {
 	t.Parallel()
 	f := newPickerFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
-	for _, id := range []model.SessionID{"11111111-forgotten", "22222222-started"} {
+	for _, id := range []model.SessionID{"11111111-unwanted", "22222222-started"} {
 		f.addPendingSession(t, ctx, id, string(id), "do it", time.Now())
 	}
 	f.openPopup(t)
 
-	f.sendKeys(t, "-l", "forgotten")
+	f.sendKeys(t, "-l", "unwanted")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/5")
+		return strings.Contains(f.terminal(t), "1/6")
 	})
 	f.sendKeys(t, "C-x")
 	f.waitFor(t, "the same list opens again without the session", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, "sessions > forgotten") && strings.Contains(screen, "0/4")
+		return strings.Contains(screen, "sessions > unwanted") && strings.Contains(screen, "0/5")
 	})
-	_, err := f.store.SessionByID(ctx, "11111111-forgotten")
-	require.ErrorIs(t, err, model.ErrNotFound)
+	require.True(t, f.loadSession(t, ctx, "11111111-unwanted").IsRemoved())
 
 	f.sendKeys(t, "C-u")
 	f.sendKeys(t, "-l", "started")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/4")
+		return strings.Contains(f.terminal(t), "1/5")
 	})
 	f.sendKeys(t, "Enter")
 	f.waitForClosedPopup(t)
 	started := f.loadSession(t, ctx, "22222222-started")
 	require.True(t, started.IsLive())
 	f.waitForClientOn(t, ctx, started.InstanceID)
+}
+
+func TestPickerInAPopupShowsAndRestoresARemovedSession(t *testing.T) {
+	t.Parallel()
+	f := newPickerFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
+	defer cancel()
+	const sessionID, ticketID = model.SessionID("11111111-old"), model.TicketID("PROJ-1")
+	kept := model.Session{ID: "22222222-kept", Name: "kept name", TicketID: ticketID, State: model.StateStopped, StateSince: time.Now()}
+	removed := model.Session{ID: sessionID, Name: "old name", TicketID: ticketID, State: model.StateStopped, StateSince: time.Now(), RemovedAt: time.Now()}
+	require.NoError(t, f.store.AddTicket(ctx, model.Ticket{ID: ticketID}))
+	require.NoError(t, f.store.AddSession(ctx, kept))
+	require.NoError(t, f.store.AddSession(ctx, removed))
+	f.openPopup(t)
+	require.NotContains(t, f.terminal(t), removed.Name)
+
+	f.sendKeys(t, "-l", "^^ show removed")
+	f.waitForTexts(t, "1/5", "Turn the removed sessions")
+	f.sendKeys(t, "Enter")
+	f.waitForTexts(t, removed.Name, "do not show removed sessions", "6/6", "Turn the removed sessions")
+	f.sendKeys(t, "Tab")
+	f.waitForTexts(t, "tickets >", string(ticketID), kept.Name, removed.Name)
+	f.sendKeys(t, "Tab")
+	f.sendKeys(t, "-l", removed.Name)
+	f.waitForTexts(t, "1/6", "Enter restores and resumes")
+	f.sendKeys(t, "C-x")
+	f.waitForTexts(t, "1/6", "Enter resumes")
+	require.False(t, f.loadSession(t, ctx, sessionID).IsRemoved())
 }
 
 func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
@@ -684,7 +712,7 @@ func TestPickerInAPopupKeepsTheCursorPositionAfterCtrlX(t *testing.T) {
 	waitForPreview("33333333-third")
 	f.sendKeys(t, "C-x")
 	f.waitFor(t, "the list without both sessions", func() bool {
-		return strings.Contains(f.terminal(t), "4/4")
+		return strings.Contains(f.terminal(t), "5/5")
 	})
 	summaries, err := f.store.SessionSummaries(ctx)
 	require.NoError(t, err)
@@ -707,7 +735,7 @@ func TestPickerInAPopupKeepsTheCursorOnTheSessionAfterAltP(t *testing.T) {
 			f.waitFor(t, "the change of the park", func() bool { return f.loadSession(t, ctx, id).IsParked() == want })
 			f.waitFor(t, "the rows with the change", func() bool {
 				screen := f.terminal(t)
-				return strings.Contains(screen, "7/7") && strings.Contains(screen, "parked") == want
+				return strings.Contains(screen, "8/8") && strings.Contains(screen, "parked") == want
 			})
 		}
 	}
@@ -735,15 +763,15 @@ func TestPickerInAPopupGoesBackToTheListWithItsTextAndCursorAfterEsc(t *testing.
 	f.openPopup(t)
 
 	f.sendKeys(t, "-l", "new")
-	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "4/5") })
+	f.waitFor(t, "the typed text filters the rows", func() bool { return strings.Contains(f.terminal(t), "4/6") })
 	f.sendKeys(t, "Down", "Down")
-	waitForCommand("4/5")
+	waitForCommand("4/6")
 	f.sendKeys(t, "Enter")
 	f.waitFor(t, "the recent directories", func() bool { return strings.Contains(f.terminal(t), "RECENT") })
 	f.addPendingSession(t, ctx, "33333333-new", "33333333-new", "do it", time.Now())
 	f.sendKeys(t, "Escape")
 
-	waitForCommand("5/6")
+	waitForCommand("5/7")
 	f.sendKeys(t, "Escape")
 	f.waitForClosedPopup(t)
 	require.Equal(t, f.homePane, f.clientPane(t))
@@ -786,13 +814,13 @@ func TestPickerInAPopupShowsTheErrorOfAChoiceAndKeepsTheTypedText(t *testing.T) 
 
 	f.sendKeys(t, "-l", "nothing-matches-this")
 	f.waitFor(t, "no row matches the typed text", func() bool {
-		return strings.Contains(f.terminal(t), "0/3")
+		return strings.Contains(f.terminal(t), "0/4")
 	})
 	f.sendKeys(t, "Enter")
 
 	f.waitFor(t, "the same list opens again with the error", func() bool {
 		screen := f.terminal(t)
-		return strings.Contains(screen, noRowText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/3")
+		return strings.Contains(screen, noRowText) && strings.Contains(screen, "sessions > nothing-matches-this") && strings.Contains(screen, "0/4")
 	})
 	f.sendKeys(t, "C-u")
 	f.waitForRows(t)
@@ -806,16 +834,16 @@ func TestPickerInANarrowTerminalShowsAWholeErrorNextToThePreview(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), popupWaitTimeout)
 	defer cancel()
 	goneID := model.SessionID("11111111-" + strings.Repeat("0123456789", 6))
-	f.addPendingSession(t, ctx, goneID, "forgotten", "do it", time.Now())
+	f.addPendingSession(t, ctx, goneID, "deleted-name", "do it", time.Now())
 	f.startTerminal(t, f.pickerOutsideTmux(t))
 	runTmux(t, f.outerSocketPath, "resize-window", "-t", f.commandTarget, "-x", narrowWindowWidth, "-y", outerWindowHeight)
 	f.waitFor(t, "the picker shows its rows", func() bool {
 		return strings.Contains(f.terminal(t), createCommandText)
 	})
 
-	f.sendKeys(t, "-l", "forgotten")
+	f.sendKeys(t, "-l", "deleted-name")
 	f.waitFor(t, "the typed text filters the rows", func() bool {
-		return strings.Contains(f.terminal(t), "1/4")
+		return strings.Contains(f.terminal(t), "1/5")
 	})
 	require.NoError(t, f.store.DeleteSession(ctx, goneID))
 	f.sendKeys(t, "Enter")

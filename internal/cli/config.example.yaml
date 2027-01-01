@@ -198,8 +198,9 @@ automatic-starts:
 # minime deletes only its own data. The transcript of Claude Code stays. So does
 # the ticket in the tracker. Only the background watcher does these deletions.
 retention:
-  # Optional. minime deletes a stopped session that is older. It never deletes a
-  # live, a pending or a parked session. Without this key it is "30d".
+  # Optional. minime deletes a stopped session that is older. It also deletes a
+  # removed pending session that is older. It never deletes a live, a parked or
+  # another pending session. Without this key it is "30d".
   sessions: 30d
 
   # Optional. minime deletes a ticket without sessions that is older. It never

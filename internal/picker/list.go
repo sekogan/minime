@@ -47,6 +47,7 @@ const (
 	promptMark     = "> "
 	colorReset     = "\x1b[0m"
 	parkedWord     = "parked"
+	removedWord    = "removed"
 
 	createSessionKey       = "(Alt-N)"
 	createTicketSessionKey = "(Alt-T)"
@@ -85,7 +86,8 @@ var kindWords = map[model.TicketKind]string{
 const otherTicketGlyph = "🎫"
 
 // ticketStyle returns the look of a ticket row and the word of its kind.
-// The row is not quiet, because the tickets view holds only tickets.
+// Only the row of a removed ticket is quiet. The others are not, because the
+// tickets view holds only tickets.
 func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 	glyph, ok := kindGlyphs[ticket.Kind]
 	word := kindWords[ticket.Kind]
@@ -93,7 +95,7 @@ func ticketStyle(ticket model.Ticket) (stateStyle, string) {
 		glyph = otherTicketGlyph
 		word = strings.ToLower(cleanLine(string(ticket.Type)))
 	}
-	return stateStyle{glyph: glyph, color: quietColor}, word
+	return stateStyle{glyph: glyph, color: quietColor, isQuiet: ticket.IsRemoved()}, word
 }
 
 // priorityStyle is the look of the priority cell of a row. The symbol
@@ -336,11 +338,14 @@ func (l *List) menuRows(ctx context.Context, menu Menu, now time.Time) (string, 
 	var err error
 	switch {
 	case menu.TicketID != model.NoTicket:
-		shape, rows, err = l.ticketRows(ctx, menu.TicketID, now)
+		shape, rows, err = l.ticketRows(ctx, menu.TicketID, menu.ShownRemoved.Sessions, now)
+	case menu.Kind == TicketMenu:
+		shape, rows, err = l.ticketsViewRows(ctx, false, now)
 	case menu.Mode == SessionsView:
-		shape, rows, err = l.sessionsViewRows(ctx, now)
+		shape, rows, err = l.sessionsViewRows(ctx, menu.ShownRemoved.Sessions, now)
 	case menu.Mode == TicketsView:
-		shape, rows, err = l.ticketsViewRows(ctx, now)
+		shape, rows, err = l.ticketsViewRows(ctx, menu.ShownRemoved.Tickets, now)
+		rows = append(rows, showRemovedCommandRow(showRemovedTicketsRowID(), "tickets", menu.ShownRemoved.Tickets))
 	default:
 		err = fmt.Errorf("%w %q", errBadMode, menu.Mode)
 	}
@@ -362,10 +367,13 @@ func writeRow(w io.Writer, r row) error {
 	return err
 }
 
-func (l *List) sessionsViewRows(ctx context.Context, now time.Time) (table, []row, error) {
+func (l *List) sessionsViewRows(ctx context.Context, areRemovedShown bool, now time.Time) (table, []row, error) {
 	summaries, err := l.store.SessionSummaries(ctx)
 	if err != nil {
 		return table{}, nil, err
+	}
+	if !areRemovedShown {
+		summaries = slices.DeleteFunc(summaries, func(summary model.SessionSummary) bool { return summary.Session.IsRemoved() })
 	}
 	sessions := make([]model.Session, 0, len(summaries))
 	for _, summary := range summaries {
@@ -377,10 +385,11 @@ func (l *List) sessionsViewRows(ctx context.Context, now time.Time) (table, []ro
 	}
 	shape := sessionsTable(names.projects)
 	rows := sessionRows(shape.columns, summaries, names, now)
-	return shape, append(rows, createCommandRows(l.commands, model.NoTicket)...), nil
+	rows = append(rows, createCommandRows(l.commands, model.NoTicket)...)
+	return shape, append(rows, showRemovedCommandRow(showRemovedSessionsRowID(), "sessions", areRemovedShown)), nil
 }
 
-func (l *List) ticketsViewRows(ctx context.Context, now time.Time) (table, []row, error) {
+func (l *List) ticketsViewRows(ctx context.Context, areRemovedShown bool, now time.Time) (table, []row, error) {
 	summaries, err := l.store.TicketSummaries(ctx)
 	if err != nil {
 		return table{}, nil, err
@@ -389,7 +398,13 @@ func (l *List) ticketsViewRows(ctx context.Context, now time.Time) (table, []row
 	var rows []row
 	for _, summary := range summaries {
 		ticket := summary.Ticket
+		if ticket.IsRemoved() && !areRemovedShown {
+			continue
+		}
 		style, word := ticketStyle(ticket)
+		if ticket.IsRemoved() {
+			word = removedWord
+		}
 		shownID := cleanLine(string(ticket.ID))
 		text := rowText(shape.columns, style, rowCells{
 			word:     word,
@@ -424,11 +439,14 @@ func ticketHeader(ticket model.Ticket) []string {
 	return []string{facts, cleanLine(ticket.Title), ""}
 }
 
-func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, now time.Time) (table, []row, error) {
+// ticketRows leaves out the command for the removed sessions if the ticket is
+// removed. Such a list always shows them.
+func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, areRemovedShown bool, now time.Time) (table, []row, error) {
 	ticket, sessions, err := l.store.TicketWithSessions(ctx, ticketID)
 	if err != nil {
 		return table{}, nil, err
 	}
+	sessions = shownSessions(ticket, sessions, areRemovedShown)
 	names, err := l.sessionNames(ctx, sessions)
 	if err != nil {
 		return table{}, nil, err
@@ -436,10 +454,27 @@ func (l *List) ticketRows(ctx context.Context, ticketID model.TicketID, now time
 	shape := ticketListTable(names.projects)
 	rows := ticketSessionRows(shape.columns, ticket, sessions, names, now)
 	rows = append(rows, createCommandRows(l.commands, ticketID)...)
-	if len(sessions) == 0 {
-		rows = append(rows, commandRow(forgetTicketRowID(ticketID), "forget this ticket"))
+	if !ticket.IsRemoved() {
+		rows = append(rows, showRemovedCommandRow(showRemovedSessionsRowID(), "sessions", areRemovedShown))
 	}
 	return shape, rows, nil
+}
+
+func shownSessions(ticket model.Ticket, sessions []model.Session, areRemovedShown bool) []model.Session {
+	if areRemovedShown || ticket.IsRemoved() {
+		return sessions
+	}
+	return slices.DeleteFunc(sessions, model.Session.IsRemoved)
+}
+
+// showRemovedCommandRow returns the command that turns the removed objects on or
+// off. objects names their kind.
+func showRemovedCommandRow(id RowID, objects string, areShown bool) row {
+	text := "show removed " + objects
+	if areShown {
+		text = "do not " + text
+	}
+	return commandRow(id, text)
 }
 
 // createCommandRows returns the rows that create a session of the ticket. For
@@ -472,12 +507,16 @@ func ticketSessionRows(columns []column, ticket model.Ticket, sessions []model.S
 }
 
 func sessionRows(columns []column, summaries []model.SessionSummary, names sessionNames, now time.Time) []row {
-	ordered := model.PendingSessions(summaries)
+	var ordered, others []model.SessionSummary
 	for _, summary := range summaries {
-		if summary.Session.State != model.StatePending {
+		if summary.Session.State == model.StatePending {
 			ordered = append(ordered, summary)
+		} else {
+			others = append(others, summary)
 		}
 	}
+	slices.SortStableFunc(ordered, model.ComparePendingSessions)
+	ordered = append(ordered, others...)
 	rows := make([]row, 0, len(ordered))
 	for _, summary := range ordered {
 		rows = append(rows, sessionListRow(columns, summary, names, now))
@@ -512,6 +551,9 @@ func sessionListRow(columns []column, summary model.SessionSummary, names sessio
 	style, word := stateStyles[session.State], string(session.State)
 	if session.IsParked() {
 		style, word = stateStyle{glyph: style.glyph, color: parkedColor}, parkedWord
+	}
+	if session.IsRemoved() {
+		style, word = stateStyle{glyph: style.glyph, color: quietColor, isQuiet: true}, removedWord
 	}
 	return row{
 		id: sessionRowID(session.ID),

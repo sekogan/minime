@@ -32,6 +32,10 @@ const lockedTmuxTimeout = 10 * time.Second
 
 const pluginDirName = "plugin"
 
+// showRemovedSessionsFlag is the first argument of "mm picker preview" if the
+// lists of the picker show the removed sessions.
+const showRemovedSessionsFlag = "--show-removed-sessions"
+
 var (
 	errUnknownKey  = errors.New("unknown key")
 	errUnknownMenu = errors.New("unknown kind of menu")
@@ -155,6 +159,10 @@ func runPickerDirectories(ctx context.Context, args []string) error {
 }
 
 func runPickerPreview(ctx context.Context, args []string) error {
+	areRemovedSessionsShown := len(args) > 0 && args[0] == showRemovedSessionsFlag
+	if areRemovedSessionsShown {
+		args = args[1:]
+	}
 	if len(args) != 3 {
 		return fmt.Errorf("%w: expected a width, a height and one row ID, got %q", errWrongArgumentCount, args)
 	}
@@ -167,7 +175,7 @@ func runPickerPreview(ctx context.Context, args []string) error {
 		return err
 	}
 	return withList(ctx, func(list *picker.List) error {
-		return list.WritePreview(ctx, os.Stdout, picker.RowID(args[2]), width, height, time.Now())
+		return list.WritePreview(ctx, os.Stdout, picker.RowID(args[2]), width, height, areRemovedSessionsShown, time.Now())
 	})
 }
 
@@ -298,7 +306,11 @@ func (c fzfChooser) Run(ctx context.Context, prompt, hint string, header []strin
 		}
 		fzfKeys = append(fzfKeys, fzf.KeyHint{Key: key, Words: hint.Words})
 	}
-	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position, RowID: string(menu.Row)}, func(ctx context.Context, list *fzf.List) {
+	fzfMenu := fzf.Menu{Kind: kind, TicketID: menu.TicketID, Mode: fzf.Mode(menu.Mode), Query: menu.Query, Position: menu.Position, RowID: string(menu.Row)}
+	if menu.ShownRemoved.Sessions {
+		fzfMenu.PreviewArguments = []string{showRemovedSessionsFlag}
+	}
+	choice, err := c.runner.Run(ctx, prompt, hint, header, fzfKeys, fzfMenu, func(ctx context.Context, list *fzf.List) {
 		update(ctx, openList{List: list})
 	})
 	if err != nil {

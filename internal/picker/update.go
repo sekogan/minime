@@ -128,7 +128,7 @@ func (u *updater) updatePreview(ctx context.Context, open OpenList) {
 		return
 	}
 	var preview strings.Builder
-	err = u.picker.list.WritePreview(ctx, &preview, row, comparedWidth, comparedHeight, u.ageTime)
+	err = u.picker.list.WritePreview(ctx, &preview, row, comparedWidth, comparedHeight, u.menu.ShownRemoved.Sessions, u.ageTime)
 	if err != nil || row == u.previewRow && preview.String() == u.preview {
 		return
 	}

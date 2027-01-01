@@ -258,10 +258,6 @@ func withQuery(menu Menu, query string) Menu {
 	return menu
 }
 
-func ticketList(ticketID model.TicketID, view Mode) Menu {
-	return Menu{Kind: TicketList, TicketID: ticketID, Mode: view}
-}
-
 func clock() time.Time {
 	return testNow
 }
@@ -477,7 +473,7 @@ func TestEscGoesBackOneMenuWithItsTextAndCursor(t *testing.T) {
 		}
 		choices = append(choices, inDirectories...)
 		require.NoError(t, f.open(append(choices, back, back, back)...), name)
-		left := withQuery(ticketList(ticket.ID, TicketsView), "new")
+		left := withQuery(ticketListOf(ticket.ID), "new")
 		left.Position, left.Row = 2, startTicketSessionRowID(ticket.ID)
 		first := withQuery(ticketsMenu, "1188")
 		first.Position, first.Row = 3, ticketRowID(ticket.ID)
@@ -521,7 +517,7 @@ func TestEscInATicketListGoesBackToTheViewThatOpenedIt(t *testing.T) {
 	require.Equal(t, []chooserRun{
 		{prompt: viewPrompt(SessionsView), menu: sessionsMenu},
 		{prompt: viewPrompt(TicketsView), menu: ticketsMenu},
-		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketList(ticket.ID, TicketsView)},
+		{prompt: ticketPrompt(ticket.ID, defaultPrompt), header: ticketHeader(ticket), menu: ticketListOf(ticket.ID)},
 		{prompt: viewPrompt(TicketsView), menu: reopened},
 	}, f.chooser.runs)
 }
@@ -540,7 +536,7 @@ func TestTheHintOfEachMenuTellsWhatToType(t *testing.T) {
 		"type to filter or enter a full path",
 		"type to filter or enter a new ID",
 		"type to filter, ^^ for commands",
-		"type to filter",
+		"type to filter, ^^ for commands",
 		"type to filter, ^^ for commands",
 	}, f.chooser.hints)
 }
@@ -646,7 +642,7 @@ func TestTheListOfATicketDoesNotKeepTheSessionThatTabLeft(t *testing.T) {
 	t.Parallel()
 	f := newTabFixture(t)
 	require.NoError(t, f.open(tab("", sessionRowID("linked")), accept("", ticketRowID(tabTickets[0].ID)), quit))
-	require.Equal(t, ticketList(tabTickets[0].ID, TicketsView), f.lastMenu())
+	require.Equal(t, ticketListOf(tabTickets[0].ID), f.lastMenu())
 }
 
 func TestAStoreErrorAfterTabShowsInTheSameMenu(t *testing.T) {
@@ -703,7 +699,7 @@ func TestEveryMenuOffersEnterAndEscWithAHint(t *testing.T) {
 	f := newFixture(t, []model.Ticket{ticket}, nil)
 	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", startTicketSessionRowID(ticket.ID)),
 		switchMode, quit))
-	require.Equal(t, []Menu{sessionsMenu, ticketsMenu, ticketList(ticket.ID, TicketsView), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
+	require.Equal(t, []Menu{sessionsMenu, ticketsMenu, ticketListOf(ticket.ID), directoryMenu(ticket.ID), allDirectoriesMenu(ticket.ID)},
 		menusOf(f.chooser.runs))
 	for i, keys := range f.chooser.keys {
 		words := hintWords(t, keys)
@@ -754,7 +750,7 @@ func TestEnterOnATicketOpensItsTicketList(t *testing.T) {
 
 	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), quit))
 	require.Len(t, f.laterRuns(), 2)
-	require.Equal(t, ticketList(ticket.ID, TicketsView), f.laterRuns()[1].menu)
+	require.Equal(t, ticketListOf(ticket.ID), f.laterRuns()[1].menu)
 	require.True(t, strings.HasPrefix(f.laterRuns()[1].prompt, string(ticket.ID)), "%q", f.laterRuns()[1].prompt)
 	require.Empty(t, f.screen.shown)
 	require.Empty(t, f.launcher.starts)
@@ -799,7 +795,7 @@ func TestTabSwitchesTheDirectoryModeAndKeepsTheTypedText(t *testing.T) {
 	require.NoError(t, f.open(switchMode, accept("", ticketRowID(ticket.ID)), accept("", startTicketSessionRowID(ticket.ID)), toAll, toRecent, switchMode, quit))
 	require.Equal(t, []Menu{
 		ticketsMenu,
-		ticketList(ticket.ID, TicketsView),
+		ticketListOf(ticket.ID),
 		directoryMenu(ticket.ID),
 		withQuery(allDirectoriesMenu(ticket.ID), "proj"),
 		withQuery(directoryMenu(ticket.ID), "projects/a"),
@@ -1005,7 +1001,7 @@ func TestListAfterAnErrorKeepsTheCursorAndDropsTheErrorAfterTheNextKey(t *testin
 
 func TestFailedRefreshBeforeAChoiceKeepsTheMenuOpen(t *testing.T) {
 	t.Parallel()
-	for _, choice := range []Choice{accept("text", startFreeSessionRowID()), forget("text", sessionRowID("stopped"))} {
+	for _, choice := range []Choice{accept("text", startFreeSessionRowID()), pressCtrlX("text", sessionRowID("stopped"))} {
 		stopped := session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)
 		f := newFixture(t, nil, []model.Session{stopped})
 		f.refresher.change = func() {
@@ -1020,7 +1016,7 @@ func TestFailedRefreshBeforeAChoiceKeepsTheMenuOpen(t *testing.T) {
 
 func TestEndOfTheContextEndsThePicker(t *testing.T) {
 	t.Parallel()
-	for _, choice := range []Choice{accept("", startFreeSessionRowID()), forget("", sessionRowID("stopped"))} {
+	for _, choice := range []Choice{accept("", startFreeSessionRowID()), pressCtrlX("", sessionRowID("stopped"))} {
 		f := newFixture(t, nil, []model.Session{session("stopped", model.NoTicket, model.StateStopped, time.Hour, false)})
 		ctx, cancel := context.WithCancel(context.Background())
 		f.refresher.change = func() {
@@ -1054,27 +1050,6 @@ func TestOnlyAnErrorHasTheErrorColor(t *testing.T) {
 	require.Equal(t, []string{noRowText}, errorHeader(errNoRow), "a hint")
 }
 
-func TestForgetRemovesTheTicketAndGoesBackToTheViewOfTheTicketList(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	f := newFixture(t, []model.Ticket{ticket}, nil)
-	require.NoError(t, f.open(switchMode, accept("1188", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)), back), "Esc then closes the picker")
-	require.NotContains(t, f.store.tickets, ticket.ID)
-	require.Equal(t, []Menu{ticketsMenu, ticketList(ticket.ID, TicketsView), ticketsMenu}, menusOf(f.laterRuns()))
-}
-
-func TestForgetRefusesATicketThatASessionHolds(t *testing.T) {
-	t.Parallel()
-	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
-	stopped := session("stopped", ticket.ID, model.StateStopped, time.Hour, false)
-	f := newFixture(t, []model.Ticket{ticket}, []model.Session{stopped})
-
-	shown := f.openWithFailure(t, switchMode, accept("", ticketRowID(ticket.ID)), accept("forget", forgetTicketRowID(ticket.ID)))
-	require.Contains(t, shown, model.ErrInUse.Error())
-	_, ok := f.store.tickets[ticket.ID]
-	require.True(t, ok)
-}
-
 func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 	t.Parallel()
 	ticket := model.Ticket{ID: "PROJ-1188", Title: "Add export to CSV", Type: "Task"}
@@ -1090,13 +1065,13 @@ func TestEnterWithoutAMatchingRowKeepsTheListOpenAndSaysSo(t *testing.T) {
 
 func TestEnterRejectsABadRowID(t *testing.T) {
 	t.Parallel()
-	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "ticket:%zz", "forget-ticket:", "directory:", "new-session:"} {
+	for _, row := range []RowID{"session", "session:", "nothing:x", "new-free:x", "show-removed-tickets:x", "ticket:%zz", "directory:", "new-session:"} {
 		f := newFixture(t, nil, nil)
 		require.Contains(t, f.openWithFailure(t, accept("", row)), errBadRow.Error(), "%q", row)
 	}
 }
 
-func TestEnterOnARowOfARemovedObjectShowsAnErrorInTheList(t *testing.T) {
+func TestEnterOnARowOfADeletedObjectShowsAnErrorInTheList(t *testing.T) {
 	t.Parallel()
 	for _, row := range []RowID{sessionRowID("missing"), ticketRowID("PROJ-404"), startTicketSessionRowID("PROJ-404")} {
 		f := newFixture(t, nil, nil)
@@ -1123,7 +1098,7 @@ func TestPreviewOfALiveSessionIsOnlyItsCleanWindowText(t *testing.T) {
 	f.screen.texts[live.InstanceID] = "first line\n  \x1b[31msecond\x1b[0m line\n"
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.WritePreview(context.Background(), &output, sessionRowID(live.ID), testWidth, testHeight, testNow))
+	require.NoError(t, f.list.WritePreview(context.Background(), &output, sessionRowID(live.ID), testWidth, testHeight, false, testNow))
 	lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
 	require.Len(t, lines, 2)
 	require.Contains(t, lines[0], "first line")
@@ -1165,7 +1140,8 @@ func TestEachLineOfThePreviewOfACommandIsWholeSentences(t *testing.T) {
 	for row, wanted := range map[RowID]string{
 		startFreeSessionRowID():            "Choose a directory",
 		startTicketSessionRowID(ticket.ID): "Choose a directory",
-		forgetTicketRowID(ticket.ID):       string(ticket.ID),
+		showRemovedSessionsRowID():         "removed sessions",
+		showRemovedTicketsRowID():          "removed tickets",
 	} {
 		lines := previewOf(t, f, row, testWidth)
 		require.Contains(t, lines[0], wanted, "%q", row)
@@ -1173,8 +1149,7 @@ func TestEachLineOfThePreviewOfACommandIsWholeSentences(t *testing.T) {
 			require.True(t, strings.HasSuffix(line, "."), "%q", row)
 		}
 	}
-	require.Contains(t, strings.Join(previewOf(t, f, forgetTicketRowID(ticket.ID), testWidth), "\n"), "tracker")
-	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, testNow)
+	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, "bad", testWidth, testHeight, false, testNow)
 	require.ErrorIs(t, err, errBadRow)
 }
 
@@ -1192,7 +1167,7 @@ func TestPreviewOfAStoppedSessionIsItsCleanTailThenTheResumeSentence(t *testing.
 	}
 
 	var output bytes.Buffer
-	require.NoError(t, f.list.WritePreview(context.Background(), &output, sessionRowID(stopped.ID), testWidth, testHeight, testNow))
+	require.NoError(t, f.list.WritePreview(context.Background(), &output, sessionRowID(stopped.ID), testWidth, testHeight, false, testNow))
 	require.NotContains(t, withoutColors(output.String()), "\x1b")
 	require.NotContains(t, output.String(), "\a")
 	lines := previewOf(t, f, sessionRowID(stopped.ID), testWidth)
@@ -1225,7 +1200,7 @@ func TestPreviewOfAStoppedSessionFailsWithTheReadOfItsTail(t *testing.T) {
 	live := session("live", model.NoTicket, model.StateWorking, time.Minute, false)
 	f := newFixture(t, nil, []model.Session{stopped, live})
 	f.store.tailErr = errFake
-	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, sessionRowID(stopped.ID), testWidth, testHeight, testNow)
+	err := f.list.WritePreview(context.Background(), &bytes.Buffer{}, sessionRowID(stopped.ID), testWidth, testHeight, false, testNow)
 	require.ErrorIs(t, err, errFake)
 	require.NotEmpty(t, previewOf(t, f, sessionRowID(live.ID), testWidth), "a live session needs no tail")
 }
@@ -1376,7 +1351,7 @@ func previewOf(t *testing.T, f fixture, row RowID, width int) []string {
 func previewOfHeight(t *testing.T, f fixture, row RowID, width, height int) []string {
 	t.Helper()
 	var output bytes.Buffer
-	require.NoError(t, f.list.WritePreview(context.Background(), &output, row, width, height, testNow))
+	require.NoError(t, f.list.WritePreview(context.Background(), &output, row, width, height, false, testNow))
 	return strings.Split(strings.TrimSuffix(withoutColors(output.String()), "\n"), "\n")
 }
 

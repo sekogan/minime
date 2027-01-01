@@ -264,10 +264,28 @@ Never put a template value into the script itself. The shell would run a
   It then stands behind the other pending ones. Its old window stays open and
   shows the error. The next start uses the same window.
 - A pending session also waits again if you close its window before Claude Code
-  starts. Forget the session with Ctrl-X if you do not want it.
-- Ctrl-X forgets a pending or a stopped session. It works in the sessions
-  view and in the list of a ticket. It does nothing on a live session.
-  The transcript of Claude Code stays. The ticket stays too.
+  starts. Remove the session with Ctrl-X if you do not want it.
+- Ctrl-X removes a pending or a stopped session. It does nothing on a live
+  session. The session leaves the lists, but its transcript stays. A removed
+  pending session does not start by itself. A removal ends a park.
+- Ctrl-X on a ticket removes the ticket and all its sessions. If one of them
+  is live, nothing changes and the list says so.
+- Ctrl-X on a removed session or ticket restores it. Enter on a removed session
+  restores it too and starts or resumes it. A restored pending session can
+  start by itself again.
+- The restore of a ticket restores all its sessions. The restore of one session
+  also restores its ticket, but no other session. A session that is new in a
+  removed ticket restores the ticket too. A sync by an agent does not.
+- "show removed sessions" adds the removed sessions to the session list and to
+  the lists of the tickets. "show removed tickets" in the list of all tickets
+  does the same for tickets. The rows show "removed" in place of the state or
+  the kind. The command then reads "do not show removed sessions" or "do not
+  show removed tickets". The setting ends when the picker closes.
+- The menu "ticket?" never shows a removed ticket. You can still type its ID.
+- Enter on a removed ticket opens its list. This list always shows the removed
+  sessions.
+- A removed session stays until minime deletes it as an old one. See "Old
+  sessions and tickets".
 - Alt-N does the same as Enter on "create a new session...". It works on every
   row of the session list and of the list of a ticket. It ignores the typed
   text.
@@ -275,18 +293,16 @@ Never put a template value into the script itself. The shell would run a
   works on every row of the session list. It ignores the typed text and the
   ticket of the row.
 - Alt-P parks a session in any state. Use it to postpone a session. A second
-  Alt-P ends the park. Nothing else does. You can enter a parked session, type
-  prompts, end it and resume it. After "/clear" or "/branch" the new session
-  is not parked. Alt-P works in the sessions view and in the list of a ticket.
-  The cursor stays on the session.
+  Alt-P ends the park. Only a removal ends it too. You can enter a parked
+  session, type prompts, end it and resume it. After "/clear" or "/branch" the
+  new session is not parked. Alt-P works in the sessions view and in the list of
+  a ticket. The cursor stays on the session.
 - The parked sessions stand between the working and the pending ones. The one
   with the latest activity comes first. The row shows "parked" in place of the
   state. The icon still shows the state, and the unread mark stays. A parked
   session that asks something stays there too.
 - A parked pending session still starts by itself in its turn. A running
   parked session counts for the limit of running sessions.
-- "forget this ticket" in the list of a ticket removes the ticket. A
-  sync by an agent adds it again.
 - The tmux status line counts the asking sessions and the ready
   sessions that you have not seen yet. It leaves out the parked
   sessions and the session that the terminal shows.
@@ -308,7 +324,7 @@ Never put a template value into the script itself. The shell would run a
   session. This is the session of the ticket with the latest activity. minime
   resumes it if it is stopped. A description such as "the PR with the new
   questions" works too. The agent then finds the ticket. The session that you
-  are in and the pending ones do not count.
+  are in, the pending ones and the removed ones do not count.
 - minime drops such a request after 5 seconds or if no terminal shows the
   session. If the picker or the list of errors reads it first, minime does not
   go to the other session. Close it and ask again. Without the background
@@ -345,7 +361,7 @@ allowed too. minime follows all symbolic links before it checks the list.
 - minime drops a request if its directory is not allowed or does not exist. It
   also drops one with a ticket that it does not hold.
 - minime also drops a request while 50 sessions are pending or while 25
-  pending ones come from the same session. The key
+  pending ones come from the same session. Removed ones do not count. The key
   "automatic-starts.max-pending-sessions" changes the number. This limit also
   applies while the background watcher is off. minime does not try a dropped
   request again. So ask for at most 25 sessions at once.
@@ -356,9 +372,9 @@ allowed too. minime follows all symbolic links before it checks the list.
 - The agent chooses the key, or you name one in the description. The same work
   must always give the same key. So a key holds no date, no time and no random
   value.
-- minime knows a key only while it holds the session. You can forget the
-  session, or minime deletes it as an old one. A repeated request with the same
-  key then adds a session again.
+- minime knows a key only while it holds the session. This includes a removed
+  session. So a repeated request does not bring it back. After minime deletes
+  the session as an old one, the same key adds a session again.
 - The first message can have at most 8192 bytes.
 - The preview of a pending or stopped session shows which session added it and
   when.
@@ -442,10 +458,13 @@ the tickets in the tracker stay.
 
 Two keys of the config file set the age for the deletion:
 
-- "retention.sessions" is for stopped sessions. Without the key it is 30 days. A
-  parked session is never deleted.
+- "retention.sessions" is for stopped sessions. It is also for the pending
+  sessions that you removed with Ctrl-X. Without the key it is 30 days. A parked
+  session is never deleted.
 - "retention.tickets" is for tickets without sessions. Without the key it is one
-  year. A ticket with a session is never deleted.
+  year. A ticket with a session is never deleted, also if you removed both.
+
+The periods are the same for removed sessions and tickets.
 
 The column "AGE" of the picker shows this age. The age of a ticket without
 sessions counts from the last activity of the sessions that it had. If it never
@@ -457,9 +476,18 @@ and the time while the computer is off counts too. If you resume or park the
 session before the end, it stays. A ticket stays if it gets a session. After the
 end of a park an old session gets the full 24 hours again.
 
+A removal and a restore do not change when minime deletes a stopped session or a
+ticket. But a removal ends a park. If the parked session is old and stopped,
+minime deletes it about 24 hours later, even if you restore it with Ctrl-X. To
+keep it, park or resume it after the restore.
+
+minime deletes an old pending session about 24 hours after you remove it. If you
+restore it in this time, it stays.
+
 A deletion is final, and nothing warns you before it. The recent directories in
-the picker come from the sessions that minime holds. So a directory leaves that
-list together with its last session.
+the picker come from the sessions that minime holds. Removed sessions do not
+count. So a directory leaves that list when you remove its last session or when
+minime deletes it.
 
 To keep everything, use a long period such as "100y". Nothing is deleted while
 the background watcher is off.

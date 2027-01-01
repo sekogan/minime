@@ -128,7 +128,7 @@ func TestOnlyTheSessionsViewShowsSystemStatusLines(t *testing.T) {
 	ticket := model.Ticket{ID: "PROJ-1", Title: "One", Type: "Task"}
 	f := newFixture(t, []model.Ticket{ticket}, append(openSessions(), pendingSession("waiting", model.NoTicket, time.Minute)))
 	f.store.bucket = emptyUntil(testNow.Add(time.Minute))
-	for _, shown := range []Menu{ticketsMenu, ticketListOf(ticket.ID), {Kind: TicketMenu, Mode: TicketsView}} {
+	for _, shown := range []Menu{ticketsMenu, ticketListOf(ticket.ID), ticketMenu("")} {
 		l := &openList{t: t}
 		u := &updater{picker: f.picker, menu: shown}
 		require.True(t, u.updateRows(context.Background(), l, testNow))
