@@ -470,11 +470,11 @@ func shownSessions(ticket model.Ticket, sessions []model.Session, areRemovedShow
 // showRemovedCommandRow returns the command that turns the removed objects on or
 // off. objects names their kind.
 func showRemovedCommandRow(id RowID, objects string, areShown bool) row {
-	text := "show removed " + objects
+	verb := "show"
 	if areShown {
-		text = "do not " + text
+		verb = "hide"
 	}
-	return commandRow(id, text)
+	return commandRow(id, verb+" removed "+objects)
 }
 
 // createCommandRows returns the rows that create a session of the ticket. For

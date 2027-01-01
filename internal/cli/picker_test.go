@@ -688,7 +688,7 @@ func TestPickerInAPopupShowsAndRestoresARemovedSession(t *testing.T) {
 	f.sendKeys(t, "-l", "^^ show removed")
 	f.waitForTexts(t, "1/5", "Turn the removed sessions")
 	f.sendKeys(t, "Enter")
-	f.waitForTexts(t, removed.Name, "do not show removed sessions", "6/6", "Turn the removed sessions")
+	f.waitForTexts(t, removed.Name, "hide removed sessions", "6/6", "mm: starting session")
 	f.sendKeys(t, "Tab")
 	f.waitForTexts(t, "tickets >", string(ticketID), kept.Name, removed.Name)
 	f.sendKeys(t, "Tab")

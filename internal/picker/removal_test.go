@@ -189,7 +189,7 @@ func TestListsLeaveOutRemovedObjectsUntilTheUserAsksForThem(t *testing.T) {
 
 		rows = printRows(t, f.list, showingRemoved(menu))
 		require.Equal(t, slices.Concat(all, commands), rowIDs(rows))
-		require.Contains(t, findRow(t, rows, showRemovedSessionsRowID()).text, "^ do not show removed sessions")
+		require.Contains(t, findRow(t, rows, showRemovedSessionsRowID()).text, "^ hide removed sessions")
 		for _, row := range rows[:len(all)] {
 			require.Equal(t, isRemoved(row.id), strings.Contains(withoutColors(row.text), removedWord+" "), "%q", row.id)
 		}
@@ -202,7 +202,7 @@ func TestListsLeaveOutRemovedObjectsUntilTheUserAsksForThem(t *testing.T) {
 	rows = printRows(t, f.list, showingRemoved(ticketsMenu))
 	require.Equal(t, []RowID{ticketRowID(removalTicket), ticketRowID("PROJ-2"), ticketRowID("PROJ-3"), showRemovedTicketsRowID()}, rowIDs(rows))
 	require.Contains(t, rows[1].text, removedWord)
-	require.Contains(t, rows[3].text, "^ do not show removed tickets")
+	require.Contains(t, rows[3].text, "^ hide removed tickets")
 	for _, menu := range []Menu{ticketMenu(""), showingRemoved(ticketMenu(""))} {
 		require.Equal(t, []RowID{ticketRowID(removalTicket), ticketRowID("PROJ-3")}, rowIDs(printRows(t, f.list, menu)))
 	}
@@ -264,8 +264,11 @@ func TestShowRemovedLastsUntilThePickerClosesOrTheUserTurnsItOff(t *testing.T) {
 		require.Equal(t, want[i].kind, menu.Kind, i)
 		require.Equal(t, ShownRemoved{Sessions: want[i].sessions, Tickets: want[i].tickets}, menu.ShownRemoved, i)
 	}
-	require.Empty(t, menus[1].Query)
-	require.Equal(t, showRemovedSessionsRowID(), menus[1].Row)
+	for _, toggled := range []int{1, 3, 7, 9, 11} {
+		require.Empty(t, menus[toggled].Query, toggled)
+		require.Empty(t, menus[toggled].Row, toggled)
+		require.Zero(t, menus[toggled].Position, toggled)
+	}
 	require.Zero(t, f.store.writes)
 
 	f.chooser.runs = nil

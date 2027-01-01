@@ -279,8 +279,9 @@ Never put a template value into the script itself. The shell would run a
 - "show removed sessions" adds the removed sessions to the session list and to
   the lists of the tickets. "show removed tickets" in the list of all tickets
   does the same for tickets. The rows show "removed" in place of the state or
-  the kind. The command then reads "do not show removed sessions" or "do not
-  show removed tickets". The setting ends when the picker closes.
+  the kind. The command then reads "hide removed sessions" or "hide removed
+  tickets". The setting ends when the picker closes. After both commands the
+  cursor is on the first row.
 - The menu "ticket?" never shows a removed ticket. You can still type its ID.
 - Enter on a removed ticket opens its list. This list always shows the removed
   sessions.

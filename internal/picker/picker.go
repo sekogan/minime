@@ -930,10 +930,10 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
 	case showRemovedSessionsRow:
 		p.shownRemoved.Sessions = !p.shownRemoved.Sessions
-		return reopenedMenu(menu, Choice{Row: row}), false, nil
+		return reopenedMenu(menu, Choice{}), false, nil
 	case showRemovedTicketsRow:
 		p.shownRemoved.Tickets = !p.shownRemoved.Tickets
-		return reopenedMenu(menu, Choice{Row: row}), false, nil
+		return reopenedMenu(menu, Choice{}), false, nil
 	}
 	return Menu{}, false, fmt.Errorf("%w %q", errBadRow, row)
 }
