@@ -308,6 +308,21 @@ func TestTicketIsNeverUnreadAndSortsByTheActivityOfItsSessions(t *testing.T) {
 	}
 }
 
+func TestTicketWithoutASessionShowsAndSortsByItsOwnActivity(t *testing.T) {
+	t.Parallel()
+	hoursAgo := func(hours int) time.Time { return testNow.Add(-time.Duration(hours) * time.Hour) }
+	f := newFixture(t, []model.Ticket{
+		{ID: "PROJ-1", ActivityAt: hoursAgo(1)},
+		{ID: "PROJ-2", ActivityAt: hoursAgo(5)},
+		{ID: "PROJ-3", ActivityAt: hoursAgo(3)},
+	}, []model.Session{session("linked", "PROJ-1", model.StateStopped, 4*time.Hour, false)})
+	rows := printRows(t, f.list, ticketsMenu)
+	require.Equal(t, []RowID{ticketRowID("PROJ-3"), ticketRowID("PROJ-1"), ticketRowID("PROJ-2")}, rowIDs(rows))
+	for i, want := range []string{"3h", "4h", "5h"} {
+		require.Contains(t, withoutColors(rows[i].text), " "+want+" ")
+	}
+}
+
 func TestPriorityDoesNotOrderTheTicketsView(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, []model.Ticket{

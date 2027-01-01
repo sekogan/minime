@@ -507,6 +507,16 @@ type TicketSummary struct {
 	LastActivity time.Time
 }
 
+// ActivityAt returns the time of the last change of the states of the sessions.
+// For a ticket without a session it returns the last activity of the ticket. It
+// returns the zero time if that is not known.
+func (s TicketSummary) ActivityAt() time.Time {
+	if s.SessionCount == 0 {
+		return s.Ticket.ActivityAt
+	}
+	return s.LastActivity
+}
+
 // WorkDirUse is a work directory of the sessions of one ticket and the
 // time of the last change of their states. TicketID is NoTicket for free
 // sessions.

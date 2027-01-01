@@ -397,12 +397,12 @@ func (l *List) ticketsViewRows(ctx context.Context, now time.Time) (table, []row
 			ticket:   shownID,
 			sessions: strconv.Itoa(summary.SessionCount),
 			name:     cleanLine(ticket.Title),
-			age:      age(summary.LastActivity, now),
+			age:      age(summary.ActivityAt(), now),
 		})
 		if utf8.RuneCountInString(shownID) > ticketWidth {
 			text = joinColumns(text, shownID)
 		}
-		rows = append(rows, row{id: ticketRowID(ticket.ID), text: text, activity: summary.LastActivity})
+		rows = append(rows, row{id: ticketRowID(ticket.ID), text: text, activity: summary.ActivityAt()})
 	}
 	slices.SortStableFunc(rows, func(a, b row) int {
 		return b.activity.Compare(a.activity)
