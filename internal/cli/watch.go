@@ -24,8 +24,9 @@ func newBackgroundPass(modelStore *store.Store, settings pickerSettings, server 
 	goTo := navigator{server: server, newLauncher: func() (deadlineLauncher, error) { return limited, nil }}
 	refresher := newRefresher(modelStore, settings, runningPanes{Server: server}, goTo, errorlog.New(modelStore, statusLine{server: server}))
 	starter := watch.NewStarter(modelStore, limited)
+	cleaner := watch.NewCleaner(modelStore, settings.retention)
 	return func(ctx context.Context) error {
-		return watch.Run(ctx, refresher, starter, time.Now)
+		return watch.Run(ctx, refresher, starter, cleaner, time.Now)
 	}, nil
 }
 

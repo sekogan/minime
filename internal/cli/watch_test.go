@@ -15,8 +15,10 @@ import (
 	"github.com/sekogan/minime/internal/tmux"
 )
 
+var testRetention = model.RetentionPeriods{Sessions: 30 * day, Tickets: 365 * day}
+
 func runBackgroundWork(ctx context.Context, f launchFixture, server *tmux.Server, maxRunning int) error {
-	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, startLimits: model.StartLimits{MaxInstances: maxRunning, Rate: model.StartRate{Burst: 9, PerHour: 1}}, maxPending: defaultMaxPending}
+	settings := pickerSettings{dataDir: f.dataDir, pluginVersionsDir: filepath.Dir(f.config.PluginDir), launch: f.config, startLimits: model.StartLimits{MaxInstances: maxRunning, Rate: model.StartRate{Burst: 9, PerHour: 1}}, maxPending: defaultMaxPending, retention: testRetention}
 	work, err := newBackgroundPass(f.store, settings, server)
 	if err != nil {
 		return err

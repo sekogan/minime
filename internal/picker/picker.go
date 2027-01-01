@@ -95,9 +95,11 @@ type Store interface {
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
-	// UpdateTicketActivity stores only the ActivityAt and the ExpiredAt
-	// of the ticket.
-	UpdateTicketActivity(ctx context.Context, ticket model.Ticket) error
+	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
+	// tracker. It stores the ActivityAt and the ExpiredAt of the ticket as
+	// they are. So the caller must change a ticket that it loaded in the same
+	// Update.
+	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	// RemoveTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
@@ -642,7 +644,7 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 				return err
 			}
 			ticket.ReleaseSession(session)
-			err = p.store.UpdateTicketActivity(ctx, ticket)
+			err = p.store.UpdateTicket(ctx, ticket)
 			if err != nil {
 				return err
 			}

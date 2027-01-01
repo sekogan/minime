@@ -249,15 +249,10 @@ func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
 
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	stored, err := lookUp(s.tickets, ticket.ID)
-	s.tickets[ticket.ID] = stored.Update(ticket)
+	updated := stored.Update(ticket)
+	updated.ActivityAt, updated.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
+	s.tickets[ticket.ID] = updated
 	return cmp.Or(err, s.wrote("ticket", ticket.ID))
-}
-
-func (s *fakeStore) UpdateTicketActivity(_ context.Context, ticket model.Ticket) error {
-	stored, err := lookUp(s.tickets, ticket.ID)
-	stored.ActivityAt, stored.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
-	s.tickets[ticket.ID] = stored
-	return cmp.Or(err, s.wrote("activity", ticket.ID))
 }
 
 func (s *fakeStore) checkValues() error {

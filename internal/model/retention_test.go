@@ -100,7 +100,11 @@ func TestOnlyAStoppedSessionOlderThanThePeriodGetsAGracePeriod(t *testing.T) {
 		"pending":                {newPendingSession(t, NoTicket), now.Add(time.Hour), time.Time{}},
 	} {
 		session := test.session
-		require.False(t, session.CheckRetention(testPeriod, test.now), name)
+		wantAction := RetentionActionNone
+		if !test.want.IsZero() {
+			wantAction = RetentionActionUpdate
+		}
+		require.Equal(t, wantAction, session.CheckRetention(testPeriod, test.now), name)
 		require.Equal(t, test.want, session.ExpiredAt, name)
 		session.ExpiredAt = test.session.ExpiredAt
 		require.Equal(t, test.session, session, "%s: nothing else changes", name)
@@ -122,7 +126,11 @@ func TestOnlyATicketWithoutSessionsGetsAGracePeriod(t *testing.T) {
 		"unknown activity time": {time.Time{}, 0, now.Add(time.Hour), time.Time{}},
 	} {
 		ticket := Ticket{ID: ticketA, ActivityAt: test.activityAt}
-		require.False(t, ticket.CheckRetention(test.sessionCount, testPeriod, test.now), name)
+		wantAction := RetentionActionNone
+		if !test.want.IsZero() {
+			wantAction = RetentionActionUpdate
+		}
+		require.Equal(t, wantAction, ticket.CheckRetention(test.sessionCount, testPeriod, test.now), name)
 		require.Equal(t, Ticket{ID: ticketA, ActivityAt: test.activityAt, ExpiredAt: test.want}, ticket, name)
 	}
 }
@@ -134,22 +142,22 @@ func TestGracePeriodTakes24HoursAndNeedsAnOldObject(t *testing.T) {
 		expiredAt  time.Time
 		isOld      bool
 		want       time.Time
-		mustRemove bool
+		wantAction RetentionAction
 	}{
-		"just started":           {now, true, now, false},
-		"almost over":            {now.Add(-24*time.Hour + time.Millisecond), true, now.Add(-24*time.Hour + time.Millisecond), false},
-		"over":                   {now.Add(-24 * time.Hour), true, now.Add(-24 * time.Hour), true},
-		"start after now":        {now.Add(time.Millisecond), true, now, false},
-		"over but no longer old": {now.Add(-24 * time.Hour), false, time.Time{}, false},
+		"just started":           {now, true, now, RetentionActionNone},
+		"almost over":            {now.Add(-24*time.Hour + time.Millisecond), true, now.Add(-24*time.Hour + time.Millisecond), RetentionActionNone},
+		"over":                   {now.Add(-24 * time.Hour), true, now.Add(-24 * time.Hour), RetentionActionRemove},
+		"start after now":        {now.Add(time.Millisecond), true, now, RetentionActionUpdate},
+		"over but no longer old": {now.Add(-24 * time.Hour), false, time.Time{}, RetentionActionUpdate},
 	} {
 		session, ticket := newSession(sessionA, ""), Ticket{ID: ticketA, ActivityAt: at(0)}
 		session.ExpiredAt, ticket.ExpiredAt = test.expiredAt, test.expiredAt
 		if !test.isOld {
 			session.StateSince, ticket.ActivityAt = now, now
 		}
-		require.Equal(t, test.mustRemove, session.CheckRetention(testPeriod, now), name)
+		require.Equal(t, test.wantAction, session.CheckRetention(testPeriod, now), name)
 		require.Equal(t, test.want, session.ExpiredAt, name)
-		require.Equal(t, test.mustRemove, ticket.CheckRetention(0, testPeriod, now), name)
+		require.Equal(t, test.wantAction, ticket.CheckRetention(0, testPeriod, now), name)
 		require.Equal(t, test.want, ticket.ExpiredAt, name)
 	}
 }

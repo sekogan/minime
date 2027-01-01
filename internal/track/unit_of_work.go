@@ -43,14 +43,7 @@ func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
 		store: store,
 		tickets: writeback.New(writeback.Funcs[model.TicketID, model.Ticket]{
 			ID:   func(ticket model.Ticket) model.TicketID { return ticket.ID },
-			Load: store.TicketByID, Add: store.AddTicket, Remove: store.RemoveTicket,
-			Update: func(ctx context.Context, ticket model.Ticket) error {
-				err := store.UpdateTicket(ctx, ticket)
-				if err != nil {
-					return err
-				}
-				return store.UpdateTicketActivity(ctx, ticket)
-			},
+			Load: store.TicketByID, Add: store.AddTicket, Update: store.UpdateTicket, Remove: store.RemoveTicket,
 		}),
 		sessions: writeback.New(writeback.Funcs[model.SessionID, model.Session]{
 			ID:   func(session model.Session) model.SessionID { return session.ID },

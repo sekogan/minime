@@ -18,8 +18,7 @@ VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0), nullif(?7, 0), nullif(?8, 
   created_at = nullif(?6, 0), updated_at = nullif(?7, 0), activity_at = nullif(?8, 0),
   expired_at = nullif(?9, 0)
 WHERE id = ?1`
-	updateTicketActivity = `UPDATE tickets SET activity_at = nullif(?2, 0), expired_at = nullif(?3, 0) WHERE id = ?1`
-	deleteTicket         = `DELETE FROM tickets WHERE id = ?`
+	deleteTicket = `DELETE FROM tickets WHERE id = ?`
 
 	insertInstance = `INSERT INTO instances (id, log_offset, foreground_session_id, is_pending_start) VALUES (?1, ?2, nullif(?3, ''), ?4)`
 	updateInstance = `UPDATE instances SET log_offset = ?2, foreground_session_id = nullif(?3, ''), is_pending_start = ?4 WHERE id = ?1`
@@ -124,10 +123,12 @@ func (s *Store) AddTicket(ctx context.Context, ticket model.Ticket) error {
 	return s.add(ctx, insertTicket, "ticket", row.id, row.columns())
 }
 
-// UpdateTicket updates the stored ticket with the same ID by the rule of
-// model.Ticket.Update. Older data is not an error. The ActivityAt and the
-// ExpiredAt stay. The sessions of the ticket stay linked to it. An unknown
-// ID is an error that wraps model.ErrNotFound.
+// UpdateTicket updates the stored ticket with the same ID. The data of the
+// tracker follows the rule of model.Ticket.Update. Older data is not an error.
+// The ActivityAt and the ExpiredAt are stored as they are. So the caller
+// must change a ticket that it loaded in the same Update. The sessions of the
+// ticket stay linked to it. An unknown ID is an error that wraps
+// model.ErrNotFound.
 func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	if !s.isUpdating {
 		return s.Update(ctx, func() error { return s.UpdateTicket(ctx, ticket) })
@@ -140,23 +141,13 @@ func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	if err != nil {
 		return err
 	}
-	row, err := newTicketRow(stored.Update(ticket))
+	updated := stored.Update(ticket)
+	updated.ActivityAt, updated.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
+	row, err := newTicketRow(updated)
 	if err != nil {
 		return err
 	}
 	found, err := s.write(ctx, updateTicket, row.columns()...)
-	return requireFound(found, err, "ticket", row.id)
-}
-
-// UpdateTicketActivity stores the ActivityAt and the ExpiredAt of the
-// ticket. It keeps all other stored data. An unknown ID is an error that wraps
-// model.ErrNotFound.
-func (s *Store) UpdateTicketActivity(ctx context.Context, ticket model.Ticket) error {
-	row, err := newTicketRow(ticket)
-	if err != nil {
-		return err
-	}
-	found, err := s.write(ctx, updateTicketActivity, row.id, row.activityAt, row.expiredAt)
 	return requireFound(found, err, "ticket", row.id)
 }
 

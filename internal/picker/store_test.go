@@ -209,14 +209,13 @@ func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
 	return nil
 }
 
-func (s *fakeStore) UpdateTicketActivity(_ context.Context, ticket model.Ticket) error {
-	stored, err := lookUp(s.tickets, ticket.ID)
+func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
+	_, err := lookUp(s.tickets, ticket.ID)
 	if err != nil {
 		return err
 	}
 	s.writes++
-	stored.ActivityAt, stored.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
-	s.tickets[ticket.ID] = stored
+	s.tickets[ticket.ID] = ticket
 	return nil
 }
 

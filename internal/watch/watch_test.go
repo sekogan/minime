@@ -68,19 +68,39 @@ func newFakeStarter(calls *[]string, maxRunning int) (*Starter, *fakeLauncher) {
 	return NewStarter(sessions, launcher), launcher
 }
 
-func TestRunCallsTheRefresherThenTheStarter(t *testing.T) {
+func TestRunCallsTheRefresherTheStarterAndThenTheCleaner(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	require.NoError(t, Run(context.Background(), fakeRefresher{calls: &calls}, starter, time.Now))
-	require.Equal(t, []string{"refresh", "start urgent", "start old", "start young"}, calls)
+	store := newFakeStore([]model.Ticket{{ID: "PROJ-1", ActivityAt: at(0)}})
+	store.calls = &calls
+	now := func() time.Time { return at(0).Add(2 * testPeriods.Tickets) }
+	require.NoError(t, Run(context.Background(), fakeRefresher{calls: &calls}, starter, NewCleaner(store, testPeriods), now))
+	require.Equal(t, []string{"refresh", "start urgent", "start old", "start young", "update"}, calls)
 }
 
-func TestFailedRefresherStopsTheStarter(t *testing.T) {
+func TestFailedStarterAndFailedCleanerDoNotStopEachOther(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	starter, launcher := newFakeStarter(&calls, 9)
+	launcher.failing = "urgent"
+	store := newFakeStore([]model.Ticket{{ID: "PROJ-1", ActivityAt: at(0)}})
+	store.calls, store.updateErr = &calls, errUpdate
+	now := func() time.Time { return at(0).Add(2 * testPeriods.Tickets) }
+	err := Run(context.Background(), fakeRefresher{calls: &calls}, starter, NewCleaner(store, testPeriods), now)
+	require.ErrorIs(t, err, errInjected)
+	require.ErrorIs(t, err, errUpdate)
+	require.Equal(t, []string{"refresh", "start urgent", "start old", "start young", "update"}, calls)
+}
+
+func TestFailedRefresherStopsTheStarterAndTheCleaner(t *testing.T) {
 	t.Parallel()
 	var calls []string
 	starter, _ := newFakeStarter(&calls, 9)
-	err := Run(context.Background(), fakeRefresher{err: errInjected, calls: &calls}, starter, time.Now)
+	store := newFakeStore([]model.Ticket{{ID: "PROJ-1", ActivityAt: at(0)}})
+	store.calls = &calls
+	now := func() time.Time { return at(0).Add(2 * testPeriods.Tickets) }
+	err := Run(context.Background(), fakeRefresher{err: errInjected, calls: &calls}, starter, NewCleaner(store, testPeriods), now)
 	require.ErrorIs(t, err, errInjected)
 	require.Equal(t, []string{"refresh"}, calls)
 }

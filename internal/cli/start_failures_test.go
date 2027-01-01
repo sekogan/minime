@@ -28,7 +28,8 @@ func (f launchFixture) runPassAt(t *testing.T, ctx context.Context, command []st
 	defer func() { require.NoError(t, modelStore.Close()) }()
 	refresher := deadlineRefresher{tracker: newTracker(modelStore, f.dataDir, nil, defaultMaxPending, f.server, droppingNavigator{}, errorlog.New(modelStore, noStatusLine{}))}
 	starter := watch.NewStarter(modelStore, deadlineLauncher{launcher: f.launcherOf(t, modelStore, command), limits: limits})
-	require.NoError(t, watch.Run(ctx, refresher, starter, func() time.Time { return now }))
+	cleaner := watch.NewCleaner(modelStore, testRetention)
+	require.NoError(t, watch.Run(ctx, refresher, starter, cleaner, func() time.Time { return now }))
 }
 
 func (f launchFixture) waitForNoLivePane(t *testing.T, ctx context.Context) {

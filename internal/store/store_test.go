@@ -136,7 +136,6 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 	updated := newStore(t, t.TempDir())
 	require.NoError(t, updated.AddTicket(ctx, model.Ticket{ID: ticket.ID}))
 	require.NoError(t, updated.UpdateTicket(ctx, ticket))
-	require.NoError(t, updated.UpdateTicketActivity(ctx, ticket))
 	require.NoError(t, updated.AddInstance(ctx, model.Instance{ID: instance.ID}))
 	require.NoError(t, updated.AddSession(ctx, model.Session{ID: live.ID, State: model.StateStopped}))
 	require.NoError(t, updated.UpdateSession(ctx, live))
@@ -266,24 +265,26 @@ func TestOlderTicketDataGivesOnlyAMissingCreationTime(t *testing.T) {
 	}
 }
 
-func TestTrackerDataAndActivityOfATicketDoNotReplaceEachOther(t *testing.T) {
+func TestTimesOfATicketAreStoredEvenWithOlderTrackerData(t *testing.T) {
 	t.Parallel()
-	store := newStore(t, t.TempDir())
 	ctx := context.Background()
-	stored := model.Ticket{ID: ticketID, Title: "old", UpdatedAt: startTime, ActivityAt: startTime, ExpiredAt: startTime.Add(time.Hour)}
-	require.NoError(t, store.AddTicket(ctx, stored))
-	synced := model.Ticket{ID: ticketID, Title: "new", UpdatedAt: startTime.Add(time.Minute), ActivityAt: startTime.Add(time.Minute)}
-	require.NoError(t, store.UpdateTicket(ctx, synced))
-	stored.Title, stored.UpdatedAt = synced.Title, synced.UpdatedAt
-	read, err := store.TicketByID(ctx, ticketID)
-	require.NoError(t, err)
-	require.Equal(t, stored, read)
-
-	require.NoError(t, store.UpdateTicketActivity(ctx, model.Ticket{ID: ticketID, Title: "other", ActivityAt: startTime.Add(2 * time.Hour)}))
-	stored.ActivityAt, stored.ExpiredAt = startTime.Add(2*time.Hour), time.Time{}
-	read, err = store.TicketByID(ctx, ticketID)
-	require.NoError(t, err)
-	require.Equal(t, stored, read)
+	stored := model.Ticket{ID: ticketID, Title: "stored", UpdatedAt: startTime, ActivityAt: startTime, ExpiredAt: startTime.Add(time.Hour)}
+	for name, test := range map[string]struct {
+		updatedAt     time.Time
+		wantTitle     string
+		wantUpdatedAt time.Time
+	}{
+		"newer": {startTime.Add(time.Minute), "next", startTime.Add(time.Minute)},
+		"older": {startTime.Add(-time.Minute), "stored", startTime},
+	} {
+		store := newStore(t, t.TempDir())
+		require.NoError(t, store.AddTicket(ctx, stored), name)
+		next := model.Ticket{ID: ticketID, Title: "next", UpdatedAt: test.updatedAt, ActivityAt: startTime.Add(2 * time.Hour)}
+		require.NoError(t, store.UpdateTicket(ctx, next), name)
+		read, err := store.TicketByID(ctx, ticketID)
+		require.NoError(t, err, name)
+		require.Equal(t, model.Ticket{ID: ticketID, Title: test.wantTitle, UpdatedAt: test.wantUpdatedAt, ActivityAt: next.ActivityAt}, read, name)
+	}
 }
 
 func TestTicketDataFinerThanTheStoredTimeAppliesAgain(t *testing.T) {
@@ -464,7 +465,6 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 		"add a stored session":          {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, linkedInstance)) }, model.ErrAlreadyExists},
 		"add a stored session, stopped": {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, "")) }, model.ErrAlreadyExists},
 		"update an unknown ticket":      {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
-		"activity of an unknown ticket": {func(s *Store) error { return s.UpdateTicketActivity(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
 		"remove an unknown ticket":      {func(s *Store) error { return s.RemoveTicket(ctx, "PROJ-9") }, model.ErrNotFound},
 		"invalid ticket":                {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: ticketID, Kind: "x"}) }, model.ErrUnknownTicketKind},
 		"add an instance without an ID": {func(s *Store) error { return s.AddInstance(ctx, model.Instance{}) }, model.ErrMissingInput},

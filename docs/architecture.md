@@ -26,8 +26,9 @@ Terms:
 - free session: a session linked to no ticket
 - pending session: a session that waits for its first start
 - starter: the part that starts pending sessions without the user
-- background watcher: the "mm" process that runs the refresh and the
-  starter
+- cleaner: the part that removes old sessions and tickets without the user
+- background watcher: the "mm" process that runs the refresh, the starter and
+  the cleaner
 - bridge directory: a directory on the host that belongs to one instance. Its
   container gets it read-write
 - store: the SQLite database on the host that keeps the model
@@ -213,6 +214,21 @@ This breaks the shape:
 - a limit that blocks a start by the user
 - a count of running instances that a line of the bridge log can change
 - a session that waits again after its log had a line
+
+## Automatic removals
+
+Only the cleaner removes a session or a ticket because of its age. Only the
+background watcher runs the cleaner. The cleaner and the picker use the same
+age.
+
+Reason: the user should not have to clean up by hand. One place then decides
+what goes away without the user. The user sees in the picker how old an object
+is for the cleaner.
+
+This breaks the shape:
+
+- another part that removes an object because of its age
+- an age in the picker that differs from the one of the cleaner
 
 ## No issue tracker
 

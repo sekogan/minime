@@ -43,12 +43,11 @@ type Store interface {
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
 	UpdateTranscriptTail(ctx context.Context, sessionID model.SessionID, tail []model.TranscriptMessage) error
 	AddTicket(ctx context.Context, ticket model.Ticket) error
-	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
-	// not an error.
+	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
+	// tracker. Older data is not an error. It stores the ActivityAt and the
+	// ExpiredAt of the ticket as they are. So the caller must change a
+	// ticket that it loaded in the same Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
-	// UpdateTicketActivity stores only the ActivityAt and the ExpiredAt
-	// of the ticket.
-	UpdateTicketActivity(ctx context.Context, ticket model.Ticket) error
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 
 	// StartFailures returns the failed starts in a row.
