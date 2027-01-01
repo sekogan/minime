@@ -961,6 +961,7 @@ func TestListOpensWithTheCursorOnTheRow(t *testing.T) {
 		{query: "!beta", position: 3, rowID: "id-gamma", want: Choice{RowID: "id-gamma", Position: 2}},
 		{query: "!beta", position: 2, rowID: "id-beta", want: Choice{RowID: "id-gamma", Position: 2}},
 		{query: "!beta", position: 1, rowID: "id-beta", want: Choice{RowID: "id-alpha", Position: 1}},
+		{query: "!alpha", position: 0, rowID: "id-alpha", want: Choice{RowID: "id-beta", Position: 1}},
 		{position: 2, rowID: "id-gam", want: Choice{RowID: "id-beta", Position: 2}},
 	} {
 		shown := Menu{Kind: ListMenu, Query: test.query, Position: test.position, RowID: test.rowID}
