@@ -31,11 +31,11 @@ func (e GoToSessionRequestedEvent) IsRecent(now time.Time) bool {
 
 // MostRecentlyUsedSession returns the session with the latest change of its
 // state. The result does not depend on the order of the sessions. The excluded
-// session and the pending sessions do not count. It returns false if no session
-// is left.
+// session, the pending and the removed sessions do not count. It returns false
+// if no session is left.
 func MostRecentlyUsedSession(sessions []Session, excludedID SessionID) (Session, bool) {
 	candidates := slices.DeleteFunc(slices.Clone(sessions), func(session Session) bool {
-		return session.ID == excludedID || session.State == StatePending
+		return session.ID == excludedID || session.State == StatePending || session.IsRemoved()
 	})
 	if len(candidates) == 0 {
 		return Session{}, false

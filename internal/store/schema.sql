@@ -5,10 +5,13 @@
 -- updated_at is the time of the last update in the tracker.
 -- activity_at is the time of the last activity of the ticket in minime. It
 -- starts when the ticket is added. It does not count the present sessions of
--- the ticket. NULL means that the time is not known.
+-- the ticket, except for the removed ones. NULL means that the time is not
+-- known.
 -- expired_at is the time when a check found that the session or the ticket is
 -- old. The grace period before the deletion starts then. NULL means that no grace
 -- period runs.
+-- removed_at is the time when the user removed the session or the ticket. NULL
+-- means that it is not removed.
 -- creator_session_id is no reference. The session that it names can be
 -- gone. The same holds for last_failed_session_id.
 -- is_pending_start is 1 for the first instance of a pending session.
@@ -36,7 +39,8 @@ CREATE TABLE tickets (
   created_at  INTEGER,
   updated_at  INTEGER,
   activity_at INTEGER,
-  expired_at  INTEGER
+  expired_at  INTEGER,
+  removed_at  INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE instances (
   id                    TEXT PRIMARY KEY CHECK (id <> ''),
@@ -64,6 +68,7 @@ CREATE TABLE sessions (
   start_failed_at         INTEGER,
   parked_at               INTEGER,
   expired_at              INTEGER,
+  removed_at              INTEGER,
   UNIQUE (id, instance_id)
 ) STRICT;
 CREATE INDEX sessions_by_ticket ON sessions (ticket_id);
@@ -88,4 +93,4 @@ CREATE TABLE user_facing_errors (
   last_at     INTEGER NOT NULL,
   UNIQUE (instance_id, text)
 ) STRICT;
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;

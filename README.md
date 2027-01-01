@@ -499,9 +499,10 @@ Leave out steps 1 and 2 if you checked out a tag.
    events of the ended sessions. Then close every open picker.
 7. Run "make install".
 8. Did the old version print 0.22.0? Then run "mm store upgrade". Run it too if
-   "mm" reports the wrong schema version 10. End all sessions and close every
-   picker first, as in steps 5 and 6. The command keeps the old database as
-   "model-v10.db" in the data directory. A second upgrade replaces this copy.
+   "mm" reports the wrong schema version 10 or 11. End all sessions and close
+   every picker first, as in steps 5 and 6. The command keeps the old database
+   in the data directory. The name of the copy has the old schema version, as in
+   "model-v10.db". A second upgrade from the same version replaces this copy.
    Move it to another place to keep it. The new version deletes stopped
    sessions that are older than 30 days. It waits 24 hours before the first
    deletion. To keep them longer, add the key "retention.sessions" to the config
@@ -517,7 +518,7 @@ To go back to the older version:
    tmux sessions. Without this step the status line of tmux can make a new
    empty database.
 3. Move "model.db" away together with its "-wal" and "-shm" files. Then
-   rename "model-v10.db" to "model.db".
+   rename the copy, such as "model-v10.db", to "model.db".
 4. Remove the key "retention" from the config file. The older version does not
    know it.
 5. Install the older version.
@@ -625,7 +626,8 @@ The signs are:
   list.
 - "mm" reports the wrong schema version 9. Go on with v0.22.0 of the
   list.
-- "mm" reports the wrong schema version 10. Go on with step 8 of "Update".
+- "mm" reports the wrong schema version 10 or 11. Go on with step 8 of
+  "Update".
 - The picker is empty, and the data directory holds "tickets/*.json" or
   "sessions/*.json". "mm" did not look for these files and made an empty
   database. Move it away with the steps below. Then go on with v0.9.1 of

@@ -108,6 +108,8 @@ var LiveStates = []SessionState{StateWorking, StateWaiting, StateReady, StateAsk
 //   - Session.Resume runs a stopped session in a new instance.
 //   - Session.MarkSeen records that the user sees the session.
 //   - Session.Park parks it and Session.Unpark ends the park.
+//   - Session.Remove removes it and Session.Restore ends the removal. So do
+//     Ticket.Remove and Ticket.Restore for all sessions of the ticket.
 //   - Session.CheckRetention starts and ends its grace period.
 //   - ApplyEvent applies one event of the log of an instance.
 //   - ReturnLastSession gives a session back to its instance.
@@ -148,13 +150,18 @@ type Session struct {
 	// pending one. It is zero if none failed.
 	StartFailedAt time.Time
 	// ParkedAt is the time when the user parked the session. It is zero if
-	// the session is not parked. A session in any state can be parked. Only
-	// Session.Unpark ends the park.
+	// the session is not parked. A session in any state can be parked, but not
+	// a removed one. Only Session.Unpark and Session.Remove end the park.
 	ParkedAt time.Time
 	// ExpiredAt is the time when a check found that the session is old. The
 	// grace period before the deletion starts then. It is zero if no grace period
-	// runs. A park or a change of the state clears it.
+	// runs. A park or a change of the state clears it. So does the restore of a
+	// pending session.
 	ExpiredAt time.Time
+	// RemovedAt is the time when the user removed the session. It is zero if the
+	// session is not removed. A live or a parked session is never removed. A
+	// start of the session in an instance clears it.
+	RemovedAt time.Time
 }
 
 // IsFree reports whether the session is linked to no ticket.
@@ -165,6 +172,12 @@ func (s Session) IsFree() bool {
 // IsLive reports whether the session has an instance.
 func (s Session) IsLive() bool {
 	return s.InstanceID != ""
+}
+
+// IsWaiting reports whether the session waits for its first start. A removed
+// session does not wait.
+func (s Session) IsWaiting() bool {
+	return s.State == StatePending && !s.IsRemoved()
 }
 
 func (s Session) IsParked() bool {
@@ -259,8 +272,8 @@ func ComparePriorities(a, b Priority) int {
 	return slices.Index(Priorities, a) - slices.Index(Priorities, b)
 }
 
-// Ticket holds what the tracker says about a ticket. ActivityAt and
-// ExpiredAt do not come from the tracker.
+// Ticket holds what the tracker says about a ticket. ActivityAt, ExpiredAt and
+// RemovedAt do not come from the tracker.
 type Ticket struct {
 	ID    TicketID
 	Title string
@@ -279,11 +292,15 @@ type Ticket struct {
 	UpdatedAt time.Time
 	// ActivityAt is the time of the last activity of the ticket in minime. It
 	// starts when minime adds the ticket. It does not count the present
-	// sessions of the ticket. It is zero if it is not known.
+	// sessions of the ticket, except for the removed ones. It is zero if it is
+	// not known.
 	ActivityAt time.Time
 	// ExpiredAt is the time when a check found that the ticket is old. The grace
 	// period before the deletion starts then. It is zero if no grace period runs.
 	ExpiredAt time.Time
+	// RemovedAt is the time when the user removed the ticket. It is zero if the
+	// ticket is not removed. All sessions of a removed ticket are removed.
+	RemovedAt time.Time
 }
 
 // updatePrecision is the precision of the times that Ticket.Update
@@ -295,8 +312,8 @@ const updatePrecision = time.Millisecond
 // UpdatedAt, the ticket keeps its own data. Data with the same time applies.
 // A zero time is older than any known time. A creation time does not change.
 // So a ticket without one takes it from older data too, and data without one
-// does not clear it. ActivityAt and ExpiredAt do not change either. Both
-// must have the same ID.
+// does not clear it. ActivityAt, ExpiredAt and RemovedAt do not change either.
+// Both must have the same ID.
 func (t Ticket) Update(next Ticket) Ticket {
 	if next.UpdatedAt.Truncate(updatePrecision).Before(t.UpdatedAt.Truncate(updatePrecision)) {
 		if t.CreatedAt.IsZero() {
@@ -307,13 +324,14 @@ func (t Ticket) Update(next Ticket) Ticket {
 	if next.CreatedAt.IsZero() {
 		next.CreatedAt = t.CreatedAt
 	}
-	next.ActivityAt, next.ExpiredAt = t.ActivityAt, t.ExpiredAt
+	next.ActivityAt, next.ExpiredAt, next.RemovedAt = t.ActivityAt, t.ExpiredAt, t.RemovedAt
 	return next
 }
 
 // ReleaseSession records that the session leaves the ticket or the model. The
-// ticket keeps the later one of its own ActivityAt and the StateSince of the
-// session. The grace period of the ticket ends.
+// removal of the session counts too. The ticket keeps the later one of its own
+// ActivityAt and the StateSince of the session. The grace period of the ticket
+// ends.
 func (t *Ticket) ReleaseSession(session Session) {
 	if session.StateSince.After(t.ActivityAt) {
 		t.ActivityAt = session.StateSince
@@ -422,8 +440,11 @@ func (s Session) Validate() error {
 	if s.CreatorSessionID != "" && s.CreatedAt.IsZero() {
 		return fmt.Errorf("%w %q: creator %q without a creation time", ErrInvalidSession, s.ID, s.CreatorSessionID)
 	}
-	if !s.ExpiredAt.IsZero() && (s.State != StateStopped || s.IsParked()) {
-		return fmt.Errorf("%w %q: a grace period of a session that is parked or not stopped", ErrInvalidSession, s.ID)
+	if s.IsRemoved() && (s.IsLive() || s.IsParked()) {
+		return fmt.Errorf("%w %q: removed and also live or parked", ErrInvalidSession, s.ID)
+	}
+	if !s.ExpiredAt.IsZero() && !s.canBecomeOld() {
+		return fmt.Errorf("%w %q: a grace period of a session that cannot become old", ErrInvalidSession, s.ID)
 	}
 	switch s.State {
 	case StateStopped:
@@ -472,25 +493,30 @@ func (s SessionSummary) EffectivePriority() Priority {
 	return s.Session.Priority
 }
 
-// PendingSessions returns the pending sessions in the order of their
-// start. A session whose last start failed comes after all others. The one
-// with the oldest failure comes first among them. Then a higher effective
-// priority comes first. Then an older ticket comes first.
+// PendingSessions returns the pending sessions in the order of their start. It
+// leaves out the removed ones.
 func PendingSessions(summaries []SessionSummary) []SessionSummary {
 	var pending []SessionSummary
 	for _, summary := range summaries {
-		if summary.Session.State == StatePending {
+		if summary.Session.IsWaiting() {
 			pending = append(pending, summary)
 		}
 	}
-	slices.SortStableFunc(pending, func(a, b SessionSummary) int {
-		return cmp.Or(
-			a.Session.StartFailedAt.Compare(b.Session.StartFailedAt),
-			ComparePriorities(b.EffectivePriority(), a.EffectivePriority()),
-			a.waitingSince().Compare(b.waitingSince()),
-		)
-	})
+	slices.SortStableFunc(pending, ComparePendingSessions)
 	return pending
+}
+
+// ComparePendingSessions returns a negative number if the pending session a
+// starts before b. A session whose last start failed comes after all others. The
+// one with the oldest failure comes first among them. Then a higher effective
+// priority comes first. Then an older ticket comes first. A removed session has
+// the place that it gets after a restore.
+func ComparePendingSessions(a, b SessionSummary) int {
+	return cmp.Or(
+		a.Session.StartFailedAt.Compare(b.Session.StartFailedAt),
+		ComparePriorities(b.EffectivePriority(), a.EffectivePriority()),
+		a.waitingSince().Compare(b.waitingSince()),
+	)
 }
 
 func (s SessionSummary) waitingSince() time.Time {
@@ -501,16 +527,19 @@ func (s SessionSummary) waitingSince() time.Time {
 }
 
 // TicketSummary is a ticket with the number of its sessions and the time
-// of the last change of their states. The time is zero without a session.
+// of the last change of their states. Both leave out the removed sessions. The
+// time is zero without a session.
 type TicketSummary struct {
 	Ticket       Ticket
 	SessionCount int
 	LastActivity time.Time
+	// RemovedSessionCount counts the sessions that SessionCount leaves out.
+	RemovedSessionCount int
 }
 
 // ActivityAt returns the time of the last change of the states of the sessions.
-// For a ticket without a session it returns the last activity of the ticket. It
-// returns the zero time if that is not known.
+// For a ticket that has at most removed sessions it returns the last activity of
+// the ticket. It returns the zero time if that is not known.
 func (s TicketSummary) ActivityAt() time.Time {
 	if s.SessionCount == 0 {
 		return s.Ticket.ActivityAt
@@ -519,8 +548,8 @@ func (s TicketSummary) ActivityAt() time.Time {
 }
 
 // WorkDirUse is a work directory of the sessions of one ticket and the
-// time of the last change of their states. TicketID is NoTicket for free
-// sessions.
+// time of the last change of their states. The removed sessions do not count.
+// TicketID is NoTicket for free sessions.
 type WorkDirUse struct {
 	WorkDir      string
 	TicketID     TicketID

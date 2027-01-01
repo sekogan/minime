@@ -25,7 +25,7 @@ func TestStoreUpgradeNamesTheCopyAndMakesTheDatabaseUsable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	schema, err := os.ReadFile("../store/testdata/schema10.sql")
+	schema, err := os.ReadFile("../store/testdata/schema11.sql")
 	require.NoError(t, err)
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "model.db"))
 	require.NoError(t, err)

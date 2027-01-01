@@ -96,9 +96,9 @@ type Store interface {
 	UpdateSession(ctx context.Context, session model.Session) error
 	DeleteSession(ctx context.Context, sessionID model.SessionID) error
 	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
-	// tracker. It stores the ActivityAt and the ExpiredAt of the ticket as
-	// they are. So the caller must change a ticket that it loaded in the same
-	// Update.
+	// tracker. It stores the ActivityAt, the ExpiredAt and the RemovedAt of the
+	// ticket as they are. So the caller must change a ticket that it loaded in
+	// the same Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	// DeleteTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.

@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestTrackerDataDoesNotChangeTheActivityOfATicket(t *testing.T) {
+func TestTrackerDataDoesNotChangeTheActivityOrTheRemovalOfATicket(t *testing.T) {
 	t.Parallel()
-	stored := Ticket{ID: ticketA, Title: "old", UpdatedAt: at(5), ActivityAt: at(1), ExpiredAt: at(2)}
+	stored := Ticket{ID: ticketA, Title: "old", UpdatedAt: at(5), ActivityAt: at(1), ExpiredAt: at(2), RemovedAt: at(3)}
 	for name, next := range map[string]Ticket{
 		"newer data":          {ID: ticketA, Title: "new", UpdatedAt: at(6)},
 		"older data":          {ID: ticketA, Title: "new", UpdatedAt: at(4)},
@@ -18,6 +18,7 @@ func TestTrackerDataDoesNotChangeTheActivityOfATicket(t *testing.T) {
 		updated := stored.Update(next)
 		require.Equal(t, at(1), updated.ActivityAt, name)
 		require.Equal(t, at(2), updated.ExpiredAt, name)
+		require.Equal(t, at(3), updated.RemovedAt, name)
 	}
 }
 
@@ -59,7 +60,7 @@ func TestParkAndResumeEndTheGracePeriod(t *testing.T) {
 	require.Zero(t, resumed.ExpiredAt)
 }
 
-func TestOnlyAStoppedSessionThatIsNotParkedHasAGracePeriod(t *testing.T) {
+func TestOnlyAStoppedOrRemovedSessionThatIsNotParkedHasAGracePeriod(t *testing.T) {
 	t.Parallel()
 	parked := newSession(sessionA, "")
 	parked.ParkedAt = at(1)
@@ -68,6 +69,10 @@ func TestOnlyAStoppedSessionThatIsNotParkedHasAGracePeriod(t *testing.T) {
 		session.ExpiredAt = at(2)
 		require.ErrorIs(t, session.Validate(), ErrInvalidSession, session.State)
 	}
+	removed := newPendingSession(t, NoTicket)
+	require.NoError(t, removed.Remove(at(1)))
+	removed.ExpiredAt = at(2)
+	require.NoError(t, removed.Validate())
 }
 
 func TestStateFromTheLogEndsTheGracePeriod(t *testing.T) {
@@ -82,11 +87,15 @@ func TestStateFromTheLogEndsTheGracePeriod(t *testing.T) {
 
 const testPeriod = 30 * 24 * time.Hour
 
-func TestOnlyAStoppedSessionOlderThanThePeriodGetsAGracePeriod(t *testing.T) {
+func TestOnlyAStoppedOrRemovedSessionOlderThanThePeriodGetsAGracePeriod(t *testing.T) {
 	t.Parallel()
 	now := at(0).Add(testPeriod)
 	parked := newSession(sessionA, "")
 	parked.Park(at(1))
+	removedPending, removedStopped := newPendingSession(t, NoTicket), newSession(sessionA, "")
+	require.NoError(t, removedPending.Remove(at(2)))
+	require.NoError(t, removedStopped.Remove(at(2)))
+	older := now.Add(time.Hour)
 	for name, test := range map[string]struct {
 		session Session
 		now     time.Time
@@ -98,6 +107,9 @@ func TestOnlyAStoppedSessionOlderThanThePeriodGetsAGracePeriod(t *testing.T) {
 		"parked":                 {parked, now.Add(time.Hour), time.Time{}},
 		"live":                   {newSession(sessionA, instanceA), now.Add(time.Hour), time.Time{}},
 		"pending":                {newPendingSession(t, NoTicket), now.Add(time.Hour), time.Time{}},
+		"removed pending":        {removedPending, older, older},
+		"removed stopped":        {removedStopped, older, older},
+		"young removed pending":  {removedPending, now, time.Time{}},
 	} {
 		session := test.session
 		wantAction := RetentionActionNone

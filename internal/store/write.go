@@ -12,11 +12,12 @@ import (
 
 const (
 	insertTicket = `INSERT INTO tickets (id, title, type, kind, priority, created_at, updated_at, activity_at,
-  expired_at)
-VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0), nullif(?7, 0), nullif(?8, 0), nullif(?9, 0))`
+  expired_at, removed_at)
+VALUES (?1, ?2, ?3, ?4, nullif(?5, 0), nullif(?6, 0), nullif(?7, 0), nullif(?8, 0), nullif(?9, 0),
+  nullif(?10, 0))`
 	updateTicket = `UPDATE tickets SET title = ?2, type = ?3, kind = ?4, priority = nullif(?5, 0),
   created_at = nullif(?6, 0), updated_at = nullif(?7, 0), activity_at = nullif(?8, 0),
-  expired_at = nullif(?9, 0)
+  expired_at = nullif(?9, 0), removed_at = nullif(?10, 0)
 WHERE id = ?1`
 	deleteTicket = `DELETE FROM tickets WHERE id = ?`
 
@@ -26,14 +27,14 @@ WHERE id = ?1`
 
 	insertSession = `INSERT INTO sessions (id, ticket_id, work_dir, name, prompt_head, state, state_since,
   last_seen_at, instance_id, transcript_tail, has_stopped_during_turn, priority, initial_prompt,
-  creator_session_id, created_at, start_failed_at, parked_at, expired_at)
+  creator_session_id, created_at, start_failed_at, parked_at, expired_at, removed_at)
 VALUES (?1, nullif(?2, ''), ?3, ?4, ?5, ?6, ?7, ?8, nullif(?9, ''), '[]', ?10, nullif(?11, 0), nullif(?12, ''),
-  nullif(?13, ''), nullif(?14, 0), nullif(?15, 0), nullif(?16, 0), nullif(?17, 0))`
+  nullif(?13, ''), nullif(?14, 0), nullif(?15, 0), nullif(?16, 0), nullif(?17, 0), nullif(?18, 0))`
 	updateSession = `UPDATE sessions SET ticket_id = nullif(?2, ''), work_dir = ?3, name = ?4, prompt_head = ?5,
   state = ?6, state_since = ?7, last_seen_at = ?8, instance_id = nullif(?9, ''),
   has_stopped_during_turn = ?10, priority = nullif(?11, 0), initial_prompt = nullif(?12, ''),
   creator_session_id = nullif(?13, ''), created_at = nullif(?14, 0), start_failed_at = nullif(?15, 0),
-  parked_at = nullif(?16, 0), expired_at = nullif(?17, 0)
+  parked_at = nullif(?16, 0), expired_at = nullif(?17, 0), removed_at = nullif(?18, 0)
 WHERE id = ?1`
 	updateTranscriptTail = `UPDATE sessions SET transcript_tail = ? WHERE id = ?`
 	deleteSession        = `DELETE FROM sessions WHERE id = ?`
@@ -125,9 +126,9 @@ func (s *Store) AddTicket(ctx context.Context, ticket model.Ticket) error {
 
 // UpdateTicket updates the stored ticket with the same ID. The data of the
 // tracker follows the rule of model.Ticket.Update. Older data is not an error.
-// The ActivityAt and the ExpiredAt are stored as they are. So the caller
-// must change a ticket that it loaded in the same Update. The sessions of the
-// ticket stay linked to it. An unknown ID is an error that wraps
+// The ActivityAt, the ExpiredAt and the RemovedAt are stored as they are. So the
+// caller must change a ticket that it loaded in the same Update. The sessions of
+// the ticket stay linked to it. An unknown ID is an error that wraps
 // model.ErrNotFound.
 func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	if !s.isUpdating {
@@ -142,7 +143,7 @@ func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 		return err
 	}
 	updated := stored.Update(ticket)
-	updated.ActivityAt, updated.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
+	updated.ActivityAt, updated.ExpiredAt, updated.RemovedAt = ticket.ActivityAt, ticket.ExpiredAt, ticket.RemovedAt
 	row, err := newTicketRow(updated)
 	if err != nil {
 		return err

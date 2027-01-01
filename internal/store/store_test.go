@@ -114,14 +114,14 @@ func instanceWithSessions(ctx context.Context, store *Store, instanceID model.In
 func TestStoreReadsBackEveryField(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime, ActivityAt: startTime.Add(time.Minute), ExpiredAt: startTime.Add(time.Hour)}
+	ticket := model.Ticket{ID: ticketID, Title: "fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityBlocker, CreatedAt: startTime.Add(-24 * time.Hour), UpdatedAt: startTime, ActivityAt: startTime.Add(time.Minute), ExpiredAt: startTime.Add(time.Hour), RemovedAt: startTime.Add(2 * time.Hour)}
 	instance := model.Instance{ID: linkedInstance, LogOffset: 1 << 40, ForegroundSessionID: linkedID, IsPendingStart: true}
 	live := model.Session{
 		ID: linkedID, TicketID: ticketID, WorkDir: "/work/linked", Name: "a\x00name", PromptHead: "a prompt",
 		State: model.StateAsking, StateSince: startTime,
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
-	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true, ExpiredAt: startTime.Add(time.Hour)}
+	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true, ExpiredAt: startTime.Add(time.Hour), RemovedAt: startTime.Add(2 * time.Hour)}
 	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "deleted-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second), ParkedAt: startTime.Add(time.Second)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
@@ -184,7 +184,6 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		uses, err := store.WorkDirs(ctx)
 		require.NoError(t, err, name)
 		require.Equal(t, []model.WorkDirUse{
-			{LastActivity: startTime},
 			{WorkDir: "/work/linked", TicketID: ticketID, LastActivity: startTime},
 			{WorkDir: "/work/pending", LastActivity: startTime},
 		}, uses, name)
@@ -210,6 +209,32 @@ func TestSummariesCountSessionsAndTakeTheLastActivity(t *testing.T) {
 	require.Equal(t, []model.WorkDirUse{
 		{WorkDir: "/work", LastActivity: startTime},
 		{WorkDir: "/work", TicketID: ticketID, LastActivity: later.StateSince},
+	}, uses)
+}
+
+func TestSummariesAndWorkDirectoriesLeaveOutTheRemovedSessions(t *testing.T) {
+	t.Parallel()
+	store := newSharedStore(t)
+	ctx := context.Background()
+	require.NoError(t, store.AddTicket(ctx, model.Ticket{ID: "PROJ-2"}))
+	for id, linkedTicketID := range map[model.SessionID]model.TicketID{"mixed": ticketID, "only": "PROJ-2"} {
+		session := newSession(id, "")
+		session.TicketID, session.WorkDir, session.StateSince = linkedTicketID, "/work/removed", startTime.Add(time.Hour)
+		require.NoError(t, session.Remove(startTime.Add(2*time.Hour)))
+		require.NoError(t, store.AddSession(ctx, session))
+	}
+	summaries, err := store.TicketSummaries(ctx)
+	require.NoError(t, err)
+	require.Len(t, summaries, 2)
+	require.Equal(t, 1, summaries[0].SessionCount)
+	require.Equal(t, startTime, summaries[0].LastActivity)
+	require.Equal(t, 1, summaries[0].RemovedSessionCount)
+	require.Equal(t, model.TicketSummary{Ticket: model.Ticket{ID: "PROJ-2"}, RemovedSessionCount: 1}, summaries[1])
+	uses, err := store.WorkDirs(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []model.WorkDirUse{
+		{WorkDir: "/work", LastActivity: startTime},
+		{WorkDir: "/work", TicketID: ticketID, LastActivity: startTime},
 	}, uses)
 }
 
@@ -268,7 +293,7 @@ func TestOlderTicketDataGivesOnlyAMissingCreationTime(t *testing.T) {
 func TestTimesOfATicketAreStoredEvenWithOlderTrackerData(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	stored := model.Ticket{ID: ticketID, Title: "stored", UpdatedAt: startTime, ActivityAt: startTime, ExpiredAt: startTime.Add(time.Hour)}
+	stored := model.Ticket{ID: ticketID, Title: "stored", UpdatedAt: startTime, ActivityAt: startTime, ExpiredAt: startTime.Add(time.Hour), RemovedAt: startTime}
 	for name, test := range map[string]struct {
 		updatedAt     time.Time
 		wantTitle     string
@@ -769,9 +794,11 @@ func TestCloneOfAMissingDatabaseIsAnErrorAndCreatesNoFile(t *testing.T) {
 func TestOpenRejectsAnotherSchemaVersion(t *testing.T) {
 	t.Parallel()
 	for change, wanted := range map[string]string{
-		"PRAGMA user_version = 12": "Install a newer",
-		"PRAGMA user_version = 9":  "version 9: this \"mm\" needs version 11",
-		"PRAGMA user_version = 0":  "needs version 11",
+		"PRAGMA user_version = 13": "Install a newer",
+		"PRAGMA user_version = 11": "Run \"mm store upgrade\"",
+		"PRAGMA user_version = 10": "Run \"mm store upgrade\"",
+		"PRAGMA user_version = 9":  "version 9: this \"mm\" needs version 12",
+		"PRAGMA user_version = 0":  "needs version 12",
 	} {
 		dir := t.TempDir()
 		executeRaw(t, newStore(t, dir), change)
@@ -940,6 +967,10 @@ func TestPendingByCreatorCountsOnlyTheWaitingSessions(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, store.AddSession(ctx, session))
 	}
+	removed, err := model.NewPendingSession("removed", "/work", ticketID, "", "do it", linkedID, startTime)
+	require.NoError(t, err)
+	require.NoError(t, removed.Remove(startTime))
+	require.NoError(t, store.AddSession(ctx, removed))
 	counts, err = store.PendingByCreator(ctx)
 	require.NoError(t, err)
 	require.Equal(t, map[model.SessionID]int{linkedID: 2, "": 1}, counts)

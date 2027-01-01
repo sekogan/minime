@@ -69,8 +69,8 @@ func firstRunes(text string, count int) string {
 }
 
 // StartPending runs the pending session in a new instance and returns the
-// instance. A session in any other state is an error that wraps
-// ErrInvalidSession.
+// instance. It restores a removed session. A session in any other state is an
+// error that wraps ErrInvalidSession.
 func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, error) {
 	if instanceID == "" {
 		return Instance{}, fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -84,8 +84,8 @@ func (s *Session) StartPending(instanceID InstanceID, now time.Time) (Instance, 
 }
 
 // Resume runs the stopped session in a new instance and returns the
-// instance. A live session is an error that wraps ErrInUse. A pending
-// session is an error that wraps ErrInvalidSession.
+// instance. It restores a removed session. A live session is an error that wraps
+// ErrInUse. A pending session is an error that wraps ErrInvalidSession.
 func (s *Session) Resume(instanceID InstanceID, now time.Time) (Instance, error) {
 	if instanceID == "" {
 		return Instance{}, fmt.Errorf("%w: instance ID", ErrMissingInput)
@@ -115,7 +115,7 @@ func (s *Session) MarkSeen(now time.Time) {
 }
 
 // Park sets the time of the park to now, also for a session that is already
-// parked. It ends the grace period.
+// parked. It ends the grace period. The session must not be removed.
 func (s *Session) Park(now time.Time) {
 	s.ParkedAt = now
 	s.ExpiredAt = time.Time{}
@@ -155,7 +155,9 @@ func (s *Session) setState(state SessionState, now time.Time) {
 	s.ExpiredAt = time.Time{}
 }
 
+// attach also restores the session, because a live session is never removed.
 func (s *Session) attach(instanceID InstanceID) {
+	s.Restore()
 	s.InstanceID = instanceID
 	s.HasStoppedDuringTurn = false
 }

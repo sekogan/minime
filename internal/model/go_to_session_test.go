@@ -69,6 +69,10 @@ func TestMostRecentlyUsedSessionHasTheLatestStateThenTheLatestVisit(t *testing.T
 		session.State, session.InstanceID = StatePending, ""
 		return session
 	}
+	removed := func(session Session) Session {
+		session.RemovedAt = at(1)
+		return session
+	}
 	parked := func(session Session) Session {
 		session.Park(at(1))
 		return session
@@ -80,6 +84,8 @@ func TestMostRecentlyUsedSessionHasTheLatestStateThenTheLatestVisit(t *testing.T
 		"none":              {nil, ""},
 		"only the caller":   {[]Session{candidate(sessionA, 9, 9)}, ""},
 		"only pending":      {[]Session{pending(candidate(sessionB, 9, 9))}, ""},
+		"only removed":      {[]Session{removed(stopped(candidate(sessionB, 9, 9)))}, ""},
+		"newer removed":     {[]Session{removed(stopped(candidate(sessionB, 9, 9))), stopped(candidate(sessionC, 1, 1))}, sessionC},
 		"latest state":      {[]Session{candidate(sessionB, 2, 9), candidate(sessionC, 3, 1)}, sessionC},
 		"tie":               {[]Session{candidate(sessionB, 3, 4), candidate(sessionC, 3, 5)}, sessionC},
 		"full tie":          {[]Session{candidate(sessionB, 3, 4), candidate(sessionC, 3, 4)}, sessionB},

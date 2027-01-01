@@ -130,7 +130,7 @@ func (s *fakeStore) PendingByCreator(context.Context) (map[model.SessionID]int, 
 	s.pendingReads++
 	counts := map[model.SessionID]int{}
 	for _, session := range s.sessions {
-		if session.State == model.StatePending {
+		if session.IsWaiting() {
 			counts[session.CreatorSessionID]++
 		}
 	}
@@ -250,7 +250,7 @@ func (s *fakeStore) DeleteTicket(_ context.Context, id model.TicketID) error {
 func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	stored, err := lookUp(s.tickets, ticket.ID)
 	updated := stored.Update(ticket)
-	updated.ActivityAt, updated.ExpiredAt = ticket.ActivityAt, ticket.ExpiredAt
+	updated.ActivityAt, updated.ExpiredAt, updated.RemovedAt = ticket.ActivityAt, ticket.ExpiredAt, ticket.RemovedAt
 	s.tickets[ticket.ID] = updated
 	return cmp.Or(err, s.wrote("ticket", ticket.ID))
 }

@@ -28,6 +28,7 @@ type ticketRow struct {
 	priority                    int64
 	createdAt, updatedAt        int64
 	activityAt, expiredAt       int64
+	removedAt                   int64
 }
 
 // instanceRow is a row of the table "instances". An empty
@@ -42,8 +43,8 @@ type instanceRow struct {
 // sessionRow is a row of the table "sessions" without the column
 // "transcript_tail". In ticketID, instanceID, initialPrompt and
 // creatorSessionID an empty text stands for NULL. In priority and createdAt
-// a 0 stands for NULL. The same holds for startFailedAt, parkedAt and
-// expiredAt.
+// a 0 stands for NULL. The same holds for startFailedAt and parkedAt. It also
+// holds for expiredAt and removedAt.
 type sessionRow struct {
 	id, ticketID, workDir, name, promptHead string
 	state                                   string
@@ -58,6 +59,7 @@ type sessionRow struct {
 	startFailedAt                           int64
 	parkedAt                                int64
 	expiredAt                               int64
+	removedAt                               int64
 }
 
 // messageRecord is an item of the JSON list in the column
@@ -91,7 +93,7 @@ func execute(ctx context.Context, target executor, statements []statement) error
 // columns returns pointers to the fields in the order of the columns in
 // ticketColumns.
 func (r *ticketRow) columns() []any {
-	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt, &r.updatedAt, &r.activityAt, &r.expiredAt}
+	return []any{&r.id, &r.title, &r.ticketType, &r.kind, &r.priority, &r.createdAt, &r.updatedAt, &r.activityAt, &r.expiredAt, &r.removedAt}
 }
 
 func (r ticketRow) toTicket() (model.Ticket, error) {
@@ -109,6 +111,7 @@ func (r ticketRow) toTicket() (model.Ticket, error) {
 		UpdatedAt:  optionalTimeFromMillis(r.updatedAt),
 		ActivityAt: optionalTimeFromMillis(r.activityAt),
 		ExpiredAt:  optionalTimeFromMillis(r.expiredAt),
+		RemovedAt:  optionalTimeFromMillis(r.removedAt),
 	}
 	return ticket, ticket.Validate()
 }
@@ -132,6 +135,7 @@ func newTicketRow(ticket model.Ticket) (ticketRow, error) {
 		updatedAt:  optionalMillisFromTime(ticket.UpdatedAt),
 		activityAt: optionalMillisFromTime(ticket.ActivityAt),
 		expiredAt:  optionalMillisFromTime(ticket.ExpiredAt),
+		removedAt:  optionalMillisFromTime(ticket.RemovedAt),
 	}
 	return row, nil
 }
@@ -143,7 +147,7 @@ func (r *sessionRow) columns() []any {
 		&r.id, &r.ticketID, &r.workDir, &r.name, &r.promptHead, &r.state, &r.stateSince,
 		&r.lastSeenAt, &r.instanceID,
 		&r.hasStoppedDuringTurn, &r.priority, &r.initialPrompt,
-		&r.creatorSessionID, &r.createdAt, &r.startFailedAt, &r.parkedAt, &r.expiredAt,
+		&r.creatorSessionID, &r.createdAt, &r.startFailedAt, &r.parkedAt, &r.expiredAt, &r.removedAt,
 	}
 }
 
@@ -170,6 +174,7 @@ func (r sessionRow) toSession() (model.Session, error) {
 		StartFailedAt:        optionalTimeFromMillis(r.startFailedAt),
 		ParkedAt:             optionalTimeFromMillis(r.parkedAt),
 		ExpiredAt:            optionalTimeFromMillis(r.expiredAt),
+		RemovedAt:            optionalTimeFromMillis(r.removedAt),
 	}
 	return session, session.Validate()
 }
@@ -201,6 +206,7 @@ func newSessionRow(session model.Session) (sessionRow, error) {
 		startFailedAt:        optionalMillisFromTime(session.StartFailedAt),
 		parkedAt:             optionalMillisFromTime(session.ParkedAt),
 		expiredAt:            optionalMillisFromTime(session.ExpiredAt),
+		removedAt:            optionalMillisFromTime(session.RemovedAt),
 	}, nil
 }
 

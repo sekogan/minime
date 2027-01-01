@@ -12,7 +12,7 @@ import (
 
 const (
 	ticketColumns = `t.id, t.title, t.type, t.kind, coalesce(t.priority, 0), coalesce(t.created_at, 0), coalesce(t.updated_at, 0),
-  coalesce(t.activity_at, 0), coalesce(t.expired_at, 0)`
+  coalesce(t.activity_at, 0), coalesce(t.expired_at, 0), coalesce(t.removed_at, 0)`
 	instanceColumns = `i.id, i.log_offset, coalesce(i.foreground_session_id, ''), i.is_pending_start`
 	// sessionColumns hold no NULL. So they also fit a LEFT JOIN that finds
 	// no session.
@@ -21,14 +21,15 @@ const (
   coalesce(s.last_seen_at, 0), coalesce(s.instance_id, ''),
   coalesce(s.has_stopped_during_turn, 0), coalesce(s.priority, 0), coalesce(s.initial_prompt, ''),
   coalesce(s.creator_session_id, ''), coalesce(s.created_at, 0), coalesce(s.start_failed_at, 0),
-  coalesce(s.parked_at, 0), coalesce(s.expired_at, 0)`
+  coalesce(s.parked_at, 0), coalesce(s.expired_at, 0), coalesce(s.removed_at, 0)`
 
 	selectSessionByID       = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.id = ?`
 	selectForegroundSession = `SELECT ` + sessionColumns + `
 FROM instances i JOIN sessions s ON s.id = i.foreground_session_id WHERE i.id = ?`
 	selectLiveSessions     = `SELECT ` + sessionColumns + ` FROM sessions s WHERE s.instance_id IS NOT NULL ORDER BY s.id`
-	selectPendingByCreator = `SELECT coalesce(creator_session_id, ''), count(*) FROM sessions WHERE state = ? GROUP BY creator_session_id`
-	selectSummaries        = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0), coalesce(t.created_at, 0)
+	selectPendingByCreator = `SELECT coalesce(creator_session_id, ''), count(*) FROM sessions
+WHERE state = ? AND removed_at IS NULL GROUP BY creator_session_id`
+	selectSummaries = `SELECT ` + sessionColumns + `, coalesce(t.priority, 0), coalesce(t.created_at, 0)
 FROM sessions s LEFT JOIN tickets t ON t.id = s.ticket_id ORDER BY s.id`
 
 	selectInstanceByID = `SELECT ` + instanceColumns + ` FROM instances i WHERE i.id = ?`
@@ -37,11 +38,12 @@ FROM sessions s LEFT JOIN tickets t ON t.id = s.ticket_id ORDER BY s.id`
 	selectTicketByID         = `SELECT ` + ticketColumns + ` FROM tickets t WHERE t.id = ?`
 	selectTicketWithSessions = `SELECT ` + ticketColumns + `, s.id IS NOT NULL, ` + sessionColumns + `
 FROM tickets t LEFT JOIN sessions s ON s.ticket_id = t.id WHERE t.id = ? ORDER BY s.id`
-	selectTicketSummaries = `SELECT ` + ticketColumns + `, count(s.id), max(s.state_since)
+	selectTicketSummaries = `SELECT ` + ticketColumns + `, count(s.id) FILTER (WHERE s.removed_at IS NULL),
+  max(s.state_since) FILTER (WHERE s.removed_at IS NULL), count(s.removed_at)
 FROM tickets t LEFT JOIN sessions s ON s.ticket_id = t.id GROUP BY t.id ORDER BY t.id`
 
 	selectWorkDirs = `SELECT work_dir, coalesce(ticket_id, ''), max(state_since)
-FROM sessions GROUP BY work_dir, ticket_id ORDER BY work_dir, ticket_id`
+FROM sessions WHERE removed_at IS NULL GROUP BY work_dir, ticket_id ORDER BY work_dir, ticket_id`
 	selectTranscriptTail = `SELECT transcript_tail FROM sessions WHERE id = ?`
 )
 
@@ -82,8 +84,9 @@ func (s *Store) LiveSessions(ctx context.Context) ([]model.Session, error) {
 	return sessions, err
 }
 
-// PendingByCreator returns the number of pending sessions of each creator. The
-// empty ID stands for the sessions without a creator.
+// PendingByCreator returns the number of pending sessions of each creator. It
+// leaves out the removed ones. The empty ID stands for the sessions without a
+// creator.
 func (s *Store) PendingByCreator(ctx context.Context) (map[model.SessionID]int, error) {
 	counts := map[model.SessionID]int{}
 	err := s.readEach(ctx, selectPendingByCreator, []any{string(model.StatePending)}, func(result *sql.Rows) error {
@@ -96,8 +99,8 @@ func (s *Store) PendingByCreator(ctx context.Context) (map[model.SessionID]int, 
 	return counts, err
 }
 
-// SessionSummaries returns all sessions with the priority and the creation
-// time of their tickets, ordered by ID.
+// SessionSummaries returns all sessions ordered by ID. The removed ones are among
+// them. Each has the priority and the creation time of its ticket.
 func (s *Store) SessionSummaries(ctx context.Context) ([]model.SessionSummary, error) {
 	var summaries []model.SessionSummary
 	err := s.readEach(ctx, selectSummaries, nil, func(result *sql.Rows) error {
@@ -177,8 +180,9 @@ func (s *Store) TicketByID(ctx context.Context, ticketID model.TicketID) (model.
 	return ticket, nil
 }
 
-// TicketWithSessions returns the ticket and its sessions ordered by ID. An
-// unknown ID is an error that wraps model.ErrNotFound.
+// TicketWithSessions returns the ticket and its sessions ordered by ID. The
+// removed sessions are among them. An unknown ID is an error that wraps
+// model.ErrNotFound.
 func (s *Store) TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error) {
 	var storedTicket ticketRow
 	var sessions []model.Session
@@ -208,15 +212,15 @@ func (s *Store) TicketWithSessions(ctx context.Context, ticketID model.TicketID)
 	return ticket, sessions, nil
 }
 
-// TicketSummaries returns all tickets with the number and the last
-// activity of their sessions, ordered by ID.
+// TicketSummaries returns all tickets ordered by ID. The removed ones are among
+// them. Each has the numbers and the last activity of its sessions.
 func (s *Store) TicketSummaries(ctx context.Context) ([]model.TicketSummary, error) {
 	var summaries []model.TicketSummary
 	err := s.readEach(ctx, selectTicketSummaries, nil, func(result *sql.Rows) error {
 		var row ticketRow
 		var summary model.TicketSummary
 		var lastActivity sql.NullInt64
-		err := result.Scan(append(row.columns(), &summary.SessionCount, &lastActivity)...)
+		err := result.Scan(append(row.columns(), &summary.SessionCount, &lastActivity, &summary.RemovedSessionCount)...)
 		if err != nil {
 			return err
 		}
@@ -230,8 +234,8 @@ func (s *Store) TicketSummaries(ctx context.Context) ([]model.TicketSummary, err
 	return summaries, err
 }
 
-// WorkDirs returns the work directories of all sessions. It returns one
-// item for each pair of a directory and a ticket.
+// WorkDirs returns the work directories of all sessions that are not removed. It
+// returns one item for each pair of a directory and a ticket.
 func (s *Store) WorkDirs(ctx context.Context) ([]model.WorkDirUse, error) {
 	var uses []model.WorkDirUse
 	err := s.readEach(ctx, selectWorkDirs, nil, func(result *sql.Rows) error {
