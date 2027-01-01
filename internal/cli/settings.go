@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +60,18 @@ const (
 	defaultMaxPending    = 50
 )
 
+const (
+	defaultSessionRetention = "30d"
+	defaultTicketRetention  = "1y"
+)
+
+const (
+	dayUnit     = "d"
+	yearUnit    = "y"
+	day         = 24 * time.Hour
+	daysPerYear = 365
+)
+
 // The keys of the config file that the errors name.
 const (
 	startCommandKey       = "start-command"
@@ -69,7 +84,11 @@ const (
 	maxPendingKey         = "automatic-starts.max-pending-sessions"
 	startBurstKey         = "automatic-starts.burst"
 	startsPerHourKey      = "automatic-starts.per-hour"
+	sessionRetentionKey   = "retention.sessions"
+	ticketRetentionKey    = "retention.tickets"
 )
+
+var periodPattern = regexp.MustCompile("^([1-9][0-9]*)([" + dayUnit + yearUnit + "])$")
 
 var (
 	errUnsetVariable     = errors.New("required environment variable is unset")
@@ -79,6 +98,8 @@ var (
 	errMultipleDocuments = errors.New("the config file holds more than one YAML document")
 	errMissingConfigKey  = errors.New("required key of the config file is missing")
 	errBadLimit          = errors.New("the limit is not positive")
+	errBadPeriod         = errors.New(`the period is not a positive whole number followed by "d" or "y"`)
+	errLongPeriod        = errors.New("the period is too long")
 	errBadDirectory      = errors.New(`the directory starts with neither "/" nor "~/"`)
 )
 
@@ -98,6 +119,8 @@ type config struct {
 	// maxPending is the most sessions that can wait after a request of an
 	// agent. It is positive.
 	maxPending int
+	// retention holds only positive periods.
+	retention model.RetentionPeriods
 	// modTime is the modification time of the file from before the read.
 	modTime time.Time
 }
@@ -117,6 +140,7 @@ type configDocument struct {
 	// the key is absent.
 	BackgroundWatcher *bool                 `yaml:"background-watcher"`
 	AutomaticStarts   automaticStartsConfig `yaml:"automatic-starts"`
+	Retention         retentionConfig       `yaml:"retention"`
 }
 
 type tmuxConfig struct {
@@ -133,6 +157,13 @@ type automaticStartsConfig struct {
 	MaxPendingSessions *int `yaml:"max-pending-sessions"`
 	Burst              *int `yaml:"burst"`
 	PerHour            *int `yaml:"per-hour"`
+}
+
+// retentionConfig holds the defaults before the decoding. So a field is nil only
+// if its key has no value.
+type retentionConfig struct {
+	Sessions *string `yaml:"sessions"`
+	Tickets  *string `yaml:"tickets"`
 }
 
 // sessionCommandConfig is one session command of the config file.
@@ -251,6 +282,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 			Burst:              new(defaultStartBurst),
 			PerHour:            new(defaultStartsPerHour),
 		},
+		Retention: retentionConfig{Sessions: new(defaultSessionRetention), Tickets: new(defaultTicketRetention)},
 	}
 	err := decoder.Decode(&document)
 	if errors.Is(err, io.EOF) {
@@ -302,6 +334,14 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 	if err != nil {
 		return config{}, err
 	}
+	sessionRetention, err := parsePeriod(sessionRetentionKey, document.Retention.Sessions)
+	if err != nil {
+		return config{}, err
+	}
+	ticketRetention, err := parsePeriod(ticketRetentionKey, document.Retention.Tickets)
+	if err != nil {
+		return config{}, err
+	}
 	if isBlank(document.StartCommand) {
 		return config{}, fmt.Errorf("%w: %s", errMissingConfigKey, startCommandKey)
 	}
@@ -318,6 +358,7 @@ func parseConfig(lookupEnv func(string) (string, bool), content []byte) (config,
 		allowedDirs:           allowedDirs,
 		startLimits:           model.StartLimits{MaxInstances: maxRunningSessions, Rate: model.StartRate{Burst: startBurst, PerHour: startsPerHour}},
 		maxPending:            maxPending,
+		retention:             model.RetentionPeriods{Sessions: sessionRetention, Tickets: ticketRetention},
 	}, nil
 }
 
@@ -371,6 +412,27 @@ func parseLimit(key string, limit *int) (int, error) {
 		return 0, fmt.Errorf("%s: %w: %d", key, errBadLimit, *limit)
 	}
 	return *limit, nil
+}
+
+// parsePeriod takes nil for a key without a value. That is an error. A year has
+// 365 days.
+func parsePeriod(key string, text *string) (time.Duration, error) {
+	if text == nil {
+		return 0, fmt.Errorf("%w: %s", errMissingConfigKey, key)
+	}
+	match := periodPattern.FindStringSubmatch(*text)
+	if match == nil {
+		return 0, fmt.Errorf("%s: %w: %q", key, errBadPeriod, *text)
+	}
+	unit := day
+	if match[2] == yearUnit {
+		unit = daysPerYear * day
+	}
+	count, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil || count > int64(math.MaxInt64/unit) {
+		return 0, fmt.Errorf("%s: %w: %q", key, errLongPeriod, *text)
+	}
+	return time.Duration(count) * unit, nil
 }
 
 // parseSessionCommands does not look at the file system. A directory can be

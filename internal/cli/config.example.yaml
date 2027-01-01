@@ -184,3 +184,23 @@ automatic-starts:
   # So at most 40 sessions start by themselves in 10 hours.
   burst: 20
   per-hour: 2
+
+# === The removal of old sessions and tickets ===
+
+# Optional. How long minime keeps old sessions and tickets. A value is a whole
+# number followed by "d" for days or "y" for years. An example is "90d". A year
+# has 365 days. The minimum is "1d". A long period such as "100y" in effect
+# turns the removal off.
+#
+# minime compares the period with the age that the picker shows. An old session
+# or ticket stays for 24 more hours before its removal. The removal is final.
+# minime removes only its own data. The transcript of Claude Code stays. So does
+# the ticket in the tracker. Only the background watcher does these removals.
+retention:
+  # Optional. minime removes a stopped session that is older. It never removes a
+  # live, a pending or a parked session. Without this key it is "30d".
+  sessions: 30d
+
+  # Optional. minime removes a ticket without sessions that is older. It never
+  # removes a ticket with a session. Without this key it is "1y".
+  tickets: 1y

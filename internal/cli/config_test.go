@@ -109,6 +109,7 @@ func TestExampleConfigGivesTheDefaults(t *testing.T) {
 	require.Empty(t, parsed.allowedDirs)
 	require.Equal(t, model.StartRate{Burst: defaultStartBurst, PerHour: defaultStartsPerHour}, parsed.startLimits.Rate)
 	require.Equal(t, defaultMaxPending, parsed.maxPending)
+	require.Equal(t, mustParseConfig(t, minimalConfigText).retention, parsed.retention)
 }
 
 func TestExampleConfigAsksForAStartCommand(t *testing.T) {

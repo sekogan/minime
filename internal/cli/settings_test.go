@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -209,12 +210,46 @@ func TestOptionalLimitsHaveDefaultsAndArePositive(t *testing.T) {
 	}
 }
 
+func TestRetentionPeriodsAreDaysOrYears(t *testing.T) {
+	t.Parallel()
+	defaults := model.RetentionPeriods{Sessions: 30 * day, Tickets: 365 * day}
+	for text, want := range map[string]model.RetentionPeriods{
+		"":                                 defaults,
+		"retention: {}\n":                  defaults,
+		"retention: {sessions: 1d}\n":      {Sessions: 24 * time.Hour, Tickets: defaults.Tickets},
+		"retention: {tickets: 100y}\n":     {Sessions: defaults.Sessions, Tickets: 100 * 365 * day},
+		"retention:\n  sessions: \"2y\"\n": {Sessions: 2 * 365 * day, Tickets: defaults.Tickets},
+		"retention: {tickets: 106751d}\n":  {Sessions: defaults.Sessions, Tickets: 106751 * day},
+		"retention: {tickets: 292y}\n":     {Sessions: defaults.Sessions, Tickets: 292 * 365 * day},
+	} {
+		require.Equal(t, want, mustParseConfig(t, minimalConfigText+text).retention, "%q", text)
+	}
+}
+
+func TestBadRetentionPeriodIsAnErrorThatNamesTheKey(t *testing.T) {
+	t.Parallel()
+	for name, key := range map[string]string{"sessions": sessionRetentionKey, "tickets": ticketRetentionKey} {
+		for value, want := range map[string]error{
+			"": errMissingConfigKey, "null": errMissingConfigKey,
+			`""`: errBadPeriod, "0d": errBadPeriod, "0y": errBadPeriod, "-1d": errBadPeriod, "+1d": errBadPeriod, "30": errBadPeriod,
+			"d": errBadPeriod, "1.5d": errBadPeriod, "1 d": errBadPeriod, `" 1d"`: errBadPeriod, `"1d\n"`: errBadPeriod,
+			"12h": errBadPeriod, "1D": errBadPeriod, "1y30d": errBadPeriod, "never": errBadPeriod,
+			"106752d": errLongPeriod, "293y": errLongPeriod, "99999999999999999999d": errLongPeriod,
+		} {
+			_, err := parseConfigText(minimalConfigText + "retention:\n  " + name + ": " + value + "\n")
+			require.ErrorIs(t, err, want, "%s: %q", key, value)
+			require.ErrorContains(t, err, key, "%q", value)
+		}
+	}
+}
+
 func TestUnknownKeyIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{
 		minimalConfigText + "unknown: 1\n",
 		minimalConfigText + "tmux:\n  unknown: 1\n",
 		minimalConfigText + "  unknown: 1\n",
+		minimalConfigText + "retention:\n  unknown: 1d\n",
 		minimalConfigText + "new-session-commands:\n  - title: a\n    prompt: b\n    unknown: c\n",
 	} {
 		_, err := parseConfigText(content)
@@ -359,6 +394,7 @@ func TestPickerSettingsComeFromTheConfigFile(t *testing.T) {
 	require.Equal(t, 5, settings.startLimits.MaxInstances)
 	require.Equal(t, model.StartRate{Burst: 20, PerHour: 2}, settings.startLimits.Rate)
 	require.Equal(t, 50, settings.maxPending)
+	require.Equal(t, model.RetentionPeriods{Sessions: 30 * day, Tickets: 365 * day}, settings.retention)
 	require.Equal(t, "/home/user", settings.homeDir)
 	require.Equal(t, filepath.Join("/data", dataDirName), settings.dataDir)
 	require.True(t, strings.HasPrefix(settings.pluginVersionsDir, settings.dataDir+"/"))

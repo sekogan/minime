@@ -61,6 +61,8 @@ A session can be linked to a ticket of any tracker.
    | "automatic-starts.max-pending-sessions" | optional. minime drops a request of an agent while this many sessions are pending. One session can fill at most half of the places. The limit also applies while the background watcher is off. Without the key it is 50 |
    | "automatic-starts.burst" | optional. The most sessions that start by themselves in quick succession. Without the key it is 20 |
    | "automatic-starts.per-hour" | optional. The number of automatic starts that you get back each hour, up to the burst. Without the key it is 2. A start by you does not count |
+   | "retention.sessions" | optional. The age after which minime removes a stopped session. Examples are "90d" and "2y". Without the key it is "30d" |
+   | "retention.tickets" | optional. The age after which minime removes a ticket without sessions. Without the key it is "1y" |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -484,8 +486,10 @@ To go back to the older version:
    empty database.
 3. Move "model.db" away together with its "-wal" and "-shm" files. Then
    rename "model-v10.db" to "model.db".
-4. Install the older version.
-5. Repeat step 9 to turn the background watcher on again.
+4. Remove the key "retention" from the config file. The older version does not
+   know it.
+5. Install the older version.
+6. Repeat step 9 to turn the background watcher on again.
 
 The changes since the upgrade are lost.
 
@@ -567,6 +571,7 @@ list this way:
 | "background-watcher" | v0.16.0 and later |
 | "max-live-sessions" at the top level | v0.16.0. It is required |
 | "automatic-starts" | v0.17.0 and later. Its key "max-running-sessions" is required |
+| "retention" | none. Only versions after v0.22.0 know it |
 
 The signs are:
 

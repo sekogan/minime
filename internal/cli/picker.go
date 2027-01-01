@@ -55,6 +55,7 @@ type pickerSettings struct {
 	allowedDirs           []string
 	startLimits           model.StartLimits
 	maxPending            int
+	retention             model.RetentionPeriods
 }
 
 // readPickerSettings also checks the project masks and the session
@@ -87,6 +88,7 @@ func readPickerSettings(lookupEnv func(string) (string, bool), programPath strin
 		allowedDirs:           settings.allowedDirs,
 		startLimits:           settings.startLimits,
 		maxPending:            settings.maxPending,
+		retention:             settings.retention,
 	}, nil
 }
 
