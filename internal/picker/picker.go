@@ -631,18 +631,15 @@ func errorHeader(err error) []string {
 // forgetSession does nothing for a live session and for a row that is not
 // a session.
 func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) error {
-	if row == "" {
-		return nil
-	}
-	kind, value, err := parseRowID(row)
-	if err != nil || kind != sessionRow {
+	sessionID, err := sessionIDFromRow(row)
+	if err != nil || sessionID == "" {
 		return err
 	}
 	err = p.refresher.Refresh(ctx, now)
 	if err != nil {
 		return err
 	}
-	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
+	return p.changeSession(ctx, sessionID, func(session model.Session) error {
 		if session.IsLive() {
 			return nil
 		}
@@ -663,14 +660,11 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 
 // togglePark does nothing for a row that is not a session.
 func (p *Picker) togglePark(ctx context.Context, row RowID, now time.Time) error {
-	if row == "" {
-		return nil
-	}
-	kind, value, err := parseRowID(row)
-	if err != nil || kind != sessionRow {
+	sessionID, err := sessionIDFromRow(row)
+	if err != nil || sessionID == "" {
 		return err
 	}
-	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
+	return p.changeSession(ctx, sessionID, func(session model.Session) error {
 		if session.IsParked() {
 			session.Unpark()
 		} else {
@@ -726,14 +720,11 @@ func (p *Picker) otherView(ctx context.Context, menu Menu, choice Choice) (Menu,
 // a session without a ticket, for a session that is gone and for a row that is
 // not a session.
 func (p *Picker) linkedTicketRow(ctx context.Context, row RowID) (RowID, error) {
-	if row == "" {
-		return "", nil
-	}
-	kind, value, err := parseRowID(row)
-	if err != nil || kind != sessionRow {
+	sessionID, err := sessionIDFromRow(row)
+	if err != nil || sessionID == "" {
 		return "", err
 	}
-	session, err := p.store.SessionByID(ctx, model.SessionID(value))
+	session, err := p.store.SessionByID(ctx, sessionID)
 	if errors.Is(err, model.ErrNotFound) {
 		return "", nil
 	}

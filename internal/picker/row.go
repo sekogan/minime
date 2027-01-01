@@ -60,6 +60,19 @@ func parseRowID(row RowID) (rowKind, string, error) {
 	return rowKind(kind), value, nil
 }
 
+// sessionIDFromRow returns an empty ID for an empty row and for a row that is
+// not a session.
+func sessionIDFromRow(row RowID) (model.SessionID, error) {
+	if row == "" {
+		return "", nil
+	}
+	kind, value, err := parseRowID(row)
+	if err != nil || kind != sessionRow {
+		return "", err
+	}
+	return model.SessionID(value), nil
+}
+
 func sessionRowID(id model.SessionID) RowID {
 	return newRowID(sessionRow, string(id))
 }
