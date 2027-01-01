@@ -46,6 +46,9 @@ type Store interface {
 	// UpdateTicket follows the rule of model.Ticket.Update. Older data is
 	// not an error.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
+	// UpdateTicketActivity stores only the ActivityAt and the ExpiredAt
+	// of the ticket.
+	UpdateTicketActivity(ctx context.Context, ticket model.Ticket) error
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
 
 	// StartFailures returns the failed starts in a row.

@@ -371,7 +371,9 @@ func TestOrderOfTheLogsDoesNotChangeTheTicket(t *testing.T) {
 				f.syncAndLink(secondInstance, secondSession, 4, tickets[1])
 				require.NoError(t, f.tracker.Refresh(context.Background(), at(6)), name)
 
-				require.Equal(t, newer, f.store.tickets[testTicketID], name)
+				want := newer
+				want.ActivityAt = f.store.tickets[testTicketID].ActivityAt
+				require.Equal(t, want, f.store.tickets[testTicketID], name)
 				require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID, name)
 				require.Equal(t, testTicketID, f.store.session(t, secondSession).TicketID, name)
 			}
@@ -387,7 +389,9 @@ func TestSyncAndLinkInOneRefreshLinkTheSessionToTheNewTicket(t *testing.T) {
 	for minute := range 2 {
 		f.syncAndLink(firstInstance, firstSession, minute+1, ticket)
 		require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
-		require.Equal(t, map[model.TicketID]model.Ticket{testTicketID: ticket}, f.store.tickets)
+		want := ticket
+		want.ActivityAt = at(3)
+		require.Equal(t, map[model.TicketID]model.Ticket{testTicketID: want}, f.store.tickets)
 		require.Equal(t, testTicketID, f.store.session(t, firstSession).TicketID)
 		require.Equal(t, testTicketID, f.panes.ticketOf[firstInstance])
 		f.requireErrors(t)
@@ -415,6 +419,7 @@ func TestSyncOfAnyTicketAddsItAndMovesNoWindow(t *testing.T) {
 	ticket := model.Ticket{ID: testTicketID, Title: "Fix it", Type: "Bug", Kind: model.TicketKindBug, Priority: model.PriorityMinor, CreatedAt: at(0), UpdatedAt: at(1)}
 	f.logs.append(firstInstance, model.TicketSyncedEvent{EventHeader: header(2, secondSession), Ticket: ticket})
 	require.NoError(t, f.tracker.Refresh(context.Background(), at(3)))
+	ticket.ActivityAt = at(3)
 	require.Equal(t, ticket, f.store.tickets[testTicketID])
 
 	ticket.Priority, ticket.UpdatedAt = model.NoPriority, at(4)

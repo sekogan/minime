@@ -310,6 +310,16 @@ func (t Ticket) Update(next Ticket) Ticket {
 	return next
 }
 
+// ReleaseSession records that the session leaves the ticket or the model. The
+// ticket keeps the later one of its own ActivityAt and the StateSince of the
+// session. The grace period of the ticket ends.
+func (t *Ticket) ReleaseSession(session Session) {
+	if session.StateSince.After(t.ActivityAt) {
+		t.ActivityAt = session.StateSince
+	}
+	t.ExpiredAt = time.Time{}
+}
+
 // maxClockSkew is how far a stored or reported time may lie after now. A later
 // update time would block every real update of a ticket.
 const maxClockSkew = 5 * time.Minute

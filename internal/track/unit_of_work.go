@@ -43,7 +43,14 @@ func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
 		store: store,
 		tickets: writeback.New(writeback.Funcs[model.TicketID, model.Ticket]{
 			ID:   func(ticket model.Ticket) model.TicketID { return ticket.ID },
-			Load: store.TicketByID, Add: store.AddTicket, Update: store.UpdateTicket, Remove: store.RemoveTicket,
+			Load: store.TicketByID, Add: store.AddTicket, Remove: store.RemoveTicket,
+			Update: func(ctx context.Context, ticket model.Ticket) error {
+				err := store.UpdateTicket(ctx, ticket)
+				if err != nil {
+					return err
+				}
+				return store.UpdateTicketActivity(ctx, ticket)
+			},
 		}),
 		sessions: writeback.New(writeback.Funcs[model.SessionID, model.Session]{
 			ID:   func(session model.Session) model.SessionID { return session.ID },
@@ -117,7 +124,7 @@ func (w *unitOfWork) addPending(creatorID model.SessionID, count int) {
 }
 
 func (w *unitOfWork) setSession(ctx context.Context, session model.Session) error {
-	err := w.uncountPending(ctx, session.ID)
+	err := w.releaseSession(ctx, session.ID, session.TicketID)
 	if err != nil {
 		return err
 	}
@@ -129,7 +136,7 @@ func (w *unitOfWork) setSession(ctx context.Context, session model.Session) erro
 }
 
 func (w *unitOfWork) removeSession(ctx context.Context, id model.SessionID) error {
-	err := w.uncountPending(ctx, id)
+	err := w.releaseSession(ctx, id, model.NoTicket)
 	if err != nil {
 		return err
 	}
@@ -138,9 +145,11 @@ func (w *unitOfWork) removeSession(ctx context.Context, id model.SessionID) erro
 	return nil
 }
 
-// uncountPending must run before the session changes. An unknown session is no
-// error.
-func (w *unitOfWork) uncountPending(ctx context.Context, id model.SessionID) error {
+// releaseSession takes the present session out of the count of the pending
+// sessions. It also releases the session from its ticket, unless nextTicketID
+// is the same ticket. It must run before the session changes. An unknown session
+// is no error.
+func (w *unitOfWork) releaseSession(ctx context.Context, id model.SessionID, nextTicketID model.TicketID) error {
 	session, err := w.sessions.Get(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil
@@ -151,7 +160,13 @@ func (w *unitOfWork) uncountPending(ctx context.Context, id model.SessionID) err
 	if session.State == model.StatePending {
 		w.addPending(session.CreatorSessionID, -1)
 	}
-	return nil
+	if session.IsFree() || session.TicketID == nextTicketID {
+		return nil
+	}
+	return w.tickets.Update(ctx, session.TicketID, func(ticket *model.Ticket) error {
+		ticket.ReleaseSession(session)
+		return nil
+	})
 }
 
 func (w *unitOfWork) addStartFailure(ctx context.Context, sessionID model.SessionID, now time.Time) error {

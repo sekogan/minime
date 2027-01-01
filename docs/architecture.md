@@ -81,6 +81,10 @@ time of the tracker decides which data is newer, not the order of the
 writes. The model holds this rule. Every write of a stored ticket follows
 it.
 
+Every part that unlinks or removes a session also updates its ticket in the
+same locked change. The model holds the rule for this update. Reason: a ticket
+without sessions still needs an age, and its sessions can no longer give it.
+
 The model holds no object whose life cycle the user must manage by
 hand. An instance can hold several sessions. At most one of them is the
 foreground session.
@@ -100,6 +104,7 @@ This breaks the shape:
 - a rule about states in the picker
 - an agent or a dialog in the model
 - a write of a stored ticket that skips the rule about its update time
+- a removal or an unlink of a session without the update of its ticket
 - a model object whose life cycle the user must manage by hand
 
 ## Layers

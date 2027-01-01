@@ -95,6 +95,9 @@ type Store interface {
 
 	UpdateSession(ctx context.Context, session model.Session) error
 	RemoveSession(ctx context.Context, sessionID model.SessionID) error
+	// UpdateTicketActivity stores only the ActivityAt and the ExpiredAt
+	// of the ticket.
+	UpdateTicketActivity(ctx context.Context, ticket model.Ticket) error
 	// RemoveTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.
 	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
@@ -632,6 +635,17 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 	return p.changeSession(ctx, model.SessionID(value), func(session model.Session) error {
 		if session.IsLive() {
 			return nil
+		}
+		if !session.IsFree() {
+			ticket, err := p.store.TicketByID(ctx, session.TicketID)
+			if err != nil {
+				return err
+			}
+			ticket.ReleaseSession(session)
+			err = p.store.UpdateTicketActivity(ctx, ticket)
+			if err != nil {
+				return err
+			}
 		}
 		return p.store.RemoveSession(ctx, session.ID)
 	})

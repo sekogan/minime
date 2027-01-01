@@ -21,6 +21,27 @@ func TestTrackerDataDoesNotChangeTheActivityOfATicket(t *testing.T) {
 	}
 }
 
+func TestTicketKeepsTheLatestActivityOfTheSessionsThatLeaveIt(t *testing.T) {
+	t.Parallel()
+	ticket := Ticket{ID: ticketA, Title: "fix it", ActivityAt: at(5)}
+	for _, step := range []struct{ stateSince, want int }{{4, 5}, {7, 7}, {6, 7}} {
+		ticket.ExpiredAt = at(8)
+		session := newSession(sessionA, "")
+		session.StateSince = at(step.stateSince)
+		ticket.ReleaseSession(session)
+		require.Equal(t, Ticket{ID: ticketA, Title: "fix it", ActivityAt: at(step.want)}, ticket)
+	}
+}
+
+func TestSyncGivesTheActivityTimeOfANewTicket(t *testing.T) {
+	t.Parallel()
+	event := TicketSyncedEvent{EventHeader: header(sessionA, 1), Ticket: Ticket{ID: ticketA, Title: "fix it", Type: "Bug", Kind: TicketKindBug, CreatedAt: at(0), UpdatedAt: at(1)}}
+	m := newModelWithLiveSession(t, NoTicket)
+	changes, err := ApplyEvent(m.instances[instanceA], m.sessionsByInstance(instanceA), event, m.sessionByID, m.instanceByID, m.ticketByID, at(3))
+	require.NoError(t, err)
+	require.Equal(t, at(3), changes.Ticket.ActivityAt)
+}
+
 func TestParkAndResumeEndTheGracePeriod(t *testing.T) {
 	t.Parallel()
 	stopped := newSession(sessionA, "")

@@ -16,7 +16,7 @@ var ErrInvalidEvent = errors.New("invalid event")
 // objects are valid only after the whole change.
 type SessionChanges struct {
 	// Ticket is new or updates the ticket with the same ID by
-	// Ticket.Update.
+	// Ticket.Update. So its ActivityAt counts only for a new ticket.
 	Ticket *Ticket
 	// Sessions are new or replace the sessions with the same ID.
 	Sessions []Session
@@ -83,7 +83,9 @@ func ApplyEvent(
 	}
 	switch typed := event.(type) {
 	case TicketSyncedEvent:
-		changes.Ticket = &typed.Ticket
+		ticket := typed.Ticket
+		ticket.ActivityAt = now
+		changes.Ticket = &ticket
 	case TicketLinkedEvent:
 		err = checkTicketIsKnown(typed.TicketID, ticketByID)
 		if err != nil {

@@ -117,6 +117,21 @@ func TestCtrlXForgetsAPendingOrStoppedSessionAndOpensTheSameListAgain(t *testing
 	}
 }
 
+func TestForgottenSessionLeavesItsActivityToTheTicket(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct{ ticketAgo, wantAgo time.Duration }{
+		"newer session": {ticketAgo: 3 * time.Hour, wantAgo: time.Hour},
+		"older session": {ticketAgo: time.Minute, wantAgo: time.Minute},
+	} {
+		ticket := model.Ticket{ID: pendingTicket, Title: "fix it", ActivityAt: testNow.Add(-test.ticketAgo), ExpiredAt: testNow.Add(-time.Second)}
+		f := newFixture(t, []model.Ticket{ticket}, []model.Session{session("chosen", pendingTicket, model.StateStopped, time.Hour, false)})
+		require.NoError(t, f.open(forget("", sessionRowID("chosen")), quit), name)
+		require.Empty(t, f.store.sessions, name)
+		ticket.ActivityAt, ticket.ExpiredAt = testNow.Add(-test.wantAgo), time.Time{}
+		require.Equal(t, ticket, f.store.tickets[pendingTicket], name)
+	}
+}
+
 func TestOtherViewAfterCtrlXOpensAtTheFirstRow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, []model.Session{pendingSession("chosen", model.NoTicket, time.Hour)})
