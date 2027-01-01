@@ -122,7 +122,7 @@ func TestStoreReadsBackEveryField(t *testing.T) {
 		LastSeenAt: startTime.Add(-time.Hour), InstanceID: linkedInstance, Priority: model.PriorityMinor,
 	}
 	stopped := model.Session{ID: freeID, State: model.StateStopped, StateSince: startTime, HasStoppedDuringTurn: true, ExpiredAt: startTime.Add(time.Hour)}
-	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "removed-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second), ParkedAt: startTime.Add(time.Second)}
+	pending := model.Session{ID: pendingID, WorkDir: "/work/pending", State: model.StatePending, StateSince: startTime, InitialPrompt: "do it", CreatorSessionID: "deleted-session", CreatedAt: startTime.Add(-time.Minute), StartFailedAt: startTime.Add(-time.Second), ParkedAt: startTime.Add(time.Second)}
 	requireEveryFieldSet(t, ticket)
 	requireEveryFieldSet(t, instance)
 	requireEveryFieldSet(t, live, stopped, pending)
@@ -376,7 +376,7 @@ func TestTailChangesOnlyWithItsOwnWriteAndGoesWithItsSession(t *testing.T) {
 	requireTail(t, store, freeID, nil)
 
 	require.NoError(t, store.UpdateTranscriptTail(ctx, freeID, tail))
-	require.NoError(t, store.RemoveSession(ctx, freeID))
+	require.NoError(t, store.DeleteSession(ctx, freeID))
 	require.NoError(t, store.AddSession(ctx, newSession(freeID, "")))
 	requireTail(t, store, freeID, nil)
 }
@@ -414,8 +414,8 @@ func TestBrokenReferenceIsAnErrorAndWritesNothing(t *testing.T) {
 		"session of an unknown ticket":     {func(s *Store) error { return s.AddSession(ctx, unknownTicket) }, errBrokenReference},
 		"session of an unknown instance":   {func(s *Store) error { return s.AddSession(ctx, newSession("x", "x")) }, errBrokenReference},
 		"foreground session leaves":        {func(s *Store) error { return s.UpdateSession(ctx, leaving) }, errBrokenReference},
-		"remove a foreground session":      {func(s *Store) error { return s.RemoveSession(ctx, linkedID) }, model.ErrInUse},
-		"remove a ticket with a session":   {func(s *Store) error { return s.RemoveTicket(ctx, ticketID) }, model.ErrInUse},
+		"delete a foreground session":      {func(s *Store) error { return s.DeleteSession(ctx, linkedID) }, model.ErrInUse},
+		"delete a ticket with a session":   {func(s *Store) error { return s.DeleteTicket(ctx, ticketID) }, model.ErrInUse},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -465,14 +465,14 @@ func TestEachBrokenRuleHasItsError(t *testing.T) {
 		"add a stored session":          {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, linkedInstance)) }, model.ErrAlreadyExists},
 		"add a stored session, stopped": {func(s *Store) error { return s.AddSession(ctx, newSession(linkedID, "")) }, model.ErrAlreadyExists},
 		"update an unknown ticket":      {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: "PROJ-9"}) }, model.ErrNotFound},
-		"remove an unknown ticket":      {func(s *Store) error { return s.RemoveTicket(ctx, "PROJ-9") }, model.ErrNotFound},
+		"delete an unknown ticket":      {func(s *Store) error { return s.DeleteTicket(ctx, "PROJ-9") }, model.ErrNotFound},
 		"invalid ticket":                {func(s *Store) error { return s.UpdateTicket(ctx, model.Ticket{ID: ticketID, Kind: "x"}) }, model.ErrUnknownTicketKind},
 		"add an instance without an ID": {func(s *Store) error { return s.AddInstance(ctx, model.Instance{}) }, model.ErrMissingInput},
 		"update an unknown instance":    {func(s *Store) error { return s.UpdateInstance(ctx, model.Instance{ID: "x"}) }, model.ErrNotFound},
 		"remove an unknown instance":    {func(s *Store) error { return s.RemoveInstance(ctx, "x") }, model.ErrNotFound},
 		"invalid instance":              {func(s *Store) error { return s.UpdateInstance(ctx, model.Instance{}) }, model.ErrMissingInput},
 		"update an unknown session":     {func(s *Store) error { return s.UpdateSession(ctx, newSession("x", linkedInstance)) }, model.ErrNotFound},
-		"remove an unknown session":     {func(s *Store) error { return s.RemoveSession(ctx, "x") }, model.ErrNotFound},
+		"delete an unknown session":     {func(s *Store) error { return s.DeleteSession(ctx, "x") }, model.ErrNotFound},
 		"tail of an unknown session":    {func(s *Store) error { return s.UpdateTranscriptTail(ctx, "x", nil) }, model.ErrNotFound},
 		"invalid session":               {func(s *Store) error { return s.UpdateSession(ctx, model.Session{ID: linkedID}) }, model.ErrInvalidSession},
 	} {
@@ -501,7 +501,7 @@ func TestInstanceStaysWithoutASession(t *testing.T) {
 	ctx := context.Background()
 	want := model.Instance{ID: linkedInstance, LogOffset: 7}
 	require.NoError(t, store.UpdateInstance(ctx, want))
-	require.NoError(t, store.RemoveSession(ctx, linkedID))
+	require.NoError(t, store.DeleteSession(ctx, linkedID))
 	require.NoError(t, store.UpdateSession(ctx, newSession(freeID, "")))
 	instance, sessions, err := instanceWithSessions(ctx, store, linkedInstance)
 	require.NoError(t, err)
@@ -713,7 +713,7 @@ func TestWritesOfAnUpdateCanStandInAnyOrder(t *testing.T) {
 	require.NoError(t, store.Update(ctx, func() error {
 		return errors.Join(
 			store.RemoveInstance(ctx, linkedInstance),
-			store.RemoveTicket(ctx, ticketID),
+			store.DeleteTicket(ctx, ticketID),
 			store.UpdateSession(ctx, stopped),
 			store.AddInstance(ctx, model.Instance{ID: newInstance, ForegroundSessionID: freeID}),
 			store.UpdateSession(ctx, newSession(freeID, newInstance)),
@@ -723,9 +723,9 @@ func TestWritesOfAnUpdateCanStandInAnyOrder(t *testing.T) {
 	read, err := store.SessionByID(ctx, linkedID)
 	require.NoError(t, err)
 	require.Equal(t, stopped, read)
-	require.ErrorIs(t, store.RemoveTicket(ctx, "PROJ-2"), model.ErrInUse, "the next write is checked at once")
+	require.ErrorIs(t, store.DeleteTicket(ctx, "PROJ-2"), model.ErrInUse, "the next write is checked at once")
 	require.NoError(t, store.UpdateSession(ctx, newSession(linkedID, "")))
-	require.NoError(t, store.RemoveTicket(ctx, "PROJ-2"))
+	require.NoError(t, store.DeleteTicket(ctx, "PROJ-2"))
 }
 
 func TestOpenCreatesAPrivateDirectoryAndDatabase(t *testing.T) {
@@ -819,7 +819,7 @@ func TestWriteAfterAnUpgradeByANewerProgramChangesNothing(t *testing.T) {
 		return nil
 	})
 	require.ErrorIs(t, err, errSchemaVersion)
-	require.ErrorIs(t, store.RemoveTicket(ctx, "PROJ-1"), errSchemaVersion, "a write outside Update")
+	require.ErrorIs(t, store.DeleteTicket(ctx, "PROJ-1"), errSchemaVersion, "a write outside Update")
 	_, err = store.TicketByID(ctx, "PROJ-1")
 	require.NoError(t, err)
 }

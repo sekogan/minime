@@ -22,16 +22,16 @@ type RetentionStore interface {
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
-	RemoveSession(ctx context.Context, sessionID model.SessionID) error
+	DeleteSession(ctx context.Context, sessionID model.SessionID) error
 	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
 	// tracker. It stores the ActivityAt and the ExpiredAt of the ticket as
 	// they are. So the caller must change a ticket that it loaded in the same
 	// Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
-	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
+	DeleteTicket(ctx context.Context, ticketID model.TicketID) error
 }
 
-// Cleaner removes old sessions and tickets from the store.
+// Cleaner deletes old sessions and tickets from the store.
 type Cleaner struct {
 	store   RetentionStore
 	periods model.RetentionPeriods
@@ -41,9 +41,9 @@ func NewCleaner(store RetentionStore, periods model.RetentionPeriods) *Cleaner {
 	return &Cleaner{store: store, periods: periods}
 }
 
-// Clean removes each session and each ticket that must be removed at now. It also
+// Clean deletes each session and each ticket that must be deleted at now. It also
 // starts and ends their grace periods. The rules are those of the two methods
-// CheckRetention of the model. Clean never removes a ticket together with its
+// CheckRetention of the model. Clean never deletes a ticket together with its
 // last session. It writes nothing if nothing changes. An error changes nothing.
 func (c *Cleaner) Clean(ctx context.Context, now time.Time) error {
 	sessionIDs, err := c.findSessions(ctx, now)
@@ -71,7 +71,7 @@ func (c *Cleaner) Clean(ctx context.Context, now time.Time) error {
 	})
 }
 
-// findSessions returns the sessions that checkSession would change or remove.
+// findSessions returns the sessions that checkSession would change or delete.
 // Another process can change them at any time.
 func (c *Cleaner) findSessions(ctx context.Context, now time.Time) ([]model.SessionID, error) {
 	summaries, err := c.store.SessionSummaries(ctx)
@@ -87,7 +87,7 @@ func (c *Cleaner) findSessions(ctx context.Context, now time.Time) ([]model.Sess
 	return ids, nil
 }
 
-// findTickets returns the tickets that checkTicket would change or remove.
+// findTickets returns the tickets that checkTicket would change or delete.
 // Another process can change them at any time.
 func (c *Cleaner) findTickets(ctx context.Context, now time.Time) ([]model.TicketID, error) {
 	summaries, err := c.store.TicketSummaries(ctx)
@@ -103,7 +103,7 @@ func (c *Cleaner) findTickets(ctx context.Context, now time.Time) ([]model.Ticke
 	return ids, nil
 }
 
-// checkSession removes the session or stores the change of its grace period. It
+// checkSession deletes the session or stores the change of its grace period. It
 // must run inside Update of the store. An unknown session is no error.
 func (c *Cleaner) checkSession(ctx context.Context, id model.SessionID, now time.Time) error {
 	session, err := c.store.SessionByID(ctx, id)
@@ -116,13 +116,13 @@ func (c *Cleaner) checkSession(ctx context.Context, id model.SessionID, now time
 	switch session.CheckRetention(c.periods.Sessions, now) {
 	case model.RetentionActionUpdate:
 		return c.store.UpdateSession(ctx, session)
-	case model.RetentionActionRemove:
-		return c.removeSession(ctx, session)
+	case model.RetentionActionDelete:
+		return c.deleteSession(ctx, session)
 	}
 	return nil
 }
 
-func (c *Cleaner) removeSession(ctx context.Context, session model.Session) error {
+func (c *Cleaner) deleteSession(ctx context.Context, session model.Session) error {
 	if !session.IsFree() {
 		ticket, err := c.store.TicketByID(ctx, session.TicketID)
 		if err != nil {
@@ -134,10 +134,10 @@ func (c *Cleaner) removeSession(ctx context.Context, session model.Session) erro
 			return err
 		}
 	}
-	return c.store.RemoveSession(ctx, session.ID)
+	return c.store.DeleteSession(ctx, session.ID)
 }
 
-// checkTicket removes the ticket or stores the change of its grace period. It
+// checkTicket deletes the ticket or stores the change of its grace period. It
 // must run inside Update of the store. An unknown ticket is no error.
 func (c *Cleaner) checkTicket(ctx context.Context, id model.TicketID, now time.Time) error {
 	ticket, sessions, err := c.store.TicketWithSessions(ctx, id)
@@ -150,8 +150,8 @@ func (c *Cleaner) checkTicket(ctx context.Context, id model.TicketID, now time.T
 	switch ticket.CheckRetention(len(sessions), c.periods.Tickets, now) {
 	case model.RetentionActionUpdate:
 		return c.store.UpdateTicket(ctx, ticket)
-	case model.RetentionActionRemove:
-		return c.store.RemoveTicket(ctx, id)
+	case model.RetentionActionDelete:
+		return c.store.DeleteTicket(ctx, id)
 	}
 	return nil
 }

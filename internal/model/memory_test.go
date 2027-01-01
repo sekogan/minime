@@ -116,8 +116,8 @@ func (m *memory) save(changes SessionChanges) error {
 		m.instances[instance.ID] = instance
 	}
 	maps.Copy(m.tails, changes.TranscriptTails)
-	delete(m.sessions, changes.RemovedSessionID)
-	delete(m.tails, changes.RemovedSessionID)
+	delete(m.sessions, changes.DeletedSessionID)
+	delete(m.tails, changes.DeletedSessionID)
 	delete(m.instances, changes.RemovedInstanceID)
 	return m.check()
 }

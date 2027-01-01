@@ -7,7 +7,7 @@
 -- starts when the ticket is added. It does not count the present sessions of
 -- the ticket. NULL means that the time is not known.
 -- expired_at is the time when a check found that the session or the ticket is
--- old. The grace period before the removal starts then. NULL means that no grace
+-- old. The grace period before the deletion starts then. NULL means that no grace
 -- period runs.
 -- creator_session_id is no reference. The session that it names can be
 -- gone. The same holds for last_failed_session_id.

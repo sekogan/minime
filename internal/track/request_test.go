@@ -104,7 +104,7 @@ func TestFirstRequestWithAKeyWinsWithoutAnError(t *testing.T) {
 	f.requireErrors(t)
 }
 
-func TestRequestAddsARemovedSessionAgain(t *testing.T) {
+func TestRequestAddsADeletedSessionAgain(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.logs.append(firstInstance, request(1, testKey, model.NoTicket))
@@ -115,7 +115,7 @@ func TestRequestAddsARemovedSessionAgain(t *testing.T) {
 	require.Equal(t, at(3), f.store.session(t, sessionIDFromKey(testKey)).CreatedAt)
 }
 
-func TestRequestAfterTheRemovalOfItsSessionInTheSameRefreshAddsItAgain(t *testing.T) {
+func TestRequestAfterTheDeletionOfItsSessionInTheSameRefreshAddsItAgain(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	requested := sessionIDFromKey(testKey)

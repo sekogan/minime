@@ -691,7 +691,7 @@ func TestNewTranscriptTailOutlivesTheStopAndOtherEvents(t *testing.T) {
 	require.Equal(t, map[SessionID][]TranscriptMessage{sessionA: tail}, m.tails)
 }
 
-func TestRemovedSessionHasAnEmptyTranscriptTail(t *testing.T) {
+func TestDeletedSessionHasAnEmptyTranscriptTail(t *testing.T) {
 	t.Parallel()
 	m := newModelWithLiveSession(t, NoTicket)
 	tail := []TranscriptMessage{{Role: MessageRoleAssistant, Text: "Done."}}

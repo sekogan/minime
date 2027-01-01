@@ -25,8 +25,8 @@ type SessionChanges struct {
 	// TranscriptTails replace the transcript tails of these sessions. An
 	// empty tail does so too.
 	TranscriptTails map[SessionID][]TranscriptMessage
-	// RemovedSessionID names a session that Claude Code cannot resume.
-	RemovedSessionID SessionID
+	// DeletedSessionID names a session that Claude Code cannot resume.
+	DeletedSessionID SessionID
 	// RemovedInstanceID names an instance whose window is gone.
 	RemovedInstanceID InstanceID
 }
@@ -51,7 +51,7 @@ type SessionChanges struct {
 //
 // Such a start stops the foreground session of the instance. If Previous has
 // the ID of this session, the session also gets the name in Previous. It is
-// removed instead if Previous says that it has no transcript.
+// deleted instead if Previous says that it has no transcript.
 //
 // A session that is new to the model gets the directory of the foreground
 // session. Only a start by "fork" also gives it the ticket and the priority.
@@ -309,7 +309,7 @@ func changeSession(instance Instance, session Session, event SessionEvent) Sessi
 			changes.setForeground(instance, "")
 		}
 		if typed.HasNoTranscript {
-			changes.RemovedSessionID = session.ID
+			changes.DeletedSessionID = session.ID
 			return changes
 		}
 		session.setNameIfSet(typed.SessionName)
@@ -400,7 +400,7 @@ func switchSession(
 	}
 	if event.Previous.ID == previous.ID {
 		if event.Previous.HasNoTranscript {
-			changes.RemovedSessionID = previous.ID
+			changes.DeletedSessionID = previous.ID
 			return changes, nil
 		}
 		previous.setNameIfSet(event.Previous.Name)

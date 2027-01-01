@@ -142,7 +142,7 @@ project-masks:
 #  - /srv/work
 
 # Optional. Turns the background watcher on or off. This process refreshes
-# the sessions and starts the pending sessions. It also removes old sessions
+# the sessions and starts the pending sessions. It also deletes old sessions
 # and tickets. The first opening of the picker or "mm tmux setup" starts it. It
 # ends with the tmux server. Without this key the value is "true".
 #
@@ -152,7 +152,7 @@ project-masks:
 # The effects of "false":
 # - No pending session starts by itself. You can still start each one in the
 #   picker.
-# - No old session or ticket is removed.
+# - No old session or ticket is deleted.
 # - A session that changes while no "mm" command runs is updated later. The
 #   next command does it. The same holds for a session that an agent
 #   requests.
@@ -186,22 +186,22 @@ automatic-starts:
   burst: 20
   per-hour: 2
 
-# === The removal of old sessions and tickets ===
+# === The deletion of old sessions and tickets ===
 
 # Optional. How long minime keeps old sessions and tickets. A value is a whole
 # number followed by "d" for days or "y" for years. An example is "90d". A year
 # has 365 days. The minimum is "1d". A long period such as "100y" in effect
-# turns the removal off.
+# turns the deletion off.
 #
 # minime compares the period with the age that the picker shows. An old session
-# or ticket stays for 24 more hours before its removal. The removal is final.
-# minime removes only its own data. The transcript of Claude Code stays. So does
-# the ticket in the tracker. Only the background watcher does these removals.
+# or ticket stays for 24 more hours before its deletion. The deletion is final.
+# minime deletes only its own data. The transcript of Claude Code stays. So does
+# the ticket in the tracker. Only the background watcher does these deletions.
 retention:
-  # Optional. minime removes a stopped session that is older. It never removes a
+  # Optional. minime deletes a stopped session that is older. It never deletes a
   # live, a pending or a parked session. Without this key it is "30d".
   sessions: 30d
 
-  # Optional. minime removes a ticket without sessions that is older. It never
-  # removes a ticket with a session. Without this key it is "1y".
+  # Optional. minime deletes a ticket without sessions that is older. It never
+  # deletes a ticket with a session. Without this key it is "1y".
   tickets: 1y

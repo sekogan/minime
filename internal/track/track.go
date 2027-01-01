@@ -40,7 +40,7 @@ type Store interface {
 	RemoveInstance(ctx context.Context, instanceID model.InstanceID) error
 	AddSession(ctx context.Context, session model.Session) error
 	UpdateSession(ctx context.Context, session model.Session) error
-	RemoveSession(ctx context.Context, sessionID model.SessionID) error
+	DeleteSession(ctx context.Context, sessionID model.SessionID) error
 	UpdateTranscriptTail(ctx context.Context, sessionID model.SessionID, tail []model.TranscriptMessage) error
 	AddTicket(ctx context.Context, ticket model.Ticket) error
 	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
@@ -48,7 +48,7 @@ type Store interface {
 	// ExpiredAt of the ticket as they are. So the caller must change a
 	// ticket that it loaded in the same Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
-	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
+	DeleteTicket(ctx context.Context, ticketID model.TicketID) error
 
 	// StartFailures returns the failed starts in a row.
 	StartFailures(ctx context.Context) (model.StartFailures, error)

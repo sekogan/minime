@@ -61,8 +61,8 @@ A session can be linked to a ticket of any tracker.
    | "automatic-starts.max-pending-sessions" | optional. minime drops a request of an agent while this many sessions are pending. One session can fill at most half of the places. The limit also applies while the background watcher is off. Without the key it is 50 |
    | "automatic-starts.burst" | optional. The most sessions that start by themselves in quick succession. Without the key it is 20 |
    | "automatic-starts.per-hour" | optional. The number of automatic starts that you get back each hour, up to the burst. Without the key it is 2. A start by you does not count |
-   | "retention.sessions" | optional. The age after which minime removes a stopped session. Examples are "90d" and "2y". Without the key it is "30d" |
-   | "retention.tickets" | optional. The age after which minime removes a ticket without sessions. Without the key it is "1y" |
+   | "retention.sessions" | optional. The age after which minime deletes a stopped session. Examples are "90d" and "2y". Without the key it is "30d" |
+   | "retention.tickets" | optional. The age after which minime deletes a ticket without sessions. Without the key it is "1y" |
 
    Each "mm" reads the file when it needs it. A change takes effect
    without a restart of tmux. A missing file is an error. So are a
@@ -357,7 +357,7 @@ allowed too. minime follows all symbolic links before it checks the list.
   must always give the same key. So a key holds no date, no time and no random
   value.
 - minime knows a key only while it holds the session. You can forget the
-  session, or minime removes it as an old one. A repeated request with the same
+  session, or minime deletes it as an old one. A repeated request with the same
   key then adds a session again.
 - The first message can have at most 8192 bytes.
 - The preview of a pending or stopped session shows which session added it and
@@ -397,7 +397,7 @@ It works after each event of a session and does this:
    If "burst" and "per-hour" allow no more, the top of the session list
    shows when the next one can start.
    Tickets with a higher priority come first, then older tickets.
-3. It removes old sessions and tickets. See "Old sessions and tickets".
+3. It deletes old sessions and tickets. See "Old sessions and tickets".
 
 It also does this at its start and every 5 minutes.
 
@@ -436,32 +436,32 @@ start it again. The example config lists the effects.
 
 ### Old sessions and tickets
 
-The background watcher removes sessions and tickets that were not used for a
-long time. It removes them only from minime. The transcripts of Claude Code and
+The background watcher deletes sessions and tickets that were not used for a
+long time. It deletes them only from minime. The transcripts of Claude Code and
 the tickets in the tracker stay.
 
-Two keys of the config file set the age for the removal:
+Two keys of the config file set the age for the deletion:
 
 - "retention.sessions" is for stopped sessions. Without the key it is 30 days. A
-  parked session is never removed.
+  parked session is never deleted.
 - "retention.tickets" is for tickets without sessions. Without the key it is one
-  year. A ticket with a session is never removed.
+  year. A ticket with a session is never deleted.
 
 The column "AGE" of the picker shows this age. The age of a ticket without
 sessions counts from the last activity of the sessions that it had. If it never
 had one, the age counts from the time when minime added the ticket. A sync does
 not change the age.
 
-minime does not remove an old session or ticket at once. It waits 24 more hours,
+minime does not delete an old session or ticket at once. It waits 24 more hours,
 and the time while the computer is off counts too. If you resume or park the
 session before the end, it stays. A ticket stays if it gets a session. After the
 end of a park an old session gets the full 24 hours again.
 
-A removal is final, and nothing warns you before it. The recent directories in
+A deletion is final, and nothing warns you before it. The recent directories in
 the picker come from the sessions that minime holds. So a directory leaves that
 list together with its last session.
 
-To keep everything, use a long period such as "100y". Nothing is removed while
+To keep everything, use a long period such as "100y". Nothing is deleted while
 the background watcher is off.
 
 ### Remove an old timer
@@ -502,9 +502,9 @@ Leave out steps 1 and 2 if you checked out a tag.
    "mm" reports the wrong schema version 10. End all sessions and close every
    picker first, as in steps 5 and 6. The command keeps the old database as
    "model-v10.db" in the data directory. A second upgrade replaces this copy.
-   Move it to another place to keep it. The new version removes stopped
+   Move it to another place to keep it. The new version deletes stopped
    sessions that are older than 30 days. It waits 24 hours before the first
-   removal. To keep them longer, add the key "retention.sessions" to the config
+   deletion. To keep them longer, add the key "retention.sessions" to the config
    file now. See "Old sessions and tickets".
 9. Set "background-watcher: true" and open the picker. Leave out this step to
    keep the background watcher off.

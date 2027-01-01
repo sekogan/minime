@@ -266,7 +266,7 @@ func TestLostCommitAfterTheWindowOpensLeadsToNoSecondWindow(t *testing.T) {
 		},
 		"failed commit": func(t *testing.T, f pendingFixture, start func() error) {
 			f.windows.afterOpen = func() {
-				require.NoError(t, f.store.RemoveTicket(context.Background(), pendingTicketID))
+				require.NoError(t, f.store.DeleteTicket(context.Background(), pendingTicketID))
 			}
 			require.Error(t, start())
 		},

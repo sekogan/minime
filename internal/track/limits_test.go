@@ -100,7 +100,7 @@ func TestKnownKeyIsNoRefusalAtTheCap(t *testing.T) {
 	f.requireErrors(t)
 }
 
-func TestStartedOrRemovedSessionFreesItsPlace(t *testing.T) {
+func TestStartedOrDeletedSessionFreesItsPlace(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.requestMany(firstInstance, firstSession, "loop", testShare)

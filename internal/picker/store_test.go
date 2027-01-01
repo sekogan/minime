@@ -203,7 +203,7 @@ func (s *fakeStore) UpdateSession(_ context.Context, session model.Session) erro
 	return s.check()
 }
 
-func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
+func (s *fakeStore) DeleteSession(_ context.Context, id model.SessionID) error {
 	_, err := lookUp(s.sessions, id)
 	if err != nil {
 		return err
@@ -223,7 +223,7 @@ func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	return nil
 }
 
-func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
+func (s *fakeStore) DeleteTicket(_ context.Context, id model.TicketID) error {
 	_, err := lookUp(s.tickets, id)
 	if err != nil {
 		return err

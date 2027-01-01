@@ -217,7 +217,7 @@ func (s *fakeStore) UpdateSession(_ context.Context, session model.Session) erro
 	return cmp.Or(err, s.wrote("session", session.ID))
 }
 
-func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
+func (s *fakeStore) DeleteSession(_ context.Context, id model.SessionID) error {
 	_, err := lookUp(s.sessions, id)
 	delete(s.sessions, id)
 	delete(s.tails, id)
@@ -238,7 +238,7 @@ func (s *fakeStore) AddTicket(_ context.Context, ticket model.Ticket) error {
 	return s.wrote("ticket", ticket.ID)
 }
 
-func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
+func (s *fakeStore) DeleteTicket(_ context.Context, id model.TicketID) error {
 	_, err := lookUp(s.tickets, id)
 	if err != nil {
 		return err

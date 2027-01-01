@@ -94,15 +94,15 @@ type Store interface {
 	StartFailures(ctx context.Context) (model.StartFailures, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
-	RemoveSession(ctx context.Context, sessionID model.SessionID) error
+	DeleteSession(ctx context.Context, sessionID model.SessionID) error
 	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
 	// tracker. It stores the ActivityAt and the ExpiredAt of the ticket as
 	// they are. So the caller must change a ticket that it loaded in the same
 	// Update.
 	UpdateTicket(ctx context.Context, ticket model.Ticket) error
-	// RemoveTicket returns an error that wraps model.ErrInUse for a
+	// DeleteTicket returns an error that wraps model.ErrInUse for a
 	// ticket with a session.
-	RemoveTicket(ctx context.Context, ticketID model.TicketID) error
+	DeleteTicket(ctx context.Context, ticketID model.TicketID) error
 }
 
 // Refresher brings the stored model up to date with the bridge logs and
@@ -654,7 +654,7 @@ func (p *Picker) forgetSession(ctx context.Context, row RowID, now time.Time) er
 				return err
 			}
 		}
-		return p.store.RemoveSession(ctx, session.ID)
+		return p.store.DeleteSession(ctx, session.ID)
 	})
 }
 
@@ -855,7 +855,7 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		}
 		return Menu{}, true, p.startSessionIn(ctx, dir, menu, now)
 	case forgetTicketRow:
-		err = p.store.RemoveTicket(ctx, model.TicketID(value))
+		err = p.store.DeleteTicket(ctx, model.TicketID(value))
 		if err != nil {
 			return Menu{}, false, err
 		}

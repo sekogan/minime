@@ -26,7 +26,7 @@ Terms:
 - free session: a session linked to no ticket
 - pending session: a session that waits for its first start
 - starter: the part that starts pending sessions without the user
-- cleaner: the part that removes old sessions and tickets without the user
+- cleaner: the part that deletes old sessions and tickets without the user
 - background watcher: the "mm" process that runs the refresh, the starter and
   the cleaner
 - bridge directory: a directory on the host that belongs to one instance. Its
@@ -82,7 +82,7 @@ time of the tracker decides which data is newer, not the order of the
 writes. The model holds this rule. Every write of a stored ticket follows
 it.
 
-Every part that unlinks or removes a session also updates its ticket in the
+Every part that unlinks or deletes a session also updates its ticket in the
 same locked change. The model holds the rule for this update. Reason: a ticket
 without sessions still needs an age, and its sessions can no longer give it.
 
@@ -105,7 +105,7 @@ This breaks the shape:
 - a rule about states in the picker
 - an agent or a dialog in the model
 - a write of a stored ticket that skips the rule about its update time
-- a removal or an unlink of a session without the update of its ticket
+- a deletion or an unlink of a session without the update of its ticket
 - a model object whose life cycle the user must manage by hand
 
 ## Layers
@@ -215,9 +215,9 @@ This breaks the shape:
 - a count of running instances that a line of the bridge log can change
 - a session that waits again after its log had a line
 
-## Automatic removals
+## Automatic deletions
 
-Only the cleaner removes a session or a ticket because of its age. Only the
+Only the cleaner deletes a session or a ticket because of its age. Only the
 background watcher runs the cleaner. The cleaner and the picker use the same
 age.
 
@@ -227,7 +227,7 @@ is for the cleaner.
 
 This breaks the shape:
 
-- another part that removes an object because of its age
+- another part that deletes an object because of its age
 - an age in the picker that differs from the one of the cleaner
 
 ## No issue tracker

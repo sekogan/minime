@@ -19,7 +19,7 @@ a container. One static binary runs on the host and in every container.
 | "internal/launch" | starts and resumes an instance |
 | "internal/picker" | rows, order, preview and the accept decision. Also the list of errors |
 | "internal/errorlog" | the errors that the user must see |
-| "internal/watch" | the loop of the background watcher, the starter of pending sessions and the removal of old sessions and tickets |
+| "internal/watch" | the loop of the background watcher, the starter of pending sessions and the deletion of old sessions and tickets |
 | "internal/tmux" | tmux adapter |
 | "internal/fzf" | fzf adapter |
 | "internal/dirs" | finds directories in the file system |

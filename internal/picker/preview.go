@@ -92,7 +92,7 @@ func (l *List) originLines(ctx context.Context, session model.Session, width int
 }
 
 // creatorName returns the clean name of the session. If the name is empty or the
-// session is removed, creatorName returns the session ID.
+// session is gone, creatorName returns the session ID.
 func (l *List) creatorName(ctx context.Context, creatorID model.SessionID) (string, error) {
 	creator, err := l.store.SessionByID(ctx, creatorID)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {

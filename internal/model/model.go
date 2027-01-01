@@ -152,7 +152,7 @@ type Session struct {
 	// Session.Unpark ends the park.
 	ParkedAt time.Time
 	// ExpiredAt is the time when a check found that the session is old. The
-	// grace period before the removal starts then. It is zero if no grace period
+	// grace period before the deletion starts then. It is zero if no grace period
 	// runs. A park or a change of the state clears it.
 	ExpiredAt time.Time
 }
@@ -282,7 +282,7 @@ type Ticket struct {
 	// sessions of the ticket. It is zero if it is not known.
 	ActivityAt time.Time
 	// ExpiredAt is the time when a check found that the ticket is old. The grace
-	// period before the removal starts then. It is zero if no grace period runs.
+	// period before the deletion starts then. It is zero if no grace period runs.
 	ExpiredAt time.Time
 }
 

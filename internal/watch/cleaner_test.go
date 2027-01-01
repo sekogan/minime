@@ -114,8 +114,8 @@ func (s *fakeStore) UpdateSession(_ context.Context, session model.Session) erro
 	return session.Validate()
 }
 
-func (s *fakeStore) RemoveSession(_ context.Context, id model.SessionID) error {
-	s.writes = append(s.writes, "remove "+string(id))
+func (s *fakeStore) DeleteSession(_ context.Context, id model.SessionID) error {
+	s.writes = append(s.writes, "delete "+string(id))
 	delete(s.sessions, id)
 	return nil
 }
@@ -126,8 +126,8 @@ func (s *fakeStore) UpdateTicket(_ context.Context, ticket model.Ticket) error {
 	return nil
 }
 
-func (s *fakeStore) RemoveTicket(_ context.Context, id model.TicketID) error {
-	s.writes = append(s.writes, "remove "+string(id))
+func (s *fakeStore) DeleteTicket(_ context.Context, id model.TicketID) error {
+	s.writes = append(s.writes, "delete "+string(id))
 	delete(s.tickets, id)
 	return nil
 }
@@ -141,7 +141,7 @@ func stoppedSession(ticketID model.TicketID) model.Session {
 	return model.Session{ID: oldSessionID, TicketID: ticketID, WorkDir: "/work", State: model.StateStopped, StateSince: at(0)}
 }
 
-func TestOldSessionIsRemovedAfterTheGracePeriod(t *testing.T) {
+func TestOldSessionIsDeletedAfterTheGracePeriod(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore(nil, stoppedSession(model.NoTicket))
 	store.clean(t, sessionsOld.Add(-time.Second))
@@ -153,10 +153,10 @@ func TestOldSessionIsRemovedAfterTheGracePeriod(t *testing.T) {
 	require.Contains(t, store.sessions, oldSessionID)
 	store.clean(t, sessionsOld.Add(grace))
 	require.Empty(t, store.sessions)
-	require.Equal(t, []string{"update old", "remove old"}, store.writes)
+	require.Equal(t, []string{"update old", "delete old"}, store.writes)
 }
 
-func TestOldTicketIsRemovedAfterTheGracePeriod(t *testing.T) {
+func TestOldTicketIsDeletedAfterTheGracePeriod(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore([]model.Ticket{{ID: emptyTicketID, ActivityAt: at(0)}})
 	store.clean(t, ticketsOld.Add(-time.Second))
@@ -179,20 +179,20 @@ func TestTicketGetsItsOwnGracePeriodAfterItsLastSession(t *testing.T) {
 	store.clean(t, started)
 	require.Zero(t, store.tickets[emptyTicketID].ExpiredAt, "a ticket with a session has no grace period")
 
-	removed := started.Add(grace)
-	store.clean(t, removed)
+	deleted := started.Add(grace)
+	store.clean(t, deleted)
 	require.Empty(t, store.sessions)
 	require.Equal(t, model.Ticket{ID: emptyTicketID, ActivityAt: at(5)}, store.tickets[emptyTicketID])
 
-	store.clean(t, removed.Add(time.Minute))
-	require.Equal(t, removed.Add(time.Minute), store.tickets[emptyTicketID].ExpiredAt)
-	store.clean(t, removed.Add(grace))
+	store.clean(t, deleted.Add(time.Minute))
+	require.Equal(t, deleted.Add(time.Minute), store.tickets[emptyTicketID].ExpiredAt)
+	store.clean(t, deleted.Add(grace))
 	require.Contains(t, store.tickets, emptyTicketID)
-	store.clean(t, removed.Add(time.Minute+grace))
+	store.clean(t, deleted.Add(time.Minute+grace))
 	require.Empty(t, store.tickets)
 }
 
-func TestRemovedSessionDoesNotMakeItsTicketOlder(t *testing.T) {
+func TestDeletedSessionDoesNotMakeItsTicketOlder(t *testing.T) {
 	t.Parallel()
 	session := stoppedSession(emptyTicketID)
 	session.ExpiredAt = sessionsOld
@@ -226,11 +226,11 @@ func TestCleanDecidesOnTheDataInsideTheTransaction(t *testing.T) {
 			_, err := session.Resume("k3f9", now)
 			require.NoError(t, err)
 			s.sessions[oldSessionID] = session
-		}, 1, 0, []string{"remove PROJ-1"}},
+		}, 1, 0, []string{"delete PROJ-1"}},
 		"link": {func(s *fakeStore) {
 			s.sessions["new"] = model.Session{ID: "new", TicketID: emptyTicketID, State: model.StateReady, InstanceID: "k3f9", StateSince: now}
-		}, 1, 1, []string{"remove old", "update PROJ-1"}},
-		"removal of both": {func(s *fakeStore) {
+		}, 1, 1, []string{"delete old", "update PROJ-1"}},
+		"deletion of both": {func(s *fakeStore) {
 			clear(s.sessions)
 			clear(s.tickets)
 		}, 0, 0, nil},

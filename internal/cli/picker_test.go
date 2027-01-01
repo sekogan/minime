@@ -817,7 +817,7 @@ func TestPickerInANarrowTerminalShowsAWholeErrorNextToThePreview(t *testing.T) {
 	f.waitFor(t, "the typed text filters the rows", func() bool {
 		return strings.Contains(f.terminal(t), "1/4")
 	})
-	require.NoError(t, f.store.RemoveSession(ctx, goneID))
+	require.NoError(t, f.store.DeleteSession(ctx, goneID))
 	f.sendKeys(t, "Enter")
 
 	f.waitFor(t, "the list shows the whole error", func() bool {

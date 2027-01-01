@@ -146,7 +146,7 @@ func TestGracePeriodTakes24HoursAndNeedsAnOldObject(t *testing.T) {
 	}{
 		"just started":           {now, true, now, RetentionActionNone},
 		"almost over":            {now.Add(-24*time.Hour + time.Millisecond), true, now.Add(-24*time.Hour + time.Millisecond), RetentionActionNone},
-		"over":                   {now.Add(-24 * time.Hour), true, now.Add(-24 * time.Hour), RetentionActionRemove},
+		"over":                   {now.Add(-24 * time.Hour), true, now.Add(-24 * time.Hour), RetentionActionDelete},
 		"start after now":        {now.Add(time.Millisecond), true, now, RetentionActionUpdate},
 		"over but no longer old": {now.Add(-24 * time.Hour), false, time.Time{}, RetentionActionUpdate},
 	} {

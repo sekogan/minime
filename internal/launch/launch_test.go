@@ -630,7 +630,7 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 	}{
 		"first":                {nil, "Fix timeout"},
 		"second":               {[]string{"Fix timeout"}, "Fix timeout (2)"},
-		"after a removed one":  {[]string{"Fix timeout", "Fix timeout (3)"}, "Fix timeout (2)"},
+		"after a deleted one":  {[]string{"Fix timeout", "Fix timeout (3)"}, "Fix timeout (2)"},
 		"after the first gone": {[]string{"Fix timeout (2)"}, "Fix timeout"},
 		"renamed by the user":  {[]string{"My work", "Fix timeout"}, "Fix timeout (2)"},
 		"without a name":       {[]string{""}, "Fix timeout"},

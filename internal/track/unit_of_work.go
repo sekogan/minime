@@ -43,11 +43,11 @@ func newUnitOfWork(ctx context.Context, store Store) (*unitOfWork, error) {
 		store: store,
 		tickets: writeback.New(writeback.Funcs[model.TicketID, model.Ticket]{
 			ID:   func(ticket model.Ticket) model.TicketID { return ticket.ID },
-			Load: store.TicketByID, Add: store.AddTicket, Update: store.UpdateTicket, Remove: store.RemoveTicket,
+			Load: store.TicketByID, Add: store.AddTicket, Update: store.UpdateTicket, Remove: store.DeleteTicket,
 		}),
 		sessions: writeback.New(writeback.Funcs[model.SessionID, model.Session]{
 			ID:   func(session model.Session) model.SessionID { return session.ID },
-			Load: store.SessionByID, Add: store.AddSession, Update: store.UpdateSession, Remove: store.RemoveSession,
+			Load: store.SessionByID, Add: store.AddSession, Update: store.UpdateSession, Remove: store.DeleteSession,
 		}),
 		instances: writeback.New(writeback.Funcs[model.InstanceID, model.Instance]{
 			ID:   func(instance model.Instance) model.InstanceID { return instance.ID },
@@ -79,7 +79,7 @@ func (w *unitOfWork) sessionsByInstance(id model.InstanceID) []model.Session {
 }
 
 // sessionsByTicket returns the present sessions of the ticket. It also knows
-// the sessions that this refresh added, linked, unlinked or removed. The
+// the sessions that this refresh added, linked, unlinked or deleted. The
 // ticket can be new in this refresh.
 func (w *unitOfWork) sessionsByTicket(ctx context.Context, id model.TicketID) ([]model.Session, error) {
 	_, stored, err := w.store.TicketWithSessions(ctx, id)
@@ -128,7 +128,7 @@ func (w *unitOfWork) setSession(ctx context.Context, session model.Session) erro
 	return nil
 }
 
-func (w *unitOfWork) removeSession(ctx context.Context, id model.SessionID) error {
+func (w *unitOfWork) deleteSession(ctx context.Context, id model.SessionID) error {
 	err := w.releaseSession(ctx, id, model.NoTicket)
 	if err != nil {
 		return err
@@ -215,8 +215,8 @@ func (w *unitOfWork) apply(ctx context.Context, changes model.SessionChanges) er
 		w.instances.Set(instance)
 	}
 	maps.Copy(w.transcriptTails, changes.TranscriptTails)
-	if changes.RemovedSessionID != "" {
-		err := w.removeSession(ctx, changes.RemovedSessionID)
+	if changes.DeletedSessionID != "" {
+		err := w.deleteSession(ctx, changes.DeletedSessionID)
 		if err != nil {
 			return err
 		}

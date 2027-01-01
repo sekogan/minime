@@ -95,10 +95,10 @@ func (s *Store) UpdateSession(ctx context.Context, session model.Session) error 
 	return requireFound(found, err, "session", row.id)
 }
 
-// RemoveSession removes the session with its transcript tail. An unknown
+// DeleteSession deletes the session with its transcript tail. An unknown
 // ID is an error that wraps model.ErrNotFound. Outside Update a foreground
 // session is an error that wraps model.ErrInUse.
-func (s *Store) RemoveSession(ctx context.Context, sessionID model.SessionID) error {
+func (s *Store) DeleteSession(ctx context.Context, sessionID model.SessionID) error {
 	return s.remove(ctx, deleteSession, "session", string(sessionID))
 }
 
@@ -151,10 +151,10 @@ func (s *Store) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
 	return requireFound(found, err, "ticket", row.id)
 }
 
-// RemoveTicket removes the ticket. An unknown ID is an error that wraps
+// DeleteTicket deletes the ticket. An unknown ID is an error that wraps
 // model.ErrNotFound. Outside Update a ticket with a session is an error
 // that wraps model.ErrInUse.
-func (s *Store) RemoveTicket(ctx context.Context, ticketID model.TicketID) error {
+func (s *Store) DeleteTicket(ctx context.Context, ticketID model.TicketID) error {
 	return s.remove(ctx, deleteTicket, "ticket", string(ticketID))
 }
 

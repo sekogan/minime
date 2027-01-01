@@ -1,5 +1,5 @@
 // Package watch keeps the model up to date without the user. It also starts the
-// pending sessions and removes old sessions and tickets.
+// pending sessions and deletes old sessions and tickets.
 package watch
 
 import (
@@ -25,7 +25,7 @@ func Run(ctx context.Context, refresher Refresher, starter *Starter, cleaner *Cl
 	startErr := starter.Start(ctx, now())
 	cleanErr := cleaner.Clean(ctx, now())
 	if cleanErr != nil {
-		cleanErr = fmt.Errorf("remove old sessions and tickets: %w", cleanErr)
+		cleanErr = fmt.Errorf("delete old sessions and tickets: %w", cleanErr)
 	}
 	return errors.Join(startErr, cleanErr)
 }
