@@ -108,6 +108,7 @@ var LiveStates = []SessionState{StateWorking, StateWaiting, StateReady, StateAsk
 //   - Session.Resume runs a stopped session in a new instance.
 //   - Session.MarkSeen records that the user sees the session.
 //   - Session.Park parks it and Session.Unpark ends the park.
+//   - Session.CheckRetention starts and ends its grace period.
 //   - ApplyEvent applies one event of the log of an instance.
 //   - ReturnLastSession gives a session back to its instance.
 //   - StopInstance stops it when the window of its instance is gone.

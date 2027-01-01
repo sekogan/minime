@@ -79,3 +79,77 @@ func TestStateFromTheLogEndsTheGracePeriod(t *testing.T) {
 	apply(t, m, instanceA, SessionStartedEvent{EventHeader: headerWithState(StateReady, sessionB, 2), Source: StartSourceResume})
 	require.Equal(t, time.Time{}, requireSession(t, m, sessionB).ExpiredAt)
 }
+
+const testPeriod = 30 * 24 * time.Hour
+
+func TestOnlyAStoppedSessionOlderThanThePeriodGetsAGracePeriod(t *testing.T) {
+	t.Parallel()
+	now := at(0).Add(testPeriod)
+	parked := newSession(sessionA, "")
+	parked.Park(at(1))
+	for name, test := range map[string]struct {
+		session Session
+		now     time.Time
+		want    time.Time
+	}{
+		"older":                  {newSession(sessionA, ""), now.Add(time.Millisecond), now.Add(time.Millisecond)},
+		"as old as the period":   {newSession(sessionA, ""), now, time.Time{}},
+		"state begins after now": {newSession(sessionA, ""), at(0).Add(-time.Hour), time.Time{}},
+		"parked":                 {parked, now.Add(time.Hour), time.Time{}},
+		"live":                   {newSession(sessionA, instanceA), now.Add(time.Hour), time.Time{}},
+		"pending":                {newPendingSession(t, NoTicket), now.Add(time.Hour), time.Time{}},
+	} {
+		session := test.session
+		require.False(t, session.CheckRetention(testPeriod, test.now), name)
+		require.Equal(t, test.want, session.ExpiredAt, name)
+		session.ExpiredAt = test.session.ExpiredAt
+		require.Equal(t, test.session, session, "%s: nothing else changes", name)
+	}
+}
+
+func TestOnlyATicketWithoutSessionsGetsAGracePeriod(t *testing.T) {
+	t.Parallel()
+	now := at(0).Add(testPeriod)
+	for name, test := range map[string]struct {
+		activityAt   time.Time
+		sessionCount int
+		now          time.Time
+		want         time.Time
+	}{
+		"older":                 {at(0), 0, now.Add(time.Millisecond), now.Add(time.Millisecond)},
+		"as old as the period":  {at(0), 0, now, time.Time{}},
+		"with a session":        {at(0), 1, now.Add(time.Hour), time.Time{}},
+		"unknown activity time": {time.Time{}, 0, now.Add(time.Hour), time.Time{}},
+	} {
+		ticket := Ticket{ID: ticketA, ActivityAt: test.activityAt}
+		require.False(t, ticket.CheckRetention(test.sessionCount, testPeriod, test.now), name)
+		require.Equal(t, Ticket{ID: ticketA, ActivityAt: test.activityAt, ExpiredAt: test.want}, ticket, name)
+	}
+}
+
+func TestGracePeriodTakes24HoursAndNeedsAnOldObject(t *testing.T) {
+	t.Parallel()
+	now := at(0).Add(2 * testPeriod)
+	for name, test := range map[string]struct {
+		expiredAt  time.Time
+		isOld      bool
+		want       time.Time
+		mustRemove bool
+	}{
+		"just started":           {now, true, now, false},
+		"almost over":            {now.Add(-24*time.Hour + time.Millisecond), true, now.Add(-24*time.Hour + time.Millisecond), false},
+		"over":                   {now.Add(-24 * time.Hour), true, now.Add(-24 * time.Hour), true},
+		"start after now":        {now.Add(time.Millisecond), true, now, false},
+		"over but no longer old": {now.Add(-24 * time.Hour), false, time.Time{}, false},
+	} {
+		session, ticket := newSession(sessionA, ""), Ticket{ID: ticketA, ActivityAt: at(0)}
+		session.ExpiredAt, ticket.ExpiredAt = test.expiredAt, test.expiredAt
+		if !test.isOld {
+			session.StateSince, ticket.ActivityAt = now, now
+		}
+		require.Equal(t, test.mustRemove, session.CheckRetention(testPeriod, now), name)
+		require.Equal(t, test.want, session.ExpiredAt, name)
+		require.Equal(t, test.mustRemove, ticket.CheckRetention(0, testPeriod, now), name)
+		require.Equal(t, test.want, ticket.ExpiredAt, name)
+	}
+}
