@@ -46,6 +46,9 @@ type SessionCommand struct {
 	// dir is empty for a command that asks for the directory.
 	dir   string
 	place commandPlace
+	// unknownTicketOnly is true for a prompt that only a session for an
+	// unknown ticket gets.
+	unknownTicketOnly bool
 }
 
 // SessionCommandEntry holds the values of a session command before the
@@ -99,10 +102,15 @@ func NewSessionCommands(entries []SessionCommandEntry) ([]SessionCommand, error)
 }
 
 // NewTicketCommand returns the built-in command that starts a session for a
-// ticket. Only the sessions view shows it. The prompt of the session is the
-// skill with the ticket ID.
+// ticket. Only the sessions view shows it. The session of a stored ticket gets
+// no prompt. For an unknown ticket the prompt is the skill with the ticket ID.
 func NewTicketCommand(skill string) SessionCommand {
-	return SessionCommand{title: ticketCommandTitle, prompt: skill + " " + ticketPlaceholder, place: sessionsPlace}
+	return SessionCommand{
+		title:             ticketCommandTitle,
+		prompt:            skill + " " + ticketPlaceholder,
+		place:             sessionsPlace,
+		unknownTicketOnly: true,
+	}
 }
 
 func newSessionCommand(entry SessionCommandEntry) (SessionCommand, error) {

@@ -350,6 +350,9 @@ type Menu struct {
 	// menu. It is empty for a session without one. In a ticket menu it still
 	// holds the placeholder of the ticket.
 	FirstMessage string
+	// UnknownTicketOnly tells that a session for a stored ticket starts
+	// without FirstMessage. Only a ticket menu can have it.
+	UnknownTicketOnly bool
 	// Dir is the absolute path of the directory of the new session. It is
 	// empty if the user must choose the directory.
 	Dir string
@@ -745,6 +748,9 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 		if err != nil {
 			return Menu{}, false, err
 		}
+		if menu.UnknownTicketOnly && next.TicketID != model.NoTicket {
+			next.FirstMessage = ""
+		}
 		return p.createSession(ctx, next, now)
 	}
 	if row == "" {
@@ -775,7 +781,13 @@ func (p *Picker) accept(ctx context.Context, menu Menu, query string, row RowID,
 			return Menu{}, false, err
 		}
 		if ticketID == model.NoTicket && command.needsTicket() {
-			return Menu{Kind: TicketMenu, Mode: TicketsView, FirstMessage: command.prompt, Dir: command.dir}, false, nil
+			return Menu{
+				Kind:              TicketMenu,
+				Mode:              TicketsView,
+				FirstMessage:      command.prompt,
+				UnknownTicketOnly: command.unknownTicketOnly,
+				Dir:               command.dir,
+			}, false, nil
 		}
 		next = Menu{Kind: DirectoryMenu, TicketID: ticketID, Mode: RecentDirectories, FirstMessage: command.promptFor(ticketID), Dir: command.dir}
 		return p.createSession(ctx, next, now)

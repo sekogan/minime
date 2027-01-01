@@ -192,6 +192,12 @@ func (l *List) sessionCommandPreview(value string) ([]string, error) {
 	dir := cleanLine(command.dir)
 	var lines []string
 	switch asksForTicket := ticketID == model.NoTicket && command.needsTicket(); {
+	case command.unknownTicketOnly:
+		lines = []string{
+			"Choose a ticket. Then choose a directory.",
+			"A new session starts there.",
+			"For an unknown ticket it gets this first message:",
+		}
 	case asksForTicket && dir == "":
 		lines = []string{
 			"Choose a ticket. Then choose a directory.",

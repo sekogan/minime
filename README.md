@@ -226,9 +226,11 @@ Never put a template value into the script itself. The shell would run a
 - The first list of the picker shows the sessions. Tab switches it to the
   tickets and back.
 - "create a new session for a ticket" in the session list asks for the ticket
-  and then for the directory. The new session first runs "/mm:link-ticket".
-  This brings the current data of the ticket into minime and links the
-  session.
+  and then for the directory. If minime holds the ticket, the session is linked
+  from the start and gets no prompt. This is the same as "create a new
+  session..." in the list of the ticket. For another ticket the session first
+  runs "/mm:link-ticket". This brings the data of the ticket into minime and
+  links the session.
 - The key "new-session-commands" in the config file adds your own commands to
   the lists. In the session list a command with "{ticket}" asks for the ticket
   and then for the directory. Choose a ticket or type one. The session is

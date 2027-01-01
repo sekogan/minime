@@ -341,15 +341,32 @@ func TestBuiltInCommandForATicketShowsOnlyInTheSessionsViewAfterTheOtherCommands
 	require.NotContains(t, rowIDs(printRows(t, f.list, ticketListOf(commandTicket.ID))), sessionCommandRowID(commandTicket.ID, ticketCommandTitle))
 	lines := previewOf(t, f, builtInRow, testWidth)
 	require.Equal(t, "/link {ticket}", lines[len(lines)-1])
+	require.Contains(t, strings.Join(lines, " "), "unknown ticket")
 }
 
-func TestBuiltInCommandSendsTheSameMessageForAStoredAndAnUnknownTicket(t *testing.T) {
+func TestBuiltInCommandSendsItsMessageOnlyForAnUnknownTicket(t *testing.T) {
 	t.Parallel()
-	for typed, linkedID := range map[string]model.TicketID{string(commandTicket.ID): commandTicket.ID, "PROJ-9": model.NoTicket} {
+	f := commandFixture(t)
+	f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
+	require.NoError(t, f.open(pressAltT("", ""), accept("PROJ-9", ""), accept("/src", "")))
+	require.Equal(t, []startCall{{workDir: "/src", ticketID: model.NoTicket, prompt: "/link PROJ-9"}}, f.launcher.starts)
+}
+
+func TestAltTWithAStoredTicketDoesTheSameAsAltNInTheListOfTheTicket(t *testing.T) {
+	t.Parallel()
+	inTicketList := commandFixture(t)
+	require.NoError(t, inTicketList.open(switchMode, accept("", ticketRowID(commandTicket.ID)), pressAltN("", ""), accept("/src", "")))
+	wantRun := inTicketList.chooser.runs[len(inTicketList.chooser.runs)-1]
+	for _, choice := range []Choice{
+		accept("export", ticketRowID(commandTicket.ID)),
+		accept(string(commandTicket.ID), ""),
+		acceptText(string(commandTicket.ID), ""),
+	} {
 		f := commandFixture(t)
 		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
-		require.NoError(t, f.open(accept("", sessionCommandRowID(model.NoTicket, ticketCommandTitle)), accept(typed, ""), accept("/src", "")))
-		require.Equal(t, []startCall{{workDir: "/src", ticketID: linkedID, prompt: "/link " + typed}}, f.launcher.starts)
+		require.NoError(t, f.open(pressAltT("", ""), choice, accept("/src", "")))
+		require.Equal(t, wantRun, f.chooser.runs[len(f.chooser.runs)-1])
+		require.Equal(t, inTicketList.launcher.starts, f.launcher.starts)
 	}
 }
 
@@ -477,16 +494,15 @@ func TestAltTAsksForTheTicketWhateverTheRowAndTheText(t *testing.T) {
 		f.picker.commands = []SessionCommand{NewTicketCommand("/link")}
 		require.NoError(t, f.open(pressed, back, pressed, accept("", ticketRowID("PROJ-7")), accept("/src", "")))
 		asksForTicket := ticketMenu("/link {ticket}")
-		inDirectories := directoryMenu("PROJ-7")
-		inDirectories.FirstMessage = "/link PROJ-7"
+		asksForTicket.UnknownTicketOnly = true
 		require.Equal(t, []Menu{
 			sessionsMenu,
 			asksForTicket,
 			reopenedMenu(sessionsMenu, pressed),
 			asksForTicket,
-			inDirectories,
+			directoryMenu("PROJ-7"),
 		}, menusOf(f.chooser.runs))
-		require.Equal(t, []startCall{{workDir: "/src", ticketID: "PROJ-7", prompt: "/link PROJ-7"}}, f.launcher.starts)
+		require.Equal(t, []startCall{{workDir: "/src", ticketID: "PROJ-7"}}, f.launcher.starts)
 	}
 }
 
