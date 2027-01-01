@@ -129,6 +129,13 @@ func TestGoToSessionWithoutAnotherSessionGivesAnError(t *testing.T) {
 			f.logs.append(firstInstance, model.TicketLinkedEvent{EventHeader: header(1, firstSession), TicketID: "PROJ-5"})
 			return "PROJ-5"
 		},
+		"only a removed session": func(f fixture) model.TicketID {
+			f.store.tickets["PROJ-5"] = model.Ticket{ID: "PROJ-5"}
+			removed := newSession("removed", "")
+			removed.TicketID = "PROJ-5"
+			f.putRemoved(t, removed)
+			return "PROJ-5"
+		},
 		"only a pending session": func(f fixture) model.TicketID {
 			f.store.tickets["PROJ-5"] = model.Ticket{ID: "PROJ-5"}
 			f.logs.append(firstInstance, request(1, testKey, "PROJ-5"))

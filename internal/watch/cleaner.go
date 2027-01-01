@@ -19,6 +19,7 @@ type RetentionStore interface {
 	TicketSummaries(ctx context.Context) ([]model.TicketSummary, error)
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
 	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+	// TicketWithSessions also returns the removed sessions.
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 
 	UpdateSession(ctx context.Context, session model.Session) error
@@ -96,7 +97,8 @@ func (c *Cleaner) findTickets(ctx context.Context, now time.Time) ([]model.Ticke
 	}
 	var ids []model.TicketID
 	for _, summary := range summaries {
-		if summary.Ticket.CheckRetention(summary.SessionCount, c.periods.Tickets, now) != model.RetentionActionNone {
+		sessionCount := summary.SessionCount + summary.RemovedSessionCount
+		if summary.Ticket.CheckRetention(sessionCount, c.periods.Tickets, now) != model.RetentionActionNone {
 			ids = append(ids, summary.Ticket.ID)
 		}
 	}

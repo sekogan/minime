@@ -26,7 +26,7 @@ type unitOfWork struct {
 	// state.
 	startFailures       *model.StartFailures
 	hasNewStartFailures bool
-	// pendingTotal and pendingByCreator count the present pending sessions.
+	// pendingTotal and pendingByCreator count the present waiting sessions.
 	// Without areStoredPendingCounted they hold only the changes of this
 	// refresh. The store keeps the counts from before this refresh until flush.
 	// They can be added at any time before. One read of them is enough for all
@@ -78,9 +78,9 @@ func (w *unitOfWork) sessionsByInstance(id model.InstanceID) []model.Session {
 	return w.sessions.Select(func(session model.Session) bool { return session.InstanceID == id })
 }
 
-// sessionsByTicket returns the present sessions of the ticket. It also knows
-// the sessions that this refresh added, linked, unlinked or deleted. The
-// ticket can be new in this refresh.
+// sessionsByTicket returns the present sessions of the ticket, also the removed
+// ones. It knows the sessions that this refresh added, linked, unlinked or
+// deleted. The ticket can be new in this refresh.
 func (w *unitOfWork) sessionsByTicket(ctx context.Context, id model.TicketID) ([]model.Session, error) {
 	_, stored, err := w.store.TicketWithSessions(ctx, id)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
@@ -96,7 +96,7 @@ func (w *unitOfWork) sessionsByTicket(ctx context.Context, id model.TicketID) ([
 }
 
 // countPending returns the number of the present pending sessions and how many
-// of them have this creator.
+// of them have this creator. The removed sessions do not count.
 func (w *unitOfWork) countPending(ctx context.Context, creatorID model.SessionID) (total, byCreator int, err error) {
 	if !w.areStoredPendingCounted {
 		stored, err := w.store.PendingByCreator(ctx)
@@ -116,15 +116,26 @@ func (w *unitOfWork) addPending(creatorID model.SessionID, count int) {
 	w.pendingByCreator[creatorID] += count
 }
 
+// setSession also restores the ticket of a session that is not removed.
 func (w *unitOfWork) setSession(ctx context.Context, session model.Session) error {
 	err := w.releaseSession(ctx, session.ID, session.TicketID)
 	if err != nil {
 		return err
 	}
-	if session.State == model.StatePending {
+	if session.IsWaiting() {
 		w.addPending(session.CreatorSessionID, 1)
 	}
 	w.sessions.Set(session)
+	if session.IsFree() {
+		return nil
+	}
+	ticket, err := w.tickets.Get(ctx, session.TicketID)
+	if err != nil {
+		return err
+	}
+	if ticket.RestoreFor(session) {
+		w.tickets.Set(ticket)
+	}
 	return nil
 }
 
@@ -150,7 +161,7 @@ func (w *unitOfWork) releaseSession(ctx context.Context, id model.SessionID, nex
 	if err != nil {
 		return err
 	}
-	if session.State == model.StatePending {
+	if session.IsWaiting() {
 		w.addPending(session.CreatorSessionID, -1)
 	}
 	if session.IsFree() || session.TicketID == nextTicketID {

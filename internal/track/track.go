@@ -26,8 +26,8 @@ type Store interface {
 
 	Instances(ctx context.Context) ([]model.Instance, error)
 	LiveSessions(ctx context.Context) ([]model.Session, error)
-	// PendingByCreator counts the pending sessions of each creator. The empty
-	// ID stands for the sessions without a creator.
+	// PendingByCreator counts the pending sessions of each creator. It leaves
+	// out the removed ones. The empty ID stands for the sessions without a creator.
 	PendingByCreator(ctx context.Context) (map[model.SessionID]int, error)
 	ForegroundSession(ctx context.Context, instanceID model.InstanceID) (model.Session, error)
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
@@ -106,7 +106,8 @@ func New(store Store, logs Logs, panes Panes, requests SessionRequests, navigato
 // the model. It moves a live window if the ticket of its foreground
 // session changed. It removes the bridge directory of an instance without
 // a live pane. It adds a pending session for each valid request of a
-// session within the limits of the pending sessions.
+// session within the limits of the pending sessions. It restores the ticket of
+// each session that is new, newly linked or live again.
 //
 // A session can ask to go to another session by a ticket. Refresh then switches
 // the terminals that show the instance of this session to the most recently used

@@ -16,9 +16,9 @@ import (
 type Navigator interface {
 	// Resume gives a stopped session a new instance and returns the instance.
 	// If the session got an instance meanwhile, it returns that one. It changes
-	// the store in an Update of its own. An unknown session is an error that wraps
-	// model.ErrNotFound. A missing program is a MissingProgramError. A missing
-	// directory of the session is a MissingDirectoryError.
+	// the store in an Update of its own. An unknown or removed session is an error
+	// that wraps model.ErrNotFound. A missing program is a MissingProgramError. A
+	// missing directory of the session is a MissingDirectoryError.
 	Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 	// SwitchClients switches each terminal that shows the window of the
 	// instance from to the window of the instance to. If the window of to is

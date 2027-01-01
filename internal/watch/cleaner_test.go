@@ -76,7 +76,15 @@ func (s *fakeStore) TicketSummaries(ctx context.Context) ([]model.TicketSummary,
 		if err != nil {
 			return nil, err
 		}
-		summaries = append(summaries, model.TicketSummary{Ticket: ticket, SessionCount: len(sessions)})
+		summary := model.TicketSummary{Ticket: ticket}
+		for _, session := range sessions {
+			if session.IsRemoved() {
+				summary.RemovedSessionCount++
+			} else {
+				summary.SessionCount++
+			}
+		}
+		summaries = append(summaries, summary)
 	}
 	return summaries, nil
 }
@@ -200,6 +208,34 @@ func TestDeletedSessionDoesNotMakeItsTicketOlder(t *testing.T) {
 	store.clean(t, sessionsOld.Add(grace))
 	require.Empty(t, store.sessions)
 	require.Equal(t, at(7), store.tickets[emptyTicketID].ActivityAt)
+}
+
+func TestRemovedPendingSessionIsDeletedAfterTheGracePeriod(t *testing.T) {
+	t.Parallel()
+	removed, kept := pendingSession("removed", "", 0), pendingSession("kept", "", 0)
+	require.NoError(t, removed.Remove(at(1)))
+	store := newFakeStore(nil, removed, kept)
+	store.clean(t, sessionsOld)
+	require.Equal(t, sessionsOld, store.sessions["removed"].ExpiredAt)
+	store.clean(t, sessionsOld.Add(grace))
+	require.Equal(t, []string{"update removed", "delete removed"}, store.writes)
+	require.Contains(t, store.sessions, model.SessionID("kept"))
+}
+
+func TestRemovedTicketStaysUntilItsLastSessionIsDeleted(t *testing.T) {
+	t.Parallel()
+	ticket, session := model.Ticket{ID: emptyTicketID, ActivityAt: at(0)}, stoppedSession(emptyTicketID)
+	changed, err := ticket.Remove([]model.Session{session}, at(1))
+	require.NoError(t, err)
+	store := newFakeStore([]model.Ticket{ticket}, changed...)
+	store.clean(t, ticketsOld)
+	require.Equal(t, []string{"update old"}, store.writes, "the ticket gets no grace period")
+	store.clean(t, ticketsOld.Add(grace))
+	require.Empty(t, store.sessions)
+	require.True(t, store.tickets[emptyTicketID].IsRemoved())
+	store.clean(t, ticketsOld.Add(2*grace))
+	store.clean(t, ticketsOld.Add(3*grace))
+	require.Empty(t, store.tickets)
 }
 
 func TestLongerPeriodEndsTheGracePeriod(t *testing.T) {

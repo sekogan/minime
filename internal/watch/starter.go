@@ -10,13 +10,14 @@ import (
 
 type SessionReader interface {
 	// SessionSummaries returns all sessions with the priority and the
-	// creation time of their tickets.
+	// creation time of their tickets. The removed sessions are among them.
 	SessionSummaries(ctx context.Context) ([]model.SessionSummary, error)
 }
 
 type Launcher interface {
 	// StartPending returns an error that wraps model.ErrSessionLimit if
-	// a limit allows no start.
+	// a limit allows no start. A removed session is an error that wraps
+	// model.ErrNotFound.
 	StartPending(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error)
 }
 

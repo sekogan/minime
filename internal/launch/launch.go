@@ -52,6 +52,8 @@ type Store interface {
 	Update(ctx context.Context, change func() error) error
 
 	SessionByID(ctx context.Context, sessionID model.SessionID) (model.Session, error)
+	TicketByID(ctx context.Context, ticketID model.TicketID) (model.Ticket, error)
+	// TicketWithSessions also returns the removed sessions.
 	TicketWithSessions(ctx context.Context, ticketID model.TicketID) (model.Ticket, []model.Session, error)
 	// Instances returns all instances, also those without a session.
 	Instances(ctx context.Context) ([]model.Instance, error)
@@ -63,6 +65,11 @@ type Store interface {
 	AddInstance(ctx context.Context, instance model.Instance) error
 	AddSession(ctx context.Context, session model.Session) error
 	UpdateSession(ctx context.Context, session model.Session) error
+	// UpdateTicket follows the rule of model.Ticket.Update for the data of the
+	// tracker. It stores the ActivityAt, the ExpiredAt and the RemovedAt of the
+	// ticket as they are. So the caller must change a ticket that it loaded in
+	// the same Update.
+	UpdateTicket(ctx context.Context, ticket model.Ticket) error
 	UpdateStartBucket(ctx context.Context, bucket model.StartBucket) error
 	UpdateStartFailures(ctx context.Context, failures model.StartFailures) error
 }
@@ -148,8 +155,9 @@ func New(config Config, store Store, bridges Bridges, windows Windows) (*Launche
 }
 
 // Start starts a new session in a new instance and returns the instance.
-// The ticket must be in the store. NoTicket starts a free session. A
-// prompt that is not empty is the first message of the session.
+// The ticket must be in the store. Start restores a removed ticket. NoTicket
+// starts a free session. A prompt that is not empty is the first message of the
+// session.
 //
 // If the window opens and the write of the model fails, the window runs
 // without a session in the model.
@@ -165,11 +173,7 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 		if err != nil {
 			return err
 		}
-		err = l.store.AddInstance(ctx, instance)
-		if err != nil {
-			return err
-		}
-		err = l.store.AddSession(ctx, session)
+		err = l.addInstance(ctx, instance, session, l.store.AddSession)
 		if err != nil {
 			return err
 		}
@@ -182,19 +186,20 @@ func (l *Launcher) Start(ctx context.Context, workDir string, ticketID model.Tic
 }
 
 // Resume gives a stopped session a new instance and returns the instance.
-// For a live session it opens no window and returns the instance of the
-// session.
+// It restores a removed session and its ticket. For a live session it opens no
+// window and returns the instance of the session.
 func (l *Launcher) Resume(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	return l.resume(ctx, sessionID, now, false)
 }
 
 // ResumeOnRequest is Resume for the request of an agent. A missing program is
-// an error and leaves the session stopped.
+// an error and leaves the session stopped. A removed session is an error that
+// wraps model.ErrNotFound.
 func (l *Launcher) ResumeOnRequest(ctx context.Context, sessionID model.SessionID, now time.Time) (model.InstanceID, error) {
 	return l.resume(ctx, sessionID, now, true)
 }
 
-func (l *Launcher) resume(ctx context.Context, sessionID model.SessionID, now time.Time, shouldCheckProgram bool) (model.InstanceID, error) {
+func (l *Launcher) resume(ctx context.Context, sessionID model.SessionID, now time.Time, isOnRequest bool) (model.InstanceID, error) {
 	var instanceID model.InstanceID
 	err := l.store.Update(ctx, func() error {
 		session, err := l.store.SessionByID(ctx, sessionID)
@@ -205,20 +210,22 @@ func (l *Launcher) resume(ctx context.Context, sessionID model.SessionID, now ti
 			instanceID = session.InstanceID
 			return nil
 		}
+		if isOnRequest {
+			err = checkNotRemoved(session)
+			if err != nil {
+				return err
+			}
+		}
 		instanceID = newInstanceID()
 		instance, err := session.Resume(instanceID, now)
 		if err != nil {
 			return err
 		}
-		err = l.store.AddInstance(ctx, instance)
+		err = l.addInstance(ctx, instance, session, l.store.UpdateSession)
 		if err != nil {
 			return err
 		}
-		err = l.store.UpdateSession(ctx, session)
-		if err != nil {
-			return err
-		}
-		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{}, shouldCheckProgram)
+		return l.openInstance(ctx, Window{InstanceID: instanceID, TicketID: session.TicketID, WorkDir: session.WorkDir, SessionID: sessionID, IsResume: true}, claudeStart{}, isOnRequest)
 	})
 	if err != nil {
 		return "", fmt.Errorf("resume: %w", err)
@@ -228,9 +235,9 @@ func (l *Launcher) resume(ctx context.Context, sessionID model.SessionID, now ti
 
 // NewRequestedSession returns the pending session that an agent asks for.
 // Its ID is the one that SessionIDFromKey returns for the key. workDir
-// replaces the directory of the request. The name is one that none of the
-// sessions of the ticket has. A ticket without an ID gives a free session
-// without a name.
+// replaces the directory of the request. The name is one that no session of the
+// ticket has, except for the removed ones. A ticket without an ID gives a free
+// session without a name.
 func NewRequestedSession(event model.SessionRequestedEvent, workDir string, ticket model.Ticket, ticketSessions []model.Session) (model.Session, error) {
 	return model.NewPendingSession(
 		SessionIDFromKey(event.Request.Key), workDir, ticket.ID, newSessionName(ticket, ticketSessions),
@@ -239,15 +246,16 @@ func NewRequestedSession(event model.SessionRequestedEvent, workDir string, tick
 }
 
 // StartPending starts a pending session in a new instance and returns the
-// instance. For a live session it opens no window and returns the instance
-// of the session.
+// instance. It restores a removed session and its ticket. For a live session it
+// opens no window and returns the instance of the session.
 //
 // If limits is nil, the start has no limit and takes no token. Any other start
 // takes a token of the bucket. During a pause of the automatic starts it is also
 // the trial of the hour. A start that opens no window takes neither. A missing
 // program is an error for such a start and leaves the session pending. If a limit,
 // the pause or an earlier failed start of the session allows no start, the error
-// wraps model.ErrSessionLimit.
+// wraps model.ErrSessionLimit. With limits, a removed session is an error that
+// wraps model.ErrNotFound.
 //
 // After an error a window can stay open without a session in the model. Such a
 // window counts for no limit. A later StartPending fails while the program in
@@ -266,6 +274,10 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 			return nil
 		}
 		if limits != nil {
+			err = checkNotRemoved(session)
+			if err != nil {
+				return err
+			}
 			limitErr, err = l.takeAutomaticStart(ctx, session, *limits, now)
 			if err != nil || limitErr != nil {
 				return err
@@ -276,11 +288,7 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 		if err != nil {
 			return err
 		}
-		err = l.store.AddInstance(ctx, instance)
-		if err != nil {
-			return err
-		}
-		err = l.store.UpdateSession(ctx, session)
+		err = l.addInstance(ctx, instance, session, l.store.UpdateSession)
 		if err != nil {
 			return err
 		}
@@ -291,6 +299,31 @@ func (l *Launcher) StartPending(ctx context.Context, sessionID model.SessionID, 
 		return "", fmt.Errorf("start pending session %q: %w", sessionID, err)
 	}
 	return instanceID, nil
+}
+
+// addInstance adds the instance, saves its session with saveSession and restores
+// the ticket of the session.
+func (l *Launcher) addInstance(ctx context.Context, instance model.Instance, session model.Session, saveSession func(context.Context, model.Session) error) error {
+	err := l.store.AddInstance(ctx, instance)
+	if err != nil {
+		return err
+	}
+	err = saveSession(ctx, session)
+	if err != nil || session.IsFree() {
+		return err
+	}
+	ticket, err := l.store.TicketByID(ctx, session.TicketID)
+	if err != nil || !ticket.RestoreFor(session) {
+		return err
+	}
+	return l.store.UpdateTicket(ctx, ticket)
+}
+
+func checkNotRemoved(session model.Session) error {
+	if session.IsRemoved() {
+		return fmt.Errorf("session %q: %w: it is removed", session.ID, model.ErrNotFound)
+	}
+	return nil
 }
 
 // takeAutomaticStart takes a token and the trial of a pause for an automatic
@@ -384,8 +417,8 @@ func (l *Launcher) newSessionNameByID(ctx context.Context, ticketID model.Ticket
 	return newSessionName(ticket, sessions), nil
 }
 
-// newSessionName returns a name that none of the sessions has. The name is
-// empty if the title has no visible text.
+// newSessionName returns a name that none of the sessions has. The removed
+// sessions do not count. The name is empty if the title has no visible text.
 func newSessionName(ticket model.Ticket, sessions []model.Session) string {
 	title := cleanTitle(ticket.Title)
 	if title == "" {
@@ -393,7 +426,9 @@ func newSessionName(ticket model.Ticket, sessions []model.Session) string {
 	}
 	taken := map[string]bool{}
 	for _, session := range sessions {
-		taken[session.Name] = true
+		if !session.IsRemoved() {
+			taken[session.Name] = true
+		}
 	}
 	name := numberedName(title, "")
 	for number := 2; taken[name]; number++ {

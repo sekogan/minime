@@ -70,7 +70,7 @@ type fakeStore struct {
 
 func (s *fakeStore) Update(_ context.Context, change func() error) error {
 	before := *s
-	s.instances, s.sessions = maps.Clone(s.instances), maps.Clone(s.sessions)
+	s.tickets, s.instances, s.sessions = maps.Clone(s.tickets), maps.Clone(s.instances), maps.Clone(s.sessions)
 	s.isUpdating = true
 	err := cmp.Or(change(), s.commitErr, s.check())
 	s.isUpdating = false
@@ -108,6 +108,17 @@ func (s *fakeStore) StartFailures(context.Context) (model.StartFailures, error) 
 func (s *fakeStore) UpdateStartFailures(_ context.Context, failures model.StartFailures) error {
 	s.failures = failures
 	return s.writeErr
+}
+
+func (s *fakeStore) TicketByID(ctx context.Context, id model.TicketID) (model.Ticket, error) {
+	ticket, _, err := s.TicketWithSessions(ctx, id)
+	return ticket, err
+}
+
+func (s *fakeStore) UpdateTicket(ctx context.Context, ticket model.Ticket) error {
+	_, err := s.TicketByID(ctx, ticket.ID)
+	s.tickets[ticket.ID] = ticket
+	return cmp.Or(s.writeErr, err)
 }
 
 func (s *fakeStore) TicketWithSessions(_ context.Context, id model.TicketID) (model.Ticket, []model.Session, error) {
@@ -645,6 +656,75 @@ func TestNumberAvoidsTheNamesOfOtherSessionsOfTheTicket(t *testing.T) {
 		}
 		require.Equal(t, test.want, startedName(t, f), name)
 	}
+}
+
+func (f fixture) remove(t *testing.T, ticketID model.TicketID) {
+	t.Helper()
+	ticket, sessions, err := f.store.TicketWithSessions(context.Background(), ticketID)
+	require.NoError(t, err)
+	changed, err := ticket.Remove(sessions, at(2))
+	require.NoError(t, err)
+	f.store.tickets[ticketID] = ticket
+	f.store.put(t, changed...)
+}
+
+func TestRemovedSessionsDoNotTakeNames(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	named := f.store.sessions[stoppedSession]
+	named.Name = "Fix timeout"
+	require.NoError(t, named.Remove(at(2)))
+	f.store.put(t, named)
+	require.Equal(t, "Fix timeout", startedName(t, f))
+}
+
+func TestStartOfASessionRestoresItAndItsTicketOnly(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, start := range map[string]func(fixture) (model.InstanceID, error){
+		"new session": func(f fixture) (model.InstanceID, error) {
+			return f.launcher.Start(ctx, testWorkDir, testTicketID, "", at(5))
+		},
+		"stopped session": func(f fixture) (model.InstanceID, error) {
+			return f.launcher.Resume(ctx, stoppedSession, at(5))
+		},
+		"pending session": func(f fixture) (model.InstanceID, error) {
+			return f.launcher.StartPending(ctx, pendingSession, nil, at(5))
+		},
+	} {
+		f := newFixture(t)
+		pending := f.store.sessions[pendingSession]
+		pending.TicketID = testTicketID
+		f.store.put(t, pending)
+		f.remove(t, testTicketID)
+		instanceID, err := start(f)
+		require.NoError(t, err, name)
+		started := f.store.sessionOf(t, instanceID)
+		require.False(t, started.IsRemoved(), name)
+		require.False(t, f.store.tickets[testTicketID].IsRemoved(), name)
+		for _, id := range []model.SessionID{stoppedSession, pendingSession} {
+			require.Equal(t, id != started.ID, f.store.sessions[id].IsRemoved(), name)
+		}
+	}
+}
+
+func TestOnlyTheUserStartsARemovedSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFixture(t)
+	for _, id := range []model.SessionID{stoppedSession, pendingSession} {
+		session := f.store.sessions[id]
+		require.NoError(t, session.Remove(at(2)))
+		f.store.put(t, session)
+	}
+	_, err := f.launcher.StartPending(ctx, pendingSession, limitsOf(9), at(5))
+	require.ErrorIs(t, err, model.ErrNotFound)
+	_, err = f.launcher.ResumeOnRequest(ctx, stoppedSession, at(5))
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.Empty(t, f.windows.opened)
+	require.Zero(t, f.store.bucket)
+	require.True(t, f.store.sessions[pendingSession].IsRemoved())
+	require.True(t, f.store.sessions[stoppedSession].IsRemoved())
 }
 
 func TestSessionsOfOtherTicketsDoNotTakeNames(t *testing.T) {

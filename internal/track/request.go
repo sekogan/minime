@@ -29,16 +29,16 @@ type SessionRequests struct {
 	SessionIDFromKey func(key string) model.SessionID
 	// NewSession returns the pending session of the request with the ID of
 	// SessionIDFromKey. workDir replaces the directory of the request.
-	// ticketSessions are the present sessions of the ticket. The ticket has
-	// no ID if the request names none.
+	// ticketSessions are the present sessions of the ticket, also the removed
+	// ones. The ticket has no ID if the request names none.
 	NewSession func(event model.SessionRequestedEvent, workDir string, ticket model.Ticket, ticketSessions []model.Session) (model.Session, error)
 }
 
 // applyRequest returns the change that adds the requested session. The
 // first request with a key wins. A later one changes nothing and is no
-// error, also with other parameters. A request that is not valid is an error
-// that wraps model.ErrInvalidEvent. A request over a limit of the pending
-// sessions is a model.RequestRefusedError.
+// error, also with other parameters. So a removed session stays removed. A
+// request that is not valid is an error that wraps model.ErrInvalidEvent. A
+// request over a limit of the pending sessions is a model.RequestRefusedError.
 func (t *Tracker) applyRequest(ctx context.Context, work *unitOfWork, instanceID model.InstanceID, event model.SessionRequestedEvent, now time.Time) (model.SessionChanges, error) {
 	err := model.CheckSessionRequest(event, work.sessionsByInstance(instanceID), now)
 	if err != nil {
